@@ -101,15 +101,32 @@ int duck_c_sink_column(const uint64_t *recs,
     {
         /* Table sizes are powers of two >= 2
          * (validated above), so the shifts are
-         * in 1..63. */
+         * in 1..63. Batch 15 S8 constants: the
+         * record pointer walks instead of 4*i
+         * indexing, the memo index/entry are
+         * computed only on the L1-miss arm (the
+         * L1 hit arm never used them), a fresh
+         * touched entry is born with its first
+         * position and count 1 instead of
+         * falling through the append tail, and
+         * the repeat append is one indexed
+         * position-word OR. Entry selection,
+         * eviction, miss order, touched/spill
+         * contents and every refusal/cap state
+         * are the previous loop's exactly; the
+         * stamp arm is written twice (L1
+         * seq-miss and memo hit) so neither
+         * pays a flag test, with the L1 fill
+         * only on the memo arm as before. */
         unsigned memo_shift =
             64 - (63 - __builtin_clzll(memo_slots));
         unsigned l1_shift =
             64 - (63 - __builtin_clzll(l1_slots));
-    for (i = 0; i < rec_count; i++) {
-        uint64_t key = recs[4 * i];
-        uint32_t len = (uint32_t)(recs[4 * i + 1] >> 32);
-        int l1_hit = 0;
+        const uint64_t *rec = recs;
+        uint32_t pos = pos_base;
+    for (i = 0; i < rec_count; i++, rec += 4, pos++) {
+        uint64_t key = rec[0];
+        uint32_t len = (uint32_t)(rec[1] >> 32);
         if (len > 8) {
             size_t mi, ti2;
             for (mi = 0; mi < n_misses; mi++) {
@@ -130,15 +147,14 @@ int duck_c_sink_column(const uint64_t *recs,
             memset(l1, 0, l1_slots * 3 * sizeof(uint64_t));
             return DUCK_SINK_REFUSE;
         }
-        uint32_t pos = pos_base + (uint32_t)i;
         uint64_t mixed = memo_mixed(key);
-        size_t at = (size_t)(mixed >> memo_shift) &
-                    (memo_slots - 1);
-        uint64_t *entry = &memo[2 * at];
-        uint32_t field;
         size_t l1_at = (size_t)(mixed >> l1_shift) &
                        (l1_slots - 1);
         uint64_t *l1_entry = &l1[3 * l1_at];
+        uint64_t l1_w1 = l1_entry[1];
+        uint32_t field = (uint32_t)(l1_w1 >> 32);
+        size_t ti;
+        uint64_t *acc;
         /* No next-token prefetch (batch 13 S1):
          * the batch-12 form prefetched the next
          * token's L1 entry, paying a second
@@ -152,67 +168,39 @@ int duck_c_sink_column(const uint64_t *recs,
          * wide-vocab sink 6.8-11 -> 6.3-6.5.
          * Entries picked and bytes unchanged. */
         if (l1_entry[0] == key &&
-            (uint32_t)l1_entry[1] == len &&
-            (uint32_t)(l1_entry[1] >> 32) != 0 &&
-            (uint32_t)(l1_entry[1] >> 32) < TENTATIVE) {
-            /* L1 hit: the hot vocabulary stays
-             * cache-resident instead of probing
-             * the 1MiB memo per token -- the memo
-             * entry is not even read on this arm
-             * (batch 12 S1; it was loaded and
-             * discarded). The stamp check below
+            (uint32_t)l1_w1 == len &&
+            field - 1 < TENTATIVE - 1) {
+            /* L1 hit (field 1..0x7fffffff, the
+             * field-1 wrap covering 0 and the
+             * tentative range): the hot
+             * vocabulary stays cache-resident
+             * instead of probing the 1MiB memo
+             * per token -- the memo entry is not
+             * even read on this arm (batch 12
+             * S1). The seq word / stamp below
              * still decides touched reuse; slot
              * identity is the memo's. */
-            entry = l1_entry;
-            field = (uint32_t)(entry[1] >> 32);
-            l1_hit = 1;
-        } else {
-            field = (uint32_t)(entry[1] >> 32);
-        }
-        size_t ti;
-        uint64_t *acc;
-        uint32_t count;
-
-        /* L1 seq/ti word (batch 14 S1): the
-         * third L1 word caches this column's
-         * stamp verdict (seq | touched_index<<32)
-         * beside the slot identity, so a repeat
-         * token in the same column skips the
-         * dependent stamp load. The ti is
-         * validated against the touched entry's
-         * slot field below (acc[0] is loaded for
-         * the count anyway); a mismatch is the
-         * malformed-state refusal. Semantics are
-         * the stamp arm's exactly: same ti the
-         * stamp would have named. */
-        if (l1_hit &&
-            (uint32_t)l1_entry[2] == seq) {
-            ti = (size_t)(l1_entry[2] >> 32);
-            if (ti >= n_touched ||
-                field - 1 >= stamp_len ||
-                (uint32_t)touched[4 * ti] != field) {
-                return -3;
-            }
-        } else if (entry[0] == key &&
-            (uint32_t)entry[1] == len && field != 0) {
-            if (field >= TENTATIVE) {
-                ti = field - TENTATIVE;
-                if (ti >= n_touched) {
+            uint64_t seq_w = l1_entry[2];
+            if ((uint32_t)seq_w == seq) {
+                /* L1 seq/ti word (batch 14 S1):
+                 * caches this column's stamp
+                 * verdict beside the slot
+                 * identity, so a repeat token
+                 * skips the dependent stamp load.
+                 * The ti is validated against the
+                 * touched entry's slot field; a
+                 * mismatch is the malformed-state
+                 * refusal. Same ti the stamp
+                 * would have named. */
+                ti = (size_t)(seq_w >> 32);
+                if (ti >= n_touched ||
+                    field - 1 >= stamp_len ||
+                    (uint32_t)touched[4 * ti] != field) {
                     return -3;
                 }
             } else {
                 size_t slot = field - 1;
                 uint64_t st;
-                /* Fill L1 from the memo hit; on an
-                 * L1 hit the entry already holds
-                 * exactly these values, and the two
-                 * stores per token were pure waste
-                 * (batch 14 S1). */
-                if (!l1_hit) {
-                    l1_entry[0] = key;
-                    l1_entry[1] = (uint64_t)len |
-                                  ((uint64_t)field << 32);
-                }
                 if (slot >= stamp_len) {
                     return -3;
                 }
@@ -222,65 +210,132 @@ int duck_c_sink_column(const uint64_t *recs,
                     if (ti >= n_touched) {
                         return -3;
                     }
+                    l1_entry[2] = (uint64_t)seq |
+                                  ((uint64_t)ti << 32);
                 } else {
                     if (n_touched >= touched_cap) {
                         goto cap;
                     }
                     ti = n_touched++;
                     acc = &touched[4 * ti];
-                    acc[0] = field;
-                    acc[1] = 0;
+                    acc[0] = (uint64_t)field |
+                             (1ULL << 32);
+                    acc[1] = pos;
                     acc[2] = 0;
                     acc[3] = 0;
                     stamp[slot] =
                         (uint64_t)seq |
                         ((uint64_t)ti << 32);
+                    l1_entry[2] = (uint64_t)seq |
+                                  ((uint64_t)ti << 32);
+                    continue;
                 }
-                l1_entry[2] = (uint64_t)seq |
-                              ((uint64_t)ti << 32);
             }
         } else {
-            /* Miss: tentative touched entry, memo
-             * points at it until the caller creates
-             * the slot and patches both. */
-            if (n_touched >= touched_cap ||
-                n_misses >= misses_cap) {
-                goto cap;
+            size_t at = (size_t)(mixed >> memo_shift) &
+                        (memo_slots - 1);
+            uint64_t *entry = &memo[2 * at];
+            uint64_t e_w1 = entry[1];
+            field = (uint32_t)(e_w1 >> 32);
+            if (entry[0] == key &&
+                (uint32_t)e_w1 == len && field != 0) {
+                if (field >= TENTATIVE) {
+                    ti = field - TENTATIVE;
+                    if (ti >= n_touched) {
+                        return -3;
+                    }
+                } else {
+                    size_t slot = field - 1;
+                    uint64_t st;
+                    /* Fill L1 from the memo hit. */
+                    l1_entry[0] = key;
+                    l1_entry[1] = (uint64_t)len |
+                                  ((uint64_t)field << 32);
+                    if (slot >= stamp_len) {
+                        return -3;
+                    }
+                    st = stamp[slot];
+                    if ((uint32_t)st == seq) {
+                        ti = (size_t)(st >> 32);
+                        if (ti >= n_touched) {
+                            return -3;
+                        }
+                        l1_entry[2] =
+                            (uint64_t)seq |
+                            ((uint64_t)ti << 32);
+                    } else {
+                        if (n_touched >= touched_cap) {
+                            goto cap;
+                        }
+                        ti = n_touched++;
+                        acc = &touched[4 * ti];
+                        acc[0] = (uint64_t)field |
+                                 (1ULL << 32);
+                        acc[1] = pos;
+                        acc[2] = 0;
+                        acc[3] = 0;
+                        stamp[slot] =
+                            (uint64_t)seq |
+                            ((uint64_t)ti << 32);
+                        l1_entry[2] =
+                            (uint64_t)seq |
+                            ((uint64_t)ti << 32);
+                        continue;
+                    }
+                }
+            } else {
+                /* Miss: tentative touched entry,
+                 * memo points at it until the
+                 * caller creates the slot and
+                 * patches both. */
+                if (n_touched >= touched_cap ||
+                    n_misses >= misses_cap) {
+                    goto cap;
+                }
+                ti = n_touched++;
+                acc = &touched[4 * ti];
+                acc[0] = (uint64_t)(TENTATIVE +
+                                    (uint32_t)ti) |
+                         (1ULL << 32);
+                acc[1] = pos;
+                acc[2] = 0;
+                acc[3] = 0;
+                entry[0] = key;
+                entry[1] = (uint64_t)len |
+                           ((uint64_t)(TENTATIVE +
+                                       (uint32_t)ti)
+                            << 32);
+                misses[3 * n_misses] = i;
+                misses[3 * n_misses + 1] = ti;
+                misses[3 * n_misses + 2] = at;
+                n_misses++;
+                continue;
             }
-            ti = n_touched++;
-            acc = &touched[4 * ti];
-            acc[0] = (uint64_t)(TENTATIVE + (uint32_t)ti);
-            acc[1] = 0;
-            acc[2] = 0;
-            acc[3] = 0;
-            entry[0] = key;
-            entry[1] = (uint64_t)len |
-                       ((uint64_t)(TENTATIVE +
-                                   (uint32_t)ti)
-                        << 32);
-            misses[3 * n_misses] = i;
-            misses[3 * n_misses + 1] = ti;
-            misses[3 * n_misses + 2] = at;
-            n_misses++;
         }
+        /* Repeat occurrence: append the position
+         * to the touched entry ti names. */
         acc = &touched[4 * ti];
-        count = (uint32_t)(acc[0] >> 32);
-        if (count < 2) {
-            acc[1] |= (uint64_t)pos << (32 * count);
-        } else if (count < 4) {
-            acc[2] |= (uint64_t)pos << (32 * (count - 2));
-        } else {
-            if (n_spill >= spill_cap) {
-                goto cap;
+        {
+            uint64_t a0 = acc[0];
+            uint32_t count = (uint32_t)(a0 >> 32);
+            if (count < 4) {
+                acc[1 + (count >> 1)] |=
+                    (uint64_t)pos <<
+                    ((count & 1) * 32);
+            } else {
+                if (n_spill >= spill_cap) {
+                    goto cap;
+                }
+                spill[n_spill] =
+                    (uint64_t)pos |
+                    ((uint64_t)(uint32_t)acc[3] << 32);
+                acc[3] = (acc[3] &
+                          0xffffffff00000000ULL) |
+                         (uint64_t)(n_spill + 1);
+                n_spill++;
             }
-            spill[n_spill] =
-                (uint64_t)pos |
-                ((uint64_t)(uint32_t)acc[3] << 32);
-            acc[3] = (acc[3] & 0xffffffff00000000ULL) |
-                     (uint64_t)(n_spill + 1);
-            n_spill++;
+            acc[0] = a0 + (1ULL << 32);
         }
-        acc[0] += 1ULL << 32;
     }
     }
     *out_touched = n_touched;
@@ -326,8 +381,18 @@ int duck_c_sink_flush(uint64_t *touched,
         return DUCK_SINK_REFUSE;
     }
 
-    for (ti = 0; ti < touched_count; ti++) {
-        uint64_t *acc;
+    {
+        /* Batch 15 S8 constants: touched pointer
+         * walks, the did/col posting word is
+         * loop-invariant, acc words load once,
+         * and the field range test is the
+         * field-1 wrap form. Posting order,
+         * pending reasons and refusal states
+         * unchanged. */
+        uint64_t *acc = touched;
+        uint64_t w0 = (uint64_t)did |
+                      ((uint64_t)col << 32);
+    for (ti = 0; ti < touched_count; ti++, acc += 4) {
         /* No next-term prefetch (batch 13 S1):
          * the old form loaded the next term's
          * Vec header (a dependent load chain)
@@ -342,18 +407,18 @@ int duck_c_sink_flush(uint64_t *touched,
          * out-of-order core overlaps the tail
          * loads without the issue cost. Posting
          * order and bytes unchanged. */
-        acc = &touched[4 * ti];
-        uint32_t field = (uint32_t)acc[0];
-        uint32_t count = (uint32_t)(acc[0] >> 32);
+        uint64_t a0 = acc[0];
+        uint64_t a3 = acc[3];
+        uint32_t field = (uint32_t)a0;
+        uint32_t count = (uint32_t)(a0 >> 32);
         unsigned char *vec;
         uint64_t ptr, cap, len;
         unsigned char *posting;
-        uint32_t tag;
 
-        if ((uint32_t)(acc[3] >> 32) != 0) {
+        if ((uint32_t)(a3 >> 32) != 0) {
             continue; /* done */
         }
-        if (field == 0 || field >= TENTATIVE ||
+        if (field - 1 >= TENTATIVE - 1 ||
             count == 0 || field - 1 >= slot_count) {
             return DUCK_SINK_REFUSE;
         }
@@ -382,7 +447,6 @@ int duck_c_sink_flush(uint64_t *touched,
             return DUCK_SINK_REFUSE;
         posting = (unsigned char *)(uintptr_t)ptr +
                   (size_t)len * 32;
-        tag = count;
         /* One Posting as four u64 stores (batch
          * 14 S1; was six memcpy/memset pieces):
          * [did|col<<32, tag|pos0<<32,
@@ -395,13 +459,12 @@ int duck_c_sink_flush(uint64_t *touched,
          * layout contract, the compiler emits
          * plain stores. */
         {
-            uint64_t w0 = (uint64_t)did |
-                          ((uint64_t)col << 32);
-            uint64_t w1 = (uint64_t)tag |
-                          (acc[1] << 32);
-            uint64_t w2 = (acc[1] >> 32) |
-                          (acc[2] << 32);
-            uint64_t w3 = acc[2] >> 32;
+            uint64_t a1 = acc[1];
+            uint64_t a2 = acc[2];
+            uint64_t w1 = (uint64_t)count |
+                          (a1 << 32);
+            uint64_t w2 = (a1 >> 32) | (a2 << 32);
+            uint64_t w3 = a2 >> 32;
             memcpy(posting, &w0, 8);
             memcpy(posting + 8, &w1, 8);
             memcpy(posting + 16, &w2, 8);
@@ -409,7 +472,8 @@ int duck_c_sink_flush(uint64_t *touched,
         }
         len++;
         memcpy(vec + 16, &len, 8);
-        acc[3] |= 1ULL << 32;
+        acc[3] = a3 | (1ULL << 32);
+    }
     }
     *out_pending = n_pending;
     return DUCK_SINK_OK;
@@ -506,16 +570,41 @@ static int64_t encode_body(const unsigned char *entries,
      * col, count, <= 4 deltas) and consumes one
      * entry per group, so the invariant
      * end - w >= 16 * remaining entries holds
-     * for every fast-path group and its
+     * across fast-path groups and their
      * per-group bound check can be skipped.
-     * The generic writer keeps its own checks
-     * either way; bytes and refusals unchanged. */
+     * Batch 15 S8 audit fix: a generic group
+     * (Many positions, wide deltas) can write
+     * far past 16 bytes for its entries, which
+     * broke the invariant for later fast groups
+     * in the same token -- a tight-but-roomy
+     * output buffer overran (ASan-confirmed on
+     * a crafted Many-then-fast token). Roomy
+     * is therefore recomputed after every
+     * generic group; the generic writer's own
+     * header/segment bounds are also exact
+     * varint lengths now (the flat 10-byte
+     * allowance undercounted col/count varints
+     * at extreme widths). Bytes and refusals
+     * are unchanged; a buffer that only fit by
+     * overrunning now reports CAP and the
+     * caller grows and retries. */
     {
         int roomy = (size_t)(end - w) / 16 >= entries_len;
+        uint32_t carry_did = 0;
+        int have_carry = 0;
     while (i < entries_len) {
         uint32_t did;
         size_t j = i;
-        memcpy(&did, entries + 32 * i, 4);
+        /* Batch 15 S8: the fast path already
+         * loaded the next entry's did to prove
+         * single-segment; carry it instead of
+         * reloading the same word. */
+        if (have_carry) {
+            did = carry_did;
+            have_carry = 0;
+        } else {
+            memcpy(&did, entries + 32 * i, 4);
+        }
         if (have_prev && did < prev_did) {
             return -1;
         }
@@ -548,6 +637,13 @@ static int64_t encode_body(const unsigned char *entries,
             memcpy(&tag, posting + 8, 4);
             if (col < 128 && tag >= 1 && tag <= 4 &&
                 (roomy || (size_t)(end - w) >= 16)) {
+                /* Positions scalar (batch 15 S8
+                 * priced two-u64-load deltas plus
+                 * conditional delta stores at
+                 * ~8% slower than this form on
+                 * the cjkpure encode micro; the
+                 * carry and roomy fix are the
+                 * encode changes that stay). */
                 const uint32_t *poss =
                     (const uint32_t *)(posting + 12);
                 int ok = poss[0] < 128;
@@ -588,6 +684,10 @@ static int64_t encode_body(const unsigned char *entries,
                         *w++ = (unsigned char)(
                             poss[k] - poss[k - 1]);
                     i++;
+                    if (i < entries_len) {
+                        carry_did = next_did;
+                        have_carry = 1;
+                    }
                     continue;
                 }
             }
@@ -602,7 +702,8 @@ static int64_t encode_body(const unsigned char *entries,
             j++;
         }
         n_groups++;
-        if (w + 10 > end) {
+        if ((size_t)(end - w) <
+            varint_len(did) + varint_len(j - i)) {
             return -2;
         }
         w = put_varint(w, did);
@@ -619,12 +720,14 @@ static int64_t encode_body(const unsigned char *entries,
             if (n_pos < 0) {
                 return -1;
             }
+            memcpy(&col, posting + 4, 4);
             if ((uint64_t)n_pos >
                     (uint64_t)(end - w) / 4 ||
-                (size_t)(end - w) < 10 + 4 * (size_t)n_pos) {
+                (size_t)(end - w) - 4 * (size_t)n_pos <
+                    varint_len(col) +
+                        varint_len((uint64_t)n_pos)) {
                 return -2;
             }
-            memcpy(&col, posting + 4, 4);
             w = put_varint(w, col);
             w = put_varint(w, (uint64_t)n_pos);
             for (k = 0; k < n_pos; k++) {
@@ -638,6 +741,13 @@ static int64_t encode_body(const unsigned char *entries,
                 prev = poss[k];
             }
         }
+        /* Generic group may have written past
+         * the 16-bytes-per-entry budget; restore
+         * the roomy invariant before any later
+         * fast group relies on it (audit fix
+         * above). */
+        roomy = (size_t)(end - w) / 16 >=
+                entries_len - i;
     }
     }
     {

@@ -356,6 +356,62 @@
 # serial rattle chain + 2.7 CPU cc in its
 # shadow on 4 shared vCPU.
 #
+# Batch 15 S5: composition re-measured on a
+# frozen snapshot (sibling shards editing src/
+# live; load 3-10, CPU paired are the readings,
+# wall is steal): bodies th2 1.77, object th1
+# 1.09, imports 0.10, cc 2.68 (hot 1.41,
+# deflate 0.47, sink 0.31, inflate 0.21,
+# scan 0.18, fold 0.10), image 0.09, link
+# 0.16; sequential sum 5.89 CPU, full build
+# ~6.3-6.6 CPU. Landed, product sha
+# byte-identical on the snapshot:
+#   * Preamble fork cuts (they delay the cc
+#     launches): dirname is a bash expansion,
+#     and the /dev/shm free-space probe is one
+#     stat -f instead of df|awk (50-run means
+#     under load ~4: df|awk 8.1ms, stat 2.2ms,
+#     dirname 1.8ms; df|awk remains the
+#     fallback where stat -f is not GNU).
+#     Same probe in build_foreign.sh (once)
+#     and build-dev.sh (twice).
+#   * Resident stub transform: mawk when
+#     present (same awk program, output
+#     byte-identical on every src file;
+#     sealed.rt transform 11.4 -> 5.1ms/op
+#     gawk vs mawk+index fast path, 20-run
+#     means under load ~4), and the leftover-
+#     extern check is an awk rule instead of
+#     a second grep scan of the transformed
+#     file (~2.2ms/op on sealed.rt). A bad
+#     extern shape still refuses the fast
+#     path exactly as before.
+# Priced, not landed: cc flag bundles that
+# keep every .o byte-identical today
+# (-fno-ipa-cp-clone/-fno-unswitch-loops/
+# -fno-peel-loops/-fno-tree-partial-pre/
+# -fno-gcse-after-reload/-fno-ipa-bit-cp/
+# -fno-ipa-pta, with or without -fpic/
+# -fno-exceptions/-g0/-march=x86-64) --
+# paired cc-sum CPU ratios scatter around
+# 1.0 (medians 0.98/1.01, rounds 0.94-1.10),
+# no positive evidence, and a future kernel
+# could want those passes; GLIBC_TUNABLES
+# hugetlb and MALLOC_ARENA_MAX=1 on cc
+# (ratios ~1.04/1.01); bodies th3/th4
+# (isolated CPU equal to th2, wall better
+# alone, but full-build paired CPU ratio
+# median 1.02 and wall noise -- the extra
+# thread competes with the cc jobs);
+# object th2 (+26% CPU, confirms th1);
+# cc launch longest-first and cc
+# concurrency caps 2/3 (full-build paired
+# CPU ratios 1.02-1.05, wall noise; product
+# sha unchanged in every variant, so these
+# stay scheduling-only if a future ruling
+# wants them). Ruling items unchanged and
+# not flipped: clang/lld/-O1/cache default.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -404,7 +460,11 @@
 #     deflate runtime 2.4x slower at -O1),
 #     DUCK_RATTLE_LD=lld (image linker).
 set -eu
-cd "$(dirname "$0")"
+# dirname as a bash expansion (batch15 S5
+# header): one less fork before the cc launch.
+case "$0" in
+  */*) _dir="${0%/*}"; cd "${_dir:-/}" ;;
+esac
 MODE=""
 case "${1:-}" in
   --incremental|--watch)
@@ -461,9 +521,24 @@ fi
 # /dev/shm when TMPDIR is unset and at least
 # 256MiB is free there; explicit TMPDIR and
 # small/absent /dev/shm keep mktemp's default.
+# KiB available on $1, empty on failure. One
+# stat -f fork instead of df|awk (batch15 S5
+# header); %a is f_bavail, the same number
+# df's Available column prints. Non-GNU stat
+# falls back to df|awk.
+free_kib() {
+  local a="" s=""
+  read -r a s <<< "$(stat -f -c '%a %S' "$1" 2>/dev/null)" || true
+  case "$a:$s" in
+    *[!0-9:]*|:*|*:)
+      df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $4}' ;;
+    *) echo $((a * s / 1024)) ;;
+  esac
+  return 0
+}
 TMP_BASE=""
 if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
-  _free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {print $4}')"
+  _free="$(free_kib /dev/shm)"
   case "$_free" in
     *[!0-9]*|"") ;;
     *) [ "$_free" -ge 262144 ] && TMP_BASE=/dev/shm ;;
@@ -487,6 +562,11 @@ make_tmpfile() {
 # (batch10 S6 header); image link is not niced.
 CC_NICE=()
 command -v nice >/dev/null 2>&1 && CC_NICE=(nice -n 5)
+# mawk runs the stub transform ~2x faster than
+# gawk on the large src files (batch15 S5
+# header); same program, awk is the fallback.
+AWK=awk
+command -v mawk >/dev/null 2>&1 && AWK=mawk
 FUEL=()
 [ -n "${DUCK_RATTLE_FUEL:-}" ] && FUEL+=(--fuel "$DUCK_RATTLE_FUEL")
 LC=(--library-crates core,os,global,access,alloc,heap,std)
@@ -682,10 +762,15 @@ build_once() {
 # the fast path for the full pipeline. Param names
 # get a _ prefix so unused-param diagnostics stay
 # quiet; a param shape the prefix rule misses is
-# only a diagnostic, not a failure.
+# only a diagnostic, not a failure. An extern
+# line outside a block that the block rule did
+# not consume (indented, pub, no brace) is bad
+# shape: batch15 S5 folded the old second grep
+# of the output into that rule.
 stub_transform() {
-  awk '
+  "$AWK" '
     BEGIN { inb = 0; insig = 0; bad = 0 }
+    !inb && index($0, "unsafe extern") == 0 { print; next }
     !inb && /^unsafe extern "C" \{[ \t]*$/ { inb = 1; next }
     inb && /^[ \t]*$/ { print; next }
     inb && /^[ \t]*\/\// { print; next }
@@ -711,6 +796,7 @@ stub_transform() {
     }
     inb && /^\}[ \t]*$/ { inb = 0; next }
     inb { bad = 1; next }
+    /^[ \t]*(pub )?unsafe extern "C"/ { bad = 1 }
     { print }
     END { if (inb || insig || bad) exit 3 }
   ' "$1"
@@ -739,8 +825,7 @@ sync_shadow() {
       [ -d "$WORK/src/$dir" ] || mkdir -p "$WORK/src/$dir"
       cp "$f" "$PRISTINE/src/$rel" || { shopt -u globstar nullglob; return 1; }
       if grep -qE '^[[:space:]]*(pub )?unsafe extern "C"' "$f"; then
-        if ! stub_transform "$PRISTINE/src/$rel" > "$WORK/src/$rel.tmp" \
-           || grep -qE '^[[:space:]]*(pub )?unsafe extern "C"' "$WORK/src/$rel.tmp"; then
+        if ! stub_transform "$PRISTINE/src/$rel" > "$WORK/src/$rel.tmp"; then
           rm -f "$WORK/src/$rel.tmp"
           shopt -u globstar nullglob
           return 1

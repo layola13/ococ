@@ -3307,6 +3307,20 @@ fn build_memo_enabled() -> bool {
     })
 }
 
+// Batch 15 S1 cjk constant cuts (stamp-array
+// deferral, entries-shrink threshold,
+// DigestSeen sizing, radix aux): one rollback
+// switch, read once per process.
+// Capacity/scratch only; token stream, slot
+// order, answers and sidecar bytes unchanged.
+fn cjk_const_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        !env_is_off("OPENCODE_DUCK_FTS_CJK_CONST")
+    })
+}
+
 // Fresh-build entries growth (batch 12 S1):
 // triple capacity, but a term already past
 // thirty-two postings in a narrow-vocabulary
@@ -3355,6 +3369,17 @@ fn entry_grow(len: usize, vocab: usize) -> usize {
     // the vocabulary to ~107. Slack is
     // shrink_index's to return, capacity is
     // unobservable, same env rollback.
+    // Batch 15 S1 priced a 32768 floor (the
+    // cjk unigrams head for ~20k postings,
+    // past 16384, so they pay a second growth
+    // at ~16k): paired CPU was worse, not
+    // better -- cjkpure/cjk +0.3-0.4% median,
+    // the default shape +5% -- the 1MiB
+    // reserves cost more in allocator/page
+    // work than the growth copy they save.
+    // The floor stays 16384; the shrink skip
+    // in shrink_index takes the copy saving
+    // on the other side instead.
     if floor && len >= 32 && vocab <= 128
         && grow < 16384
     {
@@ -3411,10 +3436,21 @@ fn build_slot_of(
     // with no grow check. remove_doc/shrink/
     // serve clear the arrays together with the
     // memo and L1, so no entry outlives them.
-    while idx.build_stamp.len() <= slot {
-        idx.build_stamp.push(0);
-        idx.build_pos.push(Positions::Empty);
-        idx.build_pos_cap.push(0);
+    // Batch 15 S1: the C sink never reads these
+    // arrays (its stamp is sink_stamp), so on a
+    // scanned-column build sizing them per slot
+    // creation -- three pushes and a 24-byte
+    // Positions slot per term, 20k terms on the
+    // cjk shape -- was pure constant waste.
+    // Sizing defers to sink_memo_push, the only
+    // reader, which grows on first use; a mixed
+    // build pays it once per slot either way.
+    if !cjk_const_enabled() {
+        while idx.build_stamp.len() <= slot {
+            idx.build_stamp.push(0);
+            idx.build_pos.push(Positions::Empty);
+            idx.build_pos_cap.push(0);
+        }
     }
     slot
 }
@@ -3490,6 +3526,16 @@ fn sink_memo_push(
     } else {
         sink_memo_miss(idx, bytes, key, mixed, l1_at)
     };
+    // deferred stamp sizing (batch 15 S1, see
+    // build_slot_of): grow on first Rattle-sink
+    // use of a slot the C sink created
+    if idx.build_stamp.len() <= slot {
+        while idx.build_stamp.len() <= slot {
+            idx.build_stamp.push(0);
+            idx.build_pos.push(Positions::Empty);
+            idx.build_pos_cap.push(0);
+        }
+    }
     if idx.build_stamp[slot] != idx.build_seq {
         idx.build_stamp[slot] = idx.build_seq;
         idx.build_touched.push(slot as u32);
@@ -9356,10 +9402,15 @@ pub fn row_key_base(row: &[Cell]) -> String {
 // a uniform 128-bit hash, so a xor-fold and one
 // multiply spread it) instead of a general
 // HashMap re-hashing the 16-byte key per row.
-// Load factor stays under 1/2 by construction
-// (table sized from the row count), probing is
-// linear, and the answers are the HashMap
-// entry counter's exact ones.
+// Load factor stays under 2/3 by construction
+// (table sized from the row count; batch 15
+// S1: 3/2 rows of slots instead of 2x -- at
+// 20k rows the power-of-two table halves from
+// 65536 to 32768 slots, ~1MiB less zeroing per
+// sync, for a slightly longer probe on a
+// uniform hash), probing is linear, and the
+// answers are the HashMap entry counter's
+// exact ones.
 #[derive(Drop)]
 struct DigestSeen {
     slots: Vec<([u8; 16], i64, bool)>,
@@ -9369,7 +9420,12 @@ struct DigestSeen {
 impl DigestSeen {
     fn new(rows: usize) -> DigestSeen {
         let mut cap: usize = 16;
-        while cap < rows.saturating_mul(2) {
+        let want = if cjk_const_enabled() {
+            rows + rows / 2
+        } else {
+            rows.saturating_mul(2)
+        };
+        while cap < want {
             cap <<= 1;
         }
         DigestSeen {
@@ -9778,6 +9834,7 @@ pub fn shrink_index(idx: &mut Index) {
     // arm that takes it. Capacity only, as
     // above.
     let mut total_entries: usize = 0;
+    let cjk_const = cjk_const_enabled();
     for (_, entries) in idx.postings.slots_mut() {
         total_entries += entries.len();
         // only realloc where the slack is worth
@@ -9787,9 +9844,35 @@ pub fn shrink_index(idx: &mut Index) {
         // the allocator rounds up anyway. Capacity
         // is not observable in any answer or in
         // the sidecar bytes.
-        if entries.capacity()
-            > entries.len() + entries.len() / 2 + 4
+        // Batch 15 S1: the threshold is a full
+        // doubling of slack, not half. The
+        // entry_grow floors leave hot terms at
+        // up to ~1.6x their length, and
+        // shrink_to_fit there realloc-copies the
+        // whole entries Vec (hundreds of KiB per
+        // hot term) to return mostly-untouched
+        // reserve pages; capacity is
+        // unobservable and demote/drop frees the
+        // slack. Gross over-reserve (past 2x)
+        // still shrinks on small entries; past
+        // 4096 postings the copy is at least
+        // 128KiB and the slack pages are the
+        // reserve's untouched tail, so only
+        // gross over-reserve past 4x shrinks
+        // there (batch 15 audit: remove_doc
+        // can leave cap >> len at any size,
+        // and unbounded slack would stay
+        // resident until demote/drop).
+        let shrink_at = if cjk_const
+            && entries.len() >= 4096
         {
+            entries.len() * 4 + 64
+        } else if cjk_const {
+            entries.len() * 2 + 64
+        } else {
+            entries.len() + entries.len() / 2 + 4
+        };
+        if entries.capacity() > shrink_at {
             entries.shrink_to_fit();
         }
     }
@@ -10469,7 +10552,40 @@ pub fn encode_index_blob_gen(
         // the final order is exactly (key,
         // token) with push order for identical
         // tokens -- blob bytes unchanged.
-        let mut aux = tokens.clone();
+        // Batch 15 S1: aux starts uninitialized
+        // instead of a clone of tokens (a ~640KiB
+        // copy at cjk vocabulary): every radix
+        // pass scatters every item into aux
+        // before anything reads it, the
+        // equal-key run radix likewise writes
+        // its segment before reading, and a
+        // no-pass sort never reads aux at all.
+        // The tuple is Copy with no drop glue;
+        // the shared references do carry a
+        // validity invariant in the abstract
+        // model, so this is a recorded
+        // soundness trade (batch 15 audit):
+        // compiled code never reads a slot
+        // before its scatter write.
+        let mut aux: Vec<(
+            u64,
+            &[u8],
+            Option<&Vec<Posting>>,
+        )> = if cjk_const_enabled() {
+            let mut a =
+                Vec::with_capacity(tokens.len());
+            // SAFETY: capacity covers
+            // tokens.len(); each position is
+            // written by the first scatter (or
+            // the run scatter) before any read,
+            // per the comment above.
+            unsafe {
+                a.set_len(tokens.len());
+            }
+            a
+        } else {
+            tokens.clone()
+        };
         let mut counts: Vec<u32> = vec![0; 2048];
         // key_or/key_and folded in the tokens
         // walk above (batch 14 S1)

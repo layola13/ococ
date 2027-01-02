@@ -45,6 +45,16 @@
 //       -> String                     // N / I<int> / T<text>
 //   pub fn snapshot_cell_of_field(field: &str)
 //       -> Result<SnapshotCell, SnapshotError>
+//   pub fn snapshot_read_idle_release(
+//       read: &mut SnapshotRead, last_op: Instant,
+//       force_release: bool,
+//       last_long_idle_release: &mut Option<Instant>)
+//   pub fn snapshot_read_idle_deadline(
+//       read: &SnapshotRead, last_op: Instant,
+//       last_long_idle_release: Option<Instant>)
+//       -> Option<Instant>
+//   pub fn snapshot_read_idle_unpack(
+//       read: &mut SnapshotRead) -> bool
 //
 // Translated in batch 1 (kept):
 // - Reader command surface and argument parsing, exact arity
@@ -5922,6 +5932,63 @@ pub fn snapshot_cell_of_field(
             message,
         }),
     }
+}
+
+// Idle residency for the integrated reader-serve
+// twin in main.rt (batch 15 S4): the same
+// evict/pack/long-idle-periodic release the
+// standalone worker loop runs (loaded_idle_release
+// above, batch 10/14 S4), exposed over the opaque
+// SnapshotRead so the twin's accept/frame waits
+// mirror it instead of keeping the unpacked
+// snapshot + derived probe state resident for the
+// worker's whole idle life. last_op is the last
+// completed op; last_long_idle_release is caller
+// state carried across connections, exactly the
+// ServeState fields of the standalone loop.
+// Rollback knobs are the standalone ones:
+// OPENCODE_DUCK_READER_EVICT_IDLE_MS=0 (never
+// evict/pack) and
+// OPENCODE_DUCK_LONG_IDLE_RELEASE_MS=0/off/bogus
+// (no periodic pass).
+pub fn snapshot_read_idle_release(
+    read: &mut SnapshotRead,
+    last_op: Instant,
+    force_release: bool,
+    last_long_idle_release: &mut Option<Instant>,
+) {
+    loaded_idle_release(
+        &mut read.loaded,
+        last_op,
+        force_release,
+        last_long_idle_release,
+    );
+}
+
+// Earliest idle wakeup (eviction / pack /
+// long-idle period) for the twin's frame wait;
+// None blocks on the reader idle bound alone.
+pub fn snapshot_read_idle_deadline(
+    read: &SnapshotRead,
+    last_op: Instant,
+    last_long_idle_release: Option<Instant>,
+) -> Option<Instant> {
+    loaded_idle_deadline(
+        &read.loaded,
+        last_op,
+        last_long_idle_release,
+    )
+}
+
+// Restore idle-packed snapshot bytes before a
+// data-touching op; false only on a pack that
+// fails to restore (the standalone handle shape:
+// hello/ping/identify/close/shutdown/reload never
+// unpack, so an idle worker stays packed).
+pub fn snapshot_read_idle_unpack(
+    read: &mut SnapshotRead,
+) -> bool {
+    loaded_idle_unpack(&mut read.loaded)
 }
 
 // ---- generation judgement (refresh / replaced shape) ----

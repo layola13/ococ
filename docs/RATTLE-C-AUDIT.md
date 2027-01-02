@@ -1478,3 +1478,75 @@ if __name__ == "__main__":
     else:
         sys.exit(check(sys.argv[2]))
 ```
+
+## Batch 15 additions
+
+Coordinator audit of the finished shard tree
+(8 read-only shard audits) plus probes below;
+two true holes were found in this pass, one
+in the new code and one pre-existing.
+
+- duck_hot.c fused NI GCM encrypt (ctx
+  len>=128, one-shot len>=512, encrypt only;
+  CTR/GHASH 8-block aggregation identical to
+  the two-pass shape, decrypt and portable
+  paths untouched, envelope bytes unchanged).
+  Audit hole: the tail re-read the caller's
+  nonce pointer after group stores had
+  overwritten out, so nonce aliasing out gave
+  silent wrong ct/tag on the tail (caller
+  unreachable: nonce is a separate buffer).
+  Fixed by keeping the nb copy until the tail
+  and wiping it there. Probe (ASan+UBSan,
+  -fno-sanitize-recover=all, NI and
+  DUCK_FORCE_PORTABLE): nonce-into-out at
+  len 200 (ctx) and 600 (one-shot) now
+  byte-identical to the separate-nonce
+  reference, tag included. hr2..hr8 and
+  state live in registers/spill, the recorded
+  bound; c_state not wiped, batch 14 bound.
+  Rollback DUCK_RATTLE_C=0 unchanged; sealed
+  sub-batch/main-lane scheduling is not
+  C-rolled-back (bytes unchanged either arm).
+- duck_sink.c encode audit fix (pre-existing
+  hole): the roomy-output invariant
+  (end-w)/16 >= remaining entries was proven
+  only at entry; a generic Many group could
+  spend far past 16B/entry and a following
+  fast group then wrote past end on a
+  tight-but-roomy buffer. roomy is now
+  recomputed after every generic group, and
+  generic header/segment bounds are exact
+  varint lengths (the flat 10B allowance was
+  short at extreme varint widths). Probe:
+  Many (2000 positions) then 99 fast entries
+  in an exact 1600B heap buffer reports CAP
+  (needed 3264) with no sanitizer finding,
+  big-buffer encode succeeds at 2508B; NI and
+  portable identical. CAP-before-REFUSE order
+  on tight+bad-delta still ends in the pure
+  loop, sidecar bytes unchanged. Header
+  corrected: partial bytes may stand past the
+  published length on CAP/REFUSE, caller
+  discards.
+- duck_scan.c Han roomy-cap and sink phase
+  A/B constants: equivalence by the shard
+  audit (record order/spill/miss order
+  unchanged, refusal rollback unchanged);
+  rollback DUCK_RATTLE_C=0 is OnceLock
+  read-once per process for scan/sink (the
+  batch-12 "per call" wording is superseded;
+  on/off differentials must run per process).
+- Build cache bounds (build.sh, opt-in only,
+  acceptance builds do not use it): the
+  whole-binary key is computed before the
+  compile and not re-checked at store time,
+  so editing sources mid-compile can poison
+  the entry under the old key; system
+  headers/libc/linker and gcc env knobs are
+  not bound into the key; the cache directory
+  must be dedicated and trusted (eviction
+  deletes old .bin files in it, sha sidecar
+  guards corruption, not tampering). OUT
+  must be a regular file path (no /dev/null
+  or device OUT).

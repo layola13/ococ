@@ -3625,7 +3625,18 @@ pub fn tok_scan_u61_plain_into(
         // overwrites the first arena_len bytes.
         unsafe { arena.set_len(text.len()) };
     }
-    if tok_scan_pure_enabled() {
+    // Batch 15 S8: a column whose first byte is
+    // non-ASCII (the cjk/cjkpure build shape)
+    // abandons the pure ASCII arm on its first
+    // chunk by construction, so skip the arm --
+    // and its OnceLock load -- entirely. The
+    // C kernel / pure body decision below is
+    // exactly what the arm's None reached;
+    // empty and ASCII-first columns keep the
+    // arm. Records are identical either way.
+    let non_ascii_first =
+        matches!(text.first(), Some(b) if *b >= 128);
+    if !non_ascii_first && tok_scan_pure_enabled() {
         if let Some(out) = tok_scan_u61_ascii_pure(
             text, cjk_seg_in, recs, arena,
         ) {

@@ -945,6 +945,98 @@ fn fold_c_enabled() -> bool {
     })
 }
 
+// Batch 15 S3 re-priced the fold representation
+// floor from new angles (fresh-process probe:
+// load + materialize of the 20k corpus, process
+// CPU around the fold, paired interleaved; daemon
+// fold_cpu for the finalists) and refused each
+// clean-corpus mechanism with numbers; the one
+// landing is the journal-tail ref fold below
+// (fetch_ref_row_fast + ref span in lazy_rows).
+// Decomposition (probe fold CPU median ~5.0ms):
+// skipping text allocation+copy 3.31, skipping
+// only the copy 4.54, skipping hash verify 4.59
+// -- text alloc+copy ~1.7ms, copy alone ~0.5ms,
+// dual lane64 ~0.45ms, the rest parse + row
+// allocation + read. Refused: (1) whole-region
+// segment read (one 3.65MiB read of contiguous
+// segment frames instead of 20 ranged reads):
+// paired fold CPU ratio 1.26, fold wall 1.45 --
+// the big scratch allocation/faults and payload
+// eviction before decode cost far more than the
+// 19 saved syscalls. (2) Decode-before-verify
+// (error precedence preserved): probe paired
+// CPU 0.995-1.005, daemon fold_cpu 0.989 --
+// neutral within noise, and it allocates on
+// corrupt input; not landed. (3) Stack-row
+// publish (cells in a stack array, one row copy
+// into the heap slot): paired CPU 1.016. (4)
+// Reverse-order text allocation via per-row
+// descriptors (body class before id class):
+// 1.003-1.018. (5) Exact-class allocator priming
+// (burst alloc/free of row/id/body shapes before
+// decode): 1.248 -- the priming allocations pay
+// the same cold carve plus free-list inserts.
+// (6) Row capacity n_cols + 1 (96B -> 128B bin):
+// 0.994-1.004 neutral, +32B/row retained. (7)
+// Text construction via slice to_vec instead of
+// capcopy: 1.098. (8) Payload 64B alignment
+// inside the scratch (frame read at +60):
+// 0.985-1.010 neutral. (9) MADV_HUGEPAGE over
+// the rows region before the fold: 1.000, and
+// it risks the batch-14 idle THP-collapse bound.
+// (10) Sorted-index overlay-replacement lookup:
+// ov_replaced is never populated in this port
+// (every LazyTable construction sets it empty;
+// journal replay materializes or appends
+// ov_inserted refs), so the linear scan it would
+// replace is dead -- no landing, and want_spans
+// is always false in practice. What lands is
+// the live journal-tail shape: overlay ref rows
+// (journal inserts replayed as refs) were fetched
+// one by one -- fresh read buffer, payload copy,
+// byte-shift lane64, cursor decode with row-Vec
+// growth per row. Now the ref span is read once
+// into the fold scratch (bounded, density-gated)
+// and each ref decodes inline from the slice
+// with capcopy texts and an exact-capacity row,
+// same checks/messages/order. On the synthetic
+// 20k-segment + 5000-journal-ref corpus: probe
+// fold CPU median 6.04 -> 4.48ms, paired ratio
+// 0.752 vs the old per-ref form (15/15 pairs;
+// scratch+fast-decode alone paired 0.957).
+// Clean-corpus fold has no refs and is untouched
+// (paired 1.001). Rollback:
+// DUCK_RATTLE_FOLD_REFSPAN=off keeps the fast
+// decode with per-ref scratch reads;
+// DUCK_RATTLE_FOLD_REF=off restores the old
+// per-ref allocating fetch exactly.
+fn fold_ref_mode() -> u8 {
+    // 0 = old per-ref fetch, 1 = fast decode with
+    // per-ref scratch reads, 2 = ref span (default).
+    static V: std::sync::OnceLock<u8> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        let off = |name: &str| -> bool {
+            match std::env::var(name) {
+                Ok(v) => {
+                    let lv = v.to_lowercase();
+                    lv == "0" || lv == "off"
+                        || lv == "false" || lv == "no"
+                }
+                Err(_) => false,
+            }
+        };
+        if off("DUCK_RATTLE_FOLD_REF") {
+            0
+        } else if off("DUCK_RATTLE_FOLD_REFSPAN") {
+            1
+        } else {
+            2
+        }
+    })
+}
+
 // parse_segment: 'S' compact / 'T' plain, exact row
 // count and row lengths, no trailing bytes. Errors
 // are the OCaml Corrupt messages.
@@ -3537,6 +3629,122 @@ fn fetch_ref_row(
     Ok(row)
 }
 
+// Overlay ref decode from a slice (batch 15 S3):
+// fetch_ref_row's checks, messages and order --
+// checksum, 'I' tag, table name, column count,
+// wide cells, trailing bytes -- without its
+// per-row payload copy, name allocation, row-Vec
+// growth and byte-shift lane64. The caller has
+// bounds-checked the ref range against the base
+// size (fetch_ref_row's out-of-range check).
+// Text cells are capcopy allocations and the row
+// Vec is exact-capacity, as in the compact
+// segment decoder; lane64_fold is value-identical
+// to db_format::lane64.
+fn fetch_ref_row_fast(
+    payload: &[u8],
+    table: &[u8],
+    n_cols: usize,
+    checksum: u64,
+) -> Result<Vec<Cell>, ClassifiedError> {
+    if lane64_fold(payload, 0, payload.len()) != checksum {
+        return Err(corrupt_db("overlay ref checksum mismatch"));
+    }
+    let len = payload.len();
+    if len < 1 {
+        return Err(corrupt_db("truncated"));
+    }
+    if payload[0] != b'I' {
+        return Err(corrupt_db("overlay ref is not an insert"));
+    }
+    let mut pos: usize = 1;
+    if pos + 4 > len {
+        return Err(corrupt_db("truncated"));
+    }
+    let name_len = ((payload[pos] as usize) << 24)
+        | ((payload[pos + 1] as usize) << 16)
+        | ((payload[pos + 2] as usize) << 8)
+        | (payload[pos + 3] as usize);
+    pos += 4;
+    if pos + name_len > len {
+        return Err(corrupt_db("truncated"));
+    }
+    if &payload[pos..pos + name_len] != table {
+        return Err(corrupt_db("overlay ref table mismatch"));
+    }
+    pos += name_len;
+    if pos + 4 > len {
+        return Err(corrupt_db("truncated"));
+    }
+    let cols = ((payload[pos] as usize) << 24)
+        | ((payload[pos + 1] as usize) << 16)
+        | ((payload[pos + 2] as usize) << 8)
+        | (payload[pos + 3] as usize);
+    pos += 4;
+    if cols != n_cols {
+        return Err(corrupt_db(
+            "overlay ref column count mismatch",
+        ));
+    }
+    let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
+    let row_ptr = row.as_mut_ptr();
+    let mut j: usize = 0;
+    while j < n_cols {
+        if pos >= len {
+            return Err(corrupt_db("truncated"));
+        }
+        let tag = payload[pos];
+        pos += 1;
+        let cell: Cell;
+        if tag == 0 {
+            cell = Cell::Null;
+        } else if tag == 1 {
+            if pos + 8 > len {
+                return Err(corrupt_db("truncated"));
+            }
+            let mut v: u64 = 0;
+            let mut k: usize = 0;
+            while k < 8 {
+                v = (v << 8) | (payload[pos + k] as u64);
+                k += 1;
+            }
+            pos += 8;
+            cell = Cell::Int(v as i64);
+        } else if tag == 2 {
+            if pos + 4 > len {
+                return Err(corrupt_db("truncated"));
+            }
+            let w = ((payload[pos] as usize) << 24)
+                | ((payload[pos + 1] as usize) << 16)
+                | ((payload[pos + 2] as usize) << 8)
+                | (payload[pos + 3] as usize);
+            pos += 4;
+            if pos + w > len {
+                return Err(corrupt_db("truncated"));
+            }
+            if w > MAX_CELL_BYTES {
+                return Err(corrupt_db("cell over bound"));
+            }
+            cell = Cell::Text(compact_text_bytes(payload, pos, w));
+            pos += w;
+        } else {
+            return Err(corrupt_db("bad cell tag"));
+        }
+        // SAFETY: j < n_cols == row capacity; on an
+        // error return the row drops exactly the
+        // cells published so far.
+        unsafe {
+            std::ptr::write(row_ptr.add(j), cell);
+            row.set_len(j + 1);
+        }
+        j += 1;
+    }
+    if pos != len {
+        return Err(corrupt_db("trailing bytes in overlay ref"));
+    }
+    Ok(row)
+}
+
 // One segment's fold: ranged frame read, chunk
 // table verify, row decode, in the serial fold's
 // check order.
@@ -3670,6 +3878,65 @@ pub fn lazy_rows(
             }
             si += 1;
         }
+        // Ref span (batch 15 S3, see fold_ref_mode):
+        // one ranged read of the journal-ref span
+        // into the fold scratch instead of one
+        // read_at per ref row. Every ref's bounds
+        // are checked before the read (the same
+        // out-of-range refusal, ahead of any decode
+        // as the per-ref form's first failing ref
+        // would report it after earlier refs decoded
+        // -- the error is the same classified
+        // corrupt either way and rows are dropped on
+        // Err); decode order and per-ref checks are
+        // unchanged. The span is capped and
+        // density-gated so a sparse journal (other
+        // tables' records between refs) or a huge
+        // tail falls back to per-ref scratch reads;
+        // the scratch is freed with this call. A
+        // file shrinking mid-fold refuses with the
+        // same classified truncated error.
+        let ref_mode = fold_ref_mode();
+        let mut ref_span_lo: Option<usize> = None;
+        if ref_mode == 2 {
+            let mut lo: usize = usize::MAX;
+            let mut hi: usize = 0;
+            let mut ref_bytes: usize = 0;
+            let mut refs: usize = 0;
+            let mut k: usize = 0;
+            while k < lt.ov_inserted.len() {
+                if let OverlayInserted::Ref(offset, len, _) =
+                    &lt.ov_inserted[k]
+                {
+                    if offset + len > base_size {
+                        return Err(corrupt_db(
+                            "overlay ref out of range",
+                        ));
+                    }
+                    if *offset < lo {
+                        lo = *offset;
+                    }
+                    if offset + len > hi {
+                        hi = offset + len;
+                    }
+                    ref_bytes += len;
+                    refs += 1;
+                }
+                k += 1;
+            }
+            if refs >= 16
+                && hi - lo <= 16 * 1024 * 1024
+                && hi - lo <= ref_bytes * 4 + 64 * 1024
+            {
+                read_base_range_into(
+                    &base_file,
+                    lo,
+                    hi - lo,
+                    &mut scratch,
+                )?;
+                ref_span_lo = Some(lo);
+            }
+        }
         let mut i: usize = 0;
         while i < lt.ov_inserted.len() {
             match &lt.ov_inserted[i] {
@@ -3680,19 +3947,42 @@ pub fn lazy_rows(
                             "overlay ref out of range",
                         ));
                     }
-                    let buf = read_base_range(
-                        &base_file,
-                        *offset,
-                        *len,
-                    )?;
-                    rows.push(fetch_ref_row(
-                        &buf,
-                        &lt.name,
-                        lt.columns.len(),
-                        0,
-                        *len,
-                        *checksum,
-                    )?);
+                    if let Some(span_lo) = ref_span_lo {
+                        let rel = offset - span_lo;
+                        rows.push(fetch_ref_row_fast(
+                            &scratch[rel..rel + len],
+                            &lt.name,
+                            lt.columns.len(),
+                            *checksum,
+                        )?);
+                    } else if ref_mode >= 1 {
+                        read_base_range_into(
+                            &base_file,
+                            *offset,
+                            *len,
+                            &mut scratch,
+                        )?;
+                        rows.push(fetch_ref_row_fast(
+                            &scratch[..*len],
+                            &lt.name,
+                            lt.columns.len(),
+                            *checksum,
+                        )?);
+                    } else {
+                        let buf = read_base_range(
+                            &base_file,
+                            *offset,
+                            *len,
+                        )?;
+                        rows.push(fetch_ref_row(
+                            &buf,
+                            &lt.name,
+                            lt.columns.len(),
+                            0,
+                            *len,
+                            *checksum,
+                        )?);
+                    }
                 }
             }
             i += 1;

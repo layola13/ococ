@@ -3762,6 +3762,31 @@ fn probe_idle_close(client: &mut WireClient) -> bool {
     if client.rend != client.rstart {
         return pending_idle_close(client);
     }
+    // Batch 15 S7 (FAST_CODEC): the coarse clock
+    // read is per-op overhead on the sequential
+    // update/delete shape, and the probe is not
+    // load-bearing for correctness -- an
+    // idle-close the probe would have caught is
+    // first in the reply stream, so read_reply
+    // maps it to the same retryable error and
+    // the write-error branch probes
+    // unconditionally (the sub-10ms-timeout
+    // argument above; the daemon never reads a
+    // request on an idle-closed connection).
+    // Read the clock only on every 16th call on
+    // this connection (next_id is the per-conn
+    // call counter); buffered bytes above still
+    // probe on every call, and a due clock still
+    // polls. Worst case after a long sleep is
+    // up to 15 doomed writes, each retried once
+    // on a fresh connection exactly as the
+    // probe-race shape already was.
+    // FAST_CODEC=off restores the per-call clock.
+    if client_fast_codec_enabled()
+        && client.next_id % 16 != 0
+    {
+        return false;
+    }
     let now = coarse_monotonic_ms();
     let due = now == u64::MAX
         || client.last_activity_ms == u64::MAX
@@ -4008,6 +4033,57 @@ fn parse_count_field(bytes: &[u8]) -> Option<i64> {
     }
 }
 
+// Sequential fast ack (batch 15 S7, FAST_CODEC):
+// try_fast_ack (batch 14) only fired when the ack
+// was already buffered, which is the pipeline
+// shape; a sequential single op waits for its ack
+// with an empty rbuf and paid the full
+// scan_reply -> next_frame_payload loop for a
+// 2-3 field frame. Fill rbuf with the one
+// blocking read the loop would have done first,
+// then try_fast_ack on the buffered frame. Any
+// deviation (partial frame, err/idle-close,
+// extra payload fields, malformed count) leaves
+// the bytes buffered and falls through to
+// scan_reply, which continues reading exactly
+// as before, so error shapes, consumption and
+// retry classification are unchanged. The fill
+// read's own EOF/error shapes are scan_reply's:
+// clean EOF at the frame boundary is "daemon
+// closed connection", a read error is
+// daemon_lost_error. FAST_CODEC=off restores
+// the batch-14 reader.
+fn fill_reply_once(
+    client: &mut WireClient,
+) -> Result<(), ClassifiedError> {
+    client.rstart = 0;
+    client.rend = 0;
+    match client.stream.read(&mut client.rbuf) {
+        Ok(0) => Err(io_classified(
+            "daemon closed connection".to_string(),
+        )),
+        Ok(n) => {
+            client.rend = n;
+            Ok(())
+        }
+        Err(e) => Err(daemon_lost_error(&format!("{}", e))),
+    }
+}
+
+fn try_seq_fast_ack(
+    client: &mut WireClient,
+    id: &[u8],
+    is_delete: bool,
+) -> Result<Option<i64>, ClassifiedError> {
+    if !client_fast_codec_enabled() {
+        return Ok(None);
+    }
+    if client.rend == client.rstart {
+        fill_reply_once(client)?;
+    }
+    Ok(try_fast_ack(client, id, is_delete))
+}
+
 // Count-ack reply (perf batch 7): the apply-count
 // shape is exactly one payload field holding a
 // count; parse it from the rbuf slice instead of
@@ -4034,6 +4110,9 @@ fn read_reply_count(
     client: &mut WireClient,
     id: &[u8],
 ) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    if let Some(n) = try_seq_fast_ack(client, id, true)? {
+        return Ok(Ok(n));
+    }
     let reply = scan_reply(client, id)?;
     let parsed = if reply.count == 3 {
         parse_count_field(
@@ -4060,6 +4139,9 @@ fn read_reply_unit(
     client: &mut WireClient,
     id: &[u8],
 ) -> Result<(), ClassifiedError> {
+    if try_seq_fast_ack(client, id, false)?.is_some() {
+        return Ok(());
+    }
     let reply = scan_reply(client, id)?;
     consume_frame(client, reply.end);
     Ok(())
@@ -4177,19 +4259,28 @@ fn int_field_len(i: i64) -> usize {
 }
 
 fn put_int_field(out: &mut Vec<u8>, i: i64) {
-    put_u32(out, int_field_len(i));
-    out.push(b'I');
-    if i < 0 {
-        out.push(b'-');
-    }
+    // One stack-built extend (batch 15 S7):
+    // [len u32be]['I'][sign][digits] replaces
+    // five-plus pushes and a separate extend.
+    // Bytes identical to the push form.
     let mag = if i < 0 {
         (i as i128).unsigned_abs() as u64
     } else {
         i as u64
     };
-    let mut buf = [0u8; 20];
-    let w = decimal_into(&mut buf, mag);
-    out.extend_from_slice(&buf[..w]);
+    let mut num = [0u8; 20];
+    let w = decimal_into(&mut num, mag);
+    let mut buf = [0u8; 26];
+    let flen = 1 + w + if i < 0 { 1 } else { 0 };
+    buf[3] = flen as u8;
+    buf[4] = b'I';
+    let mut at = 5usize;
+    if i < 0 {
+        buf[at] = b'-';
+        at += 1;
+    }
+    buf[at..at + w].copy_from_slice(&num[..w]);
+    out.extend_from_slice(&buf[..at + w]);
 }
 
 impl DirectCell for Cell {
@@ -4259,6 +4350,31 @@ fn put_field_i64(out: &mut Vec<u8>, n: i64) {
     out.extend_from_slice(&buf[..w]);
 }
 
+// Merged field prefixes (batch 15 S7): the id
+// field, the small count fields and the constant
+// op-name fields each paid put_u32's four pushes
+// plus a separate extend_from_slice per frame.
+// One stack-built extend of >=5 bytes replaces
+// both (batch 14 priced extend ahead of push
+// loops at >=7 bytes; the id/count fields are
+// 5-24). Bytes identical, ungated like the
+// batch-14 put_u32/decimal constants.
+fn put_id_field(out: &mut Vec<u8>, id: &[u8]) {
+    let mut buf = [0u8; 24];
+    buf[3] = id.len() as u8;
+    buf[4..4 + id.len()].copy_from_slice(id);
+    out.extend_from_slice(&buf[..4 + id.len()]);
+}
+
+fn put_count_field(out: &mut Vec<u8>, n: usize) {
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, n as u64);
+    let mut buf = [0u8; 24];
+    buf[3] = nlen as u8;
+    buf[4..4 + nlen].copy_from_slice(&num[..nlen]);
+    out.extend_from_slice(&buf[..4 + nlen]);
+}
+
 fn put_cell_field<C: DirectCell>(out: &mut Vec<u8>, cell: &C) {
     match cell.direct_view() {
         DirectCellView::Null => {
@@ -4292,9 +4408,8 @@ fn encode_put_append<C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "row_put");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x07row_put");
     put_field_str(out, table);
     for cell in cells.iter() {
         put_cell_field(out, cell);
@@ -4328,14 +4443,10 @@ fn encode_replace_append<C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "row_replace");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x0brow_replace");
     put_field_str(out, table);
-    let mut num = [0u8; 20];
-    let nlen = decimal_into(&mut num, key_cols.len() as u64);
-    put_u32(out, nlen);
-    out.extend_from_slice(&num[..nlen]);
+    put_count_field(out, key_cols.len());
     for col in key_cols.iter() {
         put_field_str(out, col);
     }
@@ -4390,14 +4501,10 @@ fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "row_delete_keys");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x0frow_delete_keys");
     put_field_str(out, table);
-    let mut num = [0u8; 20];
-    let nlen = decimal_into(&mut num, pairs.len() as u64);
-    put_u32(out, nlen);
-    out.extend_from_slice(&num[..nlen]);
+    put_count_field(out, pairs.len());
     for (col, cell) in pairs.iter() {
         put_field_str(out, col.key_str());
         put_cell_field(out, cell);
@@ -4460,7 +4567,26 @@ fn wire_call_direct<T: Drop, F: FnMut(&mut Vec<u8>, &[u8]) + Drop, G: FnMut(&mut
         return Err(idle_close_error());
     }
     encode(&mut client.wbuf, &id_buf[..id_len]);
-    if let Err(e) = client.stream.write_all(&client.wbuf) {
+    // Single write call first (batch 15 S7): the
+    // sequential frame fits the socket buffer, so
+    // write_all's loop is one write plus its
+    // bookkeeping; a partial write, a zero write
+    // or an Interrupted error falls back to
+    // write_all on the remainder, which
+    // reproduces write_all's exact outcome
+    // (including its WriteZero shape). Any other
+    // error surfaces as write_all's would.
+    let write_result = match client.stream.write(&client.wbuf) {
+        Ok(n) if n >= client.wbuf.len() => Ok(()),
+        Ok(n) => client.stream.write_all(&client.wbuf[n..]),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::Interrupted =>
+        {
+            client.stream.write_all(&client.wbuf)
+        }
+        Err(e) => Err(e),
+    };
+    if let Err(e) = write_result {
         let m = format!("{}", e);
         if pending_idle_close(client) {
             return Err(idle_close_error());
@@ -4603,14 +4729,10 @@ fn encode_row_get_append<K: DirectKey, C: DirectCell>(
     pairs: &[(K, C)],
 ) {
     let at = frame_len_placeholder(out);
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "row_get");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x07row_get");
     put_field_str(out, table);
-    let mut num = [0u8; 20];
-    let nlen = decimal_into(&mut num, pairs.len() as u64);
-    put_u32(out, nlen);
-    out.extend_from_slice(&num[..nlen]);
+    put_count_field(out, pairs.len());
     for (col, cell) in pairs.iter() {
         put_field_str(out, col.key_str());
         put_cell_field(out, cell);
@@ -4648,6 +4770,108 @@ fn read_reply_row_get(
     id: &[u8],
 ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
     let reply = scan_reply_head(client, id)?;
+    // Batch 15 S7 (FAST_CODEC): two passes over
+    // the payload headers instead of collecting
+    // (start, len) ranges into a fresh Vec per
+    // point read -- pass 1 validates bounds and
+    // captures the flag/ncols ranges and the
+    // cell start, pass 2 decodes cells in place.
+    // Error precedence is the collected form's
+    // exactly: structural invalidity (decode_
+    // payload fallback) before the flag/ncols
+    // shape, shape before any cell decode, cell
+    // errors in field order. FAST_CODEC=off
+    // keeps the collected-ranges body below.
+    if client_fast_codec_enabled() {
+        let mut pos = if reply.count > 2 {
+            reply.head[2].0 - 4
+        } else {
+            reply.end
+        };
+        let mut count = 0usize;
+        let mut flag = (0usize, 0usize);
+        let mut ncols_field = (0usize, 0usize);
+        let mut cells_pos = reply.end;
+        let mut valid = true;
+        while pos < reply.end {
+            if pos + 4 > reply.end {
+                valid = false;
+                break;
+            }
+            let len = u32_at(&client.rbuf, pos);
+            if len > MAX_FIELD_BYTES
+                || pos + 4 + len > reply.end
+            {
+                valid = false;
+                break;
+            }
+            if count == 0 {
+                flag = (pos + 4, len);
+            } else if count == 1 {
+                ncols_field = (pos + 4, len);
+            } else if count == 2 {
+                cells_pos = pos;
+            }
+            count += 1;
+            pos += 4 + len;
+        }
+        if !valid {
+            let decoded = decode_payload(
+                &client.rbuf[reply.start..reply.end],
+            );
+            consume_frame(client, reply.end);
+            return match decoded {
+                Err(e) => Err(e),
+                Ok(_) => {
+                    Err(other_error("malformed response frame"))
+                }
+            };
+        }
+        let flag_bytes =
+            &client.rbuf[flag.0..flag.0 + flag.1];
+        let result = if count == 1 && flag_bytes == b"0" {
+            Ok(None)
+        } else if count >= 2 && flag_bytes == b"1" {
+            match parse_count_field(
+                &client.rbuf
+                    [ncols_field.0..ncols_field.0 + ncols_field.1],
+            ) {
+                Some(ncols)
+                    if ncols >= 0
+                        && count - 2 == ncols as usize =>
+                {
+                    let mut row: Vec<Cell> =
+                        Vec::with_capacity(ncols as usize);
+                    let mut err: Option<ClassifiedError> =
+                        None;
+                    let mut pos = cells_pos;
+                    while pos < reply.end {
+                        let len = u32_at(&client.rbuf, pos);
+                        match cell_of_field_bytes(
+                            &client.rbuf
+                                [pos + 4..pos + 4 + len],
+                        ) {
+                            Ok(cell) => row.push(cell),
+                            Err(e) => {
+                                err = Some(e);
+                                break;
+                            }
+                        }
+                        pos += 4 + len;
+                    }
+                    match err {
+                        Some(e) => Err(e),
+                        None => Ok(Some(row)),
+                    }
+                }
+                _ => Err(malformed("row_get")),
+            }
+        } else {
+            Err(malformed("row_get"))
+        };
+        consume_frame(client, reply.end);
+        return result;
+    }
     // Walk payload fields once, validating bounds
     // as consumed; collect (start, len) ranges.
     let mut fields: Vec<(usize, usize)> = Vec::new();
@@ -5441,9 +5665,8 @@ fn encode_kv_set_append(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "kv_set");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x06kv_set");
     put_field_bytes(out, key);
     put_field_bytes(out, value);
     if let Some(now) = now_ms {
@@ -5467,9 +5690,8 @@ fn encode_kv_delete_append(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_u32(out, id.len());
-    out.extend_from_slice(id);
-    put_field_str(out, "kv_delete");
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x09kv_delete");
     put_field_bytes(out, key);
     if at != usize::MAX {
         backpatch_frame_len(out, at);
@@ -8365,9 +8587,13 @@ pub fn get_row_exec<F: CallFn>(
 // integration layer: store/backend point reads
 // that today build a call closure for
 // get_row_exec forward here with the session,
-// file and socket they already hold; pairs keep
-// the (String, Cell) shape, or (&str, ByteCell)
-// via wire_call_row_get at the transport layer.
+// file and socket they already hold. Batch 15
+// S7 wires the store side (store::
+// PointReadTransport + composite_get_row_exec)
+// and genericises the executor over the key
+// cell shape (get_row_direct_g /
+// DirectTransport::get_row_direct), so backend
+// pairs ride with no conversion.
 pub fn get_row_direct_exec(
     exec: &mut ExecSession,
     file: Option<&str>,
@@ -8376,11 +8602,48 @@ pub fn get_row_direct_exec(
     columns: &[String],
     pairs: &[(String, Cell)],
 ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    get_row_direct_g(exec, file, sock, table, columns, pairs)
+}
+
+// Generic-cell twin (batch 15 S7): the store
+// point-read wiring (store::PointReadTransport)
+// forwards backend-shaped pairs -- (&str,
+// backend cell) -- with no conversion, the
+// apply_ops_cells supply shape. Semantics are
+// get_row_direct_exec's exactly. FAST_CODEC=off
+// delegates to get_row_exec over call_exec when
+// every key cell is legacy-representable; a
+// non-UTF-8 key cell stays direct (the
+// CLIENT_DIRECT rollback bound: frame bytes
+// preserved rather than rewritten).
+pub fn get_row_direct_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    pairs: &[(K, C)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
     if !client_fast_codec_enabled() {
-        let mut call = |op: &str, args: &[String]| {
-            call_exec(exec, file, sock, op, args)
-        };
-        return get_row_exec(&mut call, table, columns, pairs);
+        let mut owned: Vec<(String, Cell)> =
+            Vec::with_capacity(pairs.len());
+        let mut representable = true;
+        for (col, cell) in pairs.iter() {
+            match legacy_cell(cell) {
+                Some(c) => {
+                    owned.push((col.key_str().to_string(), c))
+                }
+                None => representable = false,
+            }
+        }
+        if representable {
+            let mut call = |op: &str, args: &[String]| {
+                call_exec(exec, file, sock, op, args)
+            };
+            return get_row_exec(
+                &mut call, table, columns, &owned,
+            );
+        }
     }
     let mut attempt = |exec: &mut ExecSession| {
         if pairs.len() == 1 {
@@ -9487,6 +9750,29 @@ impl<'a> DirectTransport<'a> {
             self.file,
             self.sock,
             table,
+            pairs,
+        )
+    }
+
+    // Point-read supply (batch 15 S7): forwards
+    // store::PointReadTransport's get_row to the
+    // direct row_get executor over the caller's
+    // own key cells; the reply row is client
+    // Cells, which the integration layer maps
+    // onto backend cells (text bytes verbatim),
+    // as it already maps error kinds.
+    pub fn get_row_direct<K: DirectKey, C: DirectCell>(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        pairs: &[(K, C)],
+    ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+        get_row_direct_g(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
             pairs,
         )
     }

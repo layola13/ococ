@@ -52,7 +52,12 @@
  * running the crafted-entry grouping path in
  * fts.rt, keeping its exact bytes. A short
  * output buffer reports a grown capacity; the
- * caller reserves and retries from the start.
+ * caller reserves and retries from the start
+ * (batch 15 S8: the roomy-output bound is
+ * recomputed after generic Many/wide groups,
+ * so a tight buffer that a generic group
+ * over-consumed reports CAP instead of
+ * letting later fast groups overrun it).
  *
  * Flat layouts (all caller-owned scratch, kept at
  * high-water capacity across columns; not
@@ -215,12 +220,14 @@ int duck_c_sink_flush(uint64_t *touched,
  * the blob buffer; writing starts at out_start
  * (the token-count varint). On DUCK_SINK_OK
  * *out_len is the new blob length. On
- * DUCK_SINK_CAP *out_len is the needed capacity
- * and nothing was written. On DUCK_SINK_REFUSE
+ * DUCK_SINK_CAP *out_len is the needed capacity;
+ * partial bytes may stand in out past the
+ * published length and are discarded by the
+ * caller. On DUCK_SINK_REFUSE
  * (non-monotonic dids, negative/huge delta,
  * malformed positions tag, NULL buffers,
  * out_start past out_cap, term/entries length
- * overflow shapes) nothing was written
+ * overflow shapes) no length is published
  * and the caller runs the pure encode loop.
  */
 int duck_c_encode_entries(uint64_t *directory,

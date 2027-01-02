@@ -46,7 +46,13 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
  * -- the CTR counter wrap bound -- or an
  * encrypt tag buffer overlapping in/out).
  * Round-key/H/mask stack buffers are wiped
- * before return (batch 12 audit). */
+ * before return (batch 12 audit). Batch 15 S6:
+ * NI encrypt of >=128 bytes (ctx state, or
+ * >=512 one-shot) fuses CTR+GHASH in one pass
+ * over 128-byte groups; ciphertext/tag are
+ * byte-identical, decrypt keeps two passes so
+ * the tag verifies before any plaintext write,
+ * and the portable path is unchanged. */
 int duck_c_aes256_gcm_encrypt(const unsigned char *key,
                               const unsigned char *nonce,
                               const unsigned char *in,

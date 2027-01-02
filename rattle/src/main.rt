@@ -2015,13 +2015,29 @@ fn release_kept_pages() {
 // after a client disconnects, freed segments sit in
 // ended/idle connection heaps with no later demote
 // point to hand them back. So the watchdog releases
-// only once per idle stretch: sampled process CPU
+// only in an idle stretch: sampled process CPU
 // time (utime+stime from /proc/self/stat, 10ms tick
 // granularity) not advancing across the window means
 // no churn ran -- heavy ack/search load advances it
 // every sample and never purges -- and one release
 // then trims ended-thread segments and kept large
 // blocks without touching the ack/search paths.
+// Batch 15 S4 THP pricing (20k shape, idle
+// 3/10/30/60s Pss/Private_Dirty): the batch 14
+// long-idle tail (+~4MiB Private_Dirty at
+// 15-30s, AnonHugePages 4096KiB, floor ~0.5MiB
+// at 10s) is not a release-cadence bound --
+// periodic re-release every 2s/10s measured no
+// deflation of collapsed segments, and no
+// change where no collapse happened, so no
+// periodic pass is shipped. The lever that
+// removed the tail is allocation isolation of
+// this watchdog itself (self_cpu_ticks below):
+// with allocation-free sampling the floor holds
+// to 60s (Private_Dirty 484KiB, AnonHugePages 0,
+// two runs; tiny daemon 368KiB flat), and
+// restoring the allocating sampler on the same
+// tree brings the +4056KiB collapse back.
 // OPENCODE_DUCK_RELEASE_KEPT_MS sets the idle window
 // (default 2000, the FTS demote idle shape); 0/off/
 // invalid disables the watchdog; cap a day.
@@ -2045,18 +2061,68 @@ fn release_kept_idle_ms() -> Option<u64> {
 
 // utime+stime in clock ticks, or None off-Linux /
 // unreadable (watchdog then simply never fires).
+// Allocation-free (batch 15 S4): the old shape
+// read_to_string + split collect allocated on the
+// watchdog heap every 250ms for the daemon's
+// whole life, touching its segment pages on
+// every sample -- one more sparse live heap for
+// khugepaged to collapse. A stack buffer and a
+// byte scan keep the watchdog heap untouched
+// between releases.
 fn self_cpu_ticks() -> Option<u64> {
-    let stat = std::fs::read_to_string("/proc/self/stat")
-        .ok()?;
+    let mut file =
+        std::fs::File::open("/proc/self/stat").ok()?;
+    let mut buf = [0u8; 512];
+    let n = file.read(&mut buf).ok()?;
+    let data = &buf[..n];
     // comm is parenthesized and may contain spaces;
     // fields after the last ')' start at field 3.
-    let rest = stat.rsplit(')').next()?;
-    let fields: Vec<&str> = rest.split_whitespace().collect();
+    let mut i = data.len();
+    while i > 0 && data[i - 1] != b')' {
+        i -= 1;
+    }
+    if i == 0 {
+        return None;
+    }
     // utime/stime are fields 14/15 overall, i.e.
-    // indices 11/12 after field 3.
-    let utime: u64 = fields.get(11)?.parse().ok()?;
-    let stime: u64 = fields.get(12)?.parse().ok()?;
-    Some(utime + stime)
+    // tokens 11/12 after field 3.
+    let mut token: u64 = 0;
+    let mut total: u64 = 0;
+    let mut pos = i;
+    while pos < data.len() {
+        while pos < data.len()
+            && (data[pos] == b' ' || data[pos] == b'\n')
+        {
+            pos += 1;
+        }
+        if pos >= data.len() {
+            break;
+        }
+        let start = pos;
+        while pos < data.len()
+            && data[pos] != b' '
+            && data[pos] != b'\n'
+        {
+            pos += 1;
+        }
+        if token == 11 || token == 12 {
+            let mut v: u64 = 0;
+            let mut j = start;
+            while j < pos {
+                if !data[j].is_ascii_digit() {
+                    return None;
+                }
+                v = v * 10 + (data[j] - b'0') as u64;
+                j += 1;
+            }
+            total += v;
+            if token == 12 {
+                return Some(total);
+            }
+        }
+        token += 1;
+    }
+    None
 }
 
 fn spawn_release_kept_watchdog() {
@@ -2066,11 +2132,20 @@ fn spawn_release_kept_watchdog() {
     // Fallible spawn, phase-313 shape: a failed spawn
     // only loses the residency trim, never the daemon.
     let _ = std::thread::Builder::new().spawn(move || {
-        let tick_ms: u64 = 250;
         let mut last_cpu = self_cpu_ticks();
         let mut idle_ticks: u64 = 0;
         let mut released_this_idle = false;
         loop {
+            // 250ms sampling until the first release
+            // (the idle-window shape), then 1s: after
+            // the release the tick only watches for
+            // activity, and fewer wakeups touch
+            // fewer pages.
+            let tick_ms: u64 = if released_this_idle {
+                1000
+            } else {
+                250
+            };
             std::thread::sleep(
                 std::time::Duration::from_millis(tick_ms),
             );
@@ -2082,9 +2157,7 @@ fn spawn_release_kept_watchdog() {
                 continue;
             }
             idle_ticks += tick_ms;
-            if !released_this_idle
-                && idle_ticks >= idle_ms
-            {
+            if !released_this_idle && idle_ticks >= idle_ms {
                 release_kept_pages();
                 released_this_idle = true;
                 // The release itself burns CPU; do not
@@ -5333,7 +5406,26 @@ fn reader_list_cmd(db: &str, table: &str) -> i32 {
 // ops refuse with the reader message. Idle bound
 // from OPENCODE_DUCK_READER_IDLE_MS (default
 // 60000, cap 86400000, 0/invalid = default shape
-// of duck_reader_main).
+// of duck_reader_main). Batch 15 S4 mirrors the
+// standalone worker's idle residency (batch 10/14
+// S4 in reader.rt), which this twin lacked: the
+// accept poll and the connection frame wait run
+// snapshot_read_idle_release (derived-probe eviction,
+// snapshot idle-pack, long-idle periodic release
+// at OPENCODE_DUCK_LONG_IDLE_RELEASE_MS) on the
+// snapshot_read_idle_deadline wakeups, row_list
+// unpacks first, and idle expiry inside a
+// connection shuts the worker down (the
+// standalone shape; the twin previously only
+// closed the connection and waited out another
+// idle bound in accept). The frame wait is the
+// standalone buffered reader, not
+// client::read_frame: a deadline wakeup must not
+// consume a partial frame. Rollback:
+// OPENCODE_DUCK_READER_EVICT_IDLE_MS=0 (never
+// evict/pack) and
+// OPENCODE_DUCK_LONG_IDLE_RELEASE_MS=0/off (no
+// periodic pass).
 fn reader_idle_ms() -> Option<u64> {
     match std::env::var("OPENCODE_DUCK_READER_IDLE_MS") {
         Ok(raw) => match raw.trim().parse::<i64>() {
@@ -5388,6 +5480,13 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
     let idle = reader_idle_ms();
     let _ = listener.set_nonblocking(true);
     let mut last_activity = std::time::Instant::now();
+    // Idle-residency state (batch 15 S4 mirror):
+    // last completed op and last long-idle pass,
+    // carried across connections exactly as the
+    // standalone ServeState fields.
+    let mut last_op = std::time::Instant::now();
+    let mut last_long_idle_release: Option<std::time::Instant> =
+        None;
     let mut accepted_any = false;
     'accept: loop {
         match listener.accept() {
@@ -5399,6 +5498,8 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
                     db,
                     &mut stream,
                     idle,
+                    &mut last_op,
+                    &mut last_long_idle_release,
                 );
                 last_activity = std::time::Instant::now();
                 // Scan/reload transients of the ended
@@ -5414,6 +5515,17 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
             Err(e)
                 if e.kind() == std::io::ErrorKind::WouldBlock =>
             {
+                // No connection: still evict derived
+                // probe state / idle-pack the
+                // snapshot past the idle bound and
+                // run the long-idle periodic pass
+                // (standalone accept shape).
+                reader::snapshot_read_idle_release(
+                    &mut read,
+                    last_op,
+                    false,
+                    &mut last_long_idle_release,
+                );
                 if accepted_any {
                     if let Some(ms) = idle {
                         if last_activity.elapsed()
@@ -5434,21 +5546,295 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
     0
 }
 
+// row_list reply as raw frame bytes (batch 15
+// S4 allocation isolation): the twin previously
+// materialized a Vec<String> payload (one String
+// per cell) plus the encode_frame copy on top of
+// the scan rows -- a table-sized transient the
+// standalone worker's raw row_list_frame does
+// not have. Encoding fields directly into one
+// byte buffer keeps the reply bytes identical
+// (id/ok/count, per row ncols + cell fields
+// N / I<int> / T<text>, length-prefixed) with no
+// per-cell allocation. Priced bound: this did
+// not move the twin idle floor (Private_Dirty
+// ~4.4-4.6MiB with one collapsed 2MiB segment
+// vs standalone ~2.1-2.2MiB on the 20k shape);
+// the remaining gap is segment pinning by
+// survivors in the larger integrated heap, and
+// survivor re-compaction measured no deflation
+// in batch 14, so it is not shipped. True on
+// write failure.
+fn reader_write_row_list(
+    stream: &mut std::os::unix::net::UnixStream,
+    id: &str,
+    rows: &[Vec<reader::SnapshotCell>],
+) -> bool {
+    fn put_field(out: &mut Vec<u8>, bytes: &[u8]) {
+        out.extend_from_slice(
+            &(bytes.len() as u32).to_be_bytes(),
+        );
+        out.extend_from_slice(bytes);
+    }
+    fn int_len(mut v: u64) -> usize {
+        let mut n = 1;
+        while v >= 10 {
+            v /= 10;
+            n += 1;
+        }
+        n
+    }
+    fn cell_len(cell: &reader::SnapshotCell) -> usize {
+        match cell {
+            reader::SnapshotCell::Null => 1,
+            reader::SnapshotCell::Int(i) => {
+                1 + int_len(i.unsigned_abs())
+                    + if *i < 0 { 1 } else { 0 }
+            }
+            reader::SnapshotCell::Text(s) => 1 + s.len(),
+        }
+    }
+    let mut payload_len: usize =
+        4 + id.len() + 4 + 2 + 4 + int_len(rows.len() as u64);
+    for row in rows.iter() {
+        payload_len += 4 + int_len(row.len() as u64);
+        for cell in row.iter() {
+            payload_len += 4 + cell_len(cell);
+        }
+    }
+    let mut out: Vec<u8> =
+        Vec::with_capacity(payload_len + 4);
+    out.extend_from_slice(
+        &(payload_len as u32).to_be_bytes(),
+    );
+    put_field(&mut out, id.as_bytes());
+    put_field(&mut out, b"ok");
+    put_field(&mut out, format!("{}", rows.len()).as_bytes());
+    for row in rows.iter() {
+        put_field(
+            &mut out,
+            format!("{}", row.len()).as_bytes(),
+        );
+        for cell in row.iter() {
+            out.extend_from_slice(
+                &(cell_len(cell) as u32).to_be_bytes(),
+            );
+            match cell {
+                reader::SnapshotCell::Null => {
+                    out.push(b'N');
+                }
+                reader::SnapshotCell::Int(i) => {
+                    out.push(b'I');
+                    out.extend_from_slice(
+                        format!("{}", i).as_bytes(),
+                    );
+                }
+                reader::SnapshotCell::Text(s) => {
+                    out.push(b'T');
+                    out.extend_from_slice(s.as_bytes());
+                }
+            }
+        }
+    }
+    stream.write_all(&out).is_err()
+}
+
 // Returns true on shutdown/idle (worker exits).
+// Buffered frame reader mirroring the standalone
+// serve_conn (batch 15 S4): the read timeout arms
+// only for the wait for a frame to start, at the
+// earlier of the idle bound (expiry shuts the
+// worker down) and the snapshot idle deadline
+// (wakeup evicts/packs/releases, then the wait
+// continues under the remaining idle bound); once
+// any byte of a frame has landed the rest
+// completes under no timeout, and pipelined
+// frames already buffered cost no syscall. Error
+// replies keep this twin's previous shapes
+// (classified err frame, then close).
 fn reader_serve_conn(
     read: &mut reader::SnapshotRead,
     db: &str,
     stream: &mut std::os::unix::net::UnixStream,
     idle: Option<u64>,
+    last_op: &mut std::time::Instant,
+    last_long_idle_release: &mut Option<std::time::Instant>,
 ) -> bool {
     let mut greeted = false;
+    let mut buf: Vec<u8> = vec![0u8; 8192];
+    let mut start: usize = 0;
+    let mut end: usize = 0;
+    let mut timeout_armed: Option<std::time::Duration> = None;
+    let mut wait_since: Option<std::time::Instant> = None;
     loop {
-        let timeout = idle.map(std::time::Duration::from_millis);
-        let _ = stream.set_read_timeout(timeout);
-        let fields = match client::read_frame(stream) {
-            Ok(Some(fields)) => fields,
-            Ok(None) => return false,
-            Err(client::TransportError::Classified(e)) => {
+        // Fill until a whole frame is buffered.
+        let frame_len = loop {
+            if end - start >= 4 {
+                let n = ((buf[start] as usize) << 24)
+                    | ((buf[start + 1] as usize) << 16)
+                    | ((buf[start + 2] as usize) << 8)
+                    | (buf[start + 3] as usize);
+                if n > client::MAX_FRAME_BYTES {
+                    let reply = vec![
+                        "0".to_string(),
+                        "err".to_string(),
+                        "other".to_string(),
+                        "frame over size bound".to_string(),
+                    ];
+                    let _ =
+                        client::write_frame(stream, &reply);
+                    return false;
+                }
+                if end - start >= 4 + n {
+                    break 4 + n;
+                }
+                if start > 0 {
+                    buf.copy_within(start..end, 0);
+                    end -= start;
+                    start = 0;
+                }
+                if buf.len() < 4 + n {
+                    buf.resize(4 + n, 0);
+                }
+            } else if start > 0 && end == buf.len() {
+                buf.copy_within(start..end, 0);
+                end -= start;
+                start = 0;
+            }
+            if end == buf.len() {
+                let cap = buf.len() * 2;
+                buf.resize(cap, 0);
+            }
+            if end == start {
+                if wait_since.is_none() {
+                    wait_since =
+                        Some(std::time::Instant::now());
+                    reader::snapshot_read_idle_release(
+                        read,
+                        *last_op,
+                        false,
+                        last_long_idle_release,
+                    );
+                }
+            } else {
+                wait_since = None;
+            }
+            let want_timeout: Option<std::time::Duration> =
+                if end == start {
+                    let since = wait_since.unwrap();
+                    let idle_left = idle.map(|ms| {
+                        std::time::Duration::from_millis(ms)
+                            .saturating_sub(since.elapsed())
+                    });
+                    let evict_left =
+                        reader::snapshot_read_idle_deadline(
+                            read,
+                            *last_op,
+                            *last_long_idle_release,
+                        )
+                        .map(|d| {
+                            let now =
+                                std::time::Instant::now();
+                            if d > now {
+                                d - now
+                            } else {
+                                std::time::Duration::from_millis(
+                                    0,
+                                )
+                            }
+                        });
+                    let want = match (idle_left, evict_left) {
+                        (Some(a), Some(b)) => {
+                            Some(if a < b { a } else { b })
+                        }
+                        (Some(a), None) => Some(a),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    };
+                    want.map(|d| {
+                        if d.is_zero() {
+                            std::time::Duration::from_millis(1)
+                        } else {
+                            d
+                        }
+                    })
+                } else {
+                    None
+                };
+            if want_timeout != timeout_armed {
+                let _ = stream.set_read_timeout(want_timeout);
+                timeout_armed = want_timeout;
+            }
+            match stream.read(&mut buf[end..]) {
+                Ok(0) => {
+                    if end > start {
+                        // Truncated frame at EOF: the
+                        // twin's previous classified
+                        // reply shape.
+                        let message = if end - start < 4 {
+                            "truncated frame header"
+                        } else {
+                            "truncated frame payload"
+                        };
+                        let reply = vec![
+                            "0".to_string(),
+                            "err".to_string(),
+                            "other".to_string(),
+                            message.to_string(),
+                        ];
+                        let _ = client::write_frame(
+                            stream, &reply,
+                        );
+                    }
+                    return false;
+                }
+                Ok(n) => end += n,
+                Err(e) => {
+                    if timeout_armed.is_some()
+                        && (e.kind()
+                            == std::io::ErrorKind::WouldBlock
+                            || e.kind()
+                                == std::io::ErrorKind::TimedOut)
+                    {
+                        if let (Some(ms), Some(since)) =
+                            (idle, wait_since)
+                        {
+                            if since.elapsed()
+                                >= std::time::Duration::from_millis(
+                                    ms,
+                                )
+                            {
+                                return true;
+                            }
+                        }
+                        // Deadline wakeup: evict/pack,
+                        // hand kept pages back, fresh
+                        // buffer block so the retained
+                        // 8192 does not pin its segment
+                        // for the idle life (standalone
+                        // batch 14 shape).
+                        reader::snapshot_read_idle_release(
+                            read,
+                            *last_op,
+                            true,
+                            last_long_idle_release,
+                        );
+                        if end == start {
+                            buf = vec![0u8; 8192];
+                            start = 0;
+                            end = 0;
+                        }
+                        continue;
+                    }
+                    return false;
+                }
+            }
+        };
+        let fields = match client::decode_payload(
+            &buf[start + 4..start + frame_len],
+        ) {
+            Ok(fields) => fields,
+            Err(e) => {
                 let reply = vec![
                     "0".to_string(),
                     "err".to_string(),
@@ -5459,8 +5845,16 @@ fn reader_serve_conn(
                 let _ = client::write_frame(stream, &reply);
                 return false;
             }
-            Err(_) => return false,
         };
+        start += frame_len;
+        wait_since = None;
+        if start == end {
+            start = 0;
+            end = 0;
+            if buf.len() > 262144 {
+                buf = vec![0u8; 8192];
+            }
+        }
         if fields.len() < 2 {
             let reply = vec![
                 "0".to_string(),
@@ -5498,6 +5892,7 @@ fn reader_serve_conn(
                     if client::write_frame(stream, &reply).is_err() {
                         return false;
                     }
+                    *last_op = std::time::Instant::now();
                     continue;
                 }
                 let reply = err(
@@ -5506,6 +5901,7 @@ fn reader_serve_conn(
                         .to_string(),
                 );
                 let _ = client::write_frame(stream, &reply);
+                *last_op = std::time::Instant::now();
                 continue;
             }
             let reply = err(
@@ -5513,6 +5909,7 @@ fn reader_serve_conn(
                 "hello required before other ops".to_string(),
             );
             let _ = client::write_frame(stream, &reply);
+            *last_op = std::time::Instant::now();
             continue;
         }
         match op.as_str() {
@@ -5544,30 +5941,33 @@ fn reader_serve_conn(
                 return true;
             }
             "row_list" if args.len() == 1 => {
+                // Idle-packed snapshot (batch 15 S4
+                // mirror): restore the exact bytes
+                // before the data op; hello/ping/
+                // identify/close/shutdown/reload
+                // never unpack.
+                if !reader::snapshot_read_idle_unpack(read) {
+                    let reply = err(
+                        "other",
+                        "idle snapshot restore failed"
+                            .to_string(),
+                    );
+                    let _ =
+                        client::write_frame(stream, &reply);
+                    *last_op = std::time::Instant::now();
+                    continue;
+                }
                 match reader::snapshot_scan(read, &args[0]) {
                     Ok(rows) => {
-                        let mut payload: Vec<String> =
-                            vec![format!("{}", rows.len())];
-                        for row in rows.iter() {
-                            payload.push(format!("{}", row.len()));
-                            for cell in row.iter() {
-                                payload.push(
-                                    reader::snapshot_cell_to_field(
-                                        cell,
-                                    ),
-                                );
-                            }
-                        }
-                        let reply = ok(payload);
                         let write_failed =
-                            client::write_frame(stream, &reply)
-                                .is_err();
-                        // The materialized rows + field
-                        // payload are the reader's big
-                        // transient; a long-lived
-                        // connection must not keep their
-                        // segments resident between scans.
-                        drop(reply);
+                            reader_write_row_list(
+                                stream, &id, &rows,
+                            );
+                        // The materialized rows are
+                        // the reader's big transient; a
+                        // long-lived connection must
+                        // not keep their segments
+                        // resident between scans.
                         drop(rows);
                         release_kept_pages();
                         if write_failed {
@@ -5612,6 +6012,7 @@ fn reader_serve_conn(
                 let _ = client::write_frame(stream, &reply);
             }
         }
+        *last_op = std::time::Instant::now();
     }
 }
 

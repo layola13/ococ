@@ -65,9 +65,19 @@
 # 0.046 -> 0.019 paired, same selection on the
 # fts crate; header paths with a colon would
 # misparse -- c/*.h names are simple).
+# Batch15 S5 (see ../build.sh header): dirname
+# is a bash expansion and the /dev/shm probe is
+# one stat -f instead of df|awk; composition
+# of the fts crate re-measured CPU ~1.34 /
+# wall ~1.45s, product sha unchanged, threads
+# th1-everywhere equal to the asymmetric
+# default there (kept, for larger crates).
 # Usage: build_foreign.sh CRATE_NAME MAIN_RT OUT
 set -eu
-cd "$(dirname "$0")/.."
+case "$0" in
+  */*) _dir="${0%/*}"; cd "${_dir:-/}/.." ;;
+  *) cd .. ;;
+esac
 CRATE="$1"; MAIN="$2"; OUT="$3"
 RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
@@ -88,10 +98,21 @@ else
   [ "$OBJECT_TH" -ge 1 ] || OBJECT_TH=1
 fi
 # Temp base: same /dev/shm preference and guard
-# as ../build.sh (batch13 S7 header there).
+# as ../build.sh (batch13 S7 header there);
+# free_kib is the batch15 S5 stat probe.
+free_kib() {
+  local a="" s=""
+  read -r a s <<< "$(stat -f -c '%a %S' "$1" 2>/dev/null)" || true
+  case "$a:$s" in
+    *[!0-9:]*|:*|*:)
+      df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $4}' ;;
+    *) echo $((a * s / 1024)) ;;
+  esac
+  return 0
+}
 TMP_BASE=""
 if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
-  _free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {print $4}')"
+  _free="$(free_kib /dev/shm)"
   case "$_free" in
     *[!0-9]*|"") ;;
     *) [ "$_free" -ge 262144 ] && TMP_BASE=/dev/shm ;;

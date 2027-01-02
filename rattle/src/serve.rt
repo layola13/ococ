@@ -565,6 +565,62 @@ pub fn decode_request_payload(payload: &[u8]) -> Result<Vec<Vec<u8>>, Classified
     }
 }
 
+// decode_request_payload into a recycled
+// fields vec (batch 15 S2): identical bounds
+// walk and error order, but each field lands
+// in the retained inner buffer at its index
+// instead of a fresh allocation. On error
+// the vec holds the fields decoded so far;
+// the caller pools or drops it either way.
+pub fn decode_request_payload_into(
+    payload: &[u8],
+    fields: &mut Vec<Vec<u8>>,
+) -> Result<(), Classified> {
+    if payload.len() > 8192 {
+        validate_payload_fields(payload)?;
+    }
+    let n = payload.len();
+    let mut i: usize = 0;
+    let mut count: usize = 0;
+    loop {
+        if i == n {
+            fields.truncate(count);
+            return Ok(());
+        }
+        if count >= MAX_REQUEST_FIELDS {
+            return Err(other(
+                b"frame field count over bound",
+            ));
+        }
+        if i + 4 > n {
+            return Err(other(
+                b"truncated frame field header",
+            ));
+        }
+        let len = u32_at(payload, i);
+        if len > MAX_FIELD_BYTES {
+            return Err(other(
+                b"frame field over size bound",
+            ));
+        }
+        if i + 4 + len > n {
+            return Err(other(b"truncated frame field"));
+        }
+        if count < fields.len() {
+            fields[count].clear();
+            fields[count].extend_from_slice(
+                &payload[i + 4..i + 4 + len],
+            );
+        } else {
+            fields.push(
+                payload[i + 4..i + 4 + len].to_vec(),
+            );
+        }
+        i += 4 + len;
+        count += 1;
+    }
+}
+
 #[derive(Drop)]
 pub struct FrameDecode {
     pub fields: Vec<Vec<u8>>,
@@ -7846,7 +7902,26 @@ pub fn apply_op(
     op: &[u8],
     args: &[Vec<u8>],
 ) -> Payload {
-    fts_touch(srv);
+    apply_op_gc(srv, op, args, false)
+}
+
+// gc_group (batch 15 S2): the op arrived via
+// the group-commit queue, so it is a group
+// write by construction (non-read, not ping,
+// not an FTS search) and gc_run_batch already
+// touched activity once for the batch. The
+// mirror invalidation is the only prologue
+// step left; everything below is shared.
+fn apply_op_gc(
+    srv: &mut Server,
+    op: &[u8],
+    args: &[Vec<u8>],
+    gc_group: bool,
+) -> Payload {
+    if gc_group {
+        fts_invalidate_mirror(srv);
+    } else {
+        fts_touch(srv);
     // Any non-read op may mutate the tables (see
     // the audit at fts_invalidate_mirror); read
     // ops, fts_search included, reuse the mirror.
@@ -7870,6 +7945,7 @@ pub fn apply_op(
                 srv.fts_built_inprocess.push(name);
             }
         }
+    }
     }
     // Lazy reload: fast ops answer from shells /
     // S1 lazy state, everything else folds first.
@@ -9045,6 +9121,41 @@ fn row_delete_keys_qualified_op(
 // (also 0/false/no) restores the per-op paths,
 // including the single-op kv_set / row_replace
 // direct forms below.
+
+// Batch 15 S2: sequential-ack constant cuts
+// (serve side only). The seq shape -- one
+// synchronous client, one group write per
+// fsync ack -- paid per frame for work whose
+// outcome is fixed or reusable: an env lookup
+// and two clock reads in the conn fill, a
+// duplicate activity touch + op-class scans
+// in apply, seven fresh field allocations in
+// decode, and a queue slot (Arc + mutex +
+// condvar) for a writer that leads its own
+// batch and delivers to itself. Each cut
+// keeps the wire, journal, ack-after-fsync
+// and error semantics byte-identical; the
+// vanished/lock stats, commit save and
+// engine apply are untouched (they are the
+// remaining seq cost, with IPC). Rollback:
+// OPENCODE_DUCK_SEQ_FAST=off (also
+// 0/false/no) restores every per-frame path
+// below. Read once per process like the
+// coalesce knob: a running daemon's env
+// cannot change from outside.
+fn seq_fast_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        match std::env::var("OPENCODE_DUCK_SEQ_FAST") {
+            Ok(raw) => !matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "off" | "0" | "false" | "no"
+            ),
+            Err(_) => true,
+        }
+    })
+}
 
 fn batch_coalesce_enabled() -> bool {
     // Read once per process (checkpoint_threshold
@@ -11963,7 +12074,13 @@ pub struct GcRequest {
     // group_write builds the same shape with an
     // empty id field.
     pub fields: Vec<Vec<u8>>,
-    pub slot: std::sync::Arc<GcSlot>,
+    // None only for the batch-15 S2 lone-leader
+    // direct batch: that writer leads and takes
+    // its result from gc_run_batch's return, so
+    // no slot is allocated for it. Queued
+    // requests always carry a slot (the tenure
+    // handoff names the queue head's).
+    pub slot: Option<std::sync::Arc<GcSlot>>,
 }
 
 #[derive(Drop)]
@@ -12003,6 +12120,16 @@ pub struct SharedServer {
     pub rw: std::sync::Mutex<RwState>,
     pub rw_c: std::sync::Condvar,
     pub gc: std::sync::Mutex<GcState>,
+    // Recycled decoded-frame field vecs (batch
+    // 15 S2): a synchronous frame's fields are
+    // decoded into a pooled vec and returned
+    // after apply, so the steady ack allocates
+    // no field buffers. Bounded count and
+    // per-field capacity on return; lengths
+    // are cleared, capacities retained like
+    // the conn/reply buffers.
+    pub fields_pool:
+        std::sync::Mutex<Vec<Vec<Vec<u8>>>>,
 }
 
 impl SharedServer {
@@ -12030,6 +12157,9 @@ impl SharedServer {
                 ckpt_counter: 0,
                 stop: false,
             }),
+            fields_pool: std::sync::Mutex::new(
+                Vec::new(),
+            ),
         }
     }
 
@@ -12093,6 +12223,82 @@ impl SharedServer {
     }
 }
 
+fn fields_pool_take(
+    shared: &SharedServer,
+) -> Vec<Vec<u8>> {
+    match shared.fields_pool.lock().pop() {
+        Some(fields) => fields,
+        None => Vec::new(),
+    }
+}
+
+// Return decoded-fields vecs to the pool
+// (batch 15 S2): at most 16 entries, each at
+// most 16 fields totalling 16KiB of retained
+// capacity, so the pool pins at most 256KiB
+// however adversarial the frame shapes were;
+// oversize shapes drop instead. One lock
+// hold for the whole batch.
+fn fields_pool_push(
+    pool: &mut Vec<Vec<Vec<u8>>>,
+    mut fields: Vec<Vec<u8>>,
+) {
+    if pool.len() >= 16 || fields.len() > 16 {
+        return;
+    }
+    let mut total_cap: usize = 0;
+    let mut i: usize = 0;
+    while i < fields.len() {
+        total_cap += fields[i].capacity();
+        if total_cap > 16384 {
+            return;
+        }
+        fields[i].clear();
+        i += 1;
+    }
+    pool.push(fields);
+}
+
+fn fields_pool_return_many(
+    shared: &SharedServer,
+    batch_fields: Vec<Vec<Vec<u8>>>,
+) {
+    let mut pool = shared.fields_pool.lock();
+    for fields in batch_fields.into_iter() {
+        fields_pool_push(&mut pool, fields);
+    }
+}
+
+fn fields_pool_return(
+    shared: &SharedServer,
+    fields: Vec<Vec<u8>>,
+) {
+    let mut pool = shared.fields_pool.lock();
+    fields_pool_push(&mut pool, fields);
+}
+
+// Drop every pooled entry (idle release
+// points). Pooled blocks are small live
+// allocations scattered over the connection
+// threads' heap segments -- entries decoded
+// on worker threads that have since exited
+// included -- and one live block pins its
+// whole segment against release_kept, so a
+// retained pool held idle Pss ~5.5MiB over
+// the no-pool floor (batch 15 S2 regression:
+// idle3s 9852KiB vs 4484KiB with the pool
+// disabled, same binary). The pool is pure
+// scratch: clearing it at the proven-idle
+// points, before the release_kept there,
+// keeps the seq ack recycling and restores
+// the idle floor; active connections simply
+// re-pool from the next frame.
+fn fields_pool_clear(shared: &SharedServer) {
+    if seq_fast_enabled() {
+        shared.fields_pool.lock().clear();
+    }
+}
+
 fn env_raw(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
@@ -12124,7 +12330,11 @@ fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
     } else {
         Some(srv.fts_pending_refresh.clone())
     };
-    let result = apply_op(srv, &fields[1], &fields[2..]);
+    let result = if seq_fast_enabled() {
+        apply_op_gc(srv, &fields[1], &fields[2..], true)
+    } else {
+        apply_op(srv, &fields[1], &fields[2..])
+    };
     match result {
         Ok(payload) => {
             write_guard_commit(srv, guard);
@@ -12143,7 +12353,7 @@ fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
 fn gc_run_batch(
     shared: &std::sync::Arc<SharedServer>,
     batch: Vec<GcRequest>,
-) -> i64 {
+) -> (i64, Option<Payload>) {
     shared.rw_lock_write();
     let mut checkpoint_due = false;
     let mut commit_us: i64 = 0;
@@ -12297,9 +12507,17 @@ fn gc_run_batch(
                 i += 1;
             }
         }
-        srv.stat_gc_apply_ms +=
-            apply_t0.elapsed().as_millis() as i64;
         let commit_t0 = Instant::now();
+        srv.stat_gc_apply_ms += if seq_fast_enabled() {
+            // Same interval, one clock read fewer:
+            // commit_t0 is taken where the apply
+            // elapsed read was.
+            commit_t0
+                .duration_since(apply_t0)
+                .as_millis() as i64
+        } else {
+            apply_t0.elapsed().as_millis() as i64
+        };
         let commit_ran = srv.dirty;
         let results: Vec<Payload> = if srv.dirty {
             match commit_gen_inner(
@@ -12350,16 +12568,43 @@ fn gc_run_batch(
     // and wakes only that waiter; the srv mutex
     // is already released, so a woken writer
     // writing its ack never queues behind apply.
+    let mut own_result: Option<Payload> = None;
     let mut i: usize = 0;
     for result in results.into_iter() {
-        batch[i].slot.deliver(result);
+        match &batch[i].slot {
+            Some(slot) => slot.deliver(result),
+            // Lone-leader direct batch: the
+            // leader takes its own ack from the
+            // return value, after the same
+            // covering fsync.
+            None => own_result = Some(result),
+        }
         i += 1;
+    }
+    if seq_fast_enabled() {
+        // Recycle the decoded field buffers for
+        // the next frames.
+        if batch.len() == 1 {
+            for req in batch.into_iter() {
+                fields_pool_return(shared, req.fields);
+            }
+        } else {
+            let mut batch_fields: Vec<Vec<Vec<u8>>> =
+                Vec::with_capacity(batch.len());
+            for req in batch.into_iter() {
+                batch_fields.push(req.fields);
+            }
+            fields_pool_return_many(
+                shared,
+                batch_fields,
+            );
+        }
     }
     shared.rw_unlock_write();
     if checkpoint_due {
         maybe_spawn_checkpoint(shared);
     }
-    commit_us
+    (commit_us, own_result)
 }
 
 // Between batches, yield until queued readers /
@@ -12470,7 +12715,17 @@ fn gc_gather_wait(
 // racing fresh arrival that already claimed it
 // simply leaves it waiting for its result).
 fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
-    let mut batches_done: usize = 0;
+    gc_lead_from(shared, 0)
+}
+
+// batches_done seeds the tenure count: the
+// lone-leader direct path has already run its
+// own batch as batch one of the tenure.
+fn gc_lead_from(
+    shared: &std::sync::Arc<SharedServer>,
+    batches_done_start: usize,
+) {
+    let mut batches_done: usize = batches_done_start;
     loop {
         // One lock for the tenure check and the
         // drain.
@@ -12484,7 +12739,7 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
                 let handoff = if empty {
                     None
                 } else {
-                    Some(gc.queue[0].slot.clone())
+                    gc.queue[0].slot.clone()
                 };
                 drop(gc);
                 if let Some(slot) = handoff {
@@ -12552,7 +12807,7 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
             );
         }
         let batch_len = batch.len();
-        let commit_us = gc_run_batch(shared, batch);
+        let (commit_us, _) = gc_run_batch(shared, batch);
         batches_done += 1;
         // Fold batch stats and check for more work
         // in one hold (delivery itself took no gc
@@ -12604,6 +12859,83 @@ pub fn group_write_owned(
     shared: &std::sync::Arc<SharedServer>,
     fields: Vec<Vec<u8>>,
 ) -> Payload {
+    // Lone-leader direct batch (batch 15 S2):
+    // no leader, empty queue and no gather
+    // armed (last batch was single and the
+    // contention window has passed -- the
+    // gc_gather_pause_us conditions) means
+    // this writer is next and would lead a
+    // batch of one through the queue. Claim
+    // leadership in the same lock hold and
+    // run that batch directly: no slot
+    // allocation, no queue push/pop, no slot
+    // wait. Arrivals during the batch queue
+    // and arm contention exactly as before;
+    // the tenure then continues through
+    // gc_lead_from with this batch counted,
+    // so gather/yield/handoff for queued
+    // writers are the leader loop's own. The
+    // ack still returns only after the batch
+    // commit fsync (gc_run_batch delivery).
+    if seq_fast_enabled() {
+        let direct_seq = {
+            let mut gc = shared.gc.lock();
+            if !gc.leader
+                && gc.queue.is_empty()
+                && gc.last_batch <= 1
+                && (gc.contended_until_ms == 0
+                    || now_ms() >= gc.contended_until_ms)
+            {
+                gc.leader = true;
+                let seq = gc.next_seq;
+                gc.next_seq += 1;
+                Some(seq)
+            } else {
+                None
+            }
+        };
+        if let Some(seq) = direct_seq {
+            let batch = vec![GcRequest {
+                seq,
+                fields,
+                slot: None,
+            }];
+            let (commit_us, own) =
+                gc_run_batch(shared, batch);
+            let more_queued = {
+                let mut gc = shared.gc.lock();
+                gc.last_batch = 1;
+                if gc.max_batch < 1 {
+                    gc.max_batch = 1;
+                }
+                if commit_us > 0 {
+                    gc.last_commit_us = commit_us;
+                }
+                let more = !gc.queue.is_empty();
+                if !more {
+                    // Nobody queued behind the
+                    // direct batch: release
+                    // leadership in this same hold
+                    // (the gc_lead_from empty-queue
+                    // exit, without its extra lock).
+                    gc.leader = false;
+                }
+                more
+            };
+            if more_queued {
+                if gc_yield_after_batch(true) {
+                    gc_yield_to_waiters(shared);
+                }
+                gc_lead_from(shared, 1);
+            }
+            return match own {
+                Some(result) => result,
+                None => Err(other(
+                    b"group commit lost result",
+                )),
+            };
+        }
+    }
     let slot = GcSlot::new();
     let (lead_now, gather_thread) = {
         let mut gc = shared.gc.lock();
@@ -12619,7 +12951,7 @@ pub fn group_write_owned(
         gc.queue.push(GcRequest {
             seq,
             fields,
-            slot: slot.clone(),
+            slot: Some(slot.clone()),
         });
         let lead_now = !gc.leader;
         if lead_now {
@@ -12726,7 +13058,7 @@ pub fn group_write_many_owned(
             gc.queue.push(GcRequest {
                 seq,
                 fields,
-                slot: slot.clone(),
+                slot: Some(slot.clone()),
             });
             slots.push(slot);
         }
@@ -13281,6 +13613,10 @@ struct ConnBuf {
     // -1 = unknown (never armed, or read_exact_conn
     // armed its own).
     armed_ms: i64,
+    // For the proven-idle pool clear in fill
+    // (fields_pool_clear); set by
+    // handle_client_frames, None in tests.
+    shared: Option<std::sync::Arc<SharedServer>>,
 }
 
 // Poll one socket for POLLIN|POLLERR|POLLHUP
@@ -13289,6 +13625,26 @@ struct ConnBuf {
 // timeout; false = timeout / interrupted /
 // no event. Shared by read-ahead try_fill
 // (timeout 0) and the bufferless idle wait.
+// Conn idle-release knob (batch 15 S2): read
+// once per process on the seq-fast path --
+// fill consulted the env (getenv + scan) on
+// every frame. Rollback keeps the per-fill
+// read.
+fn conn_idle_release_enabled() -> bool {
+    if !seq_fast_enabled() {
+        return !fts::env_is_off(
+            "OPENCODE_DUCK_CONN_IDLE_RELEASE",
+        );
+    }
+    static ON: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        !fts::env_is_off(
+            "OPENCODE_DUCK_CONN_IDLE_RELEASE",
+        )
+    })
+}
+
 fn poll_readable(stream: &UnixStream, timeout_ms: u32) -> bool {
     use std::os::unix::io::AsRawFd;
     let fd = stream.as_raw_fd();
@@ -13309,6 +13665,7 @@ impl ConnBuf {
             start: 0,
             len: 0,
             armed_ms: -1,
+            shared: None,
         }
     }
 
@@ -13408,14 +13765,35 @@ impl ConnBuf {
         // batch-11 knob, now covering the repeat
         // and the buffer drop).
         let idle_slice = self.avail() == 0
-            && !fts::env_is_off("OPENCODE_DUCK_CONN_IDLE_RELEASE");
-        let wait_start = Instant::now();
+            && conn_idle_release_enabled();
+        // Batch 15 S2: with no deadline the
+        // wait clock is only consulted after a
+        // slice timeout proves idle, so arm it
+        // lazily there instead of reading the
+        // clock twice per synchronous frame
+        // (wait_start + loop now). The release
+        // schedule is re-based at that first
+        // timeout to the same 250ms cadence.
+        let mut wait_start: Option<Instant> =
+            if seq_fast_enabled() && deadline.is_none() {
+                None
+            } else {
+                Some(Instant::now())
+            };
         let mut next_release_ms: u64 = 250;
         let mut idle_reply = idle_reply;
         let mut poll_wait = false;
         loop {
-            let now = Instant::now();
-            if let Some(d) = deadline {
+            let now: Option<Instant> =
+                if seq_fast_enabled()
+                    && deadline.is_none()
+                {
+                    None
+                } else {
+                    Some(Instant::now())
+                };
+            if let (Some(d), Some(now)) = (deadline, now)
+            {
                 if now >= d {
                     return false;
                 }
@@ -13433,7 +13811,9 @@ impl ConnBuf {
                 // the armed read timeout below
                 // still bounds it.
                 let mut ms: i64 = 250;
-                if let Some(d) = deadline {
+                if let (Some(d), Some(now)) =
+                    (deadline, now)
+                {
                     let remain_us = d
                         .duration_since(now)
                         .as_micros()
@@ -13449,11 +13829,19 @@ impl ConnBuf {
                         self.buf.resize(want, 0);
                     }
                 } else {
-                    if wait_start.elapsed()
-                        >= Duration::from_millis(
-                            next_release_ms,
-                        )
-                    {
+                    if match wait_start {
+                        Some(ws) => {
+                            ws.elapsed()
+                                >= Duration::from_millis(
+                                    next_release_ms,
+                                )
+                        }
+                        None => false,
+                    } {
+                        if let Some(shared) = &self.shared
+                        {
+                            fields_pool_clear(shared);
+                        }
                         std::alloc::release_kept();
                         next_release_ms =
                             conn_idle_release_next_ms(
@@ -13465,7 +13853,9 @@ impl ConnBuf {
             }
             if idle_slice || deadline.is_some() {
                 let mut ms: i64 = 250;
-                if let Some(d) = deadline {
+                if let (Some(d), Some(now)) =
+                    (deadline, now)
+                {
                     // Ceil to whole ms: the armed
                     // value for a fresh conn bound
                     // is conn_ms itself, so steady
@@ -13505,11 +13895,20 @@ impl ConnBuf {
                             || e.kind()
                                 == std::io::ErrorKind::TimedOut) =>
                 {
-                    if wait_start.elapsed()
-                        >= Duration::from_millis(
-                            next_release_ms,
-                        )
-                    {
+                    // A lazy wait_start (no
+                    // deadline) means this first
+                    // 250ms slice expiry is itself
+                    // the proven-idle point.
+                    let release_due = match wait_start {
+                        Some(ws) => {
+                            ws.elapsed()
+                                >= Duration::from_millis(
+                                    next_release_ms,
+                                )
+                        }
+                        None => true,
+                    };
+                    if release_due {
                         // Proven idle: drop the
                         // scratch buffers before
                         // releasing, so their blocks
@@ -13525,11 +13924,21 @@ impl ConnBuf {
                         {
                             *reply = Vec::new();
                         }
+                        if let Some(shared) = &self.shared
+                        {
+                            fields_pool_clear(shared);
+                        }
                         std::alloc::release_kept();
-                        next_release_ms =
-                            conn_idle_release_next_ms(
-                                next_release_ms,
-                            );
+                        if wait_start.is_none() {
+                            wait_start =
+                                Some(Instant::now());
+                            next_release_ms = 250;
+                        } else {
+                            next_release_ms =
+                                conn_idle_release_next_ms(
+                                    next_release_ms,
+                                );
+                        }
                         poll_wait = true;
                     }
                     continue;
@@ -13826,17 +14235,38 @@ fn process_group_write_run(
             }
             continue;
         }
-        let mut fields = {
+        let mut fields = if seq_fast_enabled() {
+            fields_pool_take(shared)
+        } else {
+            Vec::new()
+        };
+        let decoded = {
             let payload =
                 &cbuf.slice()[4..4 + payload_len];
             if !read_ahead_peek_group_write(payload) {
-                break;
-            }
-            match decode_request_payload(payload) {
-                Ok(f) => f,
-                Err(_) => break,
+                false
+            } else if seq_fast_enabled() {
+                decode_request_payload_into(
+                    payload,
+                    &mut fields,
+                )
+                .is_ok()
+            } else {
+                match decode_request_payload(payload) {
+                    Ok(f) => {
+                        fields = f;
+                        true
+                    }
+                    Err(_) => false,
+                }
             }
         };
+        if !decoded {
+            if seq_fast_enabled() {
+                fields_pool_return(shared, fields);
+            }
+            break;
+        }
         cbuf.consume(4 + payload_len);
         run_bytes += 4 + payload_len;
         ids.push(std::mem::take(&mut fields[0]));
@@ -13882,27 +14312,51 @@ fn process_frame(
     payload: &[u8],
     reply_buf: &mut Vec<u8>,
 ) -> FrameOutcome {
-    let mut fields = match decode_request_payload(payload) {
-        Ok(f) => f,
-        Err(e) => {
-            let id = id_of_payload(payload);
-            let _ = write_reply(stream, &err_reply(&id, &e), reply_buf);
-            let _ = stream.shutdown(std::net::Shutdown::Write);
-            return FrameOutcome::Closed;
+    // Batch 15 S2: decode into a pooled fields
+    // vec; group writes hand it to the leader,
+    // which returns it after apply, and every
+    // other exit below returns it directly.
+    let mut fields = if seq_fast_enabled() {
+        fields_pool_take(shared)
+    } else {
+        Vec::new()
+    };
+    let decode_r = if seq_fast_enabled() {
+        decode_request_payload_into(payload, &mut fields)
+    } else {
+        match decode_request_payload(payload) {
+            Ok(f) => {
+                fields = f;
+                Ok(())
+            }
+            Err(e) => Err(e),
         }
     };
+    if let Err(e) = decode_r {
+        if seq_fast_enabled() {
+            fields_pool_return(shared, fields);
+        }
+        let id = id_of_payload(payload);
+        let _ = write_reply(stream, &err_reply(&id, &e), reply_buf);
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        return FrameOutcome::Closed;
+    }
     let decision = gate_request(&mut sess.gate, &fields);
     if !decision.dispatch {
-        if !write_reply(stream, &decision.reply, reply_buf) {
-            return FrameOutcome::Closed;
+        let outcome =
+            if !write_reply(stream, &decision.reply, reply_buf) {
+                FrameOutcome::Closed
+            } else if decision.shutdown {
+                FrameOutcome::Shutdown
+            } else if !decision.keep {
+                FrameOutcome::Closed
+            } else {
+                FrameOutcome::Continue
+            };
+        if seq_fast_enabled() {
+            fields_pool_return(shared, fields);
         }
-        if decision.shutdown {
-            return FrameOutcome::Shutdown;
-        }
-        if !decision.keep {
-            return FrameOutcome::Closed;
-        }
-        return FrameOutcome::Continue;
+        return outcome;
     }
     // Take the id out; op/args stay borrowed from
     // the decoded fields (fields[1] / fields[2..])
@@ -13930,10 +14384,19 @@ fn process_frame(
         if let Some(e) =
             poisoned_precheck(shared, sess, &fields[1])
         {
-            if !write_reply(stream, &err_reply(&id, &e), reply_buf) {
-                return FrameOutcome::Closed;
+            let outcome = if !write_reply(
+                stream,
+                &err_reply(&id, &e),
+                reply_buf,
+            ) {
+                FrameOutcome::Closed
+            } else {
+                FrameOutcome::Continue
+            };
+            if seq_fast_enabled() {
+                fields_pool_return(shared, fields);
             }
-            return FrameOutcome::Continue;
+            return outcome;
         }
     }
     if let Some((stream_op, qualified)) =
@@ -13955,23 +14418,28 @@ fn process_frame(
             if !in_txn {
                 shared.rw_unlock_read();
             }
+            let mut outcome = FrameOutcome::Continue;
             match frames {
                 Ok(frames) => {
                     let mut i: usize = 0;
                     while i < frames.len() {
                         if !write_reply(stream, &frames[i], reply_buf) {
-                            return FrameOutcome::Closed;
+                            outcome = FrameOutcome::Closed;
+                            break;
                         }
                         i += 1;
                     }
                 }
                 Err(e) => {
                     if !write_reply(stream, &err_reply(&id, &e), reply_buf) {
-                        return FrameOutcome::Closed;
+                        outcome = FrameOutcome::Closed;
                     }
                 }
             }
-            return FrameOutcome::Continue;
+            if seq_fast_enabled() {
+                fields_pool_return(shared, fields);
+            }
+            return outcome;
         }
     }
     // Group writes outside a transaction enqueue;
@@ -14069,6 +14537,9 @@ fn process_frame(
             write_reply(stream, &err_reply(&id, &e), reply_buf)
         }
     };
+    if seq_fast_enabled() {
+        fields_pool_return(shared, fields);
+    }
     if !ok {
         return FrameOutcome::Closed;
     }
@@ -14130,6 +14601,7 @@ fn handle_client_frames(
     let mut first_frame = true;
     let mut spool_counter: u64 = 0;
     let mut cbuf = ConnBuf::new();
+    cbuf.shared = Some(shared.clone());
     let mut reply_buf: Vec<u8> = Vec::new();
     loop {
         // Idle-close wait between frames: the idle
@@ -14599,6 +15071,17 @@ fn serve_loop_locked(
                         + Duration::from_millis(10_000),
                 );
             }
+            if demoted || evicted {
+                // Pooled field buffers pin heap
+                // segments against the releases
+                // below (fields_pool_clear); drop
+                // them at the idle transition and
+                // through the release window, so
+                // a daemon idle with no held
+                // connection also returns to the
+                // floor.
+                fields_pool_clear(&shared);
+            }
             if evicted {
                 // The group-commit queue buffer was
                 // grown on connection threads
@@ -14617,6 +15100,7 @@ fn serve_loop_locked(
                 .map(|until| Instant::now() < until)
                 .unwrap_or(false)
             {
+                fields_pool_clear(&shared);
                 fts_release_kept();
             }
         }
@@ -14884,6 +15368,45 @@ fn selftest() -> usize {
             Err(_) => false,
         },
     );
+    // Batch 15 S2: recycled-fields decode is
+    // the same walk -- reuse over longer prior
+    // fields truncates, errors match.
+    {
+        let payload = encode_fields(&fields(&[
+            b"7", b"row_put", b"t", b"Tid0",
+        ]));
+        let mut recycled = fields(&[
+            b"longer-prior", b"x", b"y", b"z", b"extra",
+        ]);
+        let into_r = decode_request_payload_into(
+            &payload,
+            &mut recycled,
+        );
+        c.check(
+            "decode_into recycled equals decode",
+            into_r.is_ok()
+                && recycled
+                    == fields(&[
+                        b"7", b"row_put", b"t", b"Tid0",
+                    ]),
+        );
+        let mut recycled2 = fields(&[b"prior"]);
+        let into_err = decode_request_payload_into(
+            &[0u8, 0],
+            &mut recycled2,
+        );
+        c.check(
+            "decode_into error matches decode",
+            match into_err {
+                Err(e) => {
+                    e.message
+                        == b"truncated frame field header"
+                            .to_vec()
+                }
+                Ok(()) => false,
+            },
+        );
+    }
 
     // Phase-306 field-count bound: exactly 1M empty fields
     // validates; 1M+1 refuses; the count bound is checked
@@ -16790,7 +17313,7 @@ fn selftest() -> usize {
                         fields: fields(&[
                             b"", b"kv_set", b"good1", b"1",
                         ]),
-                        slot: slot1.clone(),
+                        slot: Some(slot1.clone()),
                     },
                     GcRequest {
                         seq: 9002,
@@ -16800,14 +17323,14 @@ fn selftest() -> usize {
                             b"nope_table",
                             b"Tx",
                         ]),
-                        slot: slot2.clone(),
+                        slot: Some(slot2.clone()),
                     },
                     GcRequest {
                         seq: 9003,
                         fields: fields(&[
                             b"", b"kv_set", b"good2", b"2",
                         ]),
-                        slot: slot3.clone(),
+                        slot: Some(slot3.clone()),
                     },
                 ],
             );

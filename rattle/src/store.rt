@@ -2376,6 +2376,43 @@ pub fn daemon_apply_bulk_exec<T: backend::BulkApplyTransport>(
     transport: &mut T,
     mode: backend::BulkMode,
 ) -> Result<usize, backend::ClassifiedError> {
+    // Sequential single-op shortcut (batch 15
+    // S7): the update/delete seq shape is one op
+    // per composite call, and it paid two extra
+    // dispatch layers (backend bulk -> backend
+    // direct) to reach the transport method it
+    // was always going to call. Dispatch the
+    // single op straight to the transport,
+    // exactly backend::apply_ops_bulk_exec's
+    // one-op arm (either mode, put/replace count
+    // 1, delete_keys acked count clamped at 0).
+    // Frame, ack and error shapes are the
+    // transport's, unchanged. Rollback:
+    // DUCK_RATTLE_S8_FAST=off restores the
+    // layered dispatch.
+    if s8_fast_enabled() && ops.len() == 1 {
+        return match &ops[0] {
+            backend::ApplyOp::Put { table, cells, .. } => {
+                transport.put(table, cells).map(|()| 1usize)
+            }
+            backend::ApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => transport
+                .replace(table, key_cols, cells)
+                .map(|()| 1usize),
+            backend::ApplyOp::DeleteKeys { table, pairs } => {
+                transport.delete_keys(table, pairs).map(|n| {
+                    if n < 0 {
+                        0usize
+                    } else {
+                        n as usize
+                    }
+                })
+            }
+        };
+    }
     backend::apply_ops_bulk_exec(ops, transport, mode)
 }
 
@@ -2428,6 +2465,79 @@ pub fn composite_apply_owned_exec<T: backend::BulkApplyTransport>(
     match store.switch {
         DaemonSwitch::Embedded => apply_ops_sequential(store, ops),
         _ => daemon_apply_bulk_exec(&ops, transport, mode),
+    }
+}
+
+// Direct point-read wiring (batch 15 S7): the
+// client direct row_get executor (batch 14,
+// client::get_row_direct_g /
+// DirectTransport::get_row_direct) had no store
+// entry, so daemon point reads still rode the
+// generic call closure (Request materialisation,
+// payload String decode). store does not depend
+// on client (crate graph, as with the apply
+// transports), so the executor arrives as a
+// PointReadTransport from the integration layer,
+// which owns the client ExecSession/file/sock
+// and forwards to DirectTransport::get_row_direct
+// over the backend-shaped pairs below with no
+// key-cell conversion, mapping the reply row's
+// client cells onto backend cells (text bytes
+// verbatim) and error kinds as the apply
+// transports already require. Columns ride
+// along for the daemon table-creation retry;
+// the embedded arm ignores them (classified get
+// over the local state, no creation, exactly
+// the existing embedded get_row callers).
+// Snapshot routing (reader first for the
+// single-pair shape), daemon fallback and
+// idle-close retry are the client executor's;
+// no write is noted on either arm. Rollback is
+// single-sourced in client:
+// OPENCODE_DUCK_CLIENT_FAST_CODEC=off delegates
+// the executor to the legacy get_row_exec path.
+pub trait PointReadTransport {
+    fn get_row(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        pairs: &[(&str, Cell)],
+    ) -> Result<Option<Vec<Cell>>, backend::ClassifiedError>;
+}
+
+pub fn daemon_get_row_direct_exec<T: PointReadTransport>(
+    transport: &mut T,
+    table: &str,
+    columns: &[String],
+    pairs: &[(&str, Cell)],
+) -> Result<Option<Vec<Cell>>, backend::ClassifiedError> {
+    transport.get_row(table, columns, pairs)
+}
+
+// Composite point read: whichever side of the
+// daemon switch the store opened on, mirroring
+// composite_apply_exec. Embedded reads the
+// local state and never touches the transport;
+// a daemon switch sends the read through the
+// direct executor and never touches the local
+// shell state -- no embedded fallback on daemon
+// failure, the classified error is the answer.
+pub fn composite_get_row_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    columns: &[String],
+    pairs: &[(&str, Cell)],
+) -> Result<Option<Vec<Cell>>, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => backend::get_row_exec(
+            &mut store.state.db,
+            table,
+            pairs,
+        ),
+        _ => daemon_get_row_direct_exec(
+            transport, table, columns, pairs,
+        ),
     }
 }
 

@@ -7309,35 +7309,30 @@ fn sealed_unseal_resolve_pending(
     }
 }
 
-// Decrypt the queued base records and apply them
-// in file order through the same pending-base
-// state machine the sequential shape used: the
-// previous unit is appended only when its
-// successor decrypts, a failed unit sets err and
-// stops application (later units in the batch are
-// not written, the pending unit stays held), and
-// the terminator resolution is left to the
-// caller. Batching only changes when the crypt
-// runs: with at least 256KiB queued and more than
-// one worker, records decrypt on scoped threads
-// (strided, so mixed record sizes balance); the
-// plaintext, order, error classification and
-// partial bytes on refusal are the sequential
-// ones. The batch is capped by the caller at
-// 1MiB of stored bytes / 512 records, so peak
-// extra memory is the batch plus its plaintext.
-fn sealed_unseal_flush_jobs(
+// Decrypt one sub-batch of queued base records
+// and apply them in file order through the same
+// pending-base state machine the sequential shape
+// used: the previous unit is appended only when
+// its successor decrypts, a failed unit sets err
+// and stops application (later units are not
+// written, the pending unit stays held), and the
+// terminator resolution is left to the caller.
+// Returns true when application stopped on a
+// failed unit. Batching only changes when the
+// crypt runs: with at least 256KiB queued and
+// more than one worker, records decrypt on scoped
+// threads (strided, so mixed record sizes
+// balance); the plaintext, order, error
+// classification and partial bytes on refusal are
+// the sequential ones.
+fn sealed_unseal_flush_batch(
     st: &mut SealedUnsealState,
     bw: &mut SealedBufWriter,
     out: &mut std::fs::File,
     ctx: &Option<SealedGcmCtx>,
-) -> Result<(), SealedError> {
-    if st.jobs.is_empty() {
-        return Ok(());
-    }
-    let jobs = std::mem::replace(&mut st.jobs, Vec::new());
-    let jobs_bytes = st.jobs_bytes;
-    st.jobs_bytes = 0;
+    jobs: &[SealedUnsealJob],
+    jobs_bytes: usize,
+) -> Result<bool, SealedError> {
     let mut results: Vec<Option<Vec<u8>>> = Vec::new();
     let mut i: usize = 0;
     while i < jobs.len() {
@@ -7381,12 +7376,26 @@ fn sealed_unseal_flush_jobs(
             st.threads,
             jobs.len(),
         );
+        // Batch 15 S6: when no terminator-digest
+        // work is pending, the main thread would
+        // only join the workers; it takes a crypt
+        // lane of its own instead (lanes = workers
+        // + main, strided the same way). When a
+        // digest drain is pending it keeps that
+        // concurrent work, as before. Same records,
+        // same order, same bytes either way.
+        let main_lane = st.md5_pending.is_empty();
+        let lanes = if main_lane {
+            threads + 1
+        } else {
+            threads
+        };
         let parts: Vec<Vec<(usize, Option<Vec<u8>>)>> =
             std::thread::scope(|scope| {
                 let mut handles: Vec<_> = Vec::new();
                 let mut t: usize = 0;
                 while t < threads {
-                    let jobs_ref = &jobs;
+                    let jobs_ref = jobs;
                     let ctx_ref = ctx;
                     handles.push(scope.spawn(move || {
                         let mut mine: Vec<(
@@ -7416,7 +7425,7 @@ fn sealed_unseal_flush_jobs(
                                     &job.stored,
                                 ),
                             ));
-                            i += threads;
+                            i += lanes;
                         }
                         mine
                     }));
@@ -7424,10 +7433,45 @@ fn sealed_unseal_flush_jobs(
                 }
                 // Main thread feeds the terminator
                 // digest from the previous batch
-                // while the workers decrypt.
-                sealed_unseal_drain_md5(st);
+                // while the workers decrypt, or
+                // decrypts its own lane when no
+                // digest work is pending.
                 let mut parts: Vec<Vec<(usize, Option<Vec<u8>>)>> =
                     Vec::new();
+                if main_lane {
+                    let mut mine: Vec<(
+                        usize,
+                        Option<Vec<u8>>,
+                    )> = Vec::new();
+                    let mut i = threads;
+                    while i < jobs.len() {
+                        let job = &jobs[i];
+                        let (nonce, tag) = if job.encrypted {
+                            (
+                                &job.nonce_tag[0..12],
+                                &job.nonce_tag[12..28],
+                            )
+                        } else {
+                            (&[][..], &[][..])
+                        };
+                        mine.push((
+                            i,
+                            sealed_stream_record_plain(
+                                ctx,
+                                job.encrypted,
+                                job.compressed,
+                                job.orig_len,
+                                nonce,
+                                tag,
+                                &job.stored,
+                            ),
+                        ));
+                        i += lanes;
+                    }
+                    parts.push(mine);
+                } else {
+                    sealed_unseal_drain_md5(st);
+                }
                 for h in handles {
                     parts.push(h.join());
                 }
@@ -7489,6 +7533,68 @@ fn sealed_unseal_flush_jobs(
             }
         }
         i += 1;
+    }
+    Ok(stop)
+}
+
+// Flush the queued base records in sub-batches
+// of at most 1MiB of stored bytes / 1024
+// records (batch 15 S6). The derive-overlap queue
+// can hold the whole file (4MiB cap), and the
+// single-batch shape decrypted and applied all
+// of it before the terminator MD5 -- the serial
+// chain, ~2.7ms/MiB -- started in
+// resolve_pending, so decrypt+apply+MD5 ran back
+// to back. Sub-batching pipelines them: while
+// the workers decrypt sub-batch k+1, the main
+// thread drains the digest of sub-batch k
+// (md5_pending), so after the first sub-batch
+// the wall is the MD5 chain with decrypt/apply
+// hidden under it. Application order, the
+// pending-base state machine, error
+// classification and partial bytes are the
+// single-batch ones: a failed unit stops
+// application at the same unit (later sub-batches
+// are then not decrypted, which is unobservable
+// -- decrypt has no side effect), and a write IO
+// error surfaces at the same write. Peak extra
+// memory is unchanged (the queue plus one
+// sub-batch of plaintext, inside the old batch
+// plus its plaintext).
+fn sealed_unseal_flush_jobs(
+    st: &mut SealedUnsealState,
+    bw: &mut SealedBufWriter,
+    out: &mut std::fs::File,
+    ctx: &Option<SealedGcmCtx>,
+) -> Result<(), SealedError> {
+    if st.jobs.is_empty() {
+        return Ok(());
+    }
+    let jobs = std::mem::replace(&mut st.jobs, Vec::new());
+    st.jobs_bytes = 0;
+    let mut start: usize = 0;
+    while start < jobs.len() {
+        let mut end = start;
+        let mut batch_bytes: usize = 0;
+        while end < jobs.len()
+            && end - start < 1024
+            && (batch_bytes < 1048576 || end == start)
+        {
+            batch_bytes += jobs[end].stored.len();
+            end += 1;
+        }
+        let stop = sealed_unseal_flush_batch(
+            st,
+            bw,
+            out,
+            ctx,
+            &jobs[start..end],
+            batch_bytes,
+        )?;
+        if stop {
+            break;
+        }
+        start = end;
     }
     Ok(())
 }
@@ -8281,6 +8387,32 @@ fn sealed_stream_flush_jobs(
             st.threads,
             jobs.len(),
         );
+        // Batch 15 S6: when no job in this batch
+        // still owes the terminator digest (the
+        // derive-overlap queue fed it at enqueue
+        // time), the main thread would only join
+        // the workers; it takes a crypt lane of
+        // its own instead (lanes = workers + main,
+        // strided the same way). When digest work
+        // is owed it keeps that concurrent work,
+        // as before. Same records, same order,
+        // same bytes either way.
+        let mut main_lane = true;
+        {
+            let mut k: usize = 0;
+            while k < jobs.len() {
+                if jobs[k].count_digest {
+                    main_lane = false;
+                    break;
+                }
+                k += 1;
+            }
+        }
+        let lanes = if main_lane {
+            threads + 1
+        } else {
+            threads
+        };
         let parts: Vec<Vec<(usize, Option<SealedEmitDone>)>> =
             std::thread::scope(|scope| {
                 let mut handles: Vec<_> = Vec::new();
@@ -8302,22 +8434,40 @@ fn sealed_stream_flush_jobs(
                                     &jobs_ref[i],
                                 ),
                             ));
-                            i += threads;
+                            i += lanes;
                         }
                         mine
                     }));
                     t += 1;
                 }
-                // Main thread feeds the terminator
-                // digest while the workers crypt.
-                for job in &jobs {
-                    if job.count_digest {
-                        sealed_md5_update(md5, &job.chunk);
-                    }
-                }
                 let mut parts: Vec<
                     Vec<(usize, Option<SealedEmitDone>)>,
                 > = Vec::new();
+                if main_lane {
+                    let mut mine: Vec<(
+                        usize,
+                        Option<SealedEmitDone>,
+                    )> = Vec::new();
+                    let mut i = threads;
+                    while i < jobs.len() {
+                        mine.push((
+                            i,
+                            sealed_stream_emit_job(
+                                ctx, &jobs[i],
+                            ),
+                        ));
+                        i += lanes;
+                    }
+                    parts.push(mine);
+                } else {
+                    // Main thread feeds the terminator
+                    // digest while the workers crypt.
+                    for job in &jobs {
+                        if job.count_digest {
+                            sealed_md5_update(md5, &job.chunk);
+                        }
+                    }
+                }
                 for h in handles {
                     parts.push(h.join());
                 }

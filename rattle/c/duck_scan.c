@@ -288,7 +288,22 @@ int duck_c_scan_u61_plain(const unsigned char *text,
          * then decides exactly as before (other
          * CJK ranges, separators, bails). Records,
          * order and accounting are the generic
-         * arm's for every character consumed. */
+         * arm's for every character consumed.
+         * Batch 15 S8 constants: count/seg/recs
+         * are locals for the run (the struct form
+         * reloaded them through &s escapes), the
+         * first character is peeled so the steady
+         * loop's previous chunk is the Han chunk
+         * at i-3 (bigram length 6, key shift 24,
+         * no prev_lo/prev_len loads), and a
+         * roomy record buffer (the caller's
+         * sufficient sizing) drops the per-record
+         * capacity compare to a SIZE_MAX bound:
+         * the roomy test proves the run's at
+         * most two records per remaining Han
+         * character fit the real capacity, so
+         * every write index is below it while
+         * the compare itself never fires. */
         if (b0 >= 0xe4 && b0 <= 0xe9 &&
             i + 2 < text_len) {
             unsigned char b1 = text[i + 1];
@@ -298,57 +313,66 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                 !(b0 == 0xe4 && b1 < 0xb8) &&
                 (i + 3 >= text_len ||
                  (text[i + 3] & 0xc0) != 0x80)) {
+                size_t count;
+                size_t cap;
+                int64_t seg;
+                uint64_t *recs;
+                uint64_t uni_key;
                 if (word_lo != (size_t)-1) {
                     flush_word(&s, word_lo, i,
                                word_upper);
                     word_lo = (size_t)-1;
                 }
-                for (;;) {
-                    uint64_t uni_key =
-                        ((uint64_t)b0 << 56) |
-                        ((uint64_t)b1 << 48) |
-                        ((uint64_t)b2 << 40);
-                    if (have_prev) {
-                        if (s.count < s.rec_cap) {
-                            uint64_t *r =
-                                s.recs + 4 * s.count;
-                            r[0] = prev_key |
-                                   (uni_key >>
-                                    (8 * prev_len));
-                            r[1] = (uint64_t)prev_lo |
-                                   ((uint64_t)(i + 3 -
-                                               prev_lo)
-                                    << 32);
-                            r[2] = (uint64_t)prev_lo |
-                                   ((uint64_t)(i + 3)
-                                    << 32);
-                            r[3] =
-                                (uint64_t)
-                                    DUCK_SCAN_CLS_CJK_BI;
-                        }
-                        s.count += 1;
-                    }
-                    if (s.count < s.rec_cap) {
-                        uint64_t *r =
-                            s.recs + 4 * s.count;
-                        r[0] = uni_key;
-                        r[1] = (uint64_t)i |
-                               (3ULL << 32);
-                        r[2] = (uint64_t)i |
+                count = s.count;
+                seg = s.seg;
+                recs = s.recs;
+                cap = s.rec_cap;
+                if (count + 2 * ((text_len - i + 2) / 3) <=
+                    cap)
+                    cap = (size_t)-1;
+                /* Peeled first character: the
+                 * previous chunk may be a generic
+                 * CJK chunk of length 3 or 4. */
+                uni_key = ((uint64_t)b0 << 56) |
+                          ((uint64_t)b1 << 48) |
+                          ((uint64_t)b2 << 40);
+                if (have_prev) {
+                    if (count < cap) {
+                        uint64_t *r = recs + 4 * count;
+                        r[0] = prev_key |
+                               (uni_key >>
+                                (8 * prev_len));
+                        r[1] = (uint64_t)prev_lo |
+                               ((uint64_t)(i + 3 -
+                                           prev_lo)
+                                << 32);
+                        r[2] = (uint64_t)prev_lo |
                                ((uint64_t)(i + 3)
                                 << 32);
                         r[3] = (uint64_t)
-                            DUCK_SCAN_CLS_CJK_UNI;
+                            DUCK_SCAN_CLS_CJK_BI;
                     }
-                    s.count += 1;
-                    s.seg += 1;
-                    prev_lo = i;
-                    prev_len = 3;
-                    prev_key = uni_key;
-                    have_prev = 1;
-                    i += 3;
-                    if (i + 2 >= text_len)
-                        break;
+                    count += 1;
+                }
+                if (count < cap) {
+                    uint64_t *r = recs + 4 * count;
+                    r[0] = uni_key;
+                    r[1] = (uint64_t)i | (3ULL << 32);
+                    r[2] = (uint64_t)i |
+                           ((uint64_t)(i + 3) << 32);
+                    r[3] = (uint64_t)
+                        DUCK_SCAN_CLS_CJK_UNI;
+                }
+                count += 1;
+                seg += 1;
+                prev_lo = i;
+                prev_len = 3;
+                prev_key = uni_key;
+                have_prev = 1;
+                i += 3;
+                /* Steady loop: previous chunk is
+                 * the Han chunk at i-3. */
+                while (i + 2 < text_len) {
                     b0 = text[i];
                     if (b0 < 0xe4 || b0 > 0xe9)
                         break;
@@ -358,10 +382,43 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                         (b2 & 0xc0) != 0x80 ||
                         (b0 == 0xe4 && b1 < 0xb8) ||
                         (i + 3 < text_len &&
-                         (text[i + 3] & 0xc0) ==
-                             0x80))
+                         (text[i + 3] & 0xc0) == 0x80))
                         break;
+                    uni_key = ((uint64_t)b0 << 56) |
+                              ((uint64_t)b1 << 48) |
+                              ((uint64_t)b2 << 40);
+                    if (count < cap) {
+                        uint64_t *r = recs + 4 * count;
+                        r[0] = prev_key |
+                               (uni_key >> 24);
+                        r[1] = (uint64_t)(i - 3) |
+                               (6ULL << 32);
+                        r[2] = (uint64_t)(i - 3) |
+                               ((uint64_t)(i + 3)
+                                << 32);
+                        r[3] = (uint64_t)
+                            DUCK_SCAN_CLS_CJK_BI;
+                    }
+                    count += 1;
+                    if (count < cap) {
+                        uint64_t *r = recs + 4 * count;
+                        r[0] = uni_key;
+                        r[1] = (uint64_t)i |
+                               (3ULL << 32);
+                        r[2] = (uint64_t)i |
+                               ((uint64_t)(i + 3)
+                                << 32);
+                        r[3] = (uint64_t)
+                            DUCK_SCAN_CLS_CJK_UNI;
+                    }
+                    count += 1;
+                    seg += 1;
+                    prev_lo = i;
+                    prev_key = uni_key;
+                    i += 3;
                 }
+                s.count = count;
+                s.seg = seg;
                 continue;
             }
         }

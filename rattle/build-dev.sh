@@ -14,12 +14,27 @@
 # default OUT moves to /dev/shm/duck-rattle-dev --
 # the echo below always names the actual path. An
 # explicit OUT always wins.
+# Batch15 S5 (see build.sh header): dirname is
+# a bash expansion, free-space probes are one
+# stat -f each instead of df|awk.
 set -eu
-cd "$(dirname "$0")"
+case "$0" in
+  */*) _dir="${0%/*}"; cd "${_dir:-/}" ;;
+esac
+free_kib() {
+  local a="" s=""
+  read -r a s <<< "$(stat -f -c '%a %S' "$1" 2>/dev/null)" || true
+  case "$a:$s" in
+    *[!0-9:]*|:*|*:)
+      df -Pk "$1" 2>/dev/null | awk 'NR == 2 {print $4}' ;;
+    *) echo $((a * s / 1024)) ;;
+  esac
+  return 0
+}
 OUT="${1:-/tmp/duck-rattle-dev}"
 if [ -z "${1:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
-  _tmp_free="$(df -Pk /tmp 2>/dev/null | awk 'NR == 2 {print $4}')"
-  _shm_free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {print $4}')"
+  _tmp_free="$(free_kib /tmp)"
+  _shm_free="$(free_kib /dev/shm)"
   case "$_tmp_free:$_shm_free" in
     *[!0-9:]*|:*|*:) ;;
     *)

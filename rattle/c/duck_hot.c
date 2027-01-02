@@ -1514,13 +1514,21 @@ gf_mul_ni(__m128i a, __m128i b)
     return _mm_xor_si128(_mm_xor_si128(lo, t), ov_red);
 }
 
+/* GHASH over ct[0..len) continuing accumulator
+ * y0, with the length block taken over
+ * total_len (batch 15 S6: the fused encrypt
+ * below feeds the first 128-byte groups through
+ * its own aggregation and hands the tail here;
+ * the plain entry is y0 = 0, total_len = len).
+ * Same Horner order, same result. */
 DUCK_NI_TARGET
-static __m128i ghash_ni(__m128i hr,
-                        const unsigned char *powers,
-                        const unsigned char *ct,
-                        size_t len)
+static __m128i ghash_ni_from(__m128i y,
+                             __m128i hr,
+                             const unsigned char *powers,
+                             const unsigned char *ct,
+                             size_t len,
+                             size_t total_len)
 {
-    __m128i y = _mm_setzero_si128();
     size_t pos = 0;
     if (len >= 512) {
         /* Eight blocks at a time: the accumulator
@@ -1640,7 +1648,7 @@ static __m128i ghash_ni(__m128i hr,
     }
     {
         unsigned char block[16];
-        uint64_t bits = (uint64_t)len * 8u;
+        uint64_t bits = (uint64_t)total_len * 8u;
         int j;
         for (j = 0; j < 8; j++)
             block[j] = 0;
@@ -1658,15 +1666,31 @@ static __m128i ghash_ni(__m128i hr,
 }
 
 DUCK_NI_TARGET
-static void gcm_ctr_ni(const unsigned char *rk,
-                       const unsigned char *nonce,
-                       const unsigned char *in, size_t len,
-                       unsigned char *out)
+static __m128i ghash_ni(__m128i hr,
+                        const unsigned char *powers,
+                        const unsigned char *ct,
+                        size_t len)
+{
+    return ghash_ni_from(_mm_setzero_si128(), hr,
+                         powers, ct, len, len);
+}
+
+/* ctr0 is the counter value before the first
+ * block's increment (1 for a whole record; the
+ * fused encrypt passes 1 + blocks already done
+ * for its tail). */
+DUCK_NI_TARGET
+static void gcm_ctr_ni_from(const unsigned char *rk,
+                            const unsigned char *nonce,
+                            const unsigned char *in,
+                            size_t len,
+                            unsigned char *out,
+                            uint32_t ctr0)
 {
     unsigned char nb[16];
     unsigned char ks[16];
     __m128i base;
-    uint32_t ctr = 1;
+    uint32_t ctr = ctr0;
     size_t pos = 0;
     int j;
     for (j = 0; j < 12; j++)
@@ -1765,6 +1789,200 @@ static void gcm_ctr_ni(const unsigned char *rk,
     duck_wipe(ks, sizeof(ks));
 }
 
+DUCK_NI_TARGET
+static void gcm_ctr_ni(const unsigned char *rk,
+                       const unsigned char *nonce,
+                       const unsigned char *in, size_t len,
+                       unsigned char *out)
+{
+    gcm_ctr_ni_from(rk, nonce, in, len, out, 1);
+}
+
+/* Batch 15 S6 fused NI encrypt: CTR and GHASH
+ * in one pass over 128-byte groups. The old
+ * shape encrypted the whole record, then
+ * re-read the ciphertext for GHASH -- a second
+ * pass over the record bytes with the AES and
+ * PCLMUL latency chains running back to back
+ * instead of overlapped. Here each group's
+ * eight ciphertext blocks stay in registers,
+ * are stored once, and feed the same 8-block
+ * GHASH aggregation ghash_ni uses, so the
+ * accumulator, tag and ciphertext are
+ * byte-identical. The <128-byte tail rides
+ * gcm_ctr_ni_from + ghash_ni_from with the
+ * accumulator carried over. Encrypt only:
+ * decrypt must verify the tag before any
+ * plaintext is written (out untouched on
+ * mismatch), so it keeps the two passes.
+ * Powers come from ctx state when present;
+ * the one-shot path derives them here, which
+ * amortizes from 512 bytes (the ghash_ni
+ * bound), so shorter one-shot records keep
+ * the old shape. in == out is safe: each
+ * group is fully loaded before its stores.
+ * Ciphertext/keystream live in registers and
+ * any spill slots, the same recorded bound as
+ * the two-pass shape; the nb copy is kept
+ * until the tail (nonce may alias out, which
+ * the group stores overwrite) and wiped here. */
+DUCK_NI_TARGET
+static __m128i gcm_encrypt_fused_ni(
+    const unsigned char *rk,
+    __m128i hr,
+    const unsigned char *powers,
+    const unsigned char *nonce,
+    const unsigned char *in,
+    size_t len,
+    unsigned char *out)
+{
+    unsigned char nb[16];
+    __m128i base;
+    __m128i hr2, hr3, hr4, hr5, hr6, hr7, hr8;
+    __m128i y = _mm_setzero_si128();
+    uint32_t ctr = 1;
+    size_t pos = 0;
+    int j;
+    for (j = 0; j < 12; j++)
+        nb[j] = nonce[j];
+    for (j = 12; j < 16; j++)
+        nb[j] = 0;
+    base = _mm_loadu_si128((const __m128i *)nb);
+    if (powers) {
+        hr2 = _mm_loadu_si128(
+            (const __m128i *)powers);
+        hr3 = _mm_loadu_si128(
+            (const __m128i *)(powers + 16));
+        hr4 = _mm_loadu_si128(
+            (const __m128i *)(powers + 32));
+        hr5 = _mm_loadu_si128(
+            (const __m128i *)(powers + 48));
+        hr6 = _mm_loadu_si128(
+            (const __m128i *)(powers + 64));
+        hr7 = _mm_loadu_si128(
+            (const __m128i *)(powers + 80));
+        hr8 = _mm_loadu_si128(
+            (const __m128i *)(powers + 96));
+    } else {
+        hr2 = gf_mul_ni(hr, hr);
+        hr3 = gf_mul_ni(hr2, hr);
+        hr4 = gf_mul_ni(hr2, hr2);
+        hr5 = gf_mul_ni(hr4, hr);
+        hr6 = gf_mul_ni(hr3, hr3);
+        hr7 = gf_mul_ni(hr6, hr);
+        hr8 = gf_mul_ni(hr4, hr4);
+    }
+    while (pos + 128 <= len) {
+        __m128i s0, s1, s2, s3, s4, s5, s6, s7;
+        __m128i c0, c1, c2, c3, c4, c5, c6, c7;
+        int r;
+#define CTR_BLOCK(c)                                             \
+    _mm_xor_si128(                                               \
+        _mm_or_si128(                                            \
+            base,                                                \
+            _mm_set_epi32(                                       \
+                (int)((((c) & 0xffu) << 24) |                    \
+                      (((c) & 0xff00u) << 8) |                   \
+                      (((c) >> 8) & 0xff00u) | ((c) >> 24)),     \
+                0, 0, 0)),                                       \
+        DUCK_RK_LOAD(rk, 0))
+        s0 = CTR_BLOCK(ctr + 1u);
+        s1 = CTR_BLOCK(ctr + 2u);
+        s2 = CTR_BLOCK(ctr + 3u);
+        s3 = CTR_BLOCK(ctr + 4u);
+        s4 = CTR_BLOCK(ctr + 5u);
+        s5 = CTR_BLOCK(ctr + 6u);
+        s6 = CTR_BLOCK(ctr + 7u);
+        s7 = CTR_BLOCK(ctr + 8u);
+#undef CTR_BLOCK
+        for (r = 1; r <= 13; r++) {
+            __m128i k = DUCK_RK_LOAD(rk, r);
+            s0 = _mm_aesenc_si128(s0, k);
+            s1 = _mm_aesenc_si128(s1, k);
+            s2 = _mm_aesenc_si128(s2, k);
+            s3 = _mm_aesenc_si128(s3, k);
+            s4 = _mm_aesenc_si128(s4, k);
+            s5 = _mm_aesenc_si128(s5, k);
+            s6 = _mm_aesenc_si128(s6, k);
+            s7 = _mm_aesenc_si128(s7, k);
+        }
+        {
+            __m128i k = DUCK_RK_LOAD(rk, 14);
+            c0 = _mm_xor_si128(
+                _mm_aesenclast_si128(s0, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos)));
+            c1 = _mm_xor_si128(
+                _mm_aesenclast_si128(s1, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 16)));
+            c2 = _mm_xor_si128(
+                _mm_aesenclast_si128(s2, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 32)));
+            c3 = _mm_xor_si128(
+                _mm_aesenclast_si128(s3, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 48)));
+            c4 = _mm_xor_si128(
+                _mm_aesenclast_si128(s4, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 64)));
+            c5 = _mm_xor_si128(
+                _mm_aesenclast_si128(s5, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 80)));
+            c6 = _mm_xor_si128(
+                _mm_aesenclast_si128(s6, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 96)));
+            c7 = _mm_xor_si128(
+                _mm_aesenclast_si128(s7, k),
+                _mm_loadu_si128(
+                    (const __m128i *)(in + pos + 112)));
+        }
+        _mm_storeu_si128((__m128i *)(out + pos), c0);
+        _mm_storeu_si128((__m128i *)(out + pos + 16), c1);
+        _mm_storeu_si128((__m128i *)(out + pos + 32), c2);
+        _mm_storeu_si128((__m128i *)(out + pos + 48), c3);
+        _mm_storeu_si128((__m128i *)(out + pos + 64), c4);
+        _mm_storeu_si128((__m128i *)(out + pos + 80), c5);
+        _mm_storeu_si128((__m128i *)(out + pos + 96), c6);
+        _mm_storeu_si128((__m128i *)(out + pos + 112), c7);
+        y = _mm_xor_si128(
+            _mm_xor_si128(
+                _mm_xor_si128(
+                    gf_mul_ni(
+                        _mm_xor_si128(
+                            y, bitrev_bytes_ni(c0)),
+                        hr8),
+                    gf_mul_ni(bitrev_bytes_ni(c1), hr7)),
+                _mm_xor_si128(
+                    gf_mul_ni(bitrev_bytes_ni(c2), hr6),
+                    gf_mul_ni(bitrev_bytes_ni(c3), hr5))),
+            _mm_xor_si128(
+                _mm_xor_si128(
+                    gf_mul_ni(bitrev_bytes_ni(c4), hr4),
+                    gf_mul_ni(bitrev_bytes_ni(c5), hr3)),
+                _mm_xor_si128(
+                    gf_mul_ni(bitrev_bytes_ni(c6), hr2),
+                    gf_mul_ni(bitrev_bytes_ni(c7), hr))));
+        ctr += 8;
+        pos += 128;
+    }
+    if (pos < len) {
+        gcm_ctr_ni_from(rk, nb, in + pos,
+                        len - pos, out + pos, ctr);
+        y = ghash_ni_from(y, hr, powers, out + pos,
+                          len - pos, len);
+    } else {
+        y = ghash_ni_from(y, hr, powers, out + pos,
+                          0, len);
+    }
+    duck_wipe(nb, sizeof(nb));
+    return y;
+}
+
 /* NI core over expanded state (rk bytes, hr,
  * optional prebuilt GHASH powers); caller owns
  * the state, per-call nb is wiped here. */
@@ -1800,6 +2018,15 @@ static int gcm_ni_core(const unsigned char *rk,
             return 1;
         }
         gcm_ctr_ni(rk, nonce, in, len, out);
+        duck_wipe(nb, sizeof(nb));
+        return 0;
+    }
+    if (len >= 128 && (powers != NULL || len >= 512)) {
+        __m128i s = bitrev_bytes_ni(
+            gcm_encrypt_fused_ni(rk, hr, powers,
+                                 nonce, in, len, out));
+        _mm_storeu_si128((__m128i *)tag,
+                         _mm_xor_si128(s, mask));
         duck_wipe(nb, sizeof(nb));
         return 0;
     }
