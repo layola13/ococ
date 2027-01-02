@@ -329,6 +329,14 @@ type sidebar = {
   session_id : string option;
   (* accordion fold, default open, persisted like mcp/todo *)
   usage_open : bool;
+  (* Per-model folds inside Token usage Models (user
+     2027-01-02): explicit click overrides, session-local
+     only (not persisted); a model with no override is open
+     only when it is [current_model] *)
+  usage_model_open : (string * bool) list;
+  (* selected model (provider/id), else most recently used;
+     its Models row defaults expanded, the rest folded *)
+  current_model : string option;
   (* Subagents detail fold inside Token usage, persisted *)
   usage_subagents_open : bool;
   (* Compaction history section fold, persisted like usage *)
@@ -370,7 +378,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     ?(title = "Untitled session")
     ?(title_pending = false) ?tokens ?raw_tokens ?percent ?cached_percent
     ?(cold_start = false) ?(cost = 0.) ?usage_detail ?session_id
-    ?(usage_open = true) ?(usage_subagents_open = true)
+    ?(usage_open = true) ?(usage_model_open = []) ?current_model
+    ?(usage_subagents_open = true)
     ?(compaction_open = true)
     ?compaction_copied ?(subagent_cost = 0.)
     ?limit_left
@@ -396,6 +405,8 @@ let create_sidebar ?(visible = true) ?(open_ = false) ?(locked = false) ?(animat
     usage_detail;
     session_id;
     usage_open;
+    usage_model_open;
+    current_model;
     usage_subagents_open;
     compaction_open;
     compaction_copied;
@@ -669,6 +680,36 @@ let cache_rate_percent ~input ~cache_read ~cache_write =
   if denom <= 0. || not (Float.is_finite denom) then None
   else Some (cache_read /. denom *. 100.)
 
+(* Models row fold (user 2027-01-02): click override wins;
+   otherwise only the current model is expanded (the first
+   row when no current model is known, so the section never
+   renders all-folded with no anchor) *)
+let usage_model_is_open s ~first (m : usage_model) =
+  match List.assoc_opt m.model_name s.usage_model_open with
+  | Some open_ -> open_
+  | None -> (
+      match s.current_model with
+      | Some current -> current = m.model_name
+      | None -> first)
+
+let usage_model_rows s (m : usage_model) =
+  let first =
+    match s.usage_detail with
+    | Some { u_models = first :: _; _ } ->
+        first.model_name = m.model_name
+    | _ -> false
+  in
+  if not (usage_model_is_open s ~first m) then 1
+  else
+    4
+    +
+    if
+      cache_rate_percent ~input:m.m_input
+        ~cache_read:m.m_cache_read ~cache_write:m.m_cache_write
+      = None
+    then 0
+    else 1
+
 let usage_section ?color ~width s =
   match s.usage_detail with
   | None -> []
@@ -743,31 +784,58 @@ let usage_section ?color ~width s =
            else
              sidebar_line ?color ~inner ~width s s.theme.text_base
                true "Models"
-             :: List.concat_map
-                  (fun (m : usage_model) ->
-                    [
-                      sidebar_line ?color ~inner ~width s
-                        s.theme.text_base false m.model_name;
-                      row
-                        (Printf.sprintf "  Steps %d \u{00b7} Cost %s"
-                           m.steps
-                             (Token_price.format_money m.model_currency
-                                m.model_cost));
-                      row
-                        (Printf.sprintf "  In %s \u{00b7} Out %s"
-                           (usage_num m.m_input)
-                           (usage_num m.m_output));
-                      row
-                        (Printf.sprintf "  Reason %s \u{00b7} Cache %s"
-                           (usage_num m.m_reasoning)
-                           (usage_num
-                              (m.m_cache_read +. m.m_cache_write)));
-                    ]
-                    @ cache_rate_row "  Cache rate "
-                        ~input:m.m_input
-                        ~cache_read:m.m_cache_read
-                        ~cache_write:m.m_cache_write)
-                  d.u_models)
+             :: List.concat
+                  (List.mapi
+                     (fun index (m : usage_model) ->
+                       let open_ =
+                         usage_model_is_open s ~first:(index = 0) m
+                       in
+                       let header =
+                         sidebar_header ?color ~inner ~width s
+                           ([
+                              ( (if open_ then "\u{25bc}"
+                                 else "\u{25b6}")
+                                ^ " ",
+                                s.theme.text_base, false );
+                              (m.model_name, s.theme.text_base, false);
+                            ]
+                           @
+                           if open_ then []
+                           else
+                             [
+                               ( Printf.sprintf
+                                   " (%d \u{00b7} %s)" m.steps
+                                   (Token_price.format_money
+                                      m.model_currency m.model_cost),
+                                 muted, false );
+                             ])
+                       in
+                       if not open_ then [ header ]
+                       else
+                         [
+                           header;
+                           row
+                             (Printf.sprintf
+                                "  Steps %d \u{00b7} Cost %s" m.steps
+                                (Token_price.format_money
+                                   m.model_currency m.model_cost));
+                           row
+                             (Printf.sprintf "  In %s \u{00b7} Out %s"
+                                (usage_num m.m_input)
+                                (usage_num m.m_output));
+                           row
+                             (Printf.sprintf
+                                "  Reason %s \u{00b7} Cache %s"
+                                (usage_num m.m_reasoning)
+                                (usage_num
+                                   (m.m_cache_read
+                                  +. m.m_cache_write)));
+                         ]
+                         @ cache_rate_row "  Cache rate "
+                             ~input:m.m_input
+                             ~cache_read:m.m_cache_read
+                             ~cache_write:m.m_cache_write)
+                     d.u_models))
         @ (if d.u_subagents = [] then []
            else
              let add totals (currency, amount) =
@@ -1245,6 +1313,29 @@ let toggle_usage s =
   if s.usage_detail = None then s
   else { s with usage_open = not s.usage_open }
 
+let toggle_usage_model s name =
+  match s.usage_detail with
+  | Some { u_models; _ } -> (
+      match
+        List.find_opt (fun (m : usage_model) -> m.model_name = name)
+          u_models
+      with
+      | None -> s
+      | Some m ->
+          let first =
+            match u_models with
+            | first :: _ -> first.model_name = name
+            | [] -> false
+          in
+          let open_ = usage_model_is_open s ~first m in
+          {
+            s with
+            usage_model_open =
+              (name, not open_)
+              :: List.remove_assoc name s.usage_model_open;
+          })
+  | None -> s
+
 let toggle_usage_subagents s =
   match s.usage_detail with
   | Some { u_subagents = _ :: _; _ } ->
@@ -1421,12 +1512,7 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
                    | [] -> Hit_none
                    | (m : usage_model) :: rest ->
                        if target = row then Hit_usage_model m.model_name
-                       else
-                         find
-                           (row + 4
-                           + rate_rows m.m_input m.m_cache_read
-                               m.m_cache_write)
-                           rest
+                       else find (row + usage_model_rows s m) rest
                  in
                  let model_hit =
                    if d.u_models = [] then Hit_none
@@ -1446,9 +1532,7 @@ let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
                        1
                        + List.fold_left
                            (fun acc (m : usage_model) ->
-                             acc + 4
-                             + rate_rows m.m_input m.m_cache_read
-                                 m.m_cache_write)
+                             acc + usage_model_rows s m)
                            0 d.u_models
                    in
                    let sub_header_row =

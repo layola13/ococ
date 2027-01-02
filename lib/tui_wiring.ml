@@ -1596,9 +1596,43 @@ let sidebar_of ?context_limit ?(context_limits = [])
         | None -> (None, false))
     | _ -> (None, false)
   in
+  (* current model for the Models fold default (user
+     2027-01-02): the selected model when it has usage rows,
+     else the most recently used, else the first row *)
+  let current_model =
+    let names =
+      match usage_detail with
+      | Some d ->
+          List.map
+            (fun (m : Tui_sidebar.usage_model) -> m.model_name)
+            d.u_models
+      | None -> []
+    in
+    let selected =
+      match (provider, model) with
+      | Some provider, Some model -> Some (provider ^ "/" ^ model)
+      | _ -> None
+    in
+    let recent =
+      Option.map
+        (fun (m : Message.model_ref) -> m.providerID ^ "/" ^ m.id)
+        last_model
+    in
+    match
+      List.find_opt
+        (fun candidate ->
+          match candidate with
+          | Some name -> List.mem name names
+          | None -> false)
+        [ selected; recent ]
+    with
+    | Some (Some _ as found) -> found
+    | _ -> ( match names with first :: _ -> Some first | [] -> None)
+  in
   let visible, open_, locked, animations, mcp_open, todo_open,
-      usage_open, usage_subagents_open, compaction_open, host_open,
-      host_rows, scroll, subagents, subagents_open, subagent_frame =
+      usage_open, usage_model_open, usage_subagents_open,
+      compaction_open, host_open, host_rows, scroll, subagents,
+      subagents_open, subagent_frame =
     match previous with
     | Some (prev : Tui_sidebar.sidebar) ->
         (* host_open/locked/host_rows ride along like the other
@@ -1608,19 +1642,25 @@ let sidebar_of ?context_limit ?(context_limits = [])
            (user 2026-12-31) *)
         ( prev.visible, prev.open_, prev.locked, prev.animations,
           prev.mcp_open, prev.todo_open, prev.usage_open,
+          (* model fold overrides are session-local: carry only
+             within the same session *)
+          (if prev.session_id = Some session.id then
+             prev.usage_model_open
+           else []),
           prev.usage_subagents_open, prev.compaction_open,
           prev.host_open, prev.host_rows, prev.scroll, prev.subagents,
           prev.subagents_open, prev.subagent_frame )
     | None ->
         ( true, false, false, true, Tui_sidebar.load_mcp_open (),
           Tui_sidebar.load_todo_open (),
-          Tui_sidebar.load_usage_open (),
+          Tui_sidebar.load_usage_open (), [],
           Tui_sidebar.load_usage_subagents_open (),
           Tui_sidebar.load_compaction_open (), true, [], 0, [],
           Tui_sidebar.load_subagents_open (), 0 )
   in
   Tui_sidebar.create_sidebar ~visible ~open_ ~locked ~animations
-    ~mcp_open ~todo_open ~usage_open ~usage_subagents_open
+    ~mcp_open ~todo_open ~usage_open ~usage_model_open
+    ?current_model ~usage_subagents_open
     ~compaction_open ~host_open
     ~host_rows ~subagents ~subagents_open ~subagent_frame
     ?usage_detail ~session_id:session.id

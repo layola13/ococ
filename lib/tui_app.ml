@@ -30616,7 +30616,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                | Tui_sidebar.Hit_usage_title ->
                    (state, Token_price_open None)
                | Tui_sidebar.Hit_usage_model model ->
-                   (state, Token_price_open (Some model))
+                   (* model row click folds/unfolds that model
+                      (user 2027-01-02); prices stay on the
+                      Token usage title click *)
+                   let sidebar =
+                     Tui_sidebar.toggle_usage_model state.sidebar model
+                   in
+                   ({ state with sidebar }, Continue)
                | Tui_sidebar.Hit_subagents_header ->
                    let sidebar =
                      Tui_sidebar.toggle_subagents state.sidebar

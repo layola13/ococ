@@ -163,6 +163,42 @@ let () =
   Tui_sidebar.save_usage_open ~path:usage_path true;
   assert (Tui_sidebar.load_usage_open ~path:usage_path ());
   Sys.remove usage_path;
+  (* per-model fold (user 2027-01-02): only the current model
+     defaults expanded, the rest fold to a summary row; a
+     click override toggles either way *)
+  let current_sidebar =
+    Tui_sidebar.create_sidebar ~usage_detail:detail
+      ~current_model:"opencode/iceman" ~color_enabled:false ()
+  in
+  let current_text =
+    join (Tui_sidebar.render_sidebar ~height:40 current_sidebar)
+  in
+  assert (contains current_text "\u{25b6} anyrouter/gpt-6.1-sol");
+  assert (contains current_text "(12 \u{00b7} $1.00)");
+  assert (not (contains current_text "In 8,000"));
+  assert (contains current_text "\u{25bc} opencode/iceman");
+  assert (contains current_text "Steps 3");
+  let opened =
+    Tui_sidebar.toggle_usage_model current_sidebar
+      "anyrouter/gpt-6.1-sol"
+  in
+  let opened_text =
+    join (Tui_sidebar.render_sidebar ~height:40 opened)
+  in
+  assert (contains opened_text "\u{25bc} anyrouter/gpt-6.1-sol");
+  assert (contains opened_text "In 8,000");
+  let closed_current =
+    Tui_sidebar.toggle_usage_model opened "opencode/iceman"
+  in
+  let closed_text =
+    join (Tui_sidebar.render_sidebar ~height:40 closed_current)
+  in
+  assert (contains closed_text "\u{25b6} opencode/iceman");
+  assert (not (contains closed_text "Steps 3"));
+  (* no current model known: first row anchors expanded *)
+  assert (contains usage_text "\u{25bc} anyrouter/gpt-6.1-sol");
+  assert (contains usage_text "\u{25b6} opencode/iceman");
+  assert (not (contains usage_text "Steps 3"));
   (* Subagents detail inside Token usage (user 2027-01-01):
      per-agent rows under Models, own Cost + agent rows =
      Family cost, foldable, agent row click opens the child *)
