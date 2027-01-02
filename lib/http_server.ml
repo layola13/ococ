@@ -3293,6 +3293,25 @@ let gzip_stream_finish stream =
   end
 
 let compress_response request response =
+  (* HttpMiddleware.compression eligibility (par798): 1xx, 204,
+     206 and 304 are never compressed (a Range slice keeps its
+     raw bytes and content-range), an absent content-type is
+     not compressible, and Content-Encoding: identity opts out
+     with the header stripped before sending. *)
+  let identity_encoding =
+    match List.assoc_opt "content-encoding" response.headers with
+    | Some value -> String.lowercase_ascii (trim value) = "identity"
+    | None -> false
+  in
+  if identity_encoding then
+    {
+      response with
+      headers =
+        List.filter
+          (fun (name, _) -> name <> "content-encoding")
+          response.headers;
+    }
+  else
   let cache_control =
     Option.value (List.assoc_opt "cache-control" response.headers)
       ~default:""
@@ -3306,9 +3325,11 @@ let compress_response request response =
     find 0
   in
   if
-    response.status = 204 || response.status = 304
+    response.status < 200 || response.status = 204
+    || response.status = 206 || response.status = 304
     || List.mem_assoc "x-no-compress" response.headers
     || String.length response.body < 1024
+    || not (List.mem_assoc "content-type" response.headers)
     || List.mem_assoc "content-encoding" response.headers
     || no_transform
     || not (accepts_gzip request || accepts_encoding request "deflate")
@@ -3464,13 +3485,17 @@ let handle ?password ~(handler : handler) request =
       else if
         empty_body || shell_head
         || List.mem_assoc "x-no-compress" response.headers
+        || response.status < 200 || response.status = 206
       then
         (* Empty responses (204 config.update, web-fallback 405,
            bare 404), the HEAD web shell and raw Uint8Array
            successes (skill.file) bypass the compression
            middleware in the original: Origin only (par164).
-           HEAD on an api route keeps Accept-Encoding: its body
-           was non-empty before the strip. *)
+           1xx and 206 likewise return from compression
+           untouched, so no Accept-Encoding enters the Vary
+           (par798). HEAD on an api route keeps
+           Accept-Encoding: its body was non-empty before the
+           strip. *)
         [ ("vary", "Origin") ]
       else [ ("vary", "Origin, Accept-Encoding") ]
     in
