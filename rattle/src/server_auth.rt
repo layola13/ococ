@@ -1,0 +1,225 @@
+// Port of OCaml lib/server_auth.ml (cat-sla, frozen oracle):
+// Server auth, mirroring packages/server/src/auth.ts: fixed
+// "opencode" username, password-derived session tokens and
+// path-scoped file tickets (HMAC-SHA256, base64url MAC).
+// HMAC/SHA-256 come from src/sha256.rt (Provider_bedrock
+// subset).
+//
+// Clock injection: OCaml verify_session/authorized take an
+// optional now_ms defaulting to Unix.gettimeofday. Here now_ms
+// is an explicit parameter the host supplies; the wall-clock
+// default is not ported. now_ms is i64 holding an OCaml
+// 63-bit int; stamp arithmetic wraps at 63 bits exactly like
+// the oracle (pinned in diff7/probe.ml: a max_int file-ticket
+// stamp wraps expires*1000 negative and never verifies, and
+// issue_file_ticket at now_ms = max_int returns the wrapped
+// expiry). Stamp parsing rejects values above max_int
+// (4611686018427387903) without calling the MAC closure.
+
+use crate::sha256;
+
+pub const SESSION_COOKIE_SECONDS: i64 = 400 * 24 * 60 * 60;
+pub const FILE_TICKET_TTL_SECONDS: i64 = 60 * 60;
+pub const SESSION_KEY_LABEL: &[u8] = b"opencode-session-v1";
+pub const FILE_TICKET_KEY_LABEL: &[u8] = b"opencode-machine-file-v1";
+
+const MAX_INT63: i64 = 4611686018427387903;
+
+#[derive(Clone, Drop)]
+pub struct Config {
+    pub password: Option<Vec<u8>>,
+    pub username: Vec<u8>,
+}
+
+// Wrap an i64 result to OCaml's signed 63-bit int range.
+fn wrap63(x: i64) -> i64 {
+    x.wrapping_shl(1) >> 1
+}
+
+fn add63(a: i64, b: i64) -> i64 {
+    wrap63(a.wrapping_add(b))
+}
+
+fn mul63(a: i64, b: i64) -> i64 {
+    wrap63(a.wrapping_mul(b))
+}
+
+pub fn password_of(config: &Config) -> Option<&[u8]> {
+    match &config.password {
+        None => None,
+        Some(password) if password.is_empty() => None,
+        Some(password) => Some(password),
+    }
+}
+
+pub fn required(config: &Config) -> bool {
+    password_of(config).is_some()
+}
+
+pub fn base64url_encode(s: &[u8]) -> Vec<u8> {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut buf = Vec::with_capacity((s.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i < s.len() {
+        let a = s[i] as usize;
+        let b = if i + 1 < s.len() { s[i + 1] as usize } else { 0 };
+        let c = if i + 2 < s.len() { s[i + 2] as usize } else { 0 };
+        buf.push(alphabet[a >> 2]);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)]);
+        if i + 1 < s.len() {
+            buf.push(alphabet[((b & 15) << 2) | (c >> 6)]);
+        }
+        if i + 2 < s.len() {
+            buf.push(alphabet[c & 63]);
+        }
+        i += 3;
+    }
+    buf
+}
+
+pub fn sign_with_label(label: &[u8], password: &[u8], payload: &[u8]) -> Vec<u8> {
+    let key = sha256::hmac_sha256(password, label);
+    base64url_encode(&sha256::hmac_sha256(&key, payload))
+}
+
+pub fn sign(password: &[u8], payload: &[u8]) -> Vec<u8> {
+    sign_with_label(SESSION_KEY_LABEL, password, payload)
+}
+
+// Constant-time equality (audit S5): xor-fold every byte of
+// the fixed-length digests; no early exit on first mismatch.
+pub fn ct_equal(a: &[u8], b: &[u8]) -> bool {
+    let la = a.len();
+    let lb = b.len();
+    let mut diff = la ^ lb;
+    for i in 0..la.max(lb) {
+        let ca = if i < la { a[i] as usize } else { 0 };
+        let cb = if i < lb { b[i] as usize } else { 0 };
+        diff |= ca ^ cb;
+    }
+    diff == 0
+}
+
+pub fn equal_secret(actual: &[u8], expected: &[u8]) -> bool {
+    ct_equal(&sha256::sha256_raw(actual), &sha256::sha256_raw(expected))
+}
+
+// verifySignature: "<digits>.<mac>", safe-integer timestamp,
+// constant-shape MAC comparison. Returns the timestamp. The
+// MAC closure runs only after the stamp parses (oracle order).
+pub fn verify_signature<F>(token: &[u8], mac: &mut F) -> Option<i64>
+where
+    F: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let dot = token.iter().position(|&c| c == b'.')?;
+    let stamp = &token[..dot];
+    let actual = &token[dot + 1..];
+    if actual.contains(&b'.') {
+        return None;
+    }
+    if stamp.is_empty() || !stamp.iter().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    // int_of_string_opt on a digit string: None above max_int.
+    let mut timestamp: i64 = 0;
+    for &c in stamp {
+        let digit = (c - b'0') as i64;
+        if timestamp > (MAX_INT63 - digit) / 10 {
+            return None;
+        }
+        timestamp = timestamp * 10 + digit;
+    }
+    let expected = mac(stamp);
+    // muse 97792: an empty MAC never verifies, on either side;
+    // sign never produces one.
+    if !actual.is_empty() && !expected.is_empty() && ct_equal(actual, &expected) {
+        Some(timestamp)
+    } else {
+        None
+    }
+}
+
+pub fn issue_session(config: &Config, now_ms: i64) -> Option<Vec<u8>> {
+    let password = password_of(config)?;
+    let stamp = add63(now_ms / 1000, SESSION_COOKIE_SECONDS);
+    let stamp = format!("{}", stamp).into_bytes();
+    let mut token = stamp.clone();
+    token.push(b'.');
+    token.extend_from_slice(&sign(password, &stamp));
+    Some(token)
+}
+
+// muse 97792: session expiry is always checked. The stamp is
+// the expiry second; compare in seconds so a max_int stamp
+// cannot overflow.
+pub fn verify_session(now_ms: i64, token: &[u8], config: &Config) -> bool {
+    let password = match password_of(config) {
+        None => return false,
+        Some(password) => password,
+    };
+    let mut mac = |stamp: &[u8]| sign(password, stamp);
+    match verify_signature(token, &mut mac) {
+        Some(expires) => expires > now_ms / 1000,
+        None => false,
+    }
+}
+
+pub fn issue_file_ticket(
+    config: &Config,
+    path: &[u8],
+    now_ms: i64,
+) -> Option<(Vec<u8>, i64)> {
+    let password = password_of(config)?;
+    let expires = add63(now_ms / 1000, FILE_TICKET_TTL_SECONDS);
+    let stamp = format!("{}", expires).into_bytes();
+    let mut payload = stamp.clone();
+    payload.push(b'\n');
+    payload.extend_from_slice(path);
+    let mut ticket = stamp;
+    ticket.push(b'.');
+    ticket.extend_from_slice(&sign_with_label(
+        FILE_TICKET_KEY_LABEL,
+        password,
+        &payload,
+    ));
+    Some((ticket, mul63(expires, 1000)))
+}
+
+pub fn verify_file_ticket(
+    ticket: &[u8],
+    path: &[u8],
+    config: &Config,
+    now_ms: i64,
+) -> bool {
+    let password = match password_of(config) {
+        None => return false,
+        Some(password) => password,
+    };
+    let mut mac = |stamp: &[u8]| {
+        let mut payload = Vec::from(stamp);
+        payload.push(b'\n');
+        payload.extend_from_slice(path);
+        sign_with_label(FILE_TICKET_KEY_LABEL, password, &payload)
+    };
+    match verify_signature(ticket, &mut mac) {
+        Some(expires) => mul63(expires, 1000) > now_ms,
+        None => false,
+    }
+}
+
+// Session tokens are accepted anywhere the password is.
+pub fn authorized(
+    now_ms: i64,
+    username: &[u8],
+    password: &[u8],
+    config: &Config,
+) -> bool {
+    let expected = match password_of(config) {
+        None => return false,
+        Some(expected) => expected,
+    };
+    let user_ok = ct_equal(username, &config.username);
+    let pass_ok =
+        equal_secret(password, expected) || verify_session(now_ms, password, config);
+    user_ok && pass_ok
+}

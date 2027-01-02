@@ -1,0 +1,94 @@
+// Port of OCaml lib/config_model.ml (cat-sla, frozen oracle):
+// mirrors schema/src/config/model.ts of opencode: ConfigModel
+// Selection decodes a short "provider/model#variant" string or
+// an explicit object into the same shape. Provider ids may not
+// contain "/" or "#"; model and variant ids may not contain
+// "#". Byte strings; error messages byte-identical.
+
+use crate::json::{self, Json};
+use crate::model_ref;
+
+#[derive(Clone, Drop)]
+pub struct Selection {
+    pub provider_id: Vec<u8>,
+    pub model: Vec<u8>,
+    pub variant: Option<Vec<u8>>,
+}
+
+pub fn valid_provider_id(value: &[u8]) -> bool {
+    !value.is_empty() && !value.iter().any(|c| *c == b'/' || *c == b'#')
+}
+
+pub fn valid_model_id(value: &[u8]) -> bool {
+    !value.is_empty() && !value.iter().any(|c| *c == b'#')
+}
+
+pub fn valid_variant_id(value: &[u8]) -> bool {
+    valid_model_id(value)
+}
+
+// Short pattern: ^[^/#]+/[^#]+(?:#[^#]+)?$
+pub fn decode_short(input: &[u8]) -> Result<Selection, Vec<u8>> {
+    match model_ref::parse(input) {
+        Ok(reference)
+            if valid_provider_id(&reference.provider_id)
+                && valid_model_id(&reference.model_id)
+                && match &reference.variant {
+                    None => true,
+                    Some(variant) => valid_variant_id(variant),
+                } =>
+        {
+            Ok(Selection {
+                provider_id: reference.provider_id,
+                model: reference.model_id,
+                variant: reference.variant,
+            })
+        }
+        _ => {
+            let mut message = Vec::from(&b"Invalid model selection: "[..]);
+            message.extend_from_slice(input);
+            Err(message)
+        }
+    }
+}
+
+pub fn decode(value: &Json) -> Result<Selection, Vec<u8>> {
+    match value {
+        Json::String(input) => decode_short(input),
+        Json::Object(_) => {
+            let provider_id = json::find(b"providerID", value)
+                .and_then(|v| json::as_string(v));
+            let model =
+                json::find(b"model", value).and_then(|v| json::as_string(v));
+            let variant = json::find(b"variant", value);
+            match (provider_id, model) {
+                (Some(provider_id), Some(model))
+                    if valid_provider_id(&provider_id)
+                        && valid_model_id(&model) =>
+                {
+                    match variant {
+                        None => Ok(Selection {
+                            provider_id,
+                            model,
+                            variant: None,
+                        }),
+                        Some(Json::String(variant))
+                            if valid_variant_id(variant) =>
+                        {
+                            Ok(Selection {
+                                provider_id,
+                                model,
+                                variant: Some(variant.clone()),
+                            })
+                        }
+                        Some(_) => {
+                            Err(Vec::from(&b"Invalid model selection"[..]))
+                        }
+                    }
+                }
+                _ => Err(Vec::from(&b"Invalid model selection"[..])),
+            }
+        }
+        _ => Err(Vec::from(&b"Invalid model selection"[..])),
+    }
+}

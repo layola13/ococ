@@ -1,0 +1,541 @@
+// Port of OCaml lib/message.ml record types (cat-sla, frozen
+// oracle): Session.Message.Info variants and the records they
+// carry (Model.Ref, SessionError.Error, TokenUsage.Info,
+// Tool.Content/State, AssistantContent, compaction status,
+// snapshot/retry, Location.Ref, Shell.Output), plus the pure
+// helpers type_name / base_of / assistant_content_type /
+// tool_state_status / content_visibly_empty / error_of_message /
+// normalize_error / parse_model_ref / model_ref_to_string /
+// text_of / llm_user_text / truncate_title.
+//
+// Not ported: Identifier generation, create_id/create_session_id,
+// now_ms and the constructor helpers that stamp them (IO /
+// randomness / clock), and fail_unsettled_tools (stamps now_ms).
+// Byte strings throughout; OCaml int is i64 here (63-bit range
+// by construction), int64 times are i64.
+
+use crate::message_value::MessageJson;
+
+pub type Fields = Vec<(Vec<u8>, MessageJson)>;
+
+#[derive(Clone, Drop)]
+pub struct ModelRef {
+    pub id: Vec<u8>,
+    pub provider_id: Vec<u8>,
+    pub variant: Option<Vec<u8>>,
+}
+
+// Message.parse_model_ref: invalid_arg becomes Err with the same
+// message bytes. Note this is Message's own Model.Ref parser,
+// distinct from lib/model_ref.ml (src/model_ref.rt).
+pub fn parse_model_ref(input: &[u8]) -> Result<ModelRef, Vec<u8>> {
+    let invalid = || {
+        let mut message = Vec::from(&b"Invalid model reference: "[..]);
+        message.extend_from_slice(input);
+        message
+    };
+    let provider_end = match input.iter().position(|c| *c == b'/') {
+        None => return Err(invalid()),
+        Some(0) => return Err(invalid()),
+        Some(i) => i,
+    };
+    let provider_id = Vec::from(&input[..provider_end]);
+    let rest = &input[provider_end + 1..];
+    let (id, variant) = match rest.iter().position(|c| *c == b'#') {
+        None => (Vec::from(rest), None),
+        Some(i) => (
+            Vec::from(&rest[..i]),
+            Some(Vec::from(&rest[i + 1..])),
+        ),
+    };
+    if id.is_empty()
+        || provider_id.iter().any(|c| *c == b'#')
+        || match &variant {
+            Some(v) => v.is_empty() || v.iter().any(|c| *c == b'#'),
+            None => false,
+        }
+    {
+        Err(invalid())
+    } else {
+        Ok(ModelRef {
+            id,
+            provider_id,
+            variant,
+        })
+    }
+}
+
+pub fn model_ref_to_string(reference: &ModelRef) -> Vec<u8> {
+    let mut out = reference.provider_id.clone();
+    out.push(b'/');
+    out.extend_from_slice(&reference.id);
+    if let Some(variant) = &reference.variant {
+        out.push(b'#');
+        out.extend_from_slice(variant);
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+pub struct Error {
+    pub type_: Vec<u8>,
+    pub message: Vec<u8>,
+    pub status: Option<i64>,
+    pub retry_after_ms: Option<i64>,
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    (0..=haystack.len() - needle.len())
+        .any(|i| &haystack[i..i + needle.len()] == needle)
+}
+
+pub fn error_of_message(message: Vec<u8>) -> Error {
+    let type_ = if contains(&message, b"FreeUsageLimitError")
+        || contains(&message, b"Free usage limit reached")
+    {
+        Vec::from(&b"provider.free-limit"[..])
+    } else {
+        Vec::from(&b"unknown"[..])
+    };
+    Error {
+        type_,
+        message,
+        status: None,
+        retry_after_ms: None,
+    }
+}
+
+pub fn normalize_error(error: &Error) -> Error {
+    let starts = |prefix: &[u8]| {
+        error.type_.len() >= prefix.len()
+            && &error.type_[..prefix.len()] == prefix
+    };
+    if starts(b"provider.")
+        || starts(b"compaction.")
+        || starts(b"tool.")
+        || error.type_.as_slice() == b"unknown"
+        || error.type_.as_slice() == b"aborted"
+        || error.type_.as_slice() == b"output-limit"
+    {
+        return error.clone();
+    }
+    let mapped: Option<&[u8]> = match error.type_.as_slice() {
+        b"rate-limit" => Some(b"provider.rate-limit"),
+        b"quota" => Some(b"provider.quota"),
+        b"context-overflow" | b"payload-too-large" | b"media-limit"
+        | b"invalid-reasoning" | b"invalid-request" => {
+            Some(b"provider.invalid-request")
+        }
+        b"auth" => Some(b"provider.auth"),
+        b"content-policy" | b"content-filter" => {
+            Some(b"provider.content-filter")
+        }
+        b"internal" => Some(b"provider.internal"),
+        b"unknown-provider" => Some(b"provider.unknown"),
+        b"invalid-output" | b"incomplete-stream" => {
+            Some(b"provider.invalid-output")
+        }
+        b"timeout" | b"network" => Some(b"provider.transport"),
+        b"unsupported" => Some(b"provider.unsupported-operation"),
+        b"provider-configuration" => Some(b"unknown"),
+        _ => None,
+    };
+    let type_ = match mapped {
+        Some(t) => Vec::from(t),
+        None => {
+            let mut t = Vec::from(&b"provider."[..]);
+            t.extend_from_slice(&error.type_);
+            t
+        }
+    };
+    Error {
+        type_,
+        message: error.message.clone(),
+        status: error.status,
+        retry_after_ms: error.retry_after_ms,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Tokens {
+    pub input: f64,
+    pub output: f64,
+    pub reasoning: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+}
+
+#[derive(Clone, Drop)]
+pub enum ToolContent {
+    Text { text: Vec<u8> },
+    File {
+        uri: Vec<u8>,
+        mime: Vec<u8>,
+        name: Option<Vec<u8>>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub enum ToolState {
+    Streaming {
+        input: Vec<u8>,
+    },
+    Running {
+        input: Fields,
+        metadata: Fields,
+        data: Option<MessageJson>,
+    },
+    Completed {
+        input: Fields,
+        content: Vec<ToolContent>,
+        metadata: Option<Fields>,
+    },
+    Error {
+        input: Fields,
+        error: Error,
+        content: Option<Vec<ToolContent>>,
+        metadata: Option<Fields>,
+    },
+}
+
+pub fn tool_state_status(state: &ToolState) -> Vec<u8> {
+    Vec::from(match state {
+        ToolState::Streaming { .. } => &b"streaming"[..],
+        ToolState::Running { .. } => &b"running"[..],
+        ToolState::Completed { .. } => &b"completed"[..],
+        ToolState::Error { .. } => &b"error"[..],
+    })
+}
+
+#[derive(Clone, Drop)]
+pub enum AssistantContent {
+    Text {
+        text: Vec<u8>,
+        native: Option<Fields>,
+    },
+    Reasoning {
+        text: Vec<u8>,
+        native: Option<Fields>,
+        time_created: Option<i64>,
+        time_completed: Option<i64>,
+    },
+    Compaction {
+        provider: Vec<u8>,
+        id: Option<Vec<u8>>,
+        encrypted: Option<Vec<u8>>,
+        text: Option<Vec<u8>>,
+    },
+    Tool {
+        id: Vec<u8>,
+        name: Vec<u8>,
+        executed: Option<bool>,
+        native: Option<Fields>,
+        state: ToolState,
+        time_created: i64,
+        time_ran: Option<i64>,
+        time_completed: Option<i64>,
+    },
+}
+
+pub fn assistant_content_type(content: &AssistantContent) -> Vec<u8> {
+    Vec::from(match content {
+        AssistantContent::Text { .. } => &b"text"[..],
+        AssistantContent::Reasoning { .. } => &b"reasoning"[..],
+        AssistantContent::Compaction { .. } => &b"compaction"[..],
+        AssistantContent::Tool { .. } => &b"tool"[..],
+    })
+}
+
+pub fn content_visibly_empty(content: &[AssistantContent]) -> bool {
+    content.iter().all(|item| match item {
+        AssistantContent::Text { text, .. } => text
+            .iter()
+            .all(|c| *c == b' ' || *c == b'\t' || *c == b'\n' || *c == b'\r'),
+        AssistantContent::Reasoning { .. } => true,
+        AssistantContent::Compaction { .. } | AssistantContent::Tool { .. } => {
+            false
+        }
+    })
+}
+
+#[derive(Clone, Drop)]
+pub struct Base {
+    pub id: Vec<u8>,
+    pub metadata: Option<Fields>,
+    pub time_created: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct LocationRef {
+    pub directory: Vec<u8>,
+    pub workspace_id: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct ShellOutput {
+    pub output: Vec<u8>,
+    pub cursor: i64,
+    pub size: i64,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Drop)]
+pub enum CompactionStatus {
+    Running {
+        summary: Vec<u8>,
+    },
+    Completed {
+        model: Option<ModelRef>,
+        credential_id: Option<Vec<u8>>,
+        native_messages: Option<Vec<MessageJson>>,
+        native_extra: Fields,
+        summary: Vec<u8>,
+        cost: Option<f64>,
+        tokens: Option<Tokens>,
+    },
+    Failed {
+        error: Error,
+        cost: Option<f64>,
+        tokens: Option<Tokens>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct AssistantSnapshot {
+    pub start: Option<Vec<u8>>,
+    pub end: Option<Vec<u8>>,
+    pub files: Option<Vec<Vec<u8>>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct AssistantRetry {
+    pub attempt: i64,
+    pub at: i64,
+    pub error: Error,
+}
+
+#[derive(Clone, Drop)]
+pub enum Message {
+    User {
+        base: Base,
+        text: Vec<u8>,
+        files: Option<Vec<MessageJson>>,
+        agents: Option<Vec<MessageJson>>,
+        skills: Option<Vec<MessageJson>>,
+    },
+    Assistant {
+        base: Base,
+        agent: Vec<u8>,
+        model: ModelRef,
+        credential_id: Option<Vec<u8>>,
+        content: Vec<AssistantContent>,
+        snapshot: Option<AssistantSnapshot>,
+        finish: Option<Vec<u8>>,
+        raw_finish: Option<Vec<u8>>,
+        native: Option<Fields>,
+        cost: Option<f64>,
+        tokens: Option<Tokens>,
+        error: Option<Error>,
+        retry: Option<AssistantRetry>,
+        time_first_token: Option<i64>,
+        time_streamed: Option<i64>,
+        time_completed: Option<i64>,
+    },
+    System {
+        base: Base,
+        text: Vec<u8>,
+        description: Option<Vec<u8>>,
+    },
+    Synthetic {
+        base: Base,
+        text: Vec<u8>,
+        description: Option<Vec<u8>>,
+    },
+    AgentSelected {
+        base: Base,
+        agent: Vec<u8>,
+        previous: Option<Vec<u8>>,
+    },
+    ModelSelected {
+        base: Base,
+        model: ModelRef,
+        previous: Option<ModelRef>,
+    },
+    Idle {
+        base: Base,
+        outcome: Vec<u8>,
+        error: Option<Error>,
+    },
+    Compaction {
+        base: Base,
+        reason: Vec<u8>,
+        status: CompactionStatus,
+    },
+    LocationSwitched {
+        base: Base,
+        location: LocationRef,
+        project_id: Option<Vec<u8>>,
+        subpath: Option<Vec<u8>>,
+        previous: Option<(LocationRef, Option<Vec<u8>>, Option<Vec<u8>>)>,
+    },
+    Skill {
+        base: Base,
+        skill: Vec<u8>,
+        name: Vec<u8>,
+        text: Vec<u8>,
+    },
+    Shell {
+        base: Base,
+        shell_id: Vec<u8>,
+        command: Vec<u8>,
+        status: Vec<u8>,
+        exit: Option<f64>,
+        output: Option<ShellOutput>,
+        time_completed: Option<i64>,
+    },
+}
+
+pub fn type_name(message: &Message) -> Vec<u8> {
+    Vec::from(match message {
+        Message::User { .. } => &b"user"[..],
+        Message::Assistant { .. } => &b"assistant"[..],
+        Message::System { .. } => &b"system"[..],
+        Message::Synthetic { .. } => &b"synthetic"[..],
+        Message::AgentSelected { .. } => &b"agent-switched"[..],
+        Message::ModelSelected { .. } => &b"model-switched"[..],
+        Message::Idle { .. } => &b"idle"[..],
+        Message::Compaction { .. } => &b"compaction"[..],
+        Message::LocationSwitched { .. } => &b"location-switched"[..],
+        Message::Skill { .. } => &b"skill"[..],
+        Message::Shell { .. } => &b"shell"[..],
+    })
+}
+
+pub fn base_of(message: &Message) -> &Base {
+    match message {
+        Message::User { base, .. }
+        | Message::Assistant { base, .. }
+        | Message::System { base, .. }
+        | Message::Synthetic { base, .. }
+        | Message::AgentSelected { base, .. }
+        | Message::ModelSelected { base, .. }
+        | Message::Idle { base, .. }
+        | Message::Compaction { base, .. }
+        | Message::LocationSwitched { base, .. }
+        | Message::Skill { base, .. }
+        | Message::Shell { base, .. } => base,
+    }
+}
+
+pub fn text_of(message: &Message) -> Vec<u8> {
+    match message {
+        Message::User { text, .. }
+        | Message::System { text, .. }
+        | Message::Synthetic { text, .. }
+        | Message::Skill { text, .. } => text.clone(),
+        Message::Assistant { content, .. } => {
+            let mut out: Vec<u8> = Vec::new();
+            for item in content {
+                if let AssistantContent::Text { text, .. } = item {
+                    out.extend_from_slice(text);
+                }
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn llm_user_text(message: &Message) -> Option<Vec<u8>> {
+    match message {
+        Message::LocationSwitched { location, .. } => {
+            let mut out =
+                Vec::from(&b"The working directory has been changed to "[..]);
+            out.extend_from_slice(&location.directory);
+            out.push(b'.');
+            Some(out)
+        }
+        Message::Skill { text, .. } => Some(text.clone()),
+        Message::Shell {
+            base,
+            command,
+            output,
+            ..
+        } => {
+            // List.assoc_opt: first "background" field wins.
+            let background = match &base.metadata {
+                Some(fields) => match fields
+                    .iter()
+                    .find(|(name, _)| name.as_slice() == b"background")
+                {
+                    Some((_, MessageJson::Bool(true))) => true,
+                    _ => false,
+                },
+                None => false,
+            };
+            if background {
+                None
+            } else {
+                let mut out = Vec::from(
+                    &b"The following shell command was executed by the user:\n\nCommand:\n"[..],
+                );
+                out.extend_from_slice(command);
+                out.extend_from_slice(b"\n\nOutput:\n");
+                if let Some(o) = output {
+                    out.extend_from_slice(&o.output);
+                }
+                Some(out)
+            }
+        }
+        _ => None,
+    }
+}
+
+// At most 100 UTF-16 code units, else head(value, 97) ^ "..."
+// where head counts UTF-16 units and never splits a code point
+// (byte-length classes exactly as the oracle).
+pub fn truncate_title(value: &[u8]) -> Vec<u8> {
+    let mut units: i64 = 0;
+    let mut cut: Option<usize> = None;
+    let mut i: usize = 0;
+    let n = value.len();
+    while i < n {
+        let byte = value[i];
+        let (len, width): (usize, i64) = if byte < 0x80 {
+            (1, 1)
+        } else if byte < 0xe0 {
+            (2, 1)
+        } else if byte < 0xf0 {
+            (3, 1)
+        } else {
+            (4, 2)
+        };
+        if units + width > 97 && cut.is_none() {
+            cut = Some(i);
+        }
+        units += width;
+        i += len.min(n - i);
+    }
+    if units <= 100 {
+        Vec::from(value)
+    } else {
+        match cut {
+            Some(index) => {
+                let mut out = Vec::from(&value[..index]);
+                out.extend_from_slice(b"...");
+                out
+            }
+            None => {
+                let mut out = Vec::from(value);
+                out.extend_from_slice(b"...");
+                out
+            }
+        }
+    }
+}

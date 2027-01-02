@@ -1,0 +1,885 @@
+// Differential driver, slice 3: Json/Message value subsets,
+// model_ref, error_summary, verbosity, codemode_inventory,
+// provider_options_v1, config_model. Same case table as
+// diff3/oracle_main3.ml (OCaml oracle); outputs must match byte
+// for byte. Byte strings and serialized JSON print as hex.
+pub mod codemode_inventory;
+pub mod config_model;
+pub mod error_summary;
+pub mod json;
+pub mod message_value;
+pub mod model_ref;
+pub mod provider_options_v1;
+pub mod verbosity;
+
+use json::Json;
+use message_value::MessageJson;
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for b in bytes {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn opt_hex(value: &Option<Vec<u8>>) -> String {
+    match value {
+        None => String::from("-"),
+        Some(s) => hex(s),
+    }
+}
+
+fn bool_int(b: bool) -> i64 {
+    if b {
+        1
+    } else {
+        0
+    }
+}
+
+fn v(s: &str) -> Vec<u8> {
+    Vec::from(s.as_bytes())
+}
+
+fn js(s: &str) -> Json {
+    Json::String(v(s))
+}
+fn jn(s: &str) -> Json {
+    Json::Number(v(s))
+}
+fn jb(b: bool) -> Json {
+    Json::Bool(b)
+}
+fn ja(xs: Vec<Json>) -> Json {
+    Json::Array(xs)
+}
+fn jo(xs: Vec<(Vec<u8>, Json)>) -> Json {
+    Json::Object(xs)
+}
+fn kv(k: &str, value: Json) -> (Vec<u8>, Json) {
+    (v(k), value)
+}
+
+fn json_cases() {
+    println!("== json to_string");
+    let control: Vec<u8> = (0u8..32).collect();
+    let values: Vec<Json> = vec![
+        Json::Null,
+        jb(true),
+        jb(false),
+        jn("0"),
+        jn("-0"),
+        jn("1.50e+10"),
+        jn("1_000"),
+        jn("abc"),
+        jn(""),
+        js(""),
+        js("hello"),
+        js("quote\"backslash\\slash/"),
+        Json::String(control),
+        Json::String(vec![0x7f, 0x80, 0xff, 0xfe]),
+        Json::String(v("caf\u{e9} \u{20ac}")),
+        ja(vec![]),
+        jo(vec![]),
+        ja(vec![
+            jn("1"),
+            js("two"),
+            jb(true),
+            Json::Null,
+            ja(vec![jo(vec![kv("k", jn("2"))])]),
+        ]),
+        jo(vec![
+            kv("a", jn("1")),
+            kv("a", jn("2")),
+            kv("", js("empty-key")),
+            kv("A", jb(false)),
+        ]),
+        jo(vec![kv(
+            "nested",
+            jo(vec![kv("deep", ja(vec![ja(vec![ja(vec![js("x")])])]))]),
+        )]),
+        Json::String(vec![0x01, 0x02, 0x1f]),
+    ];
+    for (i, value) in values.iter().enumerate() {
+        println!("{} {}", i, hex(&json::to_string(value)));
+    }
+    println!("== json find/as_*");
+    let obj = jo(vec![
+        kv("a", jn("1")),
+        kv("a", jn("2")),
+        kv("b", js("bee")),
+        kv("", Json::Null),
+    ]);
+    let finds: Vec<(&str, Json)> = vec![
+        ("a", obj.clone()),
+        ("b", obj.clone()),
+        ("", obj.clone()),
+        ("missing", obj.clone()),
+        ("A", obj.clone()),
+        ("a", ja(vec![obj.clone()])),
+        ("a", js("a")),
+        ("a", Json::Null),
+        ("a", jo(vec![])),
+    ];
+    for (i, (key, value)) in finds.iter().enumerate() {
+        println!(
+            "{} find={}",
+            i,
+            match json::find(key.as_bytes(), value) {
+                None => String::from("-"),
+                Some(found) => hex(&json::to_string(found)),
+            }
+        );
+    }
+    let scalars: Vec<Json> = vec![
+        js("s"),
+        jn("1"),
+        jb(true),
+        Json::Null,
+        ja(vec![jn("1")]),
+        obj.clone(),
+    ];
+    for (i, value) in scalars.iter().enumerate() {
+        println!(
+            "{} as_string={} as_bool={} as_array={} as_object={}",
+            i,
+            opt_hex(&json::as_string(value)),
+            match json::as_bool(value) {
+                None => String::from("-"),
+                Some(b) => bool_int(b).to_string(),
+            },
+            match json::as_array(value) {
+                None => String::from("-"),
+                Some(xs) => hex(&json::to_string(&ja(xs))),
+            },
+            match json::as_object(value) {
+                None => String::from("-"),
+                Some(xs) => hex(&json::to_string(&jo(xs))),
+            }
+        );
+    }
+    println!("== json as_float/as_int");
+    let raws: Vec<&str> = vec![
+        "1", "1.0", "1e2", " 1.5 ", "+1.5", ".5", "5.", "0x1p4", "0x10",
+        "1_000.5", "inf", "infinity", "INF", "nan", "NaN", "-inf", "", "abc",
+        "1e", "1e+", "--1", "1_", "_1", "0b101", "1e999", "-1e999", "1e-999",
+        "0x1.8p1", "1,5", "1.e5", ".e5", "0x1p", "0x.p4", "0x1.8", "1e1_0",
+        "+nan", "-nan", "infinityy", "0X1P4", "0x1p+4", "0x1p-2", "1__2",
+        "1_.5", "1._5", "1e_5", "1e+_5", ".", "+", "0x", "0xg", "nanx",
+        "infi", "1.5e310", "2_", "0x1_0p0", "00.50", "5.e-2", "-0", "0.1",
+        "9007199254740991", "9007199254740992", "1.5", "-2.5",
+    ];
+    for (i, raw) in raws.iter().enumerate() {
+        println!(
+            "{} {} float={} int={}",
+            i,
+            hex(raw.as_bytes()),
+            match json::as_float(&jn(raw)) {
+                None => String::from("-"),
+                Some(f) => format!("{:016x}", f.to_bits()),
+            },
+            match json::as_int(&jn(raw)) {
+                None => String::from("-"),
+                Some(n) => n.to_string(),
+            }
+        );
+    }
+    println!("== json equal");
+    let pairs: Vec<(Json, Json)> = vec![
+        (Json::Null, Json::Null),
+        (jb(true), jb(true)),
+        (jb(true), jb(false)),
+        (jn("1"), jn("1.0")),
+        (jn("1e2"), jn("100")),
+        (jn("0x10"), jn("16")),
+        (jn("-0"), jn("0")),
+        (jn("nan"), jn("nan")),
+        (jn("abc"), jn("abc")),
+        (jn("abc"), jn("abd")),
+        (jn("1_0"), jn("10")),
+        (js("a"), js("a")),
+        (js("a"), js("A")),
+        (
+            ja(vec![jn("1"), js("x")]),
+            ja(vec![jn("1.0"), js("x")]),
+        ),
+        (ja(vec![jn("1")]), ja(vec![jn("1"), jn("2")])),
+        (
+            jo(vec![kv("a", jn("1")), kv("b", jn("2"))]),
+            jo(vec![kv("b", jn("2")), kv("a", jn("1"))]),
+        ),
+        (
+            jo(vec![kv("a", jn("1")), kv("a", jn("2"))]),
+            jo(vec![kv("a", jn("1")), kv("a", jn("1"))]),
+        ),
+        (
+            jo(vec![kv("a", jn("1"))]),
+            jo(vec![kv("a", jn("1")), kv("b", jn("2"))]),
+        ),
+        (jn("1"), js("1")),
+        (Json::Null, jb(false)),
+        (ja(vec![]), jo(vec![])),
+        (
+            jo(vec![kv("a", ja(vec![jo(vec![kv("b", jn("0.5"))])]))]),
+            jo(vec![kv("a", ja(vec![jo(vec![kv("b", jn("5e-1"))])]))]),
+        ),
+    ];
+    for (i, (a, b)) in pairs.iter().enumerate() {
+        println!("{} equal={}", i, bool_int(json::equal(a, b)));
+    }
+}
+
+fn message_cases() {
+    println!("== message json_to_string floats");
+    let floats: Vec<f64> = vec![
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        100.0,
+        999999999999999.0,
+        1e15,
+        1e16,
+        1e17,
+        123456789.123456789,
+        0.1,
+        0.30000000000000004,
+        3.141592653589793,
+        1e-4,
+        1e-5,
+        1.5e-7,
+        123.456e-10,
+        2.5e300,
+        5e-324,
+        1.7976931348623157e308,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NAN,
+        -f64::NAN,
+        -1.5,
+        123456789012345678.0,
+        9007199254740992.0,
+        2.5,
+        0.5,
+        1e100,
+        7e22,
+        1234.5678e90,
+        1e-100,
+        123456.789e-20,
+        999999999999999.9,
+    ];
+    for (i, f) in floats.iter().enumerate() {
+        println!(
+            "{} {}",
+            i,
+            hex(&message_value::json_to_string(&MessageJson::Float(*f)))
+        );
+    }
+    println!("== message json_to_string values");
+    let values: Vec<MessageJson> = vec![
+        MessageJson::Null,
+        MessageJson::Bool(true),
+        MessageJson::Int(0),
+        MessageJson::Int(-42),
+        // OCaml max_int / min_int (63-bit).
+        MessageJson::Int(4611686018427387903),
+        MessageJson::Int(-4611686018427387904),
+        MessageJson::String({
+            let mut s = v("a\"b\\c\nd");
+            s.push(0x01);
+            s.push(0xff);
+            s
+        }),
+        MessageJson::Array(vec![
+            MessageJson::Int(1),
+            MessageJson::Float(0.5),
+            MessageJson::String(v("x")),
+        ]),
+        MessageJson::Object(vec![
+            (v("k"), MessageJson::Array(vec![])),
+            (v(""), MessageJson::Object(vec![])),
+        ]),
+    ];
+    for (i, value) in values.iter().enumerate() {
+        println!("{} {}", i, hex(&message_value::json_to_string(value)));
+    }
+}
+
+fn model_ref_cases() {
+    println!("== model_ref parse");
+    let inputs: Vec<Vec<u8>> = vec![
+        v("openai/gpt-5"),
+        v("openai/gpt-5#high"),
+        v("a/b/c"),
+        v("a/b/c#v"),
+        v("noslash"),
+        v("/model"),
+        v("provider/"),
+        v("provider/model#"),
+        v("pro#vider/model"),
+        v("provider/mo#del#v"),
+        v("provider/model#v#w"),
+        v(""),
+        v("/"),
+        v("a//b"),
+        v("a/#v"),
+        v("caf\u{e9}/mod\u{e9}le#v\u{e9}"),
+        v("a/b#"),
+    ];
+    for (i, input) in inputs.iter().enumerate() {
+        match model_ref::parse(input) {
+            Ok(r) => println!(
+                "{} ok provider={} model={} variant={} roundtrip={}",
+                i,
+                hex(&r.provider_id),
+                hex(&r.model_id),
+                opt_hex(&r.variant),
+                hex(&model_ref::to_string(&r))
+            ),
+            Err(e) => println!("{} err {}", i, hex(&e)),
+        }
+    }
+    for (i, input) in ["a/b/c", "noslash", "/x", "a/", ""].iter().enumerate() {
+        let (provider, model) = model_ref::parse_model(input.as_bytes());
+        println!(
+            "{} parse_model provider={} model={}",
+            i,
+            hex(&provider),
+            hex(&model)
+        );
+    }
+}
+
+fn error_summary_cases() {
+    println!("== error_summary");
+    fn show(
+        label: &str,
+        chain: &error_summary::ErrorChain,
+        root: Option<usize>,
+    ) {
+        let entries = error_summary::from(chain, root);
+        println!(
+            "{} entries={} json={}",
+            label,
+            entries.len(),
+            hex(&message_value::json_to_string(&error_summary::to_json(
+                chain, root
+            )))
+        );
+    }
+    let mut chain = error_summary::new_chain();
+    show("none", &chain, None);
+    let bare = error_summary::make(&mut chain, error_summary::empty_node());
+    show("bare", &chain, Some(bare));
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("TypeError"));
+    node.tag = Some(v("TypeTag"));
+    node.message = Some(v("boom \"quoted\"\nline"));
+    node.code = Some(error_summary::Code::String(v("E_BOOM")));
+    node.errno = Some(-2.5);
+    let full = error_summary::make(&mut chain, node);
+    show("full", &chain, Some(full));
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("RangeError"));
+    node.message = Some(v(""));
+    let name_only = error_summary::make(&mut chain, node);
+    show("name-only", &chain, Some(name_only));
+    let mut node = error_summary::empty_node();
+    node.tag = Some(v(""));
+    node.name = Some(v("Ignored"));
+    node.message = Some(v("m"));
+    let empty_tag = error_summary::make(&mut chain, node);
+    show("empty-tag", &chain, Some(empty_tag));
+    let mut node = error_summary::empty_node();
+    node.message = Some(v("coded"));
+    node.code = Some(error_summary::Code::Number(0.1));
+    node.errno = Some(1e20);
+    let number_code = error_summary::make(&mut chain, node);
+    show("number-code", &chain, Some(number_code));
+    let mut node = error_summary::empty_node();
+    node.code = Some(error_summary::Code::Number(f64::NAN));
+    node.errno = Some(f64::INFINITY);
+    node.is_error = false;
+    let nan_code = error_summary::make(&mut chain, node);
+    show("nan-code", &chain, Some(nan_code));
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("caf\u{e9}"));
+    node.message = Some(vec![0xff, 0xfe, b' ', b'b', b'a', b'd']);
+    let non_ascii = error_summary::make(&mut chain, node);
+    show("non-ascii", &chain, Some(non_ascii));
+    // Chains of depth n: E<n> -> ... -> E<1>, as the oracle builds.
+    fn build_chain(
+        chain: &mut error_summary::ErrorChain,
+        n: i64,
+    ) -> Option<usize> {
+        if n == 0 {
+            return None;
+        }
+        let cause = build_chain(chain, n - 1);
+        let mut node = error_summary::empty_node();
+        node.name = Some(v(&format!("E{}", n)));
+        node.message = Some(v(&format!("level {}", n)));
+        node.cause = cause;
+        Some(error_summary::make(chain, node))
+    }
+    let root = build_chain(&mut chain, 3);
+    show("chain-3", &chain, root);
+    let root = build_chain(&mut chain, 10);
+    show("chain-10", &chain, root);
+    let root = build_chain(&mut chain, 8);
+    show("chain-8", &chain, root);
+    let root = build_chain(&mut chain, 9);
+    show("chain-9", &chain, root);
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("Loop"));
+    node.message = Some(v("again"));
+    let self_cycle = error_summary::make(&mut chain, node);
+    chain.nodes[self_cycle].cause = Some(self_cycle);
+    show("self-cycle", &chain, Some(self_cycle));
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("A"));
+    let cycle_a = error_summary::make(&mut chain, node);
+    let mut node = error_summary::empty_node();
+    node.name = Some(v("B"));
+    node.cause = Some(cycle_a);
+    let cycle_b = error_summary::make(&mut chain, node);
+    chain.nodes[cycle_a].cause = Some(cycle_b);
+    show("two-cycle", &chain, Some(cycle_a));
+}
+
+fn verbosity_cases() {
+    println!("== verbosity default matrix");
+    let packages: Vec<&str> = vec![
+        "@opencode/ai/providers/openai",
+        "@opencode/ai/providers/openai/responses",
+        "@opencode/ai/providers/azure",
+        "@opencode/ai/providers/azure/responses",
+        "@opencode/ai/providers/amazon-bedrock/mantle/responses",
+        "@opencode/ai/providers/cloudflare-ai-gateway",
+        "@opencode/ai/providers/vercel-ai-gateway",
+        "aisdk:@ai-sdk/gateway",
+        "",
+        "@opencode/ai/providers/openai/extra",
+        "@OpenCode/AI/Providers/OpenAI",
+    ];
+    let ids: Vec<&str> = vec![
+        "gpt-5",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "gpt-5.1",
+        "gpt-5.6",
+        "gpt-5.7",
+        "gpt-5.10",
+        "gpt-5.0",
+        "gpt-6",
+        "gpt-6-chat",
+        "gpt-5-chat",
+        "gpt-5-image",
+        "gpt-6-image",
+        "xgpt-5",
+        "openai/gpt-5",
+        "openai.gpt-5",
+        "GPT-5-MINI",
+        "gpt-5:",
+        "gpt-5.",
+        "gpt-5-x",
+        "gpt-5.1-x",
+        "gpt-5.1x",
+        "gpt-5-mini-x",
+        "gpt-5-minix",
+        "",
+        "gpt-4",
+        "o3",
+        "claude-sonnet",
+        "a/gpt-5.2",
+        "a.gpt-5.2",
+        "agpt-5.2",
+        "openai/gpt-6",
+        "openai.gpt-6-chat",
+        "gpt-5.6-nano",
+        "gpt-55",
+        "gpt-5.66",
+    ];
+    for (pi, package) in packages.iter().enumerate() {
+        for (ii, model_id) in ids.iter().enumerate() {
+            println!(
+                "{} {} model={} default={}",
+                pi,
+                ii,
+                opt_hex(&verbosity::openai_model_id(
+                    package.as_bytes(),
+                    model_id.as_bytes()
+                )),
+                opt_hex(&verbosity::default(
+                    package.as_bytes(),
+                    model_id.as_bytes(),
+                    None,
+                    None,
+                    None
+                ))
+            );
+        }
+    }
+    println!("== verbosity options");
+    let variants: Vec<Option<Json>> = vec![
+        None,
+        Some(jo(vec![])),
+        Some(jo(vec![kv("textVerbosity", Json::Null)])),
+        Some(jo(vec![kv("textVerbosity", js("high"))])),
+        Some(jo(vec![kv("other", jn("1"))])),
+        Some(ja(vec![])),
+        Some(js("textVerbosity")),
+        Some(Json::Null),
+        Some(jo(vec![
+            kv("textVerbosity", Json::Null),
+            kv("textVerbosity", js("low")),
+        ])),
+        Some(jo(vec![kv("TextVerbosity", js("high"))])),
+    ];
+    for (i, value) in variants.iter().enumerate() {
+        let run = |options: Option<&Json>,
+                   settings: Option<&Json>,
+                   variant_settings: Option<&Json>| {
+            opt_hex(&verbosity::default(
+                b"@opencode/ai/providers/openai",
+                b"gpt-5",
+                options,
+                settings,
+                variant_settings,
+            ))
+        };
+        println!(
+            "{} has={} as_options={} as_settings={} as_variant={}",
+            i,
+            bool_int(verbosity::has_text_verbosity(value.as_ref())),
+            run(value.as_ref(), None, None),
+            run(None, value.as_ref(), None),
+            run(None, None, value.as_ref())
+        );
+    }
+    for (i, id) in [
+        "gpt-6",
+        "x-gpt-6-y",
+        "-chat",
+        "gpt-5",
+        "/gpt-5.3",
+        ".gpt-5-mini:",
+    ]
+    .iter()
+    .enumerate()
+    {
+        println!(
+            "{} supports {} = {}",
+            i,
+            hex(id.as_bytes()),
+            bool_int(verbosity::supports_verbosity(id.as_bytes()))
+        );
+    }
+}
+
+fn codemode_cases() {
+    println!("== codemode_inventory");
+    fn reg(
+        name: &str,
+        codemode: Option<Json>,
+        ei: bool,
+        ed: bool,
+    ) -> codemode_inventory::Registration {
+        codemode_inventory::registration(
+            v(name),
+            v(&format!("desc {}", name)),
+            codemode,
+            ei,
+            ed,
+        )
+    }
+    let registrations: Vec<codemode_inventory::Registration> = vec![
+        reg("plain", None, false, false),
+        reg("bool-true", Some(jb(true)), false, false),
+        reg("bool-false", Some(jb(false)), false, false),
+        reg(
+            "obj-true",
+            Some(jo(vec![kv("idempotent", jb(true))])),
+            false,
+            false,
+        ),
+        reg(
+            "obj-false",
+            Some(jo(vec![kv("idempotent", jb(false))])),
+            false,
+            false,
+        ),
+        reg(
+            "obj-string",
+            Some(jo(vec![kv("idempotent", js("true"))])),
+            false,
+            false,
+        ),
+        reg(
+            "obj-number",
+            Some(jo(vec![kv("idempotent", jn("1"))])),
+            false,
+            false,
+        ),
+        reg("obj-empty", Some(jo(vec![])), false, false),
+        reg(
+            "obj-dup-false-first",
+            Some(jo(vec![
+                kv("idempotent", jb(false)),
+                kv("idempotent", jb(true)),
+            ])),
+            false,
+            false,
+        ),
+        reg(
+            "obj-dup-true-first",
+            Some(jo(vec![
+                kv("idempotent", jb(true)),
+                kv("idempotent", jb(false)),
+            ])),
+            false,
+            false,
+        ),
+        reg("string-form", Some(js("idempotent")), false, false),
+        reg("null-form", Some(Json::Null), false, false),
+        reg("execute-idempotent", None, true, false),
+        reg("execute-durable", None, false, true),
+        reg("both-flags", None, true, true),
+        reg(
+            "durable-beats-obj",
+            Some(jo(vec![kv("idempotent", jb(true))])),
+            false,
+            true,
+        ),
+        reg(
+            "case-key",
+            Some(jo(vec![kv("Idempotent", jb(true))])),
+            false,
+            false,
+        ),
+        reg("", None, false, false),
+    ];
+    fn shape_name(shape: &codemode_inventory::ExecuteShape) -> &'static str {
+        match shape {
+            codemode_inventory::ExecuteShape::Plain => "plain",
+            codemode_inventory::ExecuteShape::Idempotent => "idempotent",
+            codemode_inventory::ExecuteShape::Durable => "durable",
+        }
+    }
+    for (i, r) in registrations.iter().enumerate() {
+        println!(
+            "{} {} overrides={} idempotent={} adapt={} tag={}",
+            i,
+            hex(&r.name),
+            match codemode_inventory::codemode_overrides(r) {
+                None => String::from("-"),
+                Some(o) => hex(&json::to_string(o)),
+            },
+            bool_int(codemode_inventory::code_mode_idempotent(r)),
+            shape_name(&codemode_inventory::adapt(r)),
+            opt_hex(&codemode_inventory::execute_tag(
+                &codemode_inventory::adapt(r)
+            ))
+        );
+    }
+    let inventory: Vec<String> = codemode_inventory::inventory_tools(&registrations)
+        .iter()
+        .map(|(name, shape)| format!("{}={}", hex(name), shape_name(shape)))
+        .collect();
+    println!("inventory {}", inventory.join(";"));
+}
+
+fn provider_options_cases() {
+    println!("== provider_options_v1");
+    let inputs: Vec<Json> = vec![
+        jo(vec![]),
+        jo(vec![kv("apiKey", js("k")), kv("timeout", jn("30"))]),
+        jo(vec![
+            kv(
+                "headers",
+                jo(vec![
+                    kv("X-A", js("1")),
+                    kv("X-B", jn("2")),
+                    kv("X-C", js("3")),
+                ]),
+            ),
+            kv("body", jo(vec![kv("temperature", jn("0.5"))])),
+            kv("apiKey", js("k")),
+        ]),
+        jo(vec![
+            kv("headers", js("not-object")),
+            kv("body", ja(vec![])),
+            kv("x", jn("1")),
+        ]),
+        jo(vec![
+            kv("headers", jo(vec![kv("X-First", js("a"))])),
+            kv("headers", jo(vec![kv("X-Second", js("b"))])),
+            kv("body", jo(vec![kv("first", jb(true))])),
+            kv("body", jo(vec![kv("second", jb(false))])),
+            kv("keep", js("v")),
+        ]),
+        jo(vec![kv("headers", jo(vec![])), kv("body", jo(vec![]))]),
+        ja(vec![jo(vec![kv("headers", jo(vec![]))])]),
+        js("options"),
+        Json::Null,
+        jo(vec![
+            kv("apiKey", js("k")),
+            kv("baseURL", js("u")),
+            kv("extraBody", jo(vec![])),
+            kv("chunkTimeout", jn("1")),
+            kv("headerTimeout", jn("2")),
+            kv("disabled", jb(true)),
+            kv("reasoningEffort", js("high")),
+            kv("textVerbosity", js("low")),
+            kv("user", js("u1")),
+            kv("strictJsonSchema", jb(false)),
+            kv("custom", jn("9")),
+            kv("another", js("z")),
+        ]),
+        jo(vec![
+            kv("apiKey", js("k")),
+            kv("headers", jo(vec![kv("H", js("v"))])),
+        ]),
+        jo(vec![
+            kv("unknown", jn("1")),
+            kv("unknown", jn("2")),
+            kv("apiKey", js("k")),
+        ]),
+        jo(vec![
+            kv("Headers", jo(vec![kv("H", js("v"))])),
+            kv("Body", jo(vec![])),
+        ]),
+    ];
+    fn fields_json(fields: &[(Vec<u8>, Json)]) -> String {
+        hex(&json::to_string(&Json::Object(fields.to_vec())))
+    }
+    for (i, input) in inputs.iter().enumerate() {
+        let p = provider_options_v1::provider(input);
+        let c = provider_options_v1::compatible_model(input);
+        println!(
+            "{} record={} settings={} headers={} body={} model={} compat_settings={} compat_body={}",
+            i,
+            bool_int(provider_options_v1::is_record(input)),
+            fields_json(&p.settings),
+            match &p.headers {
+                None => String::from("-"),
+                Some(hs) => hs
+                    .iter()
+                    .map(|(k, val)| format!("{}={}", hex(k), hex(val)))
+                    .collect::<Vec<String>>()
+                    .join(";"),
+            },
+            match &p.body {
+                None => String::from("-"),
+                Some(bs) => fields_json(bs),
+            },
+            hex(&json::to_string(&provider_options_v1::model(input))),
+            fields_json(&c.compatible_settings),
+            match &c.compatible_body {
+                None => String::from("-"),
+                Some(bs) => fields_json(bs),
+            }
+        );
+    }
+}
+
+fn config_model_cases() {
+    println!("== config_model");
+    let inputs: Vec<Json> = vec![
+        js("openai/gpt-5"),
+        js("openai/gpt-5#high"),
+        js("a/b/c#v"),
+        js("noslash"),
+        js("/model"),
+        js("provider/"),
+        js("provider/model#"),
+        js("pro#vider/model"),
+        js(""),
+        Json::String(v("caf\u{e9}/mod\u{e9}le")),
+        jo(vec![kv("providerID", js("openai")), kv("model", js("gpt-5"))]),
+        jo(vec![
+            kv("providerID", js("openai")),
+            kv("model", js("gpt-5")),
+            kv("variant", js("high")),
+        ]),
+        jo(vec![
+            kv("providerID", js("openai")),
+            kv("model", js("gpt-5")),
+            kv("variant", Json::Null),
+        ]),
+        jo(vec![
+            kv("providerID", js("openai")),
+            kv("model", js("gpt-5")),
+            kv("variant", jn("3")),
+        ]),
+        jo(vec![
+            kv("providerID", js("openai")),
+            kv("model", js("gpt-5")),
+            kv("variant", js("")),
+        ]),
+        jo(vec![kv("providerID", js("openai"))]),
+        jo(vec![kv("model", js("gpt-5"))]),
+        jo(vec![kv("providerID", jn("1")), kv("model", js("gpt-5"))]),
+        jo(vec![kv("providerID", js("a/b")), kv("model", js("gpt-5"))]),
+        jo(vec![kv("providerID", js("a#b")), kv("model", js("gpt-5"))]),
+        jo(vec![kv("providerID", js("")), kv("model", js("gpt-5"))]),
+        jo(vec![kv("providerID", js("openai")), kv("model", js("gpt#5"))]),
+        jo(vec![kv("providerID", js("openai")), kv("model", js(""))]),
+        jo(vec![
+            kv("providerID", js("first")),
+            kv("providerID", js("second")),
+            kv("model", js("gpt-5")),
+            kv("extra", jb(true)),
+        ]),
+        jo(vec![
+            kv("providerID", js("openai")),
+            kv("model", js("a/b")),
+            kv("variant", js("v/w")),
+        ]),
+        ja(vec![]),
+        Json::Null,
+        jb(true),
+        jn("42"),
+    ];
+    for (i, input) in inputs.iter().enumerate() {
+        match config_model::decode(input) {
+            Ok(s) => println!(
+                "{} ok provider={} model={} variant={}",
+                i,
+                hex(&s.provider_id),
+                hex(&s.model),
+                opt_hex(&s.variant)
+            ),
+            Err(e) => println!("{} err {}", i, hex(&e)),
+        }
+    }
+    let values: Vec<Vec<u8>> = vec![
+        v(""),
+        v("a"),
+        v("a/b"),
+        v("a#b"),
+        v("a b"),
+        vec![0xff],
+    ];
+    for (i, value) in values.iter().enumerate() {
+        println!(
+            "{} valid_provider={} valid_model={} valid_variant={}",
+            i,
+            bool_int(config_model::valid_provider_id(value)),
+            bool_int(config_model::valid_model_id(value)),
+            bool_int(config_model::valid_variant_id(value))
+        );
+    }
+}
+
+pub fn main() {
+    json_cases();
+    message_cases();
+    model_ref_cases();
+    error_summary_cases();
+    verbosity_cases();
+    codemode_cases();
+    provider_options_cases();
+    config_model_cases();
+}

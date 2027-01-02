@@ -1,0 +1,90 @@
+// Port of OCaml lib/tool_model_policy.ml (cat-sla, frozen oracle).
+// Tool model policy aligned with opencode
+// packages/core/src/tool/model-policy.ts (modelTools).
+
+#[derive(Clone, Drop)]
+pub struct Model {
+    pub id: String,
+    pub model_id: String,
+}
+
+#[derive(Drop)]
+pub struct PolicyResult {
+    pub hidden: Vec<String>,
+    pub direct: Vec<String>,
+}
+
+// OCaml: contains (String.lowercase_ascii s) needle, needle already
+// lowercase ASCII. Byte-wise, so non-ASCII bytes pass through
+// unchanged exactly as lowercase_ascii does. Empty needle matches.
+fn contains_lower_ascii(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i + n.len() <= h.len() {
+        let mut j = 0;
+        let mut matched = true;
+        while j < n.len() {
+            let mut b = h[i + j];
+            if b >= b'A' && b <= b'Z' {
+                b += 32;
+            }
+            if b != n[j] {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if matched {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn uses_patch(model: &Model) -> bool {
+    (contains_lower_ascii(&model.id, "gpt-")
+        || contains_lower_ascii(&model.model_id, "gpt-"))
+        && !contains_lower_ascii(&model.id, "oss")
+        && !contains_lower_ascii(&model.model_id, "oss")
+        && !contains_lower_ascii(&model.id, "gpt-4")
+        && !contains_lower_ascii(&model.model_id, "gpt-4")
+}
+
+pub fn model_tools(model: Option<&Model>, websearch: bool, full_codemode: bool) -> PolicyResult {
+    let mut hidden: Vec<String> = Vec::new();
+    if !websearch {
+        add(&mut hidden, "websearch");
+    }
+    // Code Mode programs search and fetch through shell and their
+    // [fetch] global, so these tools only add noise.
+    if full_codemode {
+        add(&mut hidden, "glob");
+        add(&mut hidden, "grep");
+        add(&mut hidden, "webfetch");
+    }
+    // GPT-5+ edits with patch; every other model edits with edit
+    // and write.
+    if let Some(m) = model {
+        if uses_patch(m) {
+            add(&mut hidden, "edit");
+            add(&mut hidden, "write");
+        } else {
+            add(&mut hidden, "patch");
+        }
+    }
+    PolicyResult { hidden, direct: Vec::new() }
+}
+
+fn add(hidden: &mut Vec<String>, name: &str) {
+    if !hidden.iter().any(|n| n == name) {
+        hidden.push(String::from(name));
+    }
+}

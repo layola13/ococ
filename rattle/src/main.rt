@@ -1,0 +1,59 @@
+// Differential driver for the first ported slice.
+// Same case table as diff/oracle_main.ml (OCaml oracle); outputs
+// must match byte for byte.
+pub mod tool_model_policy;
+
+use tool_model_policy::{model_tools, uses_patch, Model};
+
+fn run_case(idx: i64, model: Option<Model>, websearch: bool, full_codemode: bool) {
+    let patch = match &model {
+        Some(m) => {
+            if uses_patch(m) {
+                "1"
+            } else {
+                "0"
+            }
+        }
+        None => "-",
+    };
+    let result = model_tools(model.as_ref(), websearch, full_codemode);
+    println!(
+        "{} patch={} hidden=[{}] direct=[{}]",
+        idx,
+        patch,
+        result.hidden.join(","),
+        result.direct.join(",")
+    );
+}
+
+pub fn main() {
+    let models: Vec<Option<Model>> = vec![
+        None,
+        Some(Model { id: String::from("gpt-5"), model_id: String::from("gpt-5") }),
+        Some(Model { id: String::from("GPT-5-Codex"), model_id: String::from("openai/gpt-5-codex") }),
+        Some(Model { id: String::from("gpt-4o"), model_id: String::from("gpt-4o") }),
+        Some(Model { id: String::from("gpt-oss-120b"), model_id: String::from("gpt-oss-120b") }),
+        Some(Model { id: String::from("claude-sonnet-4"), model_id: String::from("anthropic/claude-sonnet-4") }),
+        Some(Model { id: String::from(""), model_id: String::from("gpt-5") }),
+        Some(Model { id: String::from("gpt-4"), model_id: String::from("gpt-5") }),
+        Some(Model { id: String::from("gpt-5"), model_id: String::from("oss-variant") }),
+        Some(Model { id: String::from("GPT-"), model_id: String::from("") }),
+        Some(Model { id: String::from("gpt"), model_id: String::from("gpt") }),
+        Some(Model { id: String::from("caf\u{e9}-gpt-5"), model_id: String::from("caf\u{e9}") }),
+        Some(Model { id: String::from("oss"), model_id: String::from("oss") }),
+        Some(Model { id: String::from("my-gpt-40"), model_id: String::from("my-gpt-40") }),
+    ];
+    let mut idx: i64 = 0;
+    for model in &models {
+        for websearch in [false, true] {
+            for full_codemode in [false, true] {
+                let cloned = match model {
+                    Some(m) => Some(Model { id: m.id.clone(), model_id: m.model_id.clone() }),
+                    None => None,
+                };
+                run_case(idx, cloned, websearch, full_codemode);
+                idx += 1;
+            }
+        }
+    }
+}

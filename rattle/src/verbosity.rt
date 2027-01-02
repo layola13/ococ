@@ -1,0 +1,142 @@
+// Port of OCaml lib/verbosity.ml (cat-sla, frozen oracle):
+// plugin/verbosity.ts (opencode.prompt.verbosity): known OpenAI
+// Responses models default textVerbosity to "low" on the session
+// context/compaction/generate/title hooks, unless the request
+// options, the model settings, or the selected variant settings
+// already carry textVerbosity (including an explicit null).
+// Byte strings; lowercase is OCaml lowercase_ascii.
+
+use crate::json::{self, Json};
+
+pub fn direct_packages() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"@opencode/ai/providers/openai"[..]),
+        Vec::from(&b"@opencode/ai/providers/openai/responses"[..]),
+        Vec::from(&b"@opencode/ai/providers/azure"[..]),
+        Vec::from(&b"@opencode/ai/providers/azure/responses"[..]),
+    ]
+}
+
+pub fn gateway_packages() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"@opencode/ai/providers/cloudflare-ai-gateway"[..]),
+        Vec::from(&b"@opencode/ai/providers/vercel-ai-gateway"[..]),
+        // Provider.aisdk("@ai-sdk/gateway")
+        Vec::from(&b"aisdk:@ai-sdk/gateway"[..]),
+    ]
+}
+
+fn starts_with(prefix: &[u8], text: &[u8]) -> bool {
+    text.len() >= prefix.len() && &text[..prefix.len()] == prefix
+}
+
+fn contains(needle: &[u8], text: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > text.len() {
+        return false;
+    }
+    (0..=text.len() - needle.len()).any(|i| &text[i..i + needle.len()] == needle)
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter()
+        .map(|b| if *b >= b'A' && *b <= b'Z' { b + 32 } else { *b })
+        .collect()
+}
+
+// openAIModelID: only direct Responses packages, Bedrock Mantle
+// openai.* ids, and gateway openai/* ids name an OpenAI model.
+pub fn openai_model_id(package: &[u8], model_id: &[u8]) -> Option<Vec<u8>> {
+    let id = lowercase_ascii(model_id);
+    if direct_packages().iter().any(|p| p.as_slice() == package) {
+        Some(id)
+    } else if package == b"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+        && starts_with(b"openai.", &id)
+    {
+        Some(Vec::from(&id[7..]))
+    } else if gateway_packages().iter().any(|p| p.as_slice() == package)
+        && starts_with(b"openai/", &id)
+    {
+        Some(Vec::from(&id[7..]))
+    } else {
+        None
+    }
+}
+
+// supportsVerbosity: gpt-6 always; -chat/-image never; gpt-5.1-5.6
+// minors and bare/mini/nano gpt-5, at a [/ .] boundary or the
+// start, followed by [.:-] or the end. Newer minors stay unset.
+// Note the oracle's check order: "gpt-6" wins even when "-chat"
+// is also present.
+pub fn supports_verbosity(id: &[u8]) -> bool {
+    if contains(b"gpt-6", id) {
+        return true;
+    }
+    if contains(b"-chat", id) || contains(b"-image", id) {
+        return false;
+    }
+    let len = id.len();
+    let boundary_before = |i: usize| i == 0 || id[i - 1] == b'/' || id[i - 1] == b'.';
+    let boundary_after =
+        |i: usize| i >= len || id[i] == b'.' || id[i] == b':' || id[i] == b'-';
+    let mut i = 0;
+    while i + 5 <= len {
+        if &id[i..i + 5] == b"gpt-5" && boundary_before(i) {
+            let rest = i + 5;
+            if rest + 2 <= len
+                && id[rest] == b'.'
+                && id[rest + 1] >= b'1'
+                && id[rest + 1] <= b'6'
+                && boundary_after(rest + 2)
+            {
+                return true;
+            } else if boundary_after(rest) && rest >= len {
+                return true;
+            } else if rest + 5 <= len
+                && (&id[rest..rest + 5] == b"-mini"
+                    || &id[rest..rest + 5] == b"-nano")
+                && boundary_after(rest + 5)
+            {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn has_text_verbosity(value: Option<&Json>) -> bool {
+    match value {
+        None => false,
+        Some(json) => json::find(b"textVerbosity", json).is_some(),
+    }
+}
+
+// The hook decision: Some("low") when the default applies.
+// [options] is the request options (event.options), [settings]
+// the merged model settings, [variant_settings] the selected
+// variant's.
+pub fn default(
+    package: &[u8],
+    model_id: &[u8],
+    options: Option<&Json>,
+    settings: Option<&Json>,
+    variant_settings: Option<&Json>,
+) -> Option<Vec<u8>> {
+    if has_text_verbosity(options) {
+        return None;
+    }
+    let id = openai_model_id(package, model_id)?;
+    if !supports_verbosity(&id) {
+        return None;
+    }
+    if has_text_verbosity(settings) {
+        return None;
+    }
+    if has_text_verbosity(variant_settings) {
+        return None;
+    }
+    Some(Vec::from(&b"low"[..]))
+}

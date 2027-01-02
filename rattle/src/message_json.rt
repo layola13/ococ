@@ -1,0 +1,1691 @@
+// Port of OCaml lib/message_json.ml (cat-sla, frozen oracle):
+// JSON encoding/decoding for Session.Message.Info (to_json /
+// of_json), the JSON text writer (json_to_string / to_string,
+// via message_value) and the hand-rolled JSON text parser
+// (json_of_string / of_string).
+//
+// Semantics pinned by oracle probe (diff5/probe.ml) before the
+// port: field lookup is first-match (duplicates keep the first),
+// unknown/extra fields are ignored everywhere, optional fields
+// are absent-or-typed (explicit null is a type error, except
+// compaction part id/encrypted/text and running-tool data which
+// read any shape), list decoders report the rightmost bad item
+// first (List.fold_right with the accumulator bound first),
+// of_json validates type then base (msg_ id, metadata, time)
+// before the variant body or the unknown-type error, and the
+// encode field order is the oracle's exactly (user/synthetic
+// put "type" last; compaction failed puts tokens, cost, error).
+//
+// Number conversions mirror the oracle machine semantics:
+// as_int on an integer-valued Float is OCaml int_of_float
+// (cvttsd2si to i64, out-of-range yields i64::MIN, then wrap to
+// the 63-bit OCaml int), as_int64 is Int64.of_float (cvttsd2si,
+// out-of-range yields i64::MIN). NaN/inf are not integer-valued
+// and are rejected before conversion.
+
+use crate::json;
+use crate::message::{
+    AssistantContent, AssistantRetry, AssistantSnapshot, Base,
+    CompactionStatus, Error, Fields, LocationRef, Message, ModelRef,
+    ShellOutput, Tokens, ToolContent, ToolState,
+};
+use crate::message_value::{self, MessageJson};
+
+type Res<T> = Result<T, Vec<u8>>;
+
+fn err<T>(message: &[u8]) -> Res<T> {
+    Err(Vec::from(message))
+}
+
+fn err_cat<T>(prefix: &[u8], suffix: &[u8]) -> Res<T> {
+    let mut message = Vec::from(prefix);
+    message.extend_from_slice(suffix);
+    Err(message)
+}
+
+// --- field access (first match wins) ---
+
+fn field<'a>(fields: &'a Fields, name: &[u8]) -> Option<&'a MessageJson> {
+    fields
+        .iter()
+        .find(|(key, _)| key.as_slice() == name)
+        .map(|(_, value)| value)
+}
+
+fn required<'a>(fields: &'a Fields, name: &[u8]) -> Res<&'a MessageJson> {
+    match field(fields, name) {
+        Some(value) => Ok(value),
+        None => err_cat(b"missing field: ", name),
+    }
+}
+
+fn record_of_json(value: &MessageJson) -> Res<Fields> {
+    match value {
+        MessageJson::Object(fields) => Ok(fields.clone()),
+        _ => err(b"expected object"),
+    }
+}
+
+fn as_string(value: &MessageJson) -> Res<Vec<u8>> {
+    match value {
+        MessageJson::String(s) => Ok(s.clone()),
+        _ => err(b"expected string"),
+    }
+}
+
+fn as_bool(value: &MessageJson) -> Res<bool> {
+    match value {
+        MessageJson::Bool(b) => Ok(*b),
+        _ => err(b"expected boolean"),
+    }
+}
+
+fn as_array(value: &MessageJson) -> Res<Vec<MessageJson>> {
+    match value {
+        MessageJson::Array(items) => Ok(items.clone()),
+        _ => err(b"expected array"),
+    }
+}
+
+fn as_float(value: &MessageJson) -> Res<f64> {
+    match value {
+        MessageJson::Int(i) => Ok(*i as f64),
+        MessageJson::Float(f) => Ok(*f),
+        _ => err(b"expected number"),
+    }
+}
+
+// cvttsd2si: truncate toward zero; out of i64 range (or NaN,
+// unreachable here) yields i64::MIN, unlike Rust's saturating
+// float-to-int cast.
+fn int64_of_float(f: f64) -> i64 {
+    if f >= 9223372036854775808.0 || f < -9223372036854775808.0 {
+        i64::MIN
+    } else {
+        f as i64
+    }
+}
+
+fn is_integer(f: f64) -> bool {
+    f.is_finite() && f.trunc() == f
+}
+
+fn as_int(value: &MessageJson) -> Res<i64> {
+    match value {
+        MessageJson::Int(i) => Ok(*i),
+        MessageJson::Float(f) if is_integer(*f) => {
+            // OCaml int_of_float: i64 conversion, then wrap to
+            // the 63-bit signed range.
+            Ok(int64_of_float(*f).wrapping_shl(1) >> 1)
+        }
+        _ => err(b"expected integer"),
+    }
+}
+
+fn as_int64(value: &MessageJson) -> Res<i64> {
+    match value {
+        MessageJson::Int(i) => Ok(*i),
+        MessageJson::Float(f) if is_integer(*f) => Ok(int64_of_float(*f)),
+        _ => err(b"expected integer"),
+    }
+}
+
+fn opt_string(fields: &Fields, name: &[u8]) -> Res<Option<Vec<u8>>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(as_string(value)?)),
+    }
+}
+
+fn opt_int(fields: &Fields, name: &[u8]) -> Res<Option<i64>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(as_int(value)?)),
+    }
+}
+
+fn opt_float(fields: &Fields, name: &[u8]) -> Res<Option<f64>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(as_float(value)?)),
+    }
+}
+
+fn opt_record(fields: &Fields, name: &[u8]) -> Res<Option<Fields>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(record_of_json(value)?)),
+    }
+}
+
+fn opt_json_array(
+    fields: &Fields,
+    name: &[u8],
+) -> Res<Option<Vec<MessageJson>>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(as_array(value)?)),
+    }
+}
+
+// OCaml int range is 63-bit; wider int64 times encode as Float.
+const OCAML_MIN_INT: i64 = -4611686018427387904;
+const OCAML_MAX_INT: i64 = 4611686018427387903;
+
+fn int64_to_json(value: i64) -> MessageJson {
+    if (OCAML_MIN_INT..=OCAML_MAX_INT).contains(&value) {
+        MessageJson::Int(value)
+    } else {
+        MessageJson::Float(value as f64)
+    }
+}
+
+fn time_to_json(entries: &[(&[u8], Option<i64>)]) -> MessageJson {
+    let mut fields: Fields = Vec::new();
+    for (name, value) in entries {
+        if let Some(v) = value {
+            fields.push((Vec::from(*name), int64_to_json(*v)));
+        }
+    }
+    MessageJson::Object(fields)
+}
+
+fn time_field(fields: &Fields, name: &[u8]) -> Res<i64> {
+    match field(fields, b"time") {
+        None => err(b"missing field: time"),
+        Some(value) => {
+            let time = record_of_json(value)?;
+            match field(&time, name) {
+                None => err_cat(b"missing field: time.", name),
+                Some(v) => as_int64(v),
+            }
+        }
+    }
+}
+
+fn opt_time_field(fields: &Fields, name: &[u8]) -> Res<Option<i64>> {
+    match field(fields, b"time") {
+        None => Ok(None),
+        Some(value) => {
+            let time = record_of_json(value)?;
+            match field(&time, name) {
+                None => Ok(None),
+                Some(v) => Ok(Some(as_int64(v)?)),
+            }
+        }
+    }
+}
+
+// --- encode helpers ---
+
+fn s(value: &[u8]) -> MessageJson {
+    MessageJson::String(Vec::from(value))
+}
+
+fn kv(name: &[u8], value: MessageJson) -> (Vec<u8>, MessageJson) {
+    (Vec::from(name), value)
+}
+
+fn push_opt(
+    fields: &mut Fields,
+    name: &[u8],
+    value: Option<MessageJson>,
+) {
+    if let Some(v) = value {
+        fields.push(kv(name, v));
+    }
+}
+
+fn opt_s(value: &Option<Vec<u8>>) -> Option<MessageJson> {
+    value.as_ref().map(|v| s(v))
+}
+
+// --- Model.Ref ---
+
+pub fn model_ref_to_json(reference: &ModelRef) -> MessageJson {
+    let mut fields: Fields = vec![
+        kv(b"id", s(&reference.id)),
+        kv(b"providerID", s(&reference.provider_id)),
+    ];
+    push_opt(&mut fields, b"variant", opt_s(&reference.variant));
+    MessageJson::Object(fields)
+}
+
+pub fn model_ref_of_json(value: &MessageJson) -> Res<ModelRef> {
+    let fields = record_of_json(value)?;
+    let id = as_string(required(&fields, b"id")?)?;
+    let provider_id = as_string(required(&fields, b"providerID")?)?;
+    let variant = opt_string(&fields, b"variant")?;
+    Ok(ModelRef {
+        id,
+        provider_id,
+        variant,
+    })
+}
+
+// --- SessionError.Error ---
+
+pub fn error_to_json(error: &Error) -> MessageJson {
+    let mut fields: Fields = vec![
+        kv(b"type", s(&error.type_)),
+        kv(b"message", s(&error.message)),
+    ];
+    push_opt(
+        &mut fields,
+        b"status",
+        error.status.map(MessageJson::Int),
+    );
+    push_opt(
+        &mut fields,
+        b"retryAfterMs",
+        error.retry_after_ms.map(MessageJson::Int),
+    );
+    MessageJson::Object(fields)
+}
+
+pub fn error_of_json(value: &MessageJson) -> Res<Error> {
+    let fields = record_of_json(value)?;
+    let type_ = as_string(required(&fields, b"type")?)?;
+    let message = as_string(required(&fields, b"message")?)?;
+    let status = opt_int(&fields, b"status")?;
+    let retry_after_ms = opt_int(&fields, b"retryAfterMs")?;
+    Ok(Error {
+        type_,
+        message,
+        status,
+        retry_after_ms,
+    })
+}
+
+fn opt_error(fields: &Fields, name: &[u8]) -> Res<Option<Error>> {
+    match field(fields, name) {
+        None => Ok(None),
+        Some(value) => Ok(Some(error_of_json(value)?)),
+    }
+}
+
+// --- snapshot / retry ---
+
+pub fn snapshot_to_json(snap: &AssistantSnapshot) -> MessageJson {
+    let mut fields: Fields = Vec::new();
+    push_opt(&mut fields, b"start", opt_s(&snap.start));
+    push_opt(&mut fields, b"end", opt_s(&snap.end));
+    push_opt(
+        &mut fields,
+        b"files",
+        snap.files.as_ref().map(|files| {
+            MessageJson::Array(files.iter().map(|f| s(f)).collect())
+        }),
+    );
+    MessageJson::Object(fields)
+}
+
+pub fn snapshot_of_json(value: &MessageJson) -> Res<AssistantSnapshot> {
+    let fields = record_of_json(value)?;
+    let start = opt_string(&fields, b"start")?;
+    let end = opt_string(&fields, b"end")?;
+    let files = match field(&fields, b"files") {
+        None => None,
+        Some(MessageJson::Array(items)) => {
+            // fold_right: rightmost bad item errors first.
+            let mut out: Vec<Vec<u8>> = Vec::new();
+            for item in items.iter().rev() {
+                out.push(as_string(item)?);
+            }
+            out.reverse();
+            Some(out)
+        }
+        Some(_) => return err(b"expected snapshot.files array"),
+    };
+    Ok(AssistantSnapshot { start, end, files })
+}
+
+pub fn retry_to_json(retry: &AssistantRetry) -> MessageJson {
+    MessageJson::Object(vec![
+        kv(b"attempt", MessageJson::Int(retry.attempt)),
+        kv(b"at", MessageJson::Float(retry.at as f64)),
+        kv(b"error", error_to_json(&retry.error)),
+    ])
+}
+
+pub fn retry_of_json(value: &MessageJson) -> Res<AssistantRetry> {
+    let fields = record_of_json(value)?;
+    let attempt = as_int(required(&fields, b"attempt")?)?;
+    if attempt <= 0 {
+        return err(b"expected positive retry.attempt");
+    }
+    let at = as_int64(required(&fields, b"at")?)?;
+    let error = match field(&fields, b"error") {
+        Some(value) => error_of_json(value)?,
+        None => return err(b"missing field: error"),
+    };
+    Ok(AssistantRetry { attempt, at, error })
+}
+
+// --- TokenUsage.Info ---
+
+pub fn tokens_to_json(tokens: &Tokens) -> MessageJson {
+    MessageJson::Object(vec![
+        kv(b"input", MessageJson::Float(tokens.input)),
+        kv(b"output", MessageJson::Float(tokens.output)),
+        kv(b"reasoning", MessageJson::Float(tokens.reasoning)),
+        kv(
+            b"cache",
+            MessageJson::Object(vec![
+                kv(b"read", MessageJson::Float(tokens.cache_read)),
+                kv(b"write", MessageJson::Float(tokens.cache_write)),
+            ]),
+        ),
+    ])
+}
+
+pub fn tokens_of_json(value: &MessageJson) -> Res<Tokens> {
+    let fields = record_of_json(value)?;
+    let input = as_float(required(&fields, b"input")?)?;
+    let output = as_float(required(&fields, b"output")?)?;
+    let reasoning = as_float(required(&fields, b"reasoning")?)?;
+    let cache = record_of_json(required(&fields, b"cache")?)?;
+    let cache_read = as_float(required(&cache, b"read")?)?;
+    let cache_write = as_float(required(&cache, b"write")?)?;
+    Ok(Tokens {
+        input,
+        output,
+        reasoning,
+        cache_read,
+        cache_write,
+    })
+}
+
+fn opt_tokens(fields: &Fields) -> Res<Option<Tokens>> {
+    match field(fields, b"tokens") {
+        None => Ok(None),
+        Some(value) => Ok(Some(tokens_of_json(value)?)),
+    }
+}
+
+// --- Tool.Content ---
+
+pub fn tool_content_to_json(content: &ToolContent) -> MessageJson {
+    match content {
+        ToolContent::Text { text } => MessageJson::Object(vec![
+            kv(b"type", s(b"text")),
+            kv(b"text", s(text)),
+        ]),
+        ToolContent::File { uri, mime, name } => {
+            let mut fields: Fields = vec![
+                kv(b"type", s(b"file")),
+                kv(b"uri", s(uri)),
+                kv(b"mime", s(mime)),
+            ];
+            push_opt(&mut fields, b"name", opt_s(name));
+            MessageJson::Object(fields)
+        }
+    }
+}
+
+pub fn tool_content_of_json(value: &MessageJson) -> Res<ToolContent> {
+    let fields = record_of_json(value)?;
+    let type_ = as_string(required(&fields, b"type")?)?;
+    match type_.as_slice() {
+        b"text" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            Ok(ToolContent::Text { text })
+        }
+        b"file" => {
+            let uri = as_string(required(&fields, b"uri")?)?;
+            let mime = as_string(required(&fields, b"mime")?)?;
+            let name = opt_string(&fields, b"name")?;
+            Ok(ToolContent::File { uri, mime, name })
+        }
+        other => err_cat(b"unknown tool content type: ", other),
+    }
+}
+
+fn tool_contents_to_json(items: &[ToolContent]) -> MessageJson {
+    MessageJson::Array(items.iter().map(tool_content_to_json).collect())
+}
+
+fn tool_contents_of_json(value: &MessageJson) -> Res<Vec<ToolContent>> {
+    let items = as_array(value)?;
+    let mut out: Vec<ToolContent> = Vec::new();
+    for item in items.iter().rev() {
+        out.push(tool_content_of_json(item)?);
+    }
+    out.reverse();
+    Ok(out)
+}
+
+// --- ToolState ---
+
+pub fn tool_state_to_json(state: &ToolState) -> MessageJson {
+    match state {
+        ToolState::Streaming { input } => MessageJson::Object(vec![
+            kv(b"status", s(b"streaming")),
+            kv(b"input", s(input)),
+        ]),
+        ToolState::Running {
+            input,
+            metadata,
+            data,
+        } => {
+            let mut fields: Fields = vec![
+                kv(b"status", s(b"running")),
+                kv(b"input", MessageJson::Object(input.clone())),
+                kv(b"metadata", MessageJson::Object(metadata.clone())),
+            ];
+            push_opt(&mut fields, b"data", data.clone());
+            MessageJson::Object(fields)
+        }
+        ToolState::Completed {
+            input,
+            content,
+            metadata,
+        } => {
+            let mut fields: Fields = vec![
+                kv(b"status", s(b"completed")),
+                kv(b"input", MessageJson::Object(input.clone())),
+                kv(b"content", tool_contents_to_json(content)),
+            ];
+            push_opt(
+                &mut fields,
+                b"metadata",
+                metadata
+                    .as_ref()
+                    .map(|m| MessageJson::Object(m.clone())),
+            );
+            MessageJson::Object(fields)
+        }
+        ToolState::Error {
+            input,
+            error,
+            content,
+            metadata,
+        } => {
+            let mut fields: Fields = vec![
+                kv(b"status", s(b"error")),
+                kv(b"input", MessageJson::Object(input.clone())),
+                kv(b"error", error_to_json(error)),
+            ];
+            push_opt(
+                &mut fields,
+                b"content",
+                content.as_ref().map(|c| tool_contents_to_json(c)),
+            );
+            push_opt(
+                &mut fields,
+                b"metadata",
+                metadata
+                    .as_ref()
+                    .map(|m| MessageJson::Object(m.clone())),
+            );
+            MessageJson::Object(fields)
+        }
+    }
+}
+
+pub fn tool_state_of_json(value: &MessageJson) -> Res<ToolState> {
+    let fields = record_of_json(value)?;
+    let status = as_string(required(&fields, b"status")?)?;
+    match status.as_slice() {
+        b"streaming" => {
+            let input = as_string(required(&fields, b"input")?)?;
+            Ok(ToolState::Streaming { input })
+        }
+        b"running" => {
+            let input = record_of_json(required(&fields, b"input")?)?;
+            let metadata =
+                record_of_json(required(&fields, b"metadata")?)?;
+            let data = field(&fields, b"data").cloned();
+            Ok(ToolState::Running {
+                input,
+                metadata,
+                data,
+            })
+        }
+        b"completed" => {
+            let input = record_of_json(required(&fields, b"input")?)?;
+            let content =
+                tool_contents_of_json(required(&fields, b"content")?)?;
+            let metadata = opt_record(&fields, b"metadata")?;
+            Ok(ToolState::Completed {
+                input,
+                content,
+                metadata,
+            })
+        }
+        b"error" => {
+            let input = record_of_json(required(&fields, b"input")?)?;
+            let error = error_of_json(required(&fields, b"error")?)?;
+            let content = match field(&fields, b"content") {
+                None => None,
+                Some(value) => Some(tool_contents_of_json(value)?),
+            };
+            let metadata = opt_record(&fields, b"metadata")?;
+            Ok(ToolState::Error {
+                input,
+                error,
+                content,
+                metadata,
+            })
+        }
+        other => err_cat(b"unknown tool state status: ", other),
+    }
+}
+
+// --- AssistantContent ---
+
+pub fn assistant_content_to_json(content: &AssistantContent) -> MessageJson {
+    match content {
+        AssistantContent::Text { text, native } => {
+            let mut fields: Fields =
+                vec![kv(b"type", s(b"text")), kv(b"text", s(text))];
+            push_opt(
+                &mut fields,
+                b"native",
+                native.as_ref().map(|n| MessageJson::Object(n.clone())),
+            );
+            MessageJson::Object(fields)
+        }
+        AssistantContent::Reasoning {
+            text,
+            native,
+            time_created,
+            time_completed,
+        } => {
+            let mut fields: Fields =
+                vec![kv(b"type", s(b"reasoning")), kv(b"text", s(text))];
+            push_opt(
+                &mut fields,
+                b"native",
+                native.as_ref().map(|n| MessageJson::Object(n.clone())),
+            );
+            if time_created.is_some() || time_completed.is_some() {
+                fields.push(kv(
+                    b"time",
+                    time_to_json(&[
+                        (b"created", *time_created),
+                        (b"completed", *time_completed),
+                    ]),
+                ));
+            }
+            MessageJson::Object(fields)
+        }
+        AssistantContent::Compaction {
+            provider,
+            id,
+            encrypted,
+            text,
+        } => {
+            let mut fields: Fields = vec![
+                kv(b"type", s(b"compaction")),
+                kv(b"provider", s(provider)),
+            ];
+            push_opt(&mut fields, b"id", opt_s(id));
+            // encrypted wins over text; neither encodes text:null.
+            match (encrypted, text) {
+                (Some(encrypted), _) => {
+                    fields.push(kv(b"encrypted", s(encrypted)))
+                }
+                (None, Some(text)) => fields.push(kv(b"text", s(text))),
+                (None, None) => fields.push(kv(b"text", MessageJson::Null)),
+            }
+            MessageJson::Object(fields)
+        }
+        AssistantContent::Tool {
+            id,
+            name,
+            executed,
+            native,
+            state,
+            time_created,
+            time_ran,
+            time_completed,
+        } => {
+            let mut fields: Fields = vec![
+                kv(b"type", s(b"tool")),
+                kv(b"id", s(id)),
+                kv(b"name", s(name)),
+            ];
+            push_opt(
+                &mut fields,
+                b"executed",
+                executed.map(MessageJson::Bool),
+            );
+            push_opt(
+                &mut fields,
+                b"native",
+                native.as_ref().map(|n| MessageJson::Object(n.clone())),
+            );
+            fields.push(kv(b"state", tool_state_to_json(state)));
+            fields.push(kv(
+                b"time",
+                time_to_json(&[
+                    (b"created", Some(*time_created)),
+                    (b"ran", *time_ran),
+                    (b"completed", *time_completed),
+                ]),
+            ));
+            MessageJson::Object(fields)
+        }
+    }
+}
+
+pub fn assistant_content_of_json(
+    value: &MessageJson,
+) -> Res<AssistantContent> {
+    let fields = record_of_json(value)?;
+    let type_ = as_string(required(&fields, b"type")?)?;
+    match type_.as_slice() {
+        b"text" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            let native = opt_record(&fields, b"native")?;
+            Ok(AssistantContent::Text { text, native })
+        }
+        b"reasoning" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            let native = opt_record(&fields, b"native")?;
+            let time_created = opt_time_field(&fields, b"created")?;
+            let time_completed = opt_time_field(&fields, b"completed")?;
+            Ok(AssistantContent::Reasoning {
+                text,
+                native,
+                time_created,
+                time_completed,
+            })
+        }
+        b"compaction" => {
+            let provider = as_string(required(&fields, b"provider")?)?;
+            // id/encrypted/text read leniently: non-string is None.
+            let pick = |name: &[u8]| match field(&fields, name) {
+                Some(MessageJson::String(v)) => Some(v.clone()),
+                _ => None,
+            };
+            Ok(AssistantContent::Compaction {
+                provider,
+                id: pick(b"id"),
+                encrypted: pick(b"encrypted"),
+                text: pick(b"text"),
+            })
+        }
+        b"tool" => {
+            let id = as_string(required(&fields, b"id")?)?;
+            let name = as_string(required(&fields, b"name")?)?;
+            let executed = match field(&fields, b"executed") {
+                None => None,
+                Some(value) => Some(as_bool(value)?),
+            };
+            let native = opt_record(&fields, b"native")?;
+            let state = tool_state_of_json(required(&fields, b"state")?)?;
+            let time_created = time_field(&fields, b"created")?;
+            let time_ran = opt_time_field(&fields, b"ran")?;
+            let time_completed = opt_time_field(&fields, b"completed")?;
+            Ok(AssistantContent::Tool {
+                id,
+                name,
+                executed,
+                native,
+                state,
+                time_created,
+                time_ran,
+                time_completed,
+            })
+        }
+        other => err_cat(b"unknown assistant content type: ", other),
+    }
+}
+
+// --- base / location / shell output ---
+
+fn base_fields(base: &Base) -> Fields {
+    let mut fields: Fields = vec![kv(b"id", s(&base.id))];
+    push_opt(
+        &mut fields,
+        b"metadata",
+        base.metadata
+            .as_ref()
+            .map(|m| MessageJson::Object(m.clone())),
+    );
+    fields.push(kv(
+        b"time",
+        time_to_json(&[(b"created", Some(base.time_created))]),
+    ));
+    fields
+}
+
+fn base_of_json(fields: &Fields) -> Res<Base> {
+    let id = as_string(required(fields, b"id")?)?;
+    if !(id.len() >= 4 && &id[..4] == b"msg_") {
+        return err_cat(b"invalid message id: ", &id);
+    }
+    let metadata = opt_record(fields, b"metadata")?;
+    let time_created = time_field(fields, b"created")?;
+    Ok(Base {
+        id,
+        metadata,
+        time_created,
+    })
+}
+
+pub fn location_ref_to_json(loc: &LocationRef) -> MessageJson {
+    let mut fields: Fields = vec![kv(b"directory", s(&loc.directory))];
+    push_opt(&mut fields, b"workspaceID", opt_s(&loc.workspace_id));
+    MessageJson::Object(fields)
+}
+
+pub fn location_ref_of_json(value: &MessageJson) -> Res<LocationRef> {
+    let fields = record_of_json(value)?;
+    let directory = as_string(required(&fields, b"directory")?)?;
+    let workspace_id = opt_string(&fields, b"workspaceID")?;
+    Ok(LocationRef {
+        directory,
+        workspace_id,
+    })
+}
+
+pub fn shell_output_to_json(output: &ShellOutput) -> MessageJson {
+    MessageJson::Object(vec![
+        kv(b"output", s(&output.output)),
+        kv(b"cursor", MessageJson::Int(output.cursor)),
+        kv(b"size", MessageJson::Int(output.size)),
+        kv(b"truncated", MessageJson::Bool(output.truncated)),
+    ])
+}
+
+pub fn shell_output_of_json(value: &MessageJson) -> Res<ShellOutput> {
+    let fields = record_of_json(value)?;
+    let output = as_string(required(&fields, b"output")?)?;
+    let cursor = as_int(required(&fields, b"cursor")?)?;
+    let size = as_int(required(&fields, b"size")?)?;
+    let truncated = as_bool(required(&fields, b"truncated")?)?;
+    Ok(ShellOutput {
+        output,
+        cursor,
+        size,
+        truncated,
+    })
+}
+
+// --- whole message encode ---
+
+pub fn to_json(message: &Message) -> MessageJson {
+    let mut fields = base_fields(crate::message::base_of(message));
+    match message {
+        Message::User {
+            text,
+            files,
+            agents,
+            skills,
+            ..
+        } => {
+            fields.push(kv(b"text", s(text)));
+            push_opt(
+                &mut fields,
+                b"files",
+                files.as_ref().map(|f| MessageJson::Array(f.clone())),
+            );
+            push_opt(
+                &mut fields,
+                b"agents",
+                agents.as_ref().map(|f| MessageJson::Array(f.clone())),
+            );
+            push_opt(
+                &mut fields,
+                b"skills",
+                skills.as_ref().map(|f| MessageJson::Array(f.clone())),
+            );
+            fields.push(kv(b"type", s(b"user")));
+        }
+        Message::Assistant {
+            base,
+            agent,
+            model,
+            credential_id,
+            content,
+            snapshot,
+            finish,
+            raw_finish,
+            native,
+            cost,
+            tokens,
+            error,
+            retry,
+            time_first_token,
+            time_streamed,
+            time_completed,
+        } => {
+            // Assistant time replaces the Base time object.
+            let time = time_to_json(&[
+                (b"created", Some(base.time_created)),
+                (b"firstToken", *time_first_token),
+                (b"streamed", *time_streamed),
+                (b"completed", *time_completed),
+            ]);
+            for entry in fields.iter_mut() {
+                if entry.0.as_slice() == b"time" {
+                    entry.1 = time.clone();
+                }
+            }
+            fields.push(kv(b"type", s(b"assistant")));
+            fields.push(kv(b"agent", s(agent)));
+            fields.push(kv(b"model", model_ref_to_json(model)));
+            push_opt(&mut fields, b"credentialID", opt_s(credential_id));
+            fields.push(kv(
+                b"content",
+                MessageJson::Array(
+                    content.iter().map(assistant_content_to_json).collect(),
+                ),
+            ));
+            push_opt(
+                &mut fields,
+                b"snapshot",
+                snapshot.as_ref().map(snapshot_to_json),
+            );
+            push_opt(&mut fields, b"finish", opt_s(finish));
+            push_opt(&mut fields, b"rawFinish", opt_s(raw_finish));
+            push_opt(
+                &mut fields,
+                b"native",
+                native.as_ref().map(|n| MessageJson::Object(n.clone())),
+            );
+            push_opt(&mut fields, b"cost", cost.map(MessageJson::Float));
+            push_opt(
+                &mut fields,
+                b"tokens",
+                tokens.as_ref().map(tokens_to_json),
+            );
+            push_opt(
+                &mut fields,
+                b"error",
+                error.as_ref().map(error_to_json),
+            );
+            push_opt(
+                &mut fields,
+                b"retry",
+                retry.as_ref().map(retry_to_json),
+            );
+        }
+        Message::System {
+            text, description, ..
+        } => {
+            fields.push(kv(b"type", s(b"system")));
+            fields.push(kv(b"text", s(text)));
+            push_opt(&mut fields, b"description", opt_s(description));
+        }
+        Message::Synthetic {
+            text, description, ..
+        } => {
+            fields.push(kv(b"text", s(text)));
+            push_opt(&mut fields, b"description", opt_s(description));
+            fields.push(kv(b"type", s(b"synthetic")));
+        }
+        Message::AgentSelected {
+            agent, previous, ..
+        } => {
+            fields.push(kv(b"type", s(b"agent-switched")));
+            fields.push(kv(b"agent", s(agent)));
+            push_opt(&mut fields, b"previous", opt_s(previous));
+        }
+        Message::ModelSelected {
+            model, previous, ..
+        } => {
+            fields.push(kv(b"type", s(b"model-switched")));
+            fields.push(kv(b"model", model_ref_to_json(model)));
+            push_opt(
+                &mut fields,
+                b"previous",
+                previous.as_ref().map(model_ref_to_json),
+            );
+        }
+        Message::Idle { outcome, error, .. } => {
+            fields.push(kv(b"type", s(b"idle")));
+            fields.push(kv(b"outcome", s(outcome)));
+            push_opt(
+                &mut fields,
+                b"error",
+                error.as_ref().map(error_to_json),
+            );
+        }
+        Message::Compaction { reason, status, .. } => {
+            let (status_name, extra): (&[u8], Fields) = match status {
+                CompactionStatus::Running { summary } => {
+                    (b"running", vec![kv(b"summary", s(summary))])
+                }
+                CompactionStatus::Completed {
+                    model,
+                    credential_id,
+                    native_messages,
+                    native_extra,
+                    summary,
+                    cost,
+                    tokens,
+                } => {
+                    let native = if native_messages.is_none()
+                        && native_extra.is_empty()
+                    {
+                        None
+                    } else {
+                        let mut native_fields: Fields = Vec::new();
+                        push_opt(
+                            &mut native_fields,
+                            b"messages",
+                            native_messages
+                                .as_ref()
+                                .map(|m| MessageJson::Array(m.clone())),
+                        );
+                        native_fields.extend(native_extra.iter().cloned());
+                        Some(MessageJson::Object(native_fields))
+                    };
+                    let mut extra: Fields = Vec::new();
+                    push_opt(
+                        &mut extra,
+                        b"model",
+                        model.as_ref().map(model_ref_to_json),
+                    );
+                    push_opt(
+                        &mut extra,
+                        b"credentialID",
+                        opt_s(credential_id),
+                    );
+                    push_opt(&mut extra, b"native", native);
+                    extra.push(kv(b"summary", s(summary)));
+                    push_opt(
+                        &mut extra,
+                        b"cost",
+                        cost.map(MessageJson::Float),
+                    );
+                    push_opt(
+                        &mut extra,
+                        b"tokens",
+                        tokens.as_ref().map(tokens_to_json),
+                    );
+                    (b"completed", extra)
+                }
+                CompactionStatus::Failed {
+                    error,
+                    cost,
+                    tokens,
+                } => {
+                    // Oracle prepend order: tokens, cost, error.
+                    let mut extra: Fields = Vec::new();
+                    push_opt(
+                        &mut extra,
+                        b"tokens",
+                        tokens.as_ref().map(tokens_to_json),
+                    );
+                    push_opt(
+                        &mut extra,
+                        b"cost",
+                        cost.map(MessageJson::Float),
+                    );
+                    extra.push(kv(b"error", error_to_json(error)));
+                    (b"failed", extra)
+                }
+            };
+            fields.push(kv(b"type", s(b"compaction")));
+            fields.push(kv(b"status", s(status_name)));
+            fields.push(kv(b"reason", s(reason)));
+            fields.extend(extra);
+        }
+        Message::LocationSwitched {
+            location,
+            project_id,
+            subpath,
+            previous,
+            ..
+        } => {
+            fields.push(kv(b"type", s(b"location-switched")));
+            fields.push(kv(b"location", location_ref_to_json(location)));
+            push_opt(&mut fields, b"projectID", opt_s(project_id));
+            push_opt(&mut fields, b"subpath", opt_s(subpath));
+            push_opt(
+                &mut fields,
+                b"previous",
+                previous.as_ref().map(|(loc, project, sub)| {
+                    let mut prev: Fields =
+                        vec![kv(b"location", location_ref_to_json(loc))];
+                    push_opt(&mut prev, b"projectID", opt_s(project));
+                    push_opt(&mut prev, b"subpath", opt_s(sub));
+                    MessageJson::Object(prev)
+                }),
+            );
+        }
+        Message::Skill {
+            skill, name, text, ..
+        } => {
+            fields.push(kv(b"type", s(b"skill")));
+            fields.push(kv(b"skill", s(skill)));
+            fields.push(kv(b"name", s(name)));
+            fields.push(kv(b"text", s(text)));
+        }
+        Message::Shell {
+            base,
+            shell_id,
+            command,
+            status,
+            exit,
+            output,
+            time_completed,
+        } => {
+            // Shell time replaces the Base time object.
+            let time = time_to_json(&[
+                (b"created", Some(base.time_created)),
+                (b"completed", *time_completed),
+            ]);
+            for entry in fields.iter_mut() {
+                if entry.0.as_slice() == b"time" {
+                    entry.1 = time.clone();
+                }
+            }
+            fields.push(kv(b"type", s(b"shell")));
+            fields.push(kv(b"shellID", s(shell_id)));
+            fields.push(kv(b"command", s(command)));
+            fields.push(kv(b"status", s(status)));
+            push_opt(&mut fields, b"exit", exit.map(MessageJson::Float));
+            push_opt(
+                &mut fields,
+                b"output",
+                output.as_ref().map(shell_output_to_json),
+            );
+        }
+    }
+    MessageJson::Object(fields)
+}
+
+// --- whole message decode ---
+
+pub fn of_json(value: &MessageJson) -> Res<Message> {
+    let fields = record_of_json(value)?;
+    let type_ = as_string(required(&fields, b"type")?)?;
+    let base = base_of_json(&fields)?;
+    match type_.as_slice() {
+        b"user" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            let files = opt_json_array(&fields, b"files")?;
+            let agents = opt_json_array(&fields, b"agents")?;
+            let skills = opt_json_array(&fields, b"skills")?;
+            Ok(Message::User {
+                base,
+                text,
+                files,
+                agents,
+                skills,
+            })
+        }
+        b"assistant" => {
+            let agent = as_string(required(&fields, b"agent")?)?;
+            let model = model_ref_of_json(required(&fields, b"model")?)?;
+            let credential_id = opt_string(&fields, b"credentialID")?;
+            let content_items = as_array(required(&fields, b"content")?)?;
+            let mut content: Vec<AssistantContent> = Vec::new();
+            for item in content_items.iter().rev() {
+                content.push(assistant_content_of_json(item)?);
+            }
+            content.reverse();
+            let snapshot = match field(&fields, b"snapshot") {
+                None => None,
+                Some(value) => Some(snapshot_of_json(value)?),
+            };
+            let finish = opt_string(&fields, b"finish")?;
+            let raw_finish = opt_string(&fields, b"rawFinish")?;
+            let native = opt_record(&fields, b"native")?;
+            let cost = opt_float(&fields, b"cost")?;
+            let tokens = opt_tokens(&fields)?;
+            let error = opt_error(&fields, b"error")?;
+            let retry = match field(&fields, b"retry") {
+                None => None,
+                Some(value) => Some(retry_of_json(value)?),
+            };
+            let time_first_token = opt_time_field(&fields, b"firstToken")?;
+            let time_streamed = opt_time_field(&fields, b"streamed")?;
+            let time_completed = opt_time_field(&fields, b"completed")?;
+            Ok(Message::Assistant {
+                base,
+                agent,
+                model,
+                credential_id,
+                content,
+                snapshot,
+                finish,
+                raw_finish,
+                native,
+                cost,
+                tokens,
+                error,
+                retry,
+                time_first_token,
+                time_streamed,
+                time_completed,
+            })
+        }
+        b"system" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            let description = opt_string(&fields, b"description")?;
+            Ok(Message::System {
+                base,
+                text,
+                description,
+            })
+        }
+        b"synthetic" => {
+            let text = as_string(required(&fields, b"text")?)?;
+            let description = opt_string(&fields, b"description")?;
+            Ok(Message::Synthetic {
+                base,
+                text,
+                description,
+            })
+        }
+        b"agent-switched" => {
+            let agent = as_string(required(&fields, b"agent")?)?;
+            let previous = opt_string(&fields, b"previous")?;
+            Ok(Message::AgentSelected {
+                base,
+                agent,
+                previous,
+            })
+        }
+        b"model-switched" => {
+            let model = model_ref_of_json(required(&fields, b"model")?)?;
+            let previous = match field(&fields, b"previous") {
+                None => None,
+                Some(value) => Some(model_ref_of_json(value)?),
+            };
+            Ok(Message::ModelSelected {
+                base,
+                model,
+                previous,
+            })
+        }
+        b"idle" => {
+            let outcome = as_string(required(&fields, b"outcome")?)?;
+            if outcome.as_slice() != b"succeeded"
+                && outcome.as_slice() != b"failed"
+                && outcome.as_slice() != b"interrupted"
+            {
+                return err_cat(b"invalid idle outcome: ", &outcome);
+            }
+            let error = opt_error(&fields, b"error")?;
+            Ok(Message::Idle {
+                base,
+                outcome,
+                error,
+            })
+        }
+        b"compaction" => {
+            let status = as_string(required(&fields, b"status")?)?;
+            let reason = as_string(required(&fields, b"reason")?)?;
+            if reason.as_slice() != b"auto"
+                && reason.as_slice() != b"manual"
+            {
+                return err_cat(b"invalid compaction reason: ", &reason);
+            }
+            let status = match status.as_slice() {
+                b"running" => {
+                    let summary =
+                        as_string(required(&fields, b"summary")?)?;
+                    CompactionStatus::Running { summary }
+                }
+                b"completed" => {
+                    let model = match field(&fields, b"model") {
+                        None => None,
+                        Some(value) => Some(model_ref_of_json(value)?),
+                    };
+                    let credential_id =
+                        opt_string(&fields, b"credentialID")?;
+                    let (native_messages, native_extra) =
+                        match field(&fields, b"native") {
+                            None => (None, Vec::new()),
+                            Some(MessageJson::Object(native)) => {
+                                let extra: Fields = native
+                                    .iter()
+                                    .filter(|(name, _)| {
+                                        name.as_slice() != b"messages"
+                                    })
+                                    .cloned()
+                                    .collect();
+                                match field(native, b"messages") {
+                                    None => (None, extra),
+                                    Some(MessageJson::Array(messages)) => {
+                                        (Some(messages.clone()), extra)
+                                    }
+                                    Some(_) => {
+                                        return err(
+                                            b"expected native.messages array",
+                                        )
+                                    }
+                                }
+                            }
+                            Some(_) => {
+                                return err(b"expected native object")
+                            }
+                        };
+                    let summary =
+                        as_string(required(&fields, b"summary")?)?;
+                    let cost = opt_float(&fields, b"cost")?;
+                    let tokens = opt_tokens(&fields)?;
+                    CompactionStatus::Completed {
+                        model,
+                        credential_id,
+                        native_messages,
+                        native_extra,
+                        summary,
+                        cost,
+                        tokens,
+                    }
+                }
+                b"failed" => {
+                    let error = match field(&fields, b"error") {
+                        Some(value) => error_of_json(value)?,
+                        None => return err(b"missing field: error"),
+                    };
+                    let cost = opt_float(&fields, b"cost")?;
+                    let tokens = opt_tokens(&fields)?;
+                    CompactionStatus::Failed {
+                        error,
+                        cost,
+                        tokens,
+                    }
+                }
+                other => {
+                    return err_cat(b"invalid compaction status: ", other)
+                }
+            };
+            Ok(Message::Compaction {
+                base,
+                reason,
+                status,
+            })
+        }
+        b"location-switched" => {
+            let location =
+                location_ref_of_json(required(&fields, b"location")?)?;
+            let project_id = opt_string(&fields, b"projectID")?;
+            let subpath = opt_string(&fields, b"subpath")?;
+            let previous = match field(&fields, b"previous") {
+                None => None,
+                Some(value) => {
+                    let prev = record_of_json(value)?;
+                    let loc = location_ref_of_json(required(
+                        &prev,
+                        b"location",
+                    )?)?;
+                    let prev_project = opt_string(&prev, b"projectID")?;
+                    let prev_subpath = opt_string(&prev, b"subpath")?;
+                    Some((loc, prev_project, prev_subpath))
+                }
+            };
+            Ok(Message::LocationSwitched {
+                base,
+                location,
+                project_id,
+                subpath,
+                previous,
+            })
+        }
+        b"skill" => {
+            let skill = as_string(required(&fields, b"skill")?)?;
+            let name = as_string(required(&fields, b"name")?)?;
+            let text = as_string(required(&fields, b"text")?)?;
+            Ok(Message::Skill {
+                base,
+                skill,
+                name,
+                text,
+            })
+        }
+        b"shell" => {
+            let shell_id = as_string(required(&fields, b"shellID")?)?;
+            let command = as_string(required(&fields, b"command")?)?;
+            let status = as_string(required(&fields, b"status")?)?;
+            if status.as_slice() != b"running"
+                && status.as_slice() != b"exited"
+                && status.as_slice() != b"timeout"
+                && status.as_slice() != b"killed"
+            {
+                return err_cat(b"invalid shell status: ", &status);
+            }
+            let exit = opt_float(&fields, b"exit")?;
+            let output = match field(&fields, b"output") {
+                None => None,
+                Some(value) => Some(shell_output_of_json(value)?),
+            };
+            let time_completed = opt_time_field(&fields, b"completed")?;
+            Ok(Message::Shell {
+                base,
+                shell_id,
+                command,
+                status,
+                exit,
+                output,
+                time_completed,
+            })
+        }
+        other => err_cat(b"unknown message type: ", other),
+    }
+}
+
+// --- JSON text ---
+
+pub fn json_to_string(value: &MessageJson) -> Vec<u8> {
+    message_value::json_to_string(value)
+}
+
+pub fn to_string(message: &Message) -> Vec<u8> {
+    json_to_string(&to_json(message))
+}
+
+#[derive(Drop)]
+struct Parser<'a> {
+    input: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn fail<T>(&self, message: &[u8]) -> Res<T> {
+        let mut out = Vec::from(message);
+        out.extend_from_slice(b" at ");
+        out.extend_from_slice(self.pos.to_string().as_bytes());
+        Err(out)
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.input.get(self.pos).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while self.pos < self.input.len()
+            && matches!(self.input[self.pos], b' ' | b'\n' | b'\r' | b'\t')
+        {
+            self.pos += 1;
+        }
+    }
+
+    fn expect(&mut self, ch: u8) -> Res<()> {
+        self.skip_ws();
+        match self.peek() {
+            Some(c) if c == ch => {
+                self.pos += 1;
+                Ok(())
+            }
+            _ => {
+                let mut message = Vec::from(&b"expected "[..]);
+                message.push(ch);
+                self.fail(&message)
+            }
+        }
+    }
+
+    fn parse_string(&mut self) -> Res<Vec<u8>> {
+        self.expect(b'"')?;
+        let mut buffer: Vec<u8> = Vec::new();
+        loop {
+            match self.peek() {
+                None => return self.fail(b"unterminated string"),
+                Some(b'"') => {
+                    self.pos += 1;
+                    return Ok(buffer);
+                }
+                Some(b'\\') => {
+                    self.pos += 1;
+                    match self.peek() {
+                        None => return self.fail(b"unterminated escape"),
+                        Some(c) => {
+                            self.pos += 1;
+                            match c {
+                                b'"' => buffer.push(b'"'),
+                                b'\\' => buffer.push(b'\\'),
+                                b'/' => buffer.push(b'/'),
+                                b'n' => buffer.push(b'\n'),
+                                b'r' => buffer.push(b'\r'),
+                                b't' => buffer.push(b'\t'),
+                                b'b' => buffer.push(0x08),
+                                b'f' => buffer.push(0x0c),
+                                b'u' => {
+                                    if self.pos + 4 > self.input.len() {
+                                        return self
+                                            .fail(b"short unicode escape");
+                                    }
+                                    let hex =
+                                        &self.input[self.pos..self.pos + 4];
+                                    self.pos += 4;
+                                    // int_of_string ("0x" ^ hex):
+                                    // first char a hex digit, the
+                                    // rest hex digits or underscores.
+                                    let mut code: u32 = 0;
+                                    let mut valid = true;
+                                    for (i, digit) in
+                                        hex.iter().enumerate()
+                                    {
+                                        match digit {
+                                            b'0'..=b'9' => {
+                                                code = code * 16
+                                                    + (digit - b'0') as u32
+                                            }
+                                            b'a'..=b'f' => {
+                                                code = code * 16
+                                                    + (digit - b'a' + 10)
+                                                        as u32
+                                            }
+                                            b'A'..=b'F' => {
+                                                code = code * 16
+                                                    + (digit - b'A' + 10)
+                                                        as u32
+                                            }
+                                            b'_' if i > 0 => {}
+                                            _ => valid = false,
+                                        }
+                                    }
+                                    if !valid {
+                                        return self
+                                            .fail(b"bad unicode escape");
+                                    }
+                                    // No surrogate pairing: each
+                                    // \u encodes on its own (CESU
+                                    // bytes for surrogates).
+                                    if code < 0x80 {
+                                        buffer.push(code as u8);
+                                    } else if code < 0x800 {
+                                        buffer.push(
+                                            (0xc0 | (code >> 6)) as u8,
+                                        );
+                                        buffer.push(
+                                            (0x80 | (code & 0x3f)) as u8,
+                                        );
+                                    } else {
+                                        buffer.push(
+                                            (0xe0 | (code >> 12)) as u8,
+                                        );
+                                        buffer.push(
+                                            (0x80 | ((code >> 6) & 0x3f))
+                                                as u8,
+                                        );
+                                        buffer.push(
+                                            (0x80 | (code & 0x3f)) as u8,
+                                        );
+                                    }
+                                }
+                                _ => return self.fail(b"bad escape"),
+                            }
+                        }
+                    }
+                }
+                Some(c) => {
+                    buffer.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+    }
+
+    fn parse_number(&mut self) -> Res<MessageJson> {
+        let start = self.pos;
+        while self.pos < self.input.len() {
+            let c = self.input[self.pos];
+            if c.is_ascii_digit()
+                || c == b'-'
+                || c == b'+'
+                || c == b'.'
+                || c == b'e'
+                || c == b'E'
+            {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        let text = &self.input[start..self.pos];
+        let is_float = text
+            .iter()
+            .any(|c| *c == b'.' || *c == b'e' || *c == b'E');
+        if is_float {
+            match json::float_of_string_opt(text) {
+                Some(f) => Ok(MessageJson::Float(f)),
+                None => self.fail(b"bad number"),
+            }
+        } else {
+            match parse_ocaml_int(text) {
+                Some(i) => Ok(MessageJson::Int(i)),
+                None => match json::float_of_string_opt(text) {
+                    Some(f) => Ok(MessageJson::Float(f)),
+                    None => self.fail(b"bad number"),
+                },
+            }
+        }
+    }
+
+    fn literal(
+        &mut self,
+        word: &[u8],
+        value: MessageJson,
+    ) -> Res<MessageJson> {
+        if self.pos + word.len() <= self.input.len()
+            && &self.input[self.pos..self.pos + word.len()] == word
+        {
+            self.pos += word.len();
+            Ok(value)
+        } else {
+            let mut message = Vec::from(&b"expected "[..]);
+            message.extend_from_slice(word);
+            self.fail(&message)
+        }
+    }
+
+    fn parse_value(&mut self) -> Res<MessageJson> {
+        self.skip_ws();
+        match self.peek() {
+            None => self.fail(b"unexpected end"),
+            Some(b'{') => {
+                self.pos += 1;
+                self.skip_ws();
+                if self.peek() == Some(b'}') {
+                    self.pos += 1;
+                    return Ok(MessageJson::Object(Vec::new()));
+                }
+                let mut fields: Fields = Vec::new();
+                loop {
+                    let name = self.parse_string()?;
+                    self.expect(b':')?;
+                    let value = self.parse_value()?;
+                    fields.push((name, value));
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(b',') => {
+                            self.pos += 1;
+                        }
+                        Some(b'}') => {
+                            self.pos += 1;
+                            return Ok(MessageJson::Object(fields));
+                        }
+                        _ => return self.fail(b"expected , or }"),
+                    }
+                }
+            }
+            Some(b'[') => {
+                self.pos += 1;
+                self.skip_ws();
+                if self.peek() == Some(b']') {
+                    self.pos += 1;
+                    return Ok(MessageJson::Array(Vec::new()));
+                }
+                let mut items: Vec<MessageJson> = Vec::new();
+                loop {
+                    let value = self.parse_value()?;
+                    items.push(value);
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(b',') => {
+                            self.pos += 1;
+                        }
+                        Some(b']') => {
+                            self.pos += 1;
+                            return Ok(MessageJson::Array(items));
+                        }
+                        _ => return self.fail(b"expected , or ]"),
+                    }
+                }
+            }
+            Some(b'"') => Ok(MessageJson::String(self.parse_string()?)),
+            Some(b't') => self.literal(b"true", MessageJson::Bool(true)),
+            Some(b'f') => self.literal(b"false", MessageJson::Bool(false)),
+            Some(b'n') => self.literal(b"null", MessageJson::Null),
+            Some(_) => self.parse_number(),
+        }
+    }
+}
+
+// OCaml int_of_string over the number-token charset (optional
+// sign, digits only; underscores/hex cannot appear in a token).
+// Range is the 63-bit OCaml int; overflow is None so the caller
+// falls back to Float, as the oracle does.
+fn parse_ocaml_int(text: &[u8]) -> Option<i64> {
+    let mut i = 0;
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    if i == text.len() {
+        return None;
+    }
+    // Accumulate the magnitude as u64 with the 63-bit bound.
+    let limit: u64 = if negative {
+        4611686018427387904
+    } else {
+        4611686018427387903
+    };
+    let mut magnitude: u64 = 0;
+    while i < text.len() {
+        let digit = text[i];
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        magnitude = magnitude
+            .checked_mul(10)?
+            .checked_add((digit - b'0') as u64)?;
+        if magnitude > limit {
+            return None;
+        }
+        i += 1;
+    }
+    Some(if negative {
+        (magnitude as i64).wrapping_neg()
+    } else {
+        magnitude as i64
+    })
+}
+
+pub fn json_of_string(input: &[u8]) -> Res<MessageJson> {
+    let mut parser = Parser { input, pos: 0 };
+    let value = parser.parse_value()?;
+    parser.skip_ws();
+    if parser.pos != input.len() {
+        err(b"trailing characters after JSON value")
+    } else {
+        Ok(value)
+    }
+}
+
+pub fn of_string(input: &[u8]) -> Res<Message> {
+    let value = json_of_string(input)?;
+    of_json(&value)
+}

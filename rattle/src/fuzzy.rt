@@ -1,0 +1,913 @@
+// Port of OCaml lib/fuzzy.ml (cat-sla, frozen oracle): fuzzysort
+// 3.1.0 go/single scoring, transcribed 1:1 from the algorithm as
+// ported in packages/cli-rs/crates/ui/src/fuzzy.rs, which mirrors
+// fuzzysort's prepare/algorithm/algorithmSpaces/normalize/
+// denormalize and its fastpriorityqueue heap tie order. Strings are
+// byte strings compared as UTF-16 code units, accents folded
+// (fuzzy_accents), then lowercased. Scores handed to score_fn are
+// fuzzysort's normalized scores: 1 is a perfect match, 0 is no
+// match; threshold and limit behave as fuzzysort's options.
+//
+// Adaptations: OCaml's optional/labeled go arguments are explicit
+// (threshold 0.0 / limit i64::MAX are the defaults); keys/score_fn
+// are FnMut closures over generic targets. The only dependency
+// besides fuzzy_accents is Tui_util.decode, transcribed below
+// (invalid bytes decode as U+FFFD, one byte at a time); the rest
+// of tui_util is not ported here.
+
+use crate::fuzzy_accents::FOLD;
+
+const NEG: f64 = f64::NEG_INFINITY;
+
+// --- UTF-8 decode / encode, JS whitespace, lowercase ---
+
+// Tui_util.decode (lib/tui_util.ml): strict UTF-8, no overlongs,
+// no surrogates, nothing above U+10FFFF; anything else is U+FFFD
+// consuming one byte.
+pub fn decode(s: &[u8], i: usize) -> (i64, usize) {
+    let n = s.len();
+    let byte = |j: usize| s[j] as i64;
+    let cont = |j: usize| j < n && byte(j) >= 0x80 && byte(j) < 0xC0;
+    let c = byte(i);
+    if c < 0x80 {
+        (c, 1)
+    } else if c >= 0xC2 && c < 0xE0 && cont(i + 1) {
+        (((c & 0x1F) << 6) | (byte(i + 1) & 0x3F), 2)
+    } else if c >= 0xE0
+        && c < 0xF0
+        && i + 2 < n
+        && cont(i + 1)
+        && cont(i + 2)
+        && match c {
+            0xE0 => byte(i + 1) >= 0xA0,
+            0xED => byte(i + 1) < 0xA0,
+            _ => true,
+        }
+    {
+        (
+            ((c & 0x0F) << 12) | ((byte(i + 1) & 0x3F) << 6) | (byte(i + 2) & 0x3F),
+            3,
+        )
+    } else if c >= 0xF0
+        && c <= 0xF4
+        && i + 3 < n
+        && cont(i + 1)
+        && cont(i + 2)
+        && cont(i + 3)
+        && match c {
+            0xF0 => byte(i + 1) >= 0x90,
+            0xF4 => byte(i + 1) < 0x90,
+            _ => true,
+        }
+    {
+        (
+            ((c & 0x07) << 18)
+                | ((byte(i + 1) & 0x3F) << 12)
+                | ((byte(i + 2) & 0x3F) << 6)
+                | (byte(i + 3) & 0x3F),
+            4,
+        )
+    } else {
+        (0xFFFD, 1)
+    }
+}
+
+pub fn codepoints(s: &[u8]) -> Vec<i64> {
+    let mut acc = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        let (cp, step) = decode(s, i);
+        acc.push(cp);
+        i += step;
+    }
+    acc
+}
+
+pub fn encode_cp(buf: &mut Vec<u8>, cp: i64) {
+    if cp < 0x80 {
+        buf.push(cp as u8);
+    } else if cp < 0x800 {
+        buf.push((0xC0 | (cp >> 6)) as u8);
+        buf.push((0x80 | (cp & 0x3F)) as u8);
+    } else if cp < 0x10000 {
+        buf.push((0xE0 | (cp >> 12)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3F)) as u8);
+        buf.push((0x80 | (cp & 0x3F)) as u8);
+    } else {
+        buf.push((0xF0 | (cp >> 18)) as u8);
+        buf.push((0x80 | ((cp >> 12) & 0x3F)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3F)) as u8);
+        buf.push((0x80 | (cp & 0x3F)) as u8);
+    }
+}
+
+// JavaScript white space, as \s and String.prototype.trim see it.
+pub fn is_js_whitespace(cp: i64) -> bool {
+    (cp >= 0x09 && cp <= 0x0D)
+        || cp == 0x20
+        || cp == 0xA0
+        || cp == 0x1680
+        || (cp >= 0x2000 && cp <= 0x200A)
+        || cp == 0x2028
+        || cp == 0x2029
+        || cp == 0x202F
+        || cp == 0x205F
+        || cp == 0x3000
+        || cp == 0xFEFF
+}
+
+// String.prototype.toLowerCase for the ranges dialog/autocomplete
+// text realistically carries: ASCII, Latin-1 and Latin Extended-A
+// pairs, Greek, Cyrillic, fullwidth, and the dotted capital I
+// special case. Full Unicode case mapping is not reproduced.
+pub fn lowercase_cp(cp: i64) -> Vec<i64> {
+    if cp >= 0x41 && cp <= 0x5A {
+        vec![cp + 32]
+    } else if cp == 0x130 {
+        vec![0x69, 0x307]
+    } else if cp >= 0xC0 && cp <= 0xDE && cp != 0xD7 {
+        vec![cp + 32]
+    } else if cp >= 0x100 && cp <= 0x12F && cp % 2 == 0 {
+        vec![cp + 1]
+    } else if cp >= 0x132 && cp <= 0x137 && cp % 2 == 0 {
+        vec![cp + 1]
+    } else if cp >= 0x139 && cp <= 0x148 && cp % 2 == 1 {
+        vec![cp + 1]
+    } else if cp >= 0x14A && cp <= 0x177 && cp % 2 == 0 {
+        vec![cp + 1]
+    } else if cp == 0x178 {
+        vec![0xFF]
+    } else if cp >= 0x179 && cp <= 0x17E && cp % 2 == 1 {
+        vec![cp + 1]
+    } else if cp >= 0x391 && cp <= 0x3A1 {
+        vec![cp + 32]
+    } else if cp >= 0x3A3 && cp <= 0x3AB {
+        vec![cp + 32]
+    } else if cp >= 0x400 && cp <= 0x40F {
+        vec![cp + 80]
+    } else if cp >= 0x410 && cp <= 0x42F {
+        vec![cp + 32]
+    } else if cp >= 0xFF21 && cp <= 0xFF3A {
+        vec![cp + 32]
+    } else if cp == 0x212A {
+        vec![0x6B]
+    } else if cp == 0x212B {
+        vec![0xE5]
+    } else {
+        vec![cp]
+    }
+}
+
+pub fn remove_accents(s: &[u8]) -> Vec<u8> {
+    if s.iter().all(|c| *c < 0x80) {
+        return Vec::from(s);
+    }
+    let mut buf = Vec::new();
+    for cp in codepoints(s) {
+        // Binary search over the fold table, as the oracle does.
+        let mut lo: i64 = 0;
+        let mut hi: i64 = FOLD.len() as i64 - 1;
+        let mut found: Option<&[u8]> = None;
+        while lo <= hi {
+            let mid = (lo + hi) / 2;
+            let (key, value) = FOLD[mid as usize];
+            if cp == key {
+                found = Some(value);
+                break;
+            } else if cp < key {
+                hi = mid - 1;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        match found {
+            Some(folded) => buf.extend_from_slice(folded),
+            None => encode_cp(&mut buf, cp),
+        }
+    }
+    buf
+}
+
+fn utf16_units(cps: &[i64]) -> Vec<i64> {
+    let mut units = Vec::new();
+    for cp in cps {
+        if *cp < 0x10000 {
+            units.push(*cp);
+        } else {
+            let v = cp - 0x10000;
+            units.push(0xD800 | (v >> 10));
+            units.push(0xDC00 | (v & 0x3FF));
+        }
+    }
+    units
+}
+
+fn lower_units(text: &[u8]) -> Vec<i64> {
+    let folded = remove_accents(text);
+    let mut lowered = Vec::new();
+    for cp in codepoints(&folded) {
+        lowered.extend(lowercase_cp(cp));
+    }
+    utf16_units(&lowered)
+}
+
+fn lower_info(text: &[u8]) -> (Vec<i64>, i64, bool) {
+    let lower = lower_units(text);
+    let mut bitflags: i64 = 0;
+    let mut space = false;
+    for code in &lower {
+        if *code == 32 {
+            space = true;
+        } else {
+            let bit = if *code >= 97 && *code <= 122 {
+                code - 97
+            } else if *code >= 48 && *code <= 57 {
+                26
+            } else if *code <= 127 {
+                30
+            } else {
+                31
+            };
+            bitflags |= 1i64 << bit;
+        }
+    }
+    (lower, bitflags, space)
+}
+
+#[derive(Clone, Drop)]
+struct Search {
+    lower: Vec<i64>,
+    bitflags: i64,
+    contains_space: bool,
+    spaces: Vec<Vec<i64>>, // each word's lower units
+}
+
+#[derive(Clone, Drop)]
+struct Prepared {
+    lower: Vec<i64>,
+    bitflags: i64,
+    next: Vec<usize>,
+}
+
+pub fn trim_js(s: &[u8]) -> Vec<u8> {
+    let cps = codepoints(s);
+    let mut start = 0;
+    while start < cps.len() && is_js_whitespace(cps[start]) {
+        start += 1;
+    }
+    let mut end = cps.len();
+    while end > start && is_js_whitespace(cps[end - 1]) {
+        end -= 1;
+    }
+    let mut buf = Vec::new();
+    for cp in &cps[start..end] {
+        encode_cp(&mut buf, *cp);
+    }
+    buf
+}
+
+pub fn split_js_whitespace(s: &[u8]) -> Vec<Vec<u8>> {
+    let mut words = Vec::new();
+    let mut buf: Vec<u8> = Vec::new();
+    for cp in codepoints(s) {
+        if is_js_whitespace(cp) {
+            if !buf.is_empty() {
+                words.push(std::mem::take(&mut buf));
+            }
+        } else {
+            encode_cp(&mut buf, cp);
+        }
+    }
+    if !buf.is_empty() {
+        words.push(buf);
+    }
+    words
+}
+
+fn prepare_search(text: &[u8]) -> Search {
+    let text = trim_js(text);
+    let (lower, bitflags, contains_space) = lower_info(&text);
+    let mut spaces = Vec::new();
+    if contains_space {
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        for word in split_js_whitespace(&text) {
+            if word.is_empty() || seen.contains(&word) {
+                continue;
+            }
+            seen.push(word.clone());
+            spaces.push(lower_units(&word));
+        }
+    }
+    Search {
+        lower,
+        bitflags,
+        contains_space,
+        spaces,
+    }
+}
+
+fn next_beginnings(target: &[u8]) -> Vec<usize> {
+    let folded = remove_accents(target);
+    let codes = utf16_units(&codepoints(&folded));
+    let mut beginnings: Vec<usize> = Vec::new();
+    let mut was_upper = false;
+    let mut was_alnum = false;
+    for (i, code) in codes.iter().enumerate() {
+        let upper = *code >= 65 && *code <= 90;
+        let alnum = upper || (*code >= 97 && *code <= 122) || (*code >= 48 && *code <= 57);
+        if (upper && !was_upper) || !was_alnum || !alnum {
+            beginnings.push(i);
+        }
+        was_upper = upper;
+        was_alnum = alnum;
+    }
+    let len = codes.len();
+    let mut next = vec![0usize; len];
+    let mut last_i = 0usize;
+    // fuzzysort: last starts at beginnings[0], last_i at 0, and the
+    // first slot already advances past it.
+    let mut current: Option<usize> = beginnings.get(last_i).copied();
+    for i in 0..len {
+        match current {
+            Some(l) if l > i => next[i] = l,
+            _ => {
+                last_i += 1;
+                current = beginnings.get(last_i).copied();
+                next[i] = current.unwrap_or(len);
+            }
+        }
+    }
+    next
+}
+
+fn prepare(target: &[u8]) -> Prepared {
+    let (lower, bitflags, _) = lower_info(target);
+    Prepared {
+        lower,
+        bitflags,
+        next: next_beginnings(target),
+    }
+}
+
+fn find_sub(haystack: &[i64], needle: &[i64], from: usize) -> Option<usize> {
+    let h = haystack.len();
+    let n = needle.len();
+    if n == 0 {
+        return Some(std::cmp::min(from, h));
+    }
+    let mut i = from;
+    while i + n <= h {
+        if &haystack[i..i + n] == needle {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// algorithm: score of one search against one target, plus the match
+// indexes it scored.
+fn single(search: &[i64], codes: &[i64], next: &[usize]) -> Option<(f64, Vec<usize>)> {
+    let search_len = search.len();
+    let target_len = codes.len();
+    if search_len == 0 || target_len == 0 {
+        return None;
+    }
+    let mut simple = vec![0usize; search_len];
+    let mut search_i = 0usize;
+    let mut target_i = 0usize;
+    let scanned = loop {
+        if target_i >= target_len {
+            break false;
+        } else if search[search_i] == codes[target_i] {
+            simple[search_i] = target_i;
+            if search_i + 1 == search_len {
+                break true;
+            }
+            search_i += 1;
+            target_i += 1;
+        } else {
+            target_i += 1;
+        }
+    };
+    if !scanned {
+        return None;
+    }
+    let mut strict = vec![0usize; search_len];
+    let mut success = false;
+    let mut search_i = 0usize;
+    let mut target_i = if simple[0] == 0 {
+        0
+    } else {
+        next[simple[0] - 1]
+    };
+    let mut backtracks = 0;
+    if target_i != target_len {
+        let mut stop = false;
+        while !stop {
+            if target_i >= target_len {
+                if search_i == 0 {
+                    stop = true;
+                } else {
+                    backtracks += 1;
+                    if backtracks > 200 {
+                        stop = true;
+                    } else {
+                        search_i -= 1;
+                        target_i = next[strict[search_i]];
+                    }
+                }
+            } else if search[search_i] == codes[target_i] {
+                strict[search_i] = target_i;
+                search_i += 1;
+                if search_i == search_len {
+                    success = true;
+                    stop = true;
+                } else {
+                    target_i += 1;
+                }
+            } else {
+                target_i = next[target_i];
+            }
+        }
+    }
+    let mut substring: Option<usize> = if search_len <= 1 {
+        None
+    } else {
+        find_sub(codes, search, simple[0])
+    };
+    let mut substring_beginning = match substring {
+        Some(i) => i == 0 || next[i - 1] == i,
+        None => false,
+    };
+    if let Some(found) = substring {
+        if !substring_beginning {
+            let mut i = 0usize;
+            let mut searching = true;
+            while searching && i < next.len() {
+                let eq = i + search_len <= target_len
+                    && &codes[i..i + search_len] == search;
+                if i > found && eq {
+                    substring = Some(i);
+                    substring_beginning = true;
+                    searching = false;
+                } else {
+                    i = next[i];
+                }
+            }
+        }
+    }
+    let is_substring = substring.is_some();
+    let score_of = |matches: &[usize]| -> f64 {
+        let mut score = 0.0f64;
+        let mut groups = 0.0f64;
+        for i in 1..search_len {
+            if matches[i] as i64 - matches[i - 1] as i64 != 1 {
+                score -= matches[i] as f64;
+                groups += 1.0;
+            }
+        }
+        let unmatched =
+            (matches[search_len - 1] as i64 - matches[0] as i64 - (search_len as i64 - 1)) as f64;
+        score -= (12.0 + unmatched) * groups;
+        if matches[0] != 0 {
+            score -= (matches[0] * matches[0]) as f64 * 0.2;
+        }
+        if !success {
+            score *= 1000.0;
+        } else {
+            let mut unique = 1usize;
+            let mut i = next[0];
+            while i < target_len {
+                unique += 1;
+                i = next[i];
+            }
+            if unique > 24 {
+                score *= ((unique - 24) * 10) as f64;
+            }
+        }
+        let longer = (target_len as f64 - search_len as f64) / 2.0;
+        score -= longer;
+        let bonus = 1.0 + (search_len * search_len) as f64;
+        if is_substring {
+            score /= bonus;
+        }
+        if substring_beginning {
+            score /= bonus;
+        }
+        score - longer
+    };
+    let best: Vec<usize> = match (success, substring) {
+        (false, Some(start)) => (0..search_len).map(|i| start + i).collect(),
+        (false, None) => simple,
+        (true, Some(start)) if substring_beginning => {
+            (0..search_len).map(|i| start + i).collect()
+        }
+        (true, _) => strict,
+    };
+    Some((score_of(&best), best))
+}
+
+// algorithmSpaces; only the score is kept.
+fn spaces(
+    search: &Search,
+    target: &Prepared,
+    partial_match: bool,
+    partial: &mut [f64],
+) -> Option<f64> {
+    let count = search.spaces.len();
+    let mut moved: Option<Vec<usize>> = None;
+    let mut score = 0.0f64;
+    let mut first_seen: i64 = 0;
+    let mut any = false;
+    let mut failed = false;
+    for (i, word) in search.spaces.iter().enumerate() {
+        if failed {
+            break;
+        }
+        partial[i] = NEG;
+        let result = {
+            let next: &[usize] = match &moved {
+                Some(m) => m,
+                None => &target.next,
+            };
+            single(word, &target.lower, next)
+        };
+        match result {
+            None => {
+                if !partial_match {
+                    failed = true;
+                }
+            }
+            Some((result, indexes)) => {
+                any = true;
+                let consecutive = (1..indexes.len())
+                    .all(|j| indexes[j] as i64 - indexes[j - 1] as i64 == 1);
+                if i != count - 1 && consecutive {
+                    let beginning = indexes[indexes.len() - 1] + 1;
+                    if moved.is_none() {
+                        moved = Some(target.next.clone());
+                    }
+                    let m = moved.as_mut().unwrap();
+                    let replace = m[beginning - 1];
+                    let mut at = beginning as i64 - 1;
+                    while at >= 0 && m[at as usize] == replace {
+                        m[at as usize] = beginning;
+                        at -= 1;
+                    }
+                }
+                score += result / count as f64;
+                partial[i] = result / count as f64;
+                if (indexes[0] as i64) < first_seen {
+                    score -= (first_seen - indexes[0] as i64) as f64 * 2.0;
+                }
+                first_seen = indexes[0] as i64;
+            }
+        }
+    }
+    if failed {
+        None
+    } else if partial_match && !any {
+        None
+    } else {
+        match single(&search.lower, &target.lower, &target.next) {
+            Some((whole, _)) if whole > score => {
+                if partial_match {
+                    for p in partial.iter_mut() {
+                        *p = whole / count as f64;
+                    }
+                }
+                Some(whole)
+            }
+            _ => Some(score),
+        }
+    }
+}
+
+fn algorithm(
+    search: &Search,
+    target: &Prepared,
+    allow_spaces: bool,
+    partial_match: bool,
+    partial: &mut [f64],
+) -> Option<f64> {
+    if !allow_spaces && search.contains_space {
+        spaces(search, target, partial_match, partial)
+    } else {
+        single(&search.lower, &target.lower, &target.next).map(|(score, _)| score)
+    }
+}
+
+// normalize/denormalize use powf_almost_nearest (the plain powf
+// is 1 ulp off the oracle's libm pow on measured inputs) with
+// faithful exp/ln. The OCaml oracle calls platform libm
+// pow/exp/log, which is itself up to 1 ulp off correctly rounded
+// (measured: normalize(-20003) glibc 3fd6160eb4f46f05 vs true
+// 3fd6160eb4f46f06), so scores can differ from the oracle by a
+// few ulp on rare inputs (sweep: 18/20001 normalize, 20/20000
+// denormalize, max 4/38 ulp at tiny magnitudes); ordering and
+// ties are unaffected except at exact threshold equality.
+pub fn normalize(score: f64) -> f64 {
+    if score == NEG {
+        0.0
+    } else if score > 1.0 {
+        score
+    } else {
+        (((-score + 1.0).powf_almost_nearest(0.04307) - 1.0) * -2.0).exp()
+    }
+}
+
+pub fn denormalize(score: f64) -> f64 {
+    if score == 0.0 {
+        NEG
+    } else if score > 1.0 {
+        score
+    } else {
+        1.0 - ((score.ln() / -2.0 + 1.0).powf_almost_nearest(1.0 / 0.04307))
+    }
+}
+
+// fastpriorityqueue as fuzzysort hacks it: a min-heap on the score,
+// polled in this exact order, ties included.
+#[derive(Clone, Drop)]
+struct Heap {
+    items: Vec<(f64, usize)>,
+    len: usize,
+}
+
+impl Heap {
+    fn create() -> Heap {
+        Heap {
+            items: vec![(0.0, 0); 16],
+            len: 0,
+        }
+    }
+
+    fn sift(&mut self) {
+        let o = self.len;
+        let mut a = 0usize;
+        let v = self.items[0];
+        let mut c = 1usize;
+        while c < o {
+            let s = c + 1;
+            a = c;
+            if s < o && self.items[s].0 < self.items[c].0 {
+                a = s;
+            }
+            self.items[(a - 1) >> 1] = self.items[a];
+            c = 1 + (a << 1);
+        }
+        while a > 0 {
+            let f = (a - 1) >> 1;
+            if v.0 < self.items[f].0 {
+                self.items[a] = self.items[f];
+                a = f;
+            } else {
+                break;
+            }
+        }
+        self.items[a] = v;
+    }
+
+    fn add(&mut self, item: (f64, usize)) {
+        if self.items.len() <= self.len {
+            let grown_len = std::cmp::max(16, 2 * self.items.len());
+            self.items.resize(grown_len, (0.0, 0));
+        }
+        let mut a = self.len;
+        self.len += 1;
+        while a > 0 {
+            let parent = (a - 1) >> 1;
+            if item.0 < self.items[parent].0 {
+                self.items[a] = self.items[parent];
+                a = parent;
+            } else {
+                break;
+            }
+        }
+        self.items[a] = item;
+    }
+
+    fn poll(&mut self) -> Option<(f64, usize)> {
+        if self.len == 0 {
+            None
+        } else {
+            let top = self.items[0];
+            self.len -= 1;
+            self.items[0] = self.items[self.len];
+            self.sift();
+            Some(top)
+        }
+    }
+}
+
+// fuzzysort.go: keys gives each target's searchable strings
+// (empty/missing keys match nothing), score_fn receives the
+// per-key normalized scores, fuzzysort's own normalized score for
+// the target (best key, with a bonus for matching several), and
+// the target index. Returns matching indexes, best first.
+pub fn go<T, K, F>(
+    threshold: f64,
+    limit: i64,
+    mut keys: K,
+    mut score_fn: F,
+    search: &[u8],
+    targets: &[T],
+) -> Vec<usize>
+where
+    K: FnMut(&T) -> Vec<Option<Vec<u8>>> + Drop,
+    F: FnMut(&[f64], f64, usize) -> f64 + Drop,
+{
+    if search.is_empty() {
+        return Vec::new();
+    }
+    let search = prepare_search(search);
+    let threshold = denormalize(threshold);
+    let mut heap = Heap::create();
+    let mut partial = vec![NEG; search.spaces.len()];
+    let mut best = vec![NEG; search.spaces.len()];
+    for (index, target) in targets.iter().enumerate() {
+        let prepared: Vec<Option<Prepared>> = keys(target)
+            .into_iter()
+            .map(|key| match key {
+                Some(key) if !key.is_empty() => Some(prepare(&key)),
+                _ => None,
+            })
+            .collect();
+        let bitflags = prepared.iter().fold(0i64, |flags, p| match p {
+            Some(p) => flags | p.bitflags,
+            None => flags,
+        });
+        if search.bitflags & bitflags == search.bitflags {
+            for b in best.iter_mut() {
+                *b = NEG;
+            }
+            let mut results = vec![NEG; prepared.len()];
+            for (key, target) in prepared.iter().enumerate() {
+                if let Some(target) = target {
+                    if let Some(result) =
+                        algorithm(&search, target, false, search.contains_space, &mut partial)
+                    {
+                        results[key] = result;
+                        if search.contains_space {
+                            for i in 0..best.len() {
+                                if partial[i] > -1000.0 && best[i] > NEG {
+                                    let tmp = (best[i] + partial[i]) / 4.0;
+                                    if tmp > best[i] {
+                                        best[i] = tmp;
+                                    }
+                                }
+                                if partial[i] > best[i] {
+                                    best[i] = partial[i];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let matched = if search.contains_space {
+                !best.iter().any(|s| *s == NEG)
+            } else {
+                !results.iter().all(|s| *s == NEG)
+            };
+            if matched {
+                let combined = if search.contains_space {
+                    best.iter().sum()
+                } else {
+                    results.iter().fold(NEG, |combined, result| {
+                        let bonus = if *result > -1000.0 && combined > NEG {
+                            f64::max((combined + result) / 4.0, combined)
+                        } else {
+                            combined
+                        };
+                        f64::max(bonus, *result)
+                    })
+                };
+                let normalized: Vec<f64> = results.iter().map(|r| normalize(*r)).collect();
+                let total = score_fn(&normalized, normalize(combined), index);
+                if total != 0.0 && !total.is_nan() {
+                    let total = denormalize(total);
+                    if total >= threshold {
+                        if (heap.len as i64) < limit {
+                            heap.add((total, index));
+                        } else if limit > 0 && total > heap.items[0].0 {
+                            heap.items[0] = (total, index);
+                            heap.sift();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = vec![0usize; heap.len];
+    for slot in (0..out.len()).rev() {
+        if let Some((_, index)) = heap.poll() {
+            out[slot] = index;
+        }
+    }
+    out
+}
+
+// fuzzysort.single: normalized score of one search in one target.
+pub fn single_score(search: &[u8], target: &[u8]) -> Option<f64> {
+    if search.is_empty() || target.is_empty() {
+        None
+    } else {
+        let search = prepare_search(search);
+        let mut partial = vec![NEG; search.spaces.len()];
+        algorithm(&search, &prepare(target), false, false, &mut partial)
+            .map(normalize)
+    }
+}
+
+// a.localeCompare(b) for the root locale, as Bun's ICU orders
+// ASCII: punctuation and symbols first in ICU's order, then
+// digits, then letters without regard to case; ties go to
+// lowercase first, then to code points. Other characters sort
+// after letters by code point. Transcribed from
+// packages/cli-rs/crates/api-types/src/js.rs locale_compare.
+const LOCALE_SYMBOLS: &[u8] = b" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+
+fn locale_primary(cp: i64) -> (i64, i64) {
+    match LOCALE_SYMBOLS.iter().position(|c| *c as i64 == cp) {
+        Some(index) => (0, index as i64),
+        None => {
+            if cp >= 0x30 && cp <= 0x39 {
+                (1, cp)
+            } else if cp >= 0x41 && cp <= 0x5A {
+                (2, cp + 32)
+            } else if cp >= 0x61 && cp <= 0x7A {
+                (2, cp)
+            } else {
+                (3, cp)
+            }
+        }
+    }
+}
+
+fn is_uppercase_cp(cp: i64) -> bool {
+    (cp >= 0x41 && cp <= 0x5A)
+        || (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7)
+        || (cp >= 0x391 && cp <= 0x3AB && cp != 0x3A2)
+        || (cp >= 0x410 && cp <= 0x42F)
+}
+
+fn compare_primary(a: &[(i64, i64)], b: &[(i64, i64)]) -> i64 {
+    for i in 0..std::cmp::min(a.len(), b.len()) {
+        if a[i].0 != b[i].0 {
+            return if a[i].0 < b[i].0 { -1 } else { 1 };
+        }
+        if a[i].1 != b[i].1 {
+            return if a[i].1 < b[i].1 { -1 } else { 1 };
+        }
+    }
+    match a.len().cmp(&b.len()) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+pub fn locale_compare(a: &[u8], b: &[u8]) -> i64 {
+    let a_cps = codepoints(a);
+    let b_cps = codepoints(b);
+    let primary = compare_primary(
+        &a_cps.iter().map(|cp| locale_primary(*cp)).collect::<Vec<_>>(),
+        &b_cps.iter().map(|cp| locale_primary(*cp)).collect::<Vec<_>>(),
+    );
+    if primary != 0 {
+        return primary;
+    }
+    let a_case: Vec<bool> = a_cps.iter().map(|cp| is_uppercase_cp(*cp)).collect();
+    let b_case: Vec<bool> = b_cps.iter().map(|cp| is_uppercase_cp(*cp)).collect();
+    for i in 0..std::cmp::min(a_case.len(), b_case.len()) {
+        if a_case[i] != b_case[i] {
+            // OCaml compare on bool: false < true.
+            return if a_case[i] { 1 } else { -1 };
+        }
+    }
+    if a_case.len() != b_case.len() {
+        return if a_case.len() < b_case.len() { -1 } else { 1 };
+    }
+    match a.cmp(b) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+
+// localeCompare with sensitivity "base": only base letters count,
+// case and accents ignored.
+pub fn locale_compare_base(a: &[u8], b: &[u8]) -> i64 {
+    fn fold(s: &[u8]) -> Vec<(i64, i64)> {
+        let folded = remove_accents(s);
+        let mut out = Vec::new();
+        for cp in codepoints(&folded) {
+            for lowered in lowercase_cp(cp) {
+                out.push(locale_primary(lowered));
+            }
+        }
+        out
+    }
+    compare_primary(&fold(a), &fold(b))
+}

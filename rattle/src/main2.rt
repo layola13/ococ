@@ -1,0 +1,349 @@
+// Differential driver, slice 2: session_environment, network_guard,
+// pty_protocol, unicode_norm. Same case table as
+// diff2/oracle_main2.ml (OCaml oracle); outputs must match byte for
+// byte. Byte strings print as hex.
+pub mod network_guard;
+pub mod pty_protocol;
+pub mod session_environment;
+pub mod unicode_norm;
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::new();
+    for b in bytes {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn opt_hex(value: &Option<Vec<u8>>) -> String {
+    match value {
+        None => String::from("-"),
+        Some(s) => hex(s),
+    }
+}
+
+fn session_environment_cases() {
+    println!("== session_environment");
+    let mut t = session_environment::create();
+    let show = |t: &session_environment::SessionEnvironment, id: &str| {
+        match session_environment::get(t, id) {
+            None => println!("get {} = -", hex(id.as_bytes())),
+            Some(vars) => {
+                let parts: Vec<String> = vars
+                    .iter()
+                    .map(|(k, v)| format!("{}={}", hex(k.as_bytes()), hex(v.as_bytes())))
+                    .collect();
+                println!("get {} = [{}]", hex(id.as_bytes()), parts.join(";"));
+            }
+        }
+    };
+    show(&t, "s1");
+    session_environment::set(
+        &mut t,
+        "s1",
+        &vec![
+            (String::from("A"), String::from("1")),
+            (String::from("B"), String::from("two")),
+        ],
+    );
+    show(&t, "s1");
+    session_environment::set(&mut t, "s2", &vec![]);
+    show(&t, "s2");
+    session_environment::set(
+        &mut t,
+        "s1",
+        &vec![(String::from("A"), String::from("overwritten"))],
+    );
+    show(&t, "s1");
+    show(&t, "s2");
+    session_environment::set(
+        &mut t,
+        "",
+        &vec![(String::from(""), String::from("empty-id"))],
+    );
+    show(&t, "");
+    session_environment::set(
+        &mut t,
+        "caf\u{e9}",
+        &vec![(String::from("K\u{e9}"), String::from("v\u{20ac}"))],
+    );
+    show(&t, "caf\u{e9}");
+    show(&t, "missing");
+    session_environment::clear(&mut t, "s1");
+    show(&t, "s1");
+    session_environment::clear(&mut t, "s1");
+    show(&t, "s1");
+    session_environment::clear(&mut t, "never-existed");
+    show(&t, "s2");
+    show(&t, "");
+    session_environment::set(
+        &mut t,
+        "s2",
+        &vec![
+            (String::from("X"), String::from("y")),
+            (String::from("X"), String::from("z")),
+        ],
+    );
+    show(&t, "s2");
+}
+
+fn fetch_ok(method: &[u8], url: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let mut body = Vec::from(&b"fetched:"[..]);
+    body.extend_from_slice(method);
+    body.push(b':');
+    body.extend_from_slice(url);
+    Ok(body)
+}
+
+fn fetch_err(_method: &[u8], _url: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    Err(Vec::from(&b"transport down"[..]))
+}
+
+fn network_guard_cases() {
+    println!("== network_guard hostname/loopback");
+    let urls: Vec<Vec<u8>> = vec![
+        Vec::from(&b"http://localhost/"[..]),
+        Vec::from(&b"http://localhost:8080/path?q=1"[..]),
+        Vec::from(&b"https://127.0.0.1/admin"[..]),
+        Vec::from(&b"http://[::1]:3000/ws"[..]),
+        Vec::from(&b"http://[::1]/"[..]),
+        Vec::from(&b"http://example.com/"[..]),
+        Vec::from(&b"https://sub.example.com:443/a/b"[..]),
+        Vec::from(&b"http://LOCALHOST/"[..]),
+        Vec::from(&b"http://Localhost/"[..]),
+        Vec::from(&b"localhost:8080/path"[..]),
+        Vec::from(&b"localhost"[..]),
+        Vec::from(&b"127.0.0.1"[..]),
+        Vec::from(&b"::1"[..]),
+        Vec::from(&b""[..]),
+        Vec::from(&b"http://"[..]),
+        Vec::from(&b"http:///path"[..]),
+        Vec::from(&b"http:example.com"[..]),
+        Vec::from(&b"http:/example.com"[..]),
+        Vec::from(&b"http://user:pass@localhost:80/x"[..]),
+        Vec::from(&b"http://a@b@example.com/"[..]),
+        Vec::from(&b"http://@localhost/"[..]),
+        Vec::from(&b"http://user@127.0.0.1@evil.com/"[..]),
+        Vec::from(&b"http://[::2]/"[..]),
+        Vec::from(&b"http://[::1"[..]),
+        Vec::from(&b"http://[]/"[..]),
+        Vec::from(&b"http://localhost./"[..]),
+        Vec::from(&b"http://127.0.0.2/"[..]),
+        Vec::from(&b"http://0.0.0.0/"[..]),
+        Vec::from(&b"http://example.com?x=1"[..]),
+        Vec::from(&b"http://localhost?x=1"[..]),
+        Vec::from(&b"ftp://localhost/resource"[..]),
+        Vec::from(&b"ws://[::1]:9"[..]),
+        Vec::from(&"http://caf\u{e9}.example/".as_bytes()[..]),
+        vec![b'h', b't', b't', b'p', b':', b'/', b'/', 0xff, 0xfe, b'/'],
+        Vec::from(&b"a://localhost"[..]),
+        Vec::from(&b"://localhost"[..]),
+        Vec::from(&b":/localhost"[..]),
+        Vec::from(&b"http://localhost:abc/"[..]),
+        Vec::from(&b"http://:8080/"[..]),
+        Vec::from(&b"@"[..]),
+        Vec::from(&b"http://@@/"[..]),
+        Vec::from(&b"HTTP://localhost/"[..]),
+    ];
+    for (i, url) in urls.iter().enumerate() {
+        println!(
+            "{} host={} loop={}",
+            i,
+            hex(&network_guard::hostname_of_url(url)),
+            if network_guard::is_loopback_url(url) { 1 } else { 0 }
+        );
+    }
+    println!("== network_guard refuse_network");
+    let mut violations: Vec<Vec<u8>> = Vec::new();
+    let run = |label: &str, result: &Result<Vec<u8>, Vec<u8>>, viol: usize| match result {
+        Ok(body) => println!("{} ok={} viol={}", label, hex(body), viol),
+        Err(msg) => println!("{} err={} viol={}", label, hex(msg), viol),
+    };
+    let r = network_guard::refuse_network(
+        &mut violations,
+        fetch_ok,
+        b"GET",
+        b"http://localhost:1/x",
+    );
+    run("loopback-get", &r, violations.len());
+    let r = network_guard::refuse_network(
+        &mut violations,
+        fetch_ok,
+        b"GET",
+        b"https://example.com/x",
+    );
+    run("remote-get", &r, violations.len());
+    let r = network_guard::refuse_network(
+        &mut violations,
+        fetch_ok,
+        b"POST",
+        b"https://api.example.com/v1",
+    );
+    run("remote-post", &r, violations.len());
+    let r = network_guard::refuse_network(
+        &mut violations,
+        fetch_err,
+        b"GET",
+        b"http://127.0.0.1/",
+    );
+    run("loopback-err", &r, violations.len());
+    let r =
+        network_guard::refuse_network(&mut violations, fetch_ok, b"", b"http://evil.example/");
+    run("remote-empty-method", &r, violations.len());
+    for (i, v) in violations.iter().enumerate() {
+        println!("violation {} {}", i, hex(v));
+    }
+}
+
+fn pty_protocol_cases() {
+    println!("== pty_protocol meta_frame");
+    for cursor in [0i64, 1, -1, 42, 123456789, 9007199254740991] {
+        println!("meta {} {}", cursor, hex(&pty_protocol::meta_frame(cursor)));
+    }
+    println!("== pty_protocol chunks");
+    for n in [0usize, 1, 100, 65535, 65536, 65537, 131072, 200000] {
+        let data: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+        let cs = pty_protocol::chunks(&data);
+        let desc: Vec<String> = cs
+            .iter()
+            .map(|c| {
+                let sum: i64 = c.iter().map(|b| *b as i64).sum();
+                format!(
+                    "{}:{}:{:02x}:{:02x}",
+                    c.len(),
+                    sum,
+                    c.first().copied().unwrap_or(0),
+                    c.last().copied().unwrap_or(0)
+                )
+            })
+            .collect();
+        let joined: usize = cs.iter().map(|c| c.len()).sum();
+        println!(
+            "chunks {} n={} [{}] joined={}",
+            n,
+            cs.len(),
+            desc.join(","),
+            joined
+        );
+    }
+    println!("== pty_protocol valid_utf8/decode_input");
+    let cases: Vec<Vec<u8>> = vec![
+        vec![],
+        Vec::from(&b"hello"[..]),
+        vec![0x00, 0x01, 0x7f],
+        vec![0xc3, 0xa9],
+        vec![0xc2, 0x80],
+        vec![0xdf, 0xbf],
+        vec![0xe2, 0x82, 0xac],
+        vec![0xe0, 0xa0, 0x80],
+        vec![0xed, 0x9f, 0xbf],
+        vec![0xee, 0x80, 0x80],
+        vec![0xef, 0xbf, 0xbf],
+        vec![0xf0, 0x90, 0x80, 0x80],
+        vec![0xf0, 0x9f, 0x98, 0x80],
+        vec![0xf4, 0x8f, 0xbf, 0xbf],
+        vec![0x80],
+        vec![0xbf, 0xbf],
+        vec![0xc0, 0x80],
+        vec![0xc1, 0xbf],
+        vec![0xc2],
+        vec![0xc2, 0x41],
+        vec![0xe0, 0x80, 0x80],
+        vec![0xe0, 0x9f, 0xbf],
+        vec![0xed, 0xa0, 0x80],
+        vec![0xed, 0xbf, 0xbf],
+        vec![0xe2, 0x82],
+        vec![0xe2, 0x28, 0xac],
+        vec![0xf0, 0x80, 0x80, 0x80],
+        vec![0xf0, 0x8f, 0xbf, 0xbf],
+        vec![0xf4, 0x90, 0x80, 0x80],
+        vec![0xf5, 0x80, 0x80, 0x80],
+        vec![0xf8, 0x88, 0x80, 0x80, 0x80],
+        vec![0xff],
+        {
+            let mut v = Vec::from(&b"ok"[..]);
+            v.extend_from_slice(&[0xc3, 0xa9]);
+            v.extend_from_slice(b"bad");
+            v.push(0xff);
+            v
+        },
+        {
+            let mut v = Vec::from(&b"trailing"[..]);
+            v.extend_from_slice(&[0xe2, 0x82]);
+            v
+        },
+    ];
+    for (i, s) in cases.iter().enumerate() {
+        let text = pty_protocol::decode_input(pty_protocol::Input::Text(s.clone()));
+        let binary = pty_protocol::decode_input(pty_protocol::Input::Binary(s.clone()));
+        println!(
+            "{} valid={} text={} binary={}",
+            i,
+            if pty_protocol::valid_utf8(s) { 1 } else { 0 },
+            opt_hex(&text),
+            opt_hex(&binary)
+        );
+    }
+}
+
+fn cps_to_string(cps: &[i64]) -> String {
+    cps.iter()
+        .map(|cp| cp.to_string())
+        .collect::<Vec<String>>()
+        .join(",")
+}
+
+fn unicode_norm_cases() {
+    println!("== unicode_norm samples");
+    let samples: Vec<Vec<i64>> = vec![
+        vec![],
+        vec![97, 98, 99],
+        vec![233],
+        vec![201],
+        vec![469],
+        vec![482],
+        vec![97, 768, 807],
+        vec![97, 807, 768],
+        vec![97, 768, 98, 807],
+        vec![97, 776, 772, 807, 768],
+        vec![44032],
+        vec![0],
+        vec![-1],
+        vec![1114111],
+        vec![1114112],
+        vec![768],
+        vec![807, 768],
+        vec![65, 778, 769],
+        vec![506],
+        vec![111, 795, 769],
+    ];
+    for (i, cps) in samples.iter().enumerate() {
+        println!(
+            "{} [{}] -> [{}]",
+            i,
+            cps_to_string(cps),
+            cps_to_string(&unicode_norm::decompose(cps))
+        );
+    }
+    for cp in [0i64, 65, 768, 769, 772, 776, 807, 808, 795, -1, 1114111, 44032] {
+        println!("class {} = {}", cp, unicode_norm::combining_class(cp));
+    }
+    println!("== unicode_norm exhaustive 0..70000");
+    let mut count = 0i64;
+    for cp in 0..70000i64 {
+        let d = unicode_norm::decompose(&[cp]);
+        let cls = unicode_norm::combining_class(cp);
+        if d != vec![cp] || cls != 0 {
+            count += 1;
+            println!("{} class={} decomp=[{}]", cp, cls, cps_to_string(&d));
+        }
+    }
+    println!("exhaustive_nontrivial={}", count);
+}
+
+pub fn main() {
+    session_environment_cases();
+    network_guard_cases();
+    pty_protocol_cases();
+    unicode_norm_cases();
+}

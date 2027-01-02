@@ -1,0 +1,96 @@
+// Port of OCaml lib/model_ref.ml (cat-sla, frozen oracle):
+// Model.Ref in packages/schema/src/model.ts. A model reference
+// is provider/model or provider/model#variant; the model id may
+// itself contain slashes. Byte strings throughout.
+
+#[derive(Clone, Drop)]
+pub struct ModelRef {
+    pub provider_id: Vec<u8>,
+    pub model_id: Vec<u8>,
+    pub variant: Option<Vec<u8>>,
+}
+
+pub fn make(
+    provider_id: Vec<u8>,
+    model_id: Vec<u8>,
+    variant: Option<Vec<u8>>,
+) -> ModelRef {
+    ModelRef {
+        provider_id,
+        model_id,
+        variant,
+    }
+}
+
+fn invalid(input: &[u8]) -> Vec<u8> {
+    let mut message = Vec::from(&b"Invalid model reference: "[..]);
+    message.extend_from_slice(input);
+    message
+}
+
+fn contains_hash(s: &[u8]) -> bool {
+    s.iter().any(|c| *c == b'#')
+}
+
+pub fn parse(input: &[u8]) -> Result<ModelRef, Vec<u8>> {
+    let provider_end = match input.iter().position(|c| *c == b'/') {
+        None => return Err(invalid(input)),
+        Some(i) if i <= 0 => return Err(invalid(input)),
+        Some(i) => i,
+    };
+    let provider_id = Vec::from(&input[..provider_end]);
+    let rest_start = provider_end + 1;
+    let variant_start = (rest_start..input.len()).find(|i| input[*i] == b'#');
+    let (model_id, variant) = match variant_start {
+        None => (Vec::from(&input[rest_start..]), None),
+        Some(hash) => (
+            Vec::from(&input[rest_start..hash]),
+            Some(Vec::from(&input[hash + 1..])),
+        ),
+    };
+    if model_id.is_empty()
+        || contains_hash(&provider_id)
+        || match &variant {
+            Some(v) => v.is_empty() || contains_hash(v),
+            None => false,
+        }
+    {
+        Err(invalid(input))
+    } else {
+        Ok(ModelRef {
+            provider_id,
+            model_id,
+            variant,
+        })
+    }
+}
+
+pub fn to_string(reference: &ModelRef) -> Vec<u8> {
+    let mut out = reference.provider_id.clone();
+    out.push(b'/');
+    out.extend_from_slice(&reference.model_id);
+    if let Some(variant) = &reference.variant {
+        out.push(b'#');
+        out.extend_from_slice(variant);
+    }
+    out
+}
+
+pub fn equal(a: &ModelRef, b: &ModelRef) -> bool {
+    a.provider_id == b.provider_id
+        && a.model_id == b.model_id
+        && a.variant == b.variant
+}
+
+// Model.parse in packages/core/src/model.ts: split at the first
+// slash; no slash means the whole input is the provider and the
+// model id is empty. Distinct from Ref.parse above.
+pub fn parse_model(input: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    match input.iter().position(|c| *c == b'/') {
+        None => (Vec::from(input), Vec::new()),
+        Some(index) => (
+            Vec::from(&input[..index]),
+            Vec::from(&input[index + 1..]),
+        ),
+    }
+}

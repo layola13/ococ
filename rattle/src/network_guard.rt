@@ -1,0 +1,97 @@
+// Port of OCaml lib/network_guard.ml (cat-sla, frozen oracle).
+// Test harness network guard (core/test/lib/effect.ts
+// refuseNetwork): non-loopback requests are refused with a
+// recorded violation; loopback passes to the real fetch.
+//
+// OCaml strings are byte strings; URLs/methods/messages are
+// Vec<u8> here so slicing and comparison stay byte-exact even
+// for non-UTF-8 input.
+
+pub fn loopback_hosts() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"localhost"[..]),
+        Vec::from(&b"127.0.0.1"[..]),
+        Vec::from(&b"::1"[..]),
+    ]
+}
+
+fn index_of(s: &[u8], c: u8) -> Option<usize> {
+    let mut i = 0;
+    while i < s.len() {
+        if s[i] == c {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn rindex_of(s: &[u8], c: u8) -> Option<usize> {
+    let mut i = s.len();
+    while i > 0 {
+        i -= 1;
+        if s[i] == c {
+            return Some(i);
+        }
+    }
+    None
+}
+
+pub fn hostname_of_url(url: &[u8]) -> Vec<u8> {
+    // Strip "scheme://" only when ':' is followed by "//".
+    let mut rest: &[u8] = url;
+    if let Some(i) = index_of(url, b':') {
+        if i + 2 < url.len() && &url[i + 1..i + 3] == b"//" {
+            rest = &url[i + 3..];
+        }
+    }
+    // Authority ends at the first '/'.
+    let mut authority: &[u8] = rest;
+    if let Some(i) = index_of(rest, b'/') {
+        authority = &rest[..i];
+    }
+    // Drop userinfo up to the last '@'.
+    if let Some(i) = rindex_of(authority, b'@') {
+        authority = &authority[i + 1..];
+    }
+    if !authority.is_empty() && authority[0] == b'[' {
+        match index_of(authority, b']') {
+            Some(i) => Vec::from(&authority[1..i]),
+            None => Vec::from(authority),
+        }
+    } else {
+        match index_of(authority, b':') {
+            Some(i) => Vec::from(&authority[..i]),
+            None => Vec::from(authority),
+        }
+    }
+}
+
+pub fn is_loopback_url(url: &[u8]) -> bool {
+    let host = hostname_of_url(url);
+    loopback_hosts().iter().any(|h| *h == host)
+}
+
+// [fetch] is the real transport; refused requests never reach it
+// and append their violation message.
+pub fn refuse_network(
+    violations: &mut Vec<Vec<u8>>,
+    fetch: fn(&[u8], &[u8]) -> Result<Vec<u8>, Vec<u8>>,
+    method: &[u8],
+    url: &[u8],
+) -> Result<Vec<u8>, Vec<u8>> {
+    if is_loopback_url(url) {
+        fetch(method, url)
+    } else {
+        let mut message = Vec::from(&b"test attempted network request: "[..]);
+        message.extend_from_slice(method);
+        message.push(b' ');
+        message.extend_from_slice(url);
+        // " \xe2\x80\x94 provide an explicit HttpClient or disable the fetch"
+        message.extend_from_slice(
+            b" \xe2\x80\x94 provide an explicit HttpClient or disable the fetch",
+        );
+        violations.push(message.clone());
+        Err(message)
+    }
+}

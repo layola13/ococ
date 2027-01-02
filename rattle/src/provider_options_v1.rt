@@ -1,0 +1,117 @@
+// Port of OCaml lib/provider_options_v1.ml (cat-sla, frozen
+// oracle): v1/config/provider-options.ts
+// (ConfigProviderOptionsV1): splitting v1 provider/model option
+// overlays into package settings, headers and request body
+// without changing the package settings. Options are JSON
+// objects; entry order is preserved as written, duplicates
+// included. headers/body lookup is first-occurrence
+// (List.assoc_opt); settings drops every headers/body entry.
+
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub struct ProviderResult {
+    pub settings: Vec<(Vec<u8>, Json)>,
+    pub headers: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+    pub body: Option<Vec<(Vec<u8>, Json)>>,
+}
+
+pub fn is_record(value: &Json) -> bool {
+    matches!(value, Json::Object(_))
+}
+
+fn entries_of(options: &Json) -> Vec<(Vec<u8>, Json)> {
+    match options {
+        Json::Object(entries) => entries.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn assoc_opt<'a>(key: &[u8], entries: &'a [(Vec<u8>, Json)]) -> Option<&'a Json> {
+    entries
+        .iter()
+        .find(|(k, _)| k.as_slice() == key)
+        .map(|(_, v)| v)
+}
+
+pub fn provider(options: &Json) -> ProviderResult {
+    let entries = entries_of(options);
+    let headers = assoc_opt(b"headers", &entries);
+    let body = assoc_opt(b"body", &entries);
+    let settings: Vec<(Vec<u8>, Json)> = entries
+        .iter()
+        .filter(|(key, _)| key.as_slice() != b"headers" && key.as_slice() != b"body")
+        .cloned()
+        .collect();
+    let header_overlay = match headers {
+        Some(Json::Object(entries)) => Some(
+            entries
+                .iter()
+                .filter_map(|(key, value)| match value {
+                    Json::String(value) => Some((key.clone(), value.clone())),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    };
+    let body_overlay = match body {
+        Some(Json::Object(entries)) => Some(entries.clone()),
+        _ => None,
+    };
+    ProviderResult {
+        settings,
+        headers: header_overlay,
+        body: body_overlay,
+    }
+}
+
+pub fn model(options: &Json) -> Json {
+    options.clone()
+}
+
+// Model options read before the request is built; v1's
+// @ai-sdk/openai-compatible sent every other one verbatim in
+// the request body.
+pub fn compatible_keys() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"apiKey"[..]),
+        Vec::from(&b"baseURL"[..]),
+        Vec::from(&b"headers"[..]),
+        Vec::from(&b"body"[..]),
+        Vec::from(&b"extraBody"[..]),
+        Vec::from(&b"timeout"[..]),
+        Vec::from(&b"chunkTimeout"[..]),
+        Vec::from(&b"headerTimeout"[..]),
+        Vec::from(&b"disabled"[..]),
+        Vec::from(&b"reasoningEffort"[..]),
+        Vec::from(&b"textVerbosity"[..]),
+        Vec::from(&b"user"[..]),
+        Vec::from(&b"strictJsonSchema"[..]),
+    ]
+}
+
+#[derive(Clone, Drop)]
+pub struct CompatibleResult {
+    pub compatible_settings: Vec<(Vec<u8>, Json)>,
+    pub compatible_body: Option<Vec<(Vec<u8>, Json)>>,
+}
+
+pub fn compatible_model(options: &Json) -> CompatibleResult {
+    let entries = entries_of(options);
+    let keys = compatible_keys();
+    let is_compatible = |key: &[u8]| keys.iter().any(|k| k.as_slice() == key);
+    let body: Vec<(Vec<u8>, Json)> = entries
+        .iter()
+        .filter(|(key, _)| !is_compatible(key))
+        .cloned()
+        .collect();
+    CompatibleResult {
+        compatible_settings: entries
+            .iter()
+            .filter(|(key, _)| is_compatible(key))
+            .cloned()
+            .collect(),
+        compatible_body: if body.is_empty() { None } else { Some(body) },
+    }
+}

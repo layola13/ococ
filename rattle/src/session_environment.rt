@@ -1,0 +1,53 @@
+// Port of OCaml lib/session_environment.ml (cat-sla, frozen oracle).
+// session/environment.ts (SessionEnvironment): per-session environment
+// variable snapshots. [set] replaces the whole snapshot for a session
+// (a copy, so later mutation of the caller's record cannot leak in);
+// [clear] drops it.
+//
+// Representation: the OCaml Hashtbl becomes an association Vec; only
+// get/set/clear are observable, so iteration order does not matter.
+// The OCaml process-global instance is not ported (no global mutable
+// state in this slice); callers own a SessionEnvironment value.
+
+pub type Variables = Vec<(String, String)>;
+
+#[derive(Drop)]
+pub struct SessionEnvironment {
+    environments: Vec<(String, Variables)>,
+}
+
+pub fn create() -> SessionEnvironment {
+    SessionEnvironment { environments: Vec::new() }
+}
+
+pub fn get(t: &SessionEnvironment, session_id: &str) -> Option<Variables> {
+    for (id, vars) in &t.environments {
+        if id == session_id {
+            return Some(vars.clone());
+        }
+    }
+    None
+}
+
+pub fn set(t: &mut SessionEnvironment, session_id: &str, variables: &Variables) {
+    // Copy the snapshot (OCaml List.map identity over the pairs).
+    let copy = variables.clone();
+    for entry in &mut t.environments {
+        if entry.0 == session_id {
+            entry.1 = copy;
+            return;
+        }
+    }
+    t.environments.push((String::from(session_id), copy));
+}
+
+pub fn clear(t: &mut SessionEnvironment, session_id: &str) {
+    let mut i = 0;
+    while i < t.environments.len() {
+        if t.environments[i].0 == session_id {
+            t.environments.remove(i);
+            return;
+        }
+        i += 1;
+    }
+}

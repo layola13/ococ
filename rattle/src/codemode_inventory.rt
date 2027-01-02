@@ -1,0 +1,105 @@
+// Port of OCaml lib/codemode_inventory.ml (cat-sla, frozen
+// oracle): codemode/tool.ts inventoryTools + schema/tool.ts
+// idempotent marking: which registered tools get wrapped as
+// CodeModeIdempotent when the inventory is adapted for a Code
+// Mode run.
+//
+// A registration's options carry the Code Mode overrides:
+// options.codemode is either [true] (plain Code Mode tool) or an
+// object such as [{ idempotent: true }]. Only the object form
+// with idempotent exactly [true] wraps, as does an execute
+// already marked idempotent at registration (schema/tool.ts
+// [idempotent] wrapper). A durable execute is never wrapped
+// idempotent: it keeps its start/wait/cancel phases instead.
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Registration {
+    pub name: Vec<u8>,
+    pub description: Vec<u8>,
+    // options.codemode as written: Json.Bool true, an object of
+    // overrides, or absent.
+    pub codemode: Option<Json>,
+    // execute was wrapped with schema/tool.ts [idempotent].
+    pub execute_idempotent: bool,
+    // execute carries durable phases (schema/tool.ts [durable]).
+    pub execute_durable: bool,
+}
+
+pub fn registration(
+    name: Vec<u8>,
+    description: Vec<u8>,
+    codemode: Option<Json>,
+    execute_idempotent: bool,
+    execute_durable: bool,
+) -> Registration {
+    Registration {
+        name,
+        description,
+        codemode,
+        execute_idempotent,
+        execute_durable,
+    }
+}
+
+// codemodeOverrides: the object form only; [true] is not overrides.
+pub fn codemode_overrides(registration: &Registration) -> Option<&Json> {
+    match &registration.codemode {
+        Some(overrides @ Json::Object(_)) => Some(overrides),
+        _ => None,
+    }
+}
+
+// Whether a registered tool's Code Mode call may run again after
+// a suspend. The idempotent field must be exactly Json.Bool
+// true (first matching key, per Json.find).
+pub fn code_mode_idempotent(registration: &Registration) -> bool {
+    registration.execute_idempotent
+        || match codemode_overrides(registration) {
+            Some(overrides) => {
+                matches!(json::find(b"idempotent", overrides), Some(Json::Bool(true)))
+            }
+            None => false,
+        }
+}
+
+// The execute shape adaptTool produces: durable phases win over
+// the idempotent wrap. The tag is the one the codemode runtime
+// stamps on a wrapped execute ("CodeModeIdempotent"); a plain
+// execute carries no tag.
+#[derive(Clone, Drop, PartialEq)]
+pub enum ExecuteShape {
+    Plain,
+    Idempotent,
+    Durable,
+}
+
+pub fn execute_tag(shape: &ExecuteShape) -> Option<Vec<u8>> {
+    match shape {
+        ExecuteShape::Idempotent => Some(Vec::from(&b"CodeModeIdempotent"[..])),
+        ExecuteShape::Plain | ExecuteShape::Durable => None,
+    }
+}
+
+pub fn adapt(registration: &Registration) -> ExecuteShape {
+    if registration.execute_durable {
+        ExecuteShape::Durable
+    } else if code_mode_idempotent(registration) {
+        ExecuteShape::Idempotent
+    } else {
+        ExecuteShape::Plain
+    }
+}
+
+// inventoryTools, reduced to the wrapping decision per tool
+// name; the namespace tree rendering lives with the
+// catalog/executor.
+pub fn inventory_tools(
+    registrations: &[Registration],
+) -> Vec<(Vec<u8>, ExecuteShape)> {
+    registrations
+        .iter()
+        .map(|registration| (registration.name.clone(), adapt(registration)))
+        .collect()
+}

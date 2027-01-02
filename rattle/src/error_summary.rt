@@ -1,0 +1,139 @@
+// Port of OCaml lib/error_summary.ml (cat-sla, frozen oracle):
+// ErrorSummary, mirroring core/src/util/error-summary.ts. Stacks
+// are omitted; each entry keeps the classification and message
+// of one error in the cause chain.
+//
+// Representation: the OCaml cause chain is a recursive record
+// graph and [from] stops on physical identity (List.memq), so
+// cyclic chains are representable and terminate. An owned tree
+// could not express that, so errors live in an arena
+// (ErrorChain) and cause links are node indices; identity is
+// index equality, which preserves the memq semantics exactly,
+// including the 8-entry cap checked before the identity test.
+
+use crate::message_value::MessageJson;
+
+#[derive(Clone, Drop)]
+pub enum Code {
+    String(Vec<u8>),
+    Number(f64),
+}
+
+#[derive(Clone, Drop)]
+pub struct ErrorNode {
+    pub name: Option<Vec<u8>>,
+    pub tag: Option<Vec<u8>>,
+    pub message: Option<Vec<u8>>,
+    pub code: Option<Code>,
+    pub errno: Option<f64>,
+    pub cause: Option<usize>,
+    pub is_error: bool,
+}
+
+#[derive(Drop)]
+pub struct ErrorChain {
+    pub nodes: Vec<ErrorNode>,
+}
+
+pub fn new_chain() -> ErrorChain {
+    ErrorChain { nodes: Vec::new() }
+}
+
+// Error_summary.make: every field optional, is_error defaults
+// to true. Returns the new node's index.
+pub fn make(chain: &mut ErrorChain, node: ErrorNode) -> usize {
+    chain.nodes.push(node);
+    chain.nodes.len() - 1
+}
+
+pub fn empty_node() -> ErrorNode {
+    ErrorNode {
+        name: None,
+        tag: None,
+        message: None,
+        code: None,
+        errno: None,
+        cause: None,
+        is_error: true,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Entry {
+    pub type_: Vec<u8>,
+    pub message: Option<Vec<u8>>,
+    pub code: Option<Code>,
+    pub errno: Option<f64>,
+}
+
+pub fn from(chain: &ErrorChain, root: Option<usize>) -> Vec<Entry> {
+    let mut seen: Vec<usize> = Vec::new();
+    let mut acc: Vec<Entry> = Vec::new();
+    let mut count = 0usize;
+    let mut current = root;
+    loop {
+        let index = match current {
+            None => break,
+            Some(index) => index,
+        };
+        if count >= 8 || seen.contains(&index) {
+            break;
+        }
+        let error = &chain.nodes[index];
+        let type_ = match &error.tag {
+            Some(tag) => tag.clone(),
+            None => match &error.name {
+                Some(name) => name.clone(),
+                None => Vec::from(&b"unknown"[..]),
+            },
+        };
+        let message = match &error.message {
+            Some(message) if !message.is_empty() => Some(message.clone()),
+            _ => None,
+        };
+        acc.push(Entry {
+            type_,
+            message,
+            code: error.code.clone(),
+            errno: error.errno,
+        });
+        seen.push(index);
+        count += 1;
+        current = error.cause;
+    }
+    acc
+}
+
+pub fn entry_json(entry: &Entry) -> MessageJson {
+    let mut fields: Vec<(Vec<u8>, MessageJson)> =
+        vec![(Vec::from(&b"type"[..]), MessageJson::String(entry.type_.clone()))];
+    if let Some(message) = &entry.message {
+        fields.push((
+            Vec::from(&b"message"[..]),
+            MessageJson::String(message.clone()),
+        ));
+    }
+    match &entry.code {
+        Some(Code::String(code)) => fields.push((
+            Vec::from(&b"code"[..]),
+            MessageJson::String(code.clone()),
+        )),
+        Some(Code::Number(code)) => {
+            fields.push((Vec::from(&b"code"[..]), MessageJson::Float(*code)))
+        }
+        None => {}
+    }
+    if let Some(errno) = entry.errno {
+        fields.push((Vec::from(&b"errno"[..]), MessageJson::Float(errno)));
+    }
+    MessageJson::Object(fields)
+}
+
+pub fn to_json(chain: &ErrorChain, root: Option<usize>) -> MessageJson {
+    MessageJson::Array(
+        from(chain, root)
+            .iter()
+            .map(|entry| entry_json(entry))
+            .collect(),
+    )
+}

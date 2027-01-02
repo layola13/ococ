@@ -1,0 +1,290 @@
+// Port of OCaml lib/session_usage.ml (cat-sla, frozen oracle):
+// Session usage recording aligned with opencode
+// packages/core/src/session/usage.ts (SessionUsage) and
+// packages/ai/src/schema/events.ts (Usage.visibleOutputTokens).
+//
+// Providers report the lifetime of new cache writes, not an
+// absolute expiry or the TTL of reads. Catalog pricing is the
+// fallback for endpoints that don't report what they charged;
+// a reported zero cost is authoritative. Stored tokens are
+// context-sized while cost stays billed-accurate.
+//
+// Semantics pinned by diff7/probe.ml: OCaml max/min are
+// "if a >= b { a } else { b }" / "if a <= b { a } else { b }"
+// (nan propagates from the right operand only, -0 keeps its
+// sign from the left); Float.compare orders nan below every
+// value and treats -0.0 = 0.0; tier selection is strict
+// context > size, largest size first, stable on equal sizes;
+// a provider-reported cost is authoritative even when zero,
+// negative or nan.
+
+use crate::message::Tokens;
+use crate::message_value::MessageJson;
+
+#[derive(Clone, Drop)]
+pub struct Usage {
+    pub non_cached_input_tokens: Option<f64>,
+    pub cache_read_input_tokens: Option<f64>,
+    pub cache_write_input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub reasoning_tokens: Option<f64>,
+    pub context_tokens: Option<f64>,
+    pub cost_usd: Option<f64>,
+    pub cost_source: Option<Vec<u8>>, // "provider" | "estimate"
+    pub native: Vec<(Vec<u8>, MessageJson)>,
+}
+
+pub fn empty_usage() -> Usage {
+    Usage {
+        non_cached_input_tokens: None,
+        cache_read_input_tokens: None,
+        cache_write_input_tokens: None,
+        output_tokens: None,
+        reasoning_tokens: None,
+        context_tokens: None,
+        cost_usd: None,
+        cost_source: None,
+        native: Vec::new(),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Cost {
+    pub tier_context_size: Option<f64>, // tier.type = "context"
+    pub input: f64,                      // USD per million tokens
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Recorded {
+    pub tokens: Tokens,
+    pub cost: f64,
+}
+
+// OCaml polymorphic max/min on floats.
+fn omax(a: f64, b: f64) -> f64 {
+    if a >= b {
+        a
+    } else {
+        b
+    }
+}
+
+fn omin(a: f64, b: f64) -> f64 {
+    if a <= b {
+        a
+    } else {
+        b
+    }
+}
+
+// OCaml Float.compare: nan is smaller than every other value,
+// -0.0 compares equal to 0.0.
+fn float_compare(a: f64, b: f64) -> i64 {
+    if a.is_nan() {
+        if b.is_nan() {
+            0
+        } else {
+            -1
+        }
+    } else if b.is_nan() {
+        1
+    } else if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    }
+}
+
+pub fn finite(value: f64) -> f64 {
+    if value.is_finite() {
+        value
+    } else {
+        0.0
+    }
+}
+
+pub fn safe(value: Option<f64>) -> f64 {
+    match value {
+        None => 0.0,
+        Some(value) => omax(0.0, finite(value)),
+    }
+}
+
+// outputTokens minus reasoningTokens, clamped to zero.
+pub fn visible_output_tokens(usage: &Usage) -> f64 {
+    omax(
+        0.0,
+        usage.output_tokens.unwrap_or(0.0) - usage.reasoning_tokens.unwrap_or(0.0),
+    )
+}
+
+pub fn tokens(usage: &Usage) -> Tokens {
+    Tokens {
+        input: safe(usage.non_cached_input_tokens),
+        output: safe(Some(visible_output_tokens(usage))),
+        reasoning: safe(usage.reasoning_tokens),
+        cache_read: safe(usage.cache_read_input_tokens),
+        cache_write: safe(usage.cache_write_input_tokens),
+    }
+}
+
+fn json_field<'a>(name: &[u8], json: &'a MessageJson) -> Option<&'a MessageJson> {
+    match json {
+        MessageJson::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| key.as_slice() == name)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+fn json_number(json: &MessageJson) -> Option<f64> {
+    match json {
+        MessageJson::Int(n) => Some(*n as f64),
+        MessageJson::Float(f) => Some(*f),
+        _ => None,
+    }
+}
+
+fn positive_field(name: &[u8], json: &MessageJson) -> bool {
+    match json_field(name, json).and_then(json_number) {
+        Some(value) => value > 0.0,
+        None => false,
+    }
+}
+
+pub fn cache_ttl(usage: &Usage, key: &[u8]) -> Option<Vec<u8>> {
+    let raw = usage
+        .native
+        .iter()
+        .find(|(name, _)| name.as_slice() == key)
+        .map(|(_, value)| value)?;
+    let from_creation = match json_field(b"cache_creation", raw) {
+        Some(creation @ MessageJson::Object(_)) => {
+            if positive_field(b"ephemeral_1h_input_tokens", creation) {
+                Some(Vec::from(&b"1h"[..]))
+            } else if positive_field(b"ephemeral_5m_input_tokens", creation) {
+                Some(Vec::from(&b"5m"[..]))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    if from_creation.is_some() {
+        return from_creation;
+    }
+    let details = match json_field(b"input_tokens_details", raw) {
+        Some(details) => Some(details),
+        None => json_field(b"prompt_tokens_details", raw),
+    };
+    match details.and_then(|d| json_field(b"cache_write_tokens_details", d)) {
+        Some(writes @ MessageJson::Object(_)) => {
+            // A long-lived prefix can be followed by shorter-lived
+            // conversation history: the shorter lifetime wins.
+            if positive_field(b"ttl_30m_tokens", writes) {
+                Some(Vec::from(&b"30m"[..]))
+            } else if positive_field(b"ttl_12h_tokens", writes) {
+                Some(Vec::from(&b"12h"[..]))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn calculate_cost(
+    costs: &[Cost],
+    usage: &Tokens,
+    context_tokens: Option<f64>,
+) -> f64 {
+    let context = match context_tokens {
+        None => usage.input + usage.cache_read + usage.cache_write,
+        Some(context) => safe(Some(context)),
+    };
+    let mut tiers: Vec<(f64, &Cost)> = costs
+        .iter()
+        .filter_map(|cost| match cost.tier_context_size {
+            Some(size) if context > size => Some((size, cost)),
+            _ => None,
+        })
+        .collect();
+    // OCaml List.sort is stable; sort_by is stable here too.
+    tiers.sort_by(|(a, _), (b, _)| float_compare(*b, *a).cmp(&0));
+    let chosen = match tiers.first() {
+        Some((_, cost)) => Some(*cost),
+        None => costs.iter().find(|cost| cost.tier_context_size.is_none()),
+    };
+    match chosen {
+        None => 0.0,
+        Some(cost) => {
+            (usage.input * finite(cost.input)
+                + (usage.output + usage.reasoning) * finite(cost.output)
+                + usage.cache_read * finite(cost.cache_read)
+                + usage.cache_write * finite(cost.cache_write))
+                / 1_000_000.0
+        }
+    }
+}
+
+pub fn round_half_up(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
+
+pub fn context_sized_tokens(billed: &Tokens, context_tokens: Option<f64>) -> Tokens {
+    let prompt = billed.input + billed.cache_read + billed.cache_write;
+    match context_tokens {
+        None => billed.clone(),
+        Some(context) if context == prompt => billed.clone(),
+        Some(context) if context > prompt => Tokens {
+            input: billed.input + (context - prompt),
+            ..billed.clone()
+        },
+        Some(context) => {
+            let ratio = context / prompt;
+            let read = round_half_up(billed.cache_read * ratio);
+            let write = omin(
+                context - read,
+                round_half_up(billed.cache_write * ratio),
+            );
+            Tokens {
+                input: omax(0.0, context - read - write),
+                cache_read: read,
+                cache_write: write,
+                ..billed.clone()
+            }
+        }
+    }
+}
+
+pub fn record(usage: &Usage, costs: &[Cost]) -> Recorded {
+    let billed = tokens(usage);
+    let context_tokens = usage.context_tokens.map(|v| safe(Some(v)));
+    let cost = match (&usage.cost_source, usage.cost_usd) {
+        (Some(source), Some(usd)) if source.as_slice() == b"provider" => usd,
+        _ => calculate_cost(costs, &billed, context_tokens),
+    };
+    Recorded {
+        tokens: context_sized_tokens(&billed, context_tokens),
+        cost,
+    }
+}
+
+pub fn add(a: &Recorded, b: &Recorded) -> Recorded {
+    Recorded {
+        cost: a.cost + b.cost,
+        tokens: Tokens {
+            input: a.tokens.input + b.tokens.input,
+            output: a.tokens.output + b.tokens.output,
+            reasoning: a.tokens.reasoning + b.tokens.reasoning,
+            cache_read: a.tokens.cache_read + b.tokens.cache_read,
+            cache_write: a.tokens.cache_write + b.tokens.cache_write,
+        },
+    }
+}

@@ -1,0 +1,183 @@
+// Port of the Message.json value type (OCaml lib/message.ml
+// [type json]) plus Message_json.json_to_string / escape_string
+// (lib/message_json.ml), the subset error_summary builds and the
+// diff harness prints. The rest of Message (session message
+// records) and Message_json encode/decode are in
+// src/message.rt and src/message_json.rt (slice 5);
+// identifiers/timestamps are not ported.
+//
+// Float printing follows the oracle exactly: integer-valued
+// |f| < 1e15 prints with %.1f ("100.0", "-0.0"); everything else
+// prints with %.17g (C printf semantics: 17 significant digits,
+// trailing zeros stripped, fixed notation for decimal exponents
+// in [-4, 17), scientific d.dddde±XX outside, "inf"/"-inf"/
+// "nan"/"-nan"). The 17 digits come from the std formatter's
+// correctly-rounded {:.16e}; the %g layout is rebuilt here and
+// pinned against the oracle in diff3. Int is i64; OCaml int is
+// 63-bit, so values stay inside that range by construction.
+
+#[derive(Clone, Drop)]
+pub enum MessageJson {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    String(Vec<u8>),
+    Array(Vec<MessageJson>),
+    Object(Vec<(Vec<u8>, MessageJson)>),
+}
+
+pub fn escape_string(buf: &mut Vec<u8>, s: &[u8]) {
+    buf.push(b'"');
+    for &c in s {
+        match c {
+            b'"' => buf.extend_from_slice(b"\\\""),
+            b'\\' => buf.extend_from_slice(b"\\\\"),
+            b'\n' => buf.extend_from_slice(b"\\n"),
+            b'\r' => buf.extend_from_slice(b"\\r"),
+            b'\t' => buf.extend_from_slice(b"\\t"),
+            0x08 => buf.extend_from_slice(b"\\b"),
+            0x0c => buf.extend_from_slice(b"\\f"),
+            c if c < 0x20 => {
+                buf.extend_from_slice(format!("\\u{:04x}", c).as_bytes());
+            }
+            c => buf.push(c),
+        }
+    }
+    buf.push(b'"');
+}
+
+// C printf %.17g for a finite nonzero double.
+pub fn format_float_g17(f: f64) -> Vec<u8> {
+    if f.is_nan() {
+        return Vec::from(if f.is_sign_negative() {
+            &b"-nan"[..]
+        } else {
+            &b"nan"[..]
+        });
+    }
+    if f.is_infinite() {
+        return Vec::from(if f.is_sign_negative() {
+            &b"-inf"[..]
+        } else {
+            &b"inf"[..]
+        });
+    }
+    if f == 0.0 {
+        // %.17g of zero; the json writer never reaches this
+        // branch (zero takes %.1f), kept for completeness.
+        return Vec::from(if f.is_sign_negative() {
+            &b"-0"[..]
+        } else {
+            &b"0"[..]
+        });
+    }
+    // "-d.dddddddddddddddde±X": 17 significant digits.
+    let sci = format!("{:.16e}", f);
+    let bytes = sci.as_bytes();
+    let mut i = 0;
+    let negative = bytes[0] == b'-';
+    if negative {
+        i = 1;
+    }
+    let mut digits: Vec<u8> = Vec::new();
+    digits.push(bytes[i]);
+    i += 2; // skip digit and '.'
+    while i < bytes.len() && bytes[i] != b'e' {
+        digits.push(bytes[i]);
+        i += 1;
+    }
+    i += 1; // skip 'e'
+    let exponent: i64 = sci[i..].parse().unwrap_or(0);
+    while digits.len() > 1 && digits[digits.len() - 1] == b'0' {
+        digits.pop();
+    }
+    let mut out: Vec<u8> = Vec::new();
+    if negative {
+        out.push(b'-');
+    }
+    if (-4..17).contains(&exponent) {
+        if exponent >= 0 {
+            let int_len = (exponent + 1) as usize;
+            if digits.len() <= int_len {
+                out.extend_from_slice(&digits);
+                for _ in digits.len()..int_len {
+                    out.push(b'0');
+                }
+            } else {
+                out.extend_from_slice(&digits[..int_len]);
+                out.push(b'.');
+                out.extend_from_slice(&digits[int_len..]);
+            }
+        } else {
+            out.extend_from_slice(b"0.");
+            for _ in 0..(-exponent - 1) {
+                out.push(b'0');
+            }
+            out.extend_from_slice(&digits);
+        }
+    } else {
+        out.push(digits[0]);
+        if digits.len() > 1 {
+            out.push(b'.');
+            out.extend_from_slice(&digits[1..]);
+        }
+        out.push(b'e');
+        out.push(if exponent < 0 { b'-' } else { b'+' });
+        let exp_abs = exponent.abs();
+        if exp_abs < 10 {
+            out.push(b'0');
+        }
+        out.extend_from_slice(exp_abs.to_string().as_bytes());
+    }
+    out
+}
+
+// Message_json.write_json's Float branch.
+pub fn format_float(f: f64) -> Vec<u8> {
+    if f.is_finite() && f.trunc() == f && f.abs() < 1e15 {
+        Vec::from(format!("{:.1}", f).as_bytes())
+    } else {
+        format_float_g17(f)
+    }
+}
+
+fn write_json(buf: &mut Vec<u8>, value: &MessageJson) {
+    match value {
+        MessageJson::Null => buf.extend_from_slice(b"null"),
+        MessageJson::Bool(b) => {
+            buf.extend_from_slice(if *b { b"true" } else { b"false" })
+        }
+        MessageJson::Int(i) => buf.extend_from_slice(i.to_string().as_bytes()),
+        MessageJson::Float(f) => buf.extend_from_slice(&format_float(*f)),
+        MessageJson::String(s) => escape_string(buf, s),
+        MessageJson::Array(items) => {
+            buf.push(b'[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    buf.push(b',');
+                }
+                write_json(buf, item);
+            }
+            buf.push(b']');
+        }
+        MessageJson::Object(fields) => {
+            buf.push(b'{');
+            for (i, (name, item)) in fields.iter().enumerate() {
+                if i > 0 {
+                    buf.push(b',');
+                }
+                escape_string(buf, name);
+                buf.push(b':');
+                write_json(buf, item);
+            }
+            buf.push(b'}');
+        }
+    }
+}
+
+pub fn json_to_string(value: &MessageJson) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    write_json(&mut buf, value);
+    buf
+}

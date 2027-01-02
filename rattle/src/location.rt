@@ -1,0 +1,80 @@
+// Port of OCaml lib/location.ml (cat-sla, frozen oracle):
+// location.ts: a bound location resolves its project and vcs
+// through Project.resolve. A remote workspace location does not
+// probe host git metadata: the project is the directory itself
+// and there is no vcs. Local non-directory paths are not
+// persisted as project rows.
+//
+// IO isolation: OCaml is_dir is Unix.stat (S_DIR, Unix_error
+// -> false). Here is_dir is an injected closure the host
+// provides with that exact contract (stat follows symlinks,
+// any error is false); bind itself is pure and short-circuits
+// exactly like the oracle: is_dir is consulted only when
+// workspace_id is None and host_available is true. resolve is
+// likewise injected (Project.resolve is not ported).
+
+#[derive(Clone, Drop)]
+pub struct Vcs {
+    pub type_: Vec<u8>,
+    pub store: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Project {
+    pub id: Vec<u8>,
+    pub directory: Vec<u8>,
+    pub canonical: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct ResolvedProject {
+    pub project: Project,
+    pub vcs: Option<Vcs>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Ref {
+    pub directory: Vec<u8>,
+    pub workspace_id: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Location {
+    pub directory: Vec<u8>,
+    pub workspace_id: Option<Vec<u8>>,
+    pub project: Project,
+    pub vcs: Option<Vcs>,
+}
+
+pub fn bind<R, D>(
+    host_available: bool,
+    resolve: &mut R,
+    is_dir: &mut D,
+    ref_: &Ref,
+) -> Location
+where
+    R: FnMut(&[u8], bool, bool) -> ResolvedProject + Drop,
+    D: FnMut(&[u8]) -> bool + Drop,
+{
+    let local = ref_.workspace_id.is_none() && host_available;
+    let persist = ref_.workspace_id.is_some() || (local && is_dir(&ref_.directory));
+    let resolved = resolve(&ref_.directory, persist, local);
+    Location {
+        directory: ref_.directory.clone(),
+        workspace_id: ref_.workspace_id.clone(),
+        project: resolved.project,
+        vcs: resolved.vcs,
+    }
+}
+
+// Project.resolve for a remote workspace: no host probing.
+pub fn resolve_remote(directory: &[u8], _persist: bool, _local: bool) -> ResolvedProject {
+    ResolvedProject {
+        project: Project {
+            id: Vec::from(&b"global"[..]),
+            directory: Vec::from(directory),
+            canonical: Vec::from(directory),
+        },
+        vcs: None,
+    }
+}
