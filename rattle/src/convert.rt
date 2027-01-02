@@ -15,15 +15,13 @@
 // Batch 2 adds the import/export step plans,
 // hook-registration split and report totals.
 //
-// Gaps: the conversion itself -- Sqlite_file.
-// import_to_duck_classified / write_sqlite_file_
-// with_options_classified / write_options_of_sqlite_
-// file_classified and Duck_db save/load_classified
-// (S1/S5) -- plus hook registration into cli (the
-// coordinator wires convert_hook; classify in cli.rt
-// already routes both commands here). The standalone
-// duck binary deliberately does not register this
-// hook (RSS, phase 276); that split stays.
+// Batch 3 adds the executors + hook at the end;
+// the conversion bodies (Sqlite_file / Duck_db
+// save/load, S1/S5) sit behind ConvertBackend.
+// Hook registration into cli is the coordinator's
+// wiring (classify already routes both commands
+// here); the standalone duck binary deliberately
+// does not register it (RSS, phase 276).
 
 #[derive(Drop)]
 pub enum ConvertAction {
@@ -290,4 +288,141 @@ pub fn import_table_lines(
         .iter()
         .map(|(name, rows)| format!("{} rows={}", name, rows))
         .collect()
+}
+
+// ============================================================
+// Batch 3: conversion executors (duck_convert.ml).
+// The Sqlite_file / Duck_db bodies are S1/S5 behind
+// ConvertBackend; step order, refusal-before-read,
+// report lines and exit shapes are the OCaml ones.
+// Output is returned, not printed, so the CLI
+// executor owns stdout/stderr (run_stdio prints).
+// ============================================================
+
+#[derive(Drop)]
+pub struct ConvertOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+fn convert_error_output(message: &str) -> ConvertOutput {
+    ConvertOutput {
+        exit_code: convert_error_exit(),
+        stdout: String::new(),
+        stderr: format!("{}\n", convert_error_line(message)),
+    }
+}
+
+// Stateful seam: import/load leave the db value in
+// the backend, save/write consume it -- the OCaml
+// (db, report) pair shape without naming S1's db
+// type here. Errors carry the classified message
+// (classified_exit prints message only).
+pub trait ConvertBackend {
+    // Sqlite_file.import_to_duck_classified
+    fn import_to_duck(
+        &mut self,
+        src: &str,
+    ) -> Result<ImportReport, String>;
+    // Duck_db.save_classified
+    fn save(&mut self, dst: &str) -> Result<(), String>;
+    // Duck_db.load_classified
+    fn load(&mut self, src: &str) -> Result<(), String>;
+    // Sqlite_file.write_options_of_sqlite_file_
+    // classified (fst); None = no_write_options.
+    fn write_options(
+        &mut self,
+        schema_from: Option<&str>,
+    ) -> Result<(), String>;
+    // Sqlite_file.write_sqlite_file_with_options_
+    // classified
+    fn write_sqlite(
+        &mut self,
+        dst: &str,
+    ) -> Result<ExportReport, String>;
+}
+
+pub fn import_sqlite_exec<B: ConvertBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+) -> ConvertOutput {
+    if target_exists(dst) {
+        return convert_error_output(
+            &import_target_exists_message(dst),
+        );
+    }
+    let report = match backend.import_to_duck(src) {
+        Ok(report) => report,
+        Err(m) => return convert_error_output(&m),
+    };
+    match backend.save(dst) {
+        Err(m) => convert_error_output(&m),
+        Ok(()) => {
+            let mut stdout = String::new();
+            for line in import_report_lines(&report) {
+                stdout.push_str(&line);
+                stdout.push('\n');
+            }
+            ConvertOutput {
+                exit_code: convert_success_exit(),
+                stdout,
+                stderr: String::new(),
+            }
+        }
+    }
+}
+
+pub fn export_sqlite_exec<B: ConvertBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+    schema_from: Option<&str>,
+) -> ConvertOutput {
+    if target_exists(dst) {
+        return convert_error_output(
+            &export_target_exists_message(dst),
+        );
+    }
+    if let Err(m) = backend.load(src) {
+        return convert_error_output(&m);
+    }
+    if let Err(m) = backend.write_options(schema_from) {
+        return convert_error_output(&m);
+    }
+    match backend.write_sqlite(dst) {
+        Err(m) => convert_error_output(&m),
+        Ok(report) => ConvertOutput {
+            exit_code: convert_success_exit(),
+            stdout: format!("{}\n", export_report_line(&report)),
+            stderr: String::new(),
+        },
+    }
+}
+
+// register()'s hook: matched command -> Some(output),
+// anything else -> None (cli falls to usage). The
+// standalone duck binary does not register this
+// (RSS, phase 276); that split stays with the
+// coordinator's wiring.
+pub fn convert_hook_exec<B: ConvertBackend>(
+    backend: &mut B,
+    command: &str,
+    args: &[String],
+) -> Option<ConvertOutput> {
+    match convert_dispatch(command, args) {
+        ConvertAction::ImportSqlite(src, dst) => {
+            Some(import_sqlite_exec(backend, &src, &dst))
+        }
+        ConvertAction::ExportSqlite(src, dst, schema) => Some(
+            export_sqlite_exec(backend, &src, &dst, schema.as_deref()),
+        ),
+        ConvertAction::NoMatch => None,
+    }
+}
+
+pub fn convert_print_output(output: &ConvertOutput) {
+    print!("{}", output.stdout);
+    eprint!("{}", output.stderr);
 }

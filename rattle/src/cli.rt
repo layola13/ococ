@@ -15,22 +15,20 @@
 // and the fts-helper pure shapes (gate, exe
 // candidates, idle parse, apply-op dispatch).
 //
-// Gaps (later batches, need S1/S3/S6 modules):
-// - Executing the commands: integrity_check, recover,
-//   truncate_invalid_tail, dump, import, backup,
-//   vacuum, checkpoint, pragma, analyze, reindex call
-//   Duck_db file APIs (S1); serve/fts-serve/stop call
-//   Duck_serve (S3) incl. the whole fts_helper family
-//   (duck_cli.ml lines 271-1078); seal/unseal/
-//   sealed-info call Duck_sealed (S6). classify only
-//   decides which command and validates arity exactly
-//   as run_dispatch does; the coordinator wires the
-//   executor when those shards land.
-// - run's exception mapping (Sys_error / Unix_error /
-//   Out_of_memory / Stack_overflow -> "Error: ..."
-//   exit 1, phases 300/312): message strings kept in
-//   run_error_message; catching itself needs the
-//   executor.
+// Batch 3 adds the executors at the end: dispatch
+// over CliBackend (S1 DbFile / S3 serve+stop / S6
+// sealed bodies behind the trait), fts_helper
+// delegation execution and the fts-serve loop over
+// client.rt frames (apply closure is S2/S3).
+//
+// Gaps: backend bodies themselves; helper/daemon
+// spawn is the std process gap (injected hook);
+// fts-serve demote/compact (S2) and signal handlers
+// are not executed here; run's exception mapping
+// (Sys_error/Unix_error/OOM/stack -> "Error: ..."
+// exit 1) keeps its strings in run_error_message,
+// catching is the coordinator's (no catch in
+// Rattle for OOM/stack).
 // - serve --busy-timeout-ms parse is in classify
 //   (non-negative int or usage), as in OCaml.
 
@@ -1059,4 +1057,979 @@ pub fn fts_list_payload(
         out.push(column.clone());
     }
     out
+}
+
+// ============================================================
+// Batch 3: CLI executors (duck_cli.ml). Command
+// bodies are S1/S3/S6 behind CliBackend; dispatch
+// order, output lines, stderr shapes and exit
+// codes are the OCaml ones. Output is returned
+// (CliOutput), run_stdio prints it. The fts helper
+// delegation + helper serve loop execute here over
+// client.rt frames; helper spawn is the registered
+// std process gap (injected hook), apply is S2/S3
+// behind a closure.
+// ============================================================
+
+use crate::client::{
+    ClassifiedError, ErrorKind, TransportError, WireClient,
+};
+use std::io::{Read, Write};
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
+
+#[derive(Drop)]
+pub struct CliOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+fn cli_ok(stdout: String) -> CliOutput {
+    CliOutput {
+        exit_code: 0,
+        stdout,
+        stderr: String::new(),
+    }
+}
+
+fn cli_error(message: &str) -> CliOutput {
+    CliOutput {
+        exit_code: 1,
+        stdout: String::new(),
+        stderr: format!("{}\n", error_line(message)),
+    }
+}
+
+fn cli_usage() -> CliOutput {
+    CliOutput {
+        exit_code: usage_exit(),
+        stdout: String::new(),
+        stderr: help_text(),
+    }
+}
+
+fn lines_out(lines: &[String]) -> String {
+    let mut out = String::new();
+    for line in lines {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+// Report shapes (Duck_db report records; counts and
+// lines only, the bodies are S1).
+#[derive(Drop)]
+pub struct IntegrityReport {
+    pub lines: Vec<String>,
+    pub ok: bool,
+}
+
+#[derive(Drop)]
+pub struct RecoverReport {
+    pub lines: Vec<String>,
+    pub rows_recovered: i64,
+}
+
+#[derive(Drop)]
+pub struct ImportDumpReport {
+    pub tables: i64,
+    pub rows: i64,
+}
+
+#[derive(Drop)]
+pub struct BackupReport {
+    pub tables: i64,
+    pub rows: i64,
+    pub bytes: i64,
+}
+
+#[derive(Drop)]
+pub struct VacuumReport {
+    pub tables: i64,
+    pub rows: i64,
+    pub bytes_before: i64,
+    pub bytes_after: i64,
+    pub reclaimed_bytes: i64,
+}
+
+#[derive(Drop)]
+pub struct CheckpointReport {
+    pub busy: i64,
+    pub frames: i64,
+    pub checkpointed: i64,
+}
+
+#[derive(Drop)]
+pub struct AnalyzeStat {
+    pub table: String,
+    pub index_name: String,
+    pub rows: i64,
+    pub distinct: i64,
+    pub nulls: i64,
+}
+
+#[derive(Drop)]
+pub struct ReindexReport {
+    pub indexes: Vec<String>,
+    pub rows: i64,
+}
+
+// Sealed-info report: mode None = plaintext.
+#[derive(Drop)]
+pub struct SealedInfoReport {
+    pub mode: Option<String>,
+    pub iters: i64,
+    pub frames: i64,
+    pub compressed: i64,
+    pub bytes: i64,
+    pub journal_frames: i64,
+    pub journal_bytes: i64,
+    pub torn_bytes: i64,
+}
+
+// Stateful seam mirroring the OCaml calls: analyze/
+// reindex load -> op -> save (the db value stays in
+// the backend), dump returns text and write_atomic
+// is its own step, seal resolves config (mode +
+// factors) inside the backend (S6). Errors carry
+// the classified message (classified_exit prints
+// message only).
+pub trait CliBackend {
+    fn integrity_check_file(
+        &mut self,
+        path: &str,
+    ) -> Result<IntegrityReport, String>;
+    fn recover_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<RecoverReport, String>;
+    fn truncate_invalid_tail(
+        &mut self,
+        path: &str,
+    ) -> Result<i64, String>;
+    fn dump_file(&mut self, path: &str) -> Result<String, String>;
+    fn write_atomic(
+        &mut self,
+        dst: &str,
+        text: &str,
+    ) -> Result<(), String>;
+    fn import_dump_file(
+        &mut self,
+        dump_path: &str,
+        dst: &str,
+    ) -> Result<ImportDumpReport, String>;
+    fn backup_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<BackupReport, String>;
+    fn vacuum_file(
+        &mut self,
+        path: &str,
+    ) -> Result<VacuumReport, String>;
+    // mode_arg None = "" (checkpoint_mode_of_string
+    // default); a bad mode is the backend's error.
+    fn checkpoint_file(
+        &mut self,
+        path: &str,
+        mode_arg: Option<&str>,
+    ) -> Result<CheckpointReport, String>;
+    fn pragma_file(
+        &mut self,
+        path: &str,
+        name: &str,
+        arg: Option<&str>,
+    ) -> Result<Vec<String>, String>;
+    fn load(&mut self, path: &str) -> Result<(), String>;
+    fn analyze(
+        &mut self,
+        table: Option<&str>,
+    ) -> Result<Vec<AnalyzeStat>, String>;
+    fn reindex(
+        &mut self,
+        name: Option<&str>,
+    ) -> Result<ReindexReport, String>;
+    fn save(&mut self, path: &str) -> Result<(), String>;
+    // Duck_serve.serve (max_clients unbounded,
+    // max_concurrent 128, signal handlers).
+    fn serve(
+        &mut self,
+        db: &str,
+        socket: &str,
+        busy_timeout_ms: i64,
+    ) -> Result<(), String>;
+    // Duck_serve.stop_daemon_file (hook-aware).
+    fn stop_daemon_file(
+        &mut self,
+        db: &str,
+    ) -> Result<(), String>;
+    // Returns the mode string for the success line.
+    fn seal_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<String, String>;
+    fn unseal_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<(), String>;
+    fn sealed_info_file(
+        &mut self,
+        path: &str,
+    ) -> Result<SealedInfoReport, String>;
+}
+
+// Convert hook shape: normalized command + raw rest
+// -> Some(output) / None (usage). The hook's own
+// stdout/stderr ride in the output.
+pub type ConvertHook =
+    fn(&str, &[String]) -> Option<CliOutput>;
+
+// run_dispatch executor. fts-serve is not a backend
+// call: it needs the S2 apply closure, so it goes
+// through fts_serve_exec separately; dispatching it
+// here is the registered seam error.
+pub fn run_dispatch_exec<B: CliBackend>(
+    backend: &mut B,
+    args: &[String],
+    convert_hook: Option<ConvertHook>,
+) -> CliOutput {
+    match classify(args) {
+        Action::Help => cli_ok(help_text()),
+        Action::Usage => cli_usage(),
+        Action::UnknownCommand => {
+            let mut out = cli_usage();
+            out.stderr = format!(
+                "{}\n{}",
+                unknown_command_line(args),
+                help_text()
+            );
+            out
+        }
+        Action::IntegrityCheck(path) => {
+            match backend.integrity_check_file(&path) {
+                Err(m) => cli_error(&m),
+                Ok(report) => CliOutput {
+                    exit_code: integrity_exit_code(report.ok),
+                    stdout: lines_out(&report.lines),
+                    stderr: String::new(),
+                },
+            }
+        }
+        Action::Recover(src, dst) => {
+            match backend.recover_file(&src, &dst) {
+                Err(m) => cli_error(&m),
+                Ok(report) => {
+                    let mut stdout = lines_out(&report.lines);
+                    stdout.push_str(&recover_line(
+                        report.rows_recovered,
+                        &dst,
+                    ));
+                    stdout.push('\n');
+                    cli_ok(stdout)
+                }
+            }
+        }
+        Action::TruncateInvalidTail(path) => {
+            match backend.truncate_invalid_tail(&path) {
+                Err(m) => cli_error(&m),
+                Ok(dropped) => cli_ok(format!(
+                    "{}\n",
+                    truncate_invalid_tail_line(dropped, &path)
+                )),
+            }
+        }
+        Action::Dump(path, file) => match backend.dump_file(&path) {
+            Err(m) => cli_error(&m),
+            Ok(text) => match file {
+                None => cli_ok(text),
+                Some(dst) => match backend.write_atomic(&dst, &text)
+                {
+                    Ok(()) => cli_ok(String::new()),
+                    Err(m) => cli_error(&m),
+                },
+            },
+        },
+        Action::Import(dump_path, dst) => {
+            match backend.import_dump_file(&dump_path, &dst) {
+                Err(m) => cli_error(&m),
+                Ok(report) => cli_ok(format!(
+                    "{}\n",
+                    import_line(report.tables, report.rows, &dst)
+                )),
+            }
+        }
+        Action::ConvertHook(command, rest) => match convert_hook {
+            None => cli_error(convert_hook_missing_message()),
+            Some(hook) => match hook(&command, &rest) {
+                Some(output) => output,
+                None => cli_usage(),
+            },
+        },
+        Action::Backup(src, dst) => {
+            match backend.backup_file(&src, &dst) {
+                Err(m) => cli_error(&m),
+                Ok(report) => cli_ok(format!(
+                    "{}\n",
+                    backup_line(
+                        report.tables,
+                        report.rows,
+                        report.bytes,
+                        &dst,
+                    )
+                )),
+            }
+        }
+        Action::Vacuum(path) => match backend.vacuum_file(&path) {
+            Err(m) => cli_error(&m),
+            Ok(report) => cli_ok(format!(
+                "{}\n",
+                vacuum_line(
+                    report.tables,
+                    report.rows,
+                    report.bytes_before,
+                    report.bytes_after,
+                    report.reclaimed_bytes,
+                )
+            )),
+        },
+        Action::Checkpoint(path, mode) => {
+            match backend.checkpoint_file(&path, mode.as_deref()) {
+                Err(m) => cli_error(&m),
+                Ok(report) => cli_ok(format!(
+                    "{}\n",
+                    checkpoint_line(
+                        report.busy,
+                        report.frames,
+                        report.checkpointed,
+                    )
+                )),
+            }
+        }
+        Action::Pragma(path, spec, rest) => {
+            let spec = parse_pragma_spec(&spec, &rest);
+            match pragma_plan(&spec) {
+                PragmaPlan::Usage => cli_usage(),
+                PragmaPlan::Run => {
+                    match backend.pragma_file(
+                        &path,
+                        &spec.name,
+                        spec.arg.as_deref(),
+                    ) {
+                        Err(m) => cli_error(&m),
+                        Ok(lines) => CliOutput {
+                            exit_code: pragma_exit_code(
+                                &spec.name, &lines,
+                            ),
+                            stdout: lines_out(&lines),
+                            stderr: String::new(),
+                        },
+                    }
+                }
+            }
+        }
+        Action::Analyze(path, table) => {
+            if let Err(m) = backend.load(&path) {
+                return cli_error(&m);
+            }
+            let stats = match backend.analyze(table.as_deref()) {
+                Err(m) => return cli_error(&m),
+                Ok(stats) => stats,
+            };
+            if let Err(m) = backend.save(&path) {
+                return cli_error(&m);
+            }
+            let mut stdout = String::new();
+            for s in stats.iter() {
+                stdout.push_str(&analyze_stat_line(
+                    &s.table,
+                    &s.index_name,
+                    s.rows,
+                    s.distinct,
+                    s.nulls,
+                ));
+                stdout.push('\n');
+            }
+            cli_ok(stdout)
+        }
+        Action::Reindex(path, name) => {
+            if let Err(m) = backend.load(&path) {
+                return cli_error(&m);
+            }
+            let report = match backend.reindex(name.as_deref()) {
+                Err(m) => return cli_error(&m),
+                Ok(report) => report,
+            };
+            if let Err(m) = backend.save(&path) {
+                return cli_error(&m);
+            }
+            let mut stdout = lines_out(&report.indexes);
+            stdout.push_str(&reindex_line(
+                report.indexes.len() as i64,
+                report.rows,
+            ));
+            stdout.push('\n');
+            cli_ok(stdout)
+        }
+        Action::FtsServe(_, _) => cli_error(
+            "fts-serve executor needs the S2 apply closure (fts_serve_exec)",
+        ),
+        Action::Serve(db, socket, busy) => {
+            match backend.serve(&db, &socket, busy) {
+                Ok(()) => cli_ok(String::new()),
+                Err(m) => cli_error(&m),
+            }
+        }
+        Action::Stop(db) => match backend.stop_daemon_file(&db) {
+            Ok(()) => cli_ok(format!("{}\n", stop_line(&db))),
+            Err(m) => cli_error(&m),
+        },
+        Action::Seal(src, dst) => {
+            let dst = seal_dst(&src, dst.as_deref());
+            match backend.seal_file(&src, &dst) {
+                Err(m) => cli_error(&m),
+                Ok(mode) => {
+                    cli_ok(format!("{}\n", seal_line(&src, &mode)))
+                }
+            }
+        }
+        Action::Unseal(src, dst) => {
+            let dst = seal_dst(&src, dst.as_deref());
+            match backend.unseal_file(&src, &dst) {
+                Err(m) => cli_error(&m),
+                Ok(()) => {
+                    cli_ok(format!("{}\n", unseal_line(&src)))
+                }
+            }
+        }
+        Action::SealedInfo(path) => {
+            match backend.sealed_info_file(&path) {
+                Err(m) => cli_error(&m),
+                Ok(info) => match info.mode {
+                    None => cli_ok(format!(
+                        "{}\n",
+                        sealed_info_plaintext_line(info.bytes)
+                    )),
+                    Some(mode) => cli_ok(format!(
+                        "{}\n",
+                        sealed_info_line(&SealedInfo {
+                            mode,
+                            iters: info.iters,
+                            frames: info.frames,
+                            compressed: info.compressed,
+                            bytes: info.bytes,
+                            journal_frames: info.journal_frames,
+                            journal_bytes: info.journal_bytes,
+                            torn_bytes: info.torn_bytes,
+                        })
+                    )),
+                },
+            }
+        }
+    }
+}
+
+pub fn cli_print_output(output: &CliOutput) {
+    print!("{}", output.stdout);
+    eprint!("{}", output.stderr);
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+}
+
+// ---- fts helper delegation executor ----
+// fts_helper_call: Some(result) when the helper
+// served the op, None to fall back in-process.
+// State mirrors Duck_serve.server's helper fields;
+// the mutex itself is S3's (build_begin keeps it
+// held across the commit: lock_held records that
+// obligation for the caller).
+
+pub type FtsHelperSpawnHook =
+    fn(&str, &str, &str) -> Result<i64, String>;
+
+#[derive(Drop)]
+pub struct FtsHelperState {
+    pub stream: Option<UnixStream>,
+    pub next_id: i64,
+    pub build_pending: Option<i64>,
+    pub prewarm_until: Option<Instant>,
+    pub lock_held: bool,
+    pub spawn_hook: Option<FtsHelperSpawnHook>,
+}
+
+pub fn new_fts_helper_state() -> FtsHelperState {
+    FtsHelperState {
+        stream: None,
+        next_id: 1,
+        build_pending: None,
+        prewarm_until: None,
+        lock_held: false,
+        spawn_hook: None,
+    }
+}
+
+pub fn fts_helper_enabled_exec() -> bool {
+    fts_helper_enabled(
+        std::env::var("OPENCODE_DUCK_FTS_HELPER")
+            .ok()
+            .as_deref(),
+    )
+}
+
+pub fn fts_helper_idle_s_exec() -> Option<f64> {
+    fts_helper_idle_s(
+        std::env::var("OPENCODE_DUCK_FTS_HELPER_IDLE_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
+pub fn fts_helper_exe_exec() -> Option<String> {
+    let self_exe = std::env::current_exe()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let env_exe =
+        std::env::var("OPENCODE_DUCK_FTS_HELPER_EXE").ok();
+    let candidates =
+        fts_helper_exe_candidates(&self_exe, env_exe.as_deref());
+    let exists: Vec<bool> = candidates
+        .iter()
+        .map(|p| std::path::Path::new(p).exists())
+        .collect();
+    fts_helper_exe_pick(&candidates, &exists)
+}
+
+// Helper spawn env: seal factors scrubbed, helper
+// recursion pinned off (phase 269).
+pub fn fts_helper_spawn_env(environ: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = environ
+        .iter()
+        .filter(|kv| {
+            !kv.starts_with("OPENCODE_DUCK_KEY")
+                && !kv.starts_with("OPENCODE_DUCK_SEALED_MODE")
+        })
+        .cloned()
+        .collect();
+    out.push("OPENCODE_DUCK_FTS_HELPER=off".to_string());
+    out
+}
+
+fn fts_helper_connect(sock: &str) -> Option<UnixStream> {
+    UnixStream::connect(sock).ok()
+}
+
+fn fts_helper_spawn(
+    state: &mut FtsHelperState,
+    helper_db_path: &str,
+    sock: &str,
+    wait: bool,
+) -> Option<UnixStream> {
+    let exe = fts_helper_exe_exec()?;
+    // create_process_env is the std process gap;
+    // the hook spawns (exe, db, sock).
+    match state.spawn_hook {
+        Some(hook) => {
+            if hook(&exe, helper_db_path, sock).is_err() {
+                return None;
+            }
+        }
+        None => return None,
+    }
+    if !wait {
+        state.prewarm_until =
+            Some(Instant::now() + Duration::from_secs(5));
+        return None;
+    }
+    // Poll from 1ms, doubling to 20ms, 5s deadline.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut delay_ms: u64 = 1;
+    loop {
+        if let Some(fd) = fts_helper_connect(sock) {
+            return Some(fd);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        delay_ms = (delay_ms * 2).min(20);
+    }
+}
+
+fn fts_helper_drop(state: &mut FtsHelperState) {
+    if let Some(stream) = state.stream.take() {
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+    state.build_pending = None;
+}
+
+fn fts_helper_read_reply(
+    stream: &mut UnixStream,
+    want_id: &str,
+) -> Option<Result<Vec<String>, ClassifiedError>> {
+    let frame = match crate::client::read_frame(stream) {
+        Ok(frame) => frame,
+        Err(_) => None,
+    };
+    match helper_reply(frame.as_deref(), want_id) {
+        HelperReply::OkPayload(payload) => Some(Ok(payload)),
+        HelperReply::ErrKind(kind, message) => Some(Err(
+            crate::client::classified(
+                crate::client::kind_of_string(&kind),
+                message,
+            ),
+        )),
+        HelperReply::Fallback => None,
+    }
+}
+
+// dirty / build_pending / helper_db_path are the
+// server's fields (sealed session work path when
+// sealed, else the db path); overlap env read here.
+pub fn fts_helper_call_exec(
+    state: &mut FtsHelperState,
+    helper_db_path: &str,
+    dirty: bool,
+    op: &str,
+    args: &[String],
+) -> Option<Result<Vec<String>, ClassifiedError>> {
+    let prewarm = op == "fts_prewarm";
+    let build_begin = op == "fts_build_begin";
+    let build_wait = op == "fts_build_wait";
+    let gate = fts_helper_gate(
+        op,
+        fts_helper_enabled_exec(),
+        dirty,
+        state.build_pending.is_some(),
+        crate::client::env_is_off_exec(
+            "OPENCODE_DUCK_FTS_BUILD_OVERLAP",
+        ),
+    );
+    match gate {
+        FtsHelperGate::FallbackInProcess => return None,
+        FtsHelperGate::FallbackReleaseWait => {
+            // Release the mutex the begin held and
+            // drop the connection whose reply will
+            // never be drained.
+            fts_helper_drop(state);
+            state.lock_held = false;
+            return None;
+        }
+        FtsHelperGate::Delegate => {}
+    }
+    if !build_wait {
+        state.lock_held = true;
+    }
+    let result = fts_helper_call_locked(
+        state,
+        helper_db_path,
+        prewarm,
+        build_begin,
+        build_wait,
+        op,
+        args,
+    );
+    if !build_begin || result.is_none() {
+        state.lock_held = false;
+    }
+    result
+}
+
+fn fts_helper_call_locked(
+    state: &mut FtsHelperState,
+    helper_db_path: &str,
+    prewarm: bool,
+    build_begin: bool,
+    build_wait: bool,
+    op: &str,
+    args: &[String],
+) -> Option<Result<Vec<String>, ClassifiedError>> {
+    let sock = fts_helper_socket(helper_db_path);
+    if state.stream.is_none() {
+        let connected = match fts_helper_connect(&sock) {
+            Some(fd) => Some(fd),
+            None => {
+                if prewarm {
+                    let _ = fts_helper_spawn(
+                        state,
+                        helper_db_path,
+                        &sock,
+                        false,
+                    );
+                    None
+                } else if let Some(until) = state.prewarm_until {
+                    if Instant::now() < until {
+                        let mut delay_ms: u64 = 1;
+                        let mut found = None;
+                        loop {
+                            if let Some(fd) =
+                                fts_helper_connect(&sock)
+                            {
+                                found = Some(fd);
+                                break;
+                            }
+                            if Instant::now() >= until {
+                                break;
+                            }
+                            std::thread::sleep(
+                                Duration::from_millis(delay_ms),
+                            );
+                            delay_ms = (delay_ms * 2).min(20);
+                        }
+                        match found {
+                            Some(fd) => Some(fd),
+                            None => fts_helper_spawn(
+                                state,
+                                helper_db_path,
+                                &sock,
+                                true,
+                            ),
+                        }
+                    } else {
+                        fts_helper_spawn(
+                            state,
+                            helper_db_path,
+                            &sock,
+                            true,
+                        )
+                    }
+                } else {
+                    fts_helper_spawn(state, helper_db_path, &sock, true)
+                }
+            }
+        };
+        state.stream = connected;
+    }
+    if state.stream.is_none() {
+        return fts_helper_no_fd_result(op).map(Ok);
+    }
+    if prewarm {
+        return Some(Ok(Vec::new()));
+    }
+    let id = state.next_id.to_string();
+    state.next_id += 1;
+    let wire_op = fts_helper_wire_op(op).to_string();
+    let mut fields: Vec<String> = vec![id.clone(), wire_op];
+    fields.extend(args.iter().cloned());
+    let stream = state.stream.as_mut().unwrap();
+    if crate::client::write_frame(stream, &fields).is_err() {
+        fts_helper_drop(state);
+        return None;
+    }
+    if build_begin {
+        state.build_pending = parse_ocaml_int(&id);
+        return Some(Ok(Vec::new()));
+    }
+    if build_wait {
+        let pending = state.build_pending.unwrap_or(-1);
+        state.build_pending = None;
+        let stream = state.stream.as_mut().unwrap();
+        match fts_helper_read_reply(stream, &pending.to_string()) {
+            None => {
+                fts_helper_drop(state);
+                None
+            }
+            Some(_) => {
+                let stream = state.stream.as_mut().unwrap();
+                match fts_helper_read_reply(stream, &id) {
+                    Some(result) => Some(result),
+                    None => {
+                        fts_helper_drop(state);
+                        None
+                    }
+                }
+            }
+        }
+    } else {
+        let stream = state.stream.as_mut().unwrap();
+        match fts_helper_read_reply(stream, &id) {
+            Some(result) => Some(result),
+            None => {
+                fts_helper_drop(state);
+                None
+            }
+        }
+    }
+}
+
+// ---- fts helper serve loop ----
+// One connection at a time, daemon-protocol frames,
+// idle exit. Apply (current_db reload + fts_apply_
+// mgr, S2/S3) is the closure; demote/compact is
+// S2 (env shapes below, execution gap registered
+// in the header note).
+
+pub fn fts_demote_lazy_idle_s(env_value: Option<&str>) -> Option<f64> {
+    match env_value {
+        Some(raw) => match parse_ocaml_int(raw.trim()) {
+            Some(ms) if ms > 0 => {
+                Some((ms.min(86_400_000) as f64) / 1000.0)
+            }
+            _ => None,
+        },
+        None => Some(2.0),
+    }
+}
+
+pub fn fts_demote_after_searches(env_value: Option<&str>) -> i64 {
+    match env_value {
+        Some(raw) => match parse_ocaml_int(raw.trim()) {
+            Some(n) if n >= 0 => n.min(1_000_000),
+            _ => 8,
+        },
+        None => 8,
+    }
+}
+
+fn stream_readable_cli(stream: &UnixStream) -> bool {
+    let fd = stream.as_raw_fd();
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+    std::os::linux::poll(&mut pfd, 1, 250) > 0
+}
+
+fn listener_readable_cli(listener: &UnixListener) -> bool {
+    let fd = listener.as_raw_fd();
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+    std::os::linux::poll(&mut pfd, 1, 250) > 0
+}
+
+// Returns Ok(()) on idle exit; classified error
+// when the stale socket cannot be unlinked or the
+// bind fails (OCaml: unlink error is classified,
+// bind failure is an uncaught Unix_error -- here
+// classified io with the os message, noted).
+pub fn fts_serve_exec<F: FnMut(&str, &[String]) -> Result<Vec<String>, ClassifiedError> + Drop>(
+    db_path: &str,
+    socket_path: &str,
+    idle_s: Option<f64>,
+    apply: &mut F,
+) -> Result<(), ClassifiedError> {
+    let _ = db_path;
+    // unlink_stale_socket: socket or absent only.
+    match std::fs::symlink_metadata(socket_path) {
+        Ok(md) if md.file_type().is_socket() => {
+            std::fs::remove_file(socket_path).map_err(|e| {
+                crate::client::classified(
+                    ErrorKind::IoError,
+                    format!("{}", e),
+                )
+            })?;
+        }
+        Ok(_) => {
+            return Err(crate::client::classified(
+                ErrorKind::IoError,
+                format!(
+                    "socket path is not a socket: {}; refusing to unlink",
+                    socket_path
+                ),
+            ));
+        }
+        Err(_) => {}
+    }
+    let listener = UnixListener::bind(socket_path).map_err(|e| {
+        crate::client::classified(
+            ErrorKind::IoError,
+            format!("{}", e),
+        )
+    })?;
+    // Helper socket private before listen (0600).
+    let _ = std::fs::set_permissions(
+        socket_path,
+        std::fs::Permissions::from_mode(0o600),
+    );
+    let mut last_activity = Instant::now();
+    let idle_due = |last: Instant| -> bool {
+        match idle_s {
+            None => false,
+            Some(bound) => {
+                last.elapsed() >= Duration::from_secs_f64(bound)
+            }
+        }
+    };
+    loop {
+        if idle_due(last_activity) {
+            break;
+        }
+        if !listener_readable_cli(&listener) {
+            continue;
+        }
+        let (mut stream, _) = match listener.accept() {
+            Ok(pair) => pair,
+            Err(_) => continue,
+        };
+        last_activity = Instant::now();
+        loop {
+            if idle_due(last_activity) {
+                break;
+            }
+            if !stream_readable_cli(&stream) {
+                continue;
+            }
+            match crate::client::read_frame(&mut stream) {
+                Ok(None) => break,
+                Err(TransportError::Classified(e)) => {
+                    let fields = vec![
+                        "0".to_string(),
+                        "err".to_string(),
+                        crate::client::error_kind_to_string(&e.kind)
+                            .to_string(),
+                        e.message.clone(),
+                    ];
+                    let _ = crate::client::write_frame(
+                        &mut stream,
+                        &fields,
+                    );
+                    break;
+                }
+                Err(TransportError::Unix(_)) => break,
+                Ok(Some(fields)) => {
+                    if fields.len() < 2 {
+                        break;
+                    }
+                    last_activity = Instant::now();
+                    let id = fields[0].clone();
+                    let op = fields[1].clone();
+                    let args = fields[2..].to_vec();
+                    let reply = apply(&op, &args);
+                    let out = match reply {
+                        Ok(payload) => {
+                            let mut f =
+                                vec![id, "ok".to_string()];
+                            f.extend(payload);
+                            f
+                        }
+                        Err(e) => vec![
+                            id,
+                            "err".to_string(),
+                            crate::client::error_kind_to_string(
+                                &e.kind,
+                            )
+                            .to_string(),
+                            e.message.clone(),
+                        ],
+                    };
+                    if crate::client::write_frame(&mut stream, &out)
+                        .is_err()
+                    {
+                        break;
+                    }
+                    last_activity = Instant::now();
+                }
+            }
+        }
+        if idle_due(last_activity) {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(socket_path);
+    Ok(())
 }

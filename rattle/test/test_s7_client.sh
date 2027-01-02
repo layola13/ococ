@@ -4,6 +4,13 @@
 # geopoly area/contains/blob/json expectations
 # (mirroring test_duck_phase216 fixtures), lookup
 # row_hash/find semantics, convert dispatch.
+# Batch 3: IO executors against in-process fake
+# daemon/reader threads (frame protocol), fake CLI/
+# convert backends, geopoly dispatch, lookup
+# streaming/probe/embedded twin; plus an OCaml
+# oracle differential (rattle client vs OCaml
+# daemon frames, CLI output shapes vs duck binary)
+# when duck_main.exe is present.
 # Synthetic data only. Builds against the precompiled
 # std .rti roots, same shape as rattle/build.sh.
 set -eu
@@ -41,7 +48,323 @@ fn strs(v: Vec<&str>) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
+
+// ---- batch 3 test doubles ----
+
+use std::io::{Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::sync::{Arc, Mutex};
+
+type OpLog = Arc<Mutex<Vec<String>>>;
+
+fn fake_serve(sock: String, served: String, log: OpLog) {
+    let _ = std::fs::remove_file(&sock);
+    let listener = UnixListener::bind(&sock).unwrap();
+    for conn in listener.incoming() {
+        let mut stream = match conn {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        loop {
+            let frame = match client::read_frame(&mut stream) {
+                Ok(Some(f)) => f,
+                _ => break,
+            };
+            if frame.len() < 2 {
+                break;
+            }
+            let id = frame[0].clone();
+            let op = frame[1].clone();
+            let args = frame[2..].to_vec();
+            log.lock().push(format!("{} {}", op, args.join(" ")));
+            let ok = |payload: Vec<String>| {
+                let mut f = vec![id.clone(), "ok".to_string()];
+                f.extend(payload);
+                f
+            };
+            let err = |kind: &str, msg: String| {
+                vec![id.clone(), "err".to_string(), kind.to_string(), msg]
+            };
+            let strs2 = |v: Vec<&str>| -> Vec<String> {
+                v.iter().map(|x| x.to_string()).collect()
+            };
+            match op.as_str() {
+                "hello" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["duck-daemon/1", "proto=1"])));
+                }
+                "identify" => {
+                    let _ = client::write_frame(&mut stream, &ok(vec![served.clone()]));
+                }
+                "ping" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["pong"])));
+                }
+                "stats" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["1", "2"])));
+                }
+                "reload" => {
+                    let _ = client::write_frame(&mut stream, &ok(vec![]));
+                }
+                "row_list_stream" => {
+                    let chunk = strs2(vec!["chunk", "2", "2", "I1", "Ta", "I2", "Tb"]);
+                    let mut f = vec![id.clone()];
+                    f.extend(chunk);
+                    let _ = client::write_frame(&mut stream, &f);
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["2", "2"])));
+                }
+                "row_list" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["2", "2", "I1", "Ta", "I2", "Tb"])));
+                }
+                "row_get" => {
+                    if args[0] == "alpha" {
+                        let _ = client::write_frame(&mut stream, &ok(strs2(vec!["1", "2", "I1", "Ta"])));
+                    } else if log.lock().iter().any(|l| l.starts_with("create_table")) {
+                        let _ = client::write_frame(&mut stream, &ok(strs2(vec!["0"])));
+                    } else {
+                        let _ = client::write_frame(&mut stream, &err("other", format!("no such table: {}", args[0])));
+                    }
+                }
+                "create_table" | "begin" | "commit" | "rollback" | "attach" => {
+                    let _ = client::write_frame(&mut stream, &ok(vec![]));
+                }
+                "batch" => {
+                    let n: i64 = args[0].parse().unwrap_or(0);
+                    let mut payload = vec![n.to_string()];
+                    let mut i = 0;
+                    while i < n {
+                        payload.push("1".to_string());
+                        payload.push("1".to_string());
+                        i += 1;
+                    }
+                    let _ = client::write_frame(&mut stream, &ok(payload));
+                }
+                "row_exists_many" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["2", "1", "0"])));
+                }
+                "lookup_many" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["2", "1", "hash0", "0"])));
+                }
+                "list_key_hashes" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["3", "1", "1", "I1", "hash1"])));
+                }
+                "fts_search" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["1", "1", "1.5", "I1"])));
+                }
+                "attached" => {
+                    let _ = client::write_frame(&mut stream, &ok(strs2(vec!["1", "aux", "/tmp/b.duck", "1"])));
+                }
+                "idle_test" => {
+                    let seen = log.lock().iter().filter(|l| l.starts_with("idle_test")).count();
+                    if seen <= 1 {
+                        let f = strs2(vec!["0", "idle-close", client::IDLE_CLOSE_MESSAGE]);
+                        let _ = client::write_frame(&mut stream, &f);
+                        break;
+                    } else {
+                        let _ = client::write_frame(&mut stream, &ok(strs2(vec!["pong"])));
+                    }
+                }
+                "shutdown" => {
+                    let _ = client::write_frame(&mut stream, &ok(vec![]));
+                    let _ = std::fs::remove_file(&sock);
+                    return;
+                }
+                "close" => {
+                    let _ = client::write_frame(&mut stream, &ok(vec![]));
+                    break;
+                }
+                other => {
+                    let _ = client::write_frame(&mut stream, &err("other", format!("unknown op: {}", other)));
+                }
+            }
+        }
+    }
+}
+
+fn spawn_fake(sock: &str, served: &str) -> OpLog {
+    let log: OpLog = Arc::new(Mutex::new(Vec::new()));
+    let log2 = log.clone();
+    let sock = sock.to_string();
+    let served = served.to_string();
+    let sock_check = sock.clone();
+    std::thread::spawn(move || fake_serve(sock, served, log2));
+    // wait for bind
+    let mut i = 0;
+    while !std::path::Path::new(&sock_check).exists() && i < 200 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        i += 1;
+    }
+    log
+}
+
+fn daemon_hook(file: &str, sock: &str) -> Result<Option<i64>, String> {
+    spawn_fake(sock, file);
+    Ok(Some(424242))
+}
+
+fn reader_hook(_exe: &str, file: &str, sock: &str) -> Result<i64, String> {
+    spawn_fake(sock, file);
+    Ok(434343)
+}
+
+fn fts_hook(_exe: &str, _db: &str, sock: &str) -> Result<i64, String> {
+    let sock = sock.to_string();
+    std::thread::spawn(move || {
+        let mut apply = |op: &str, args: &[String]| -> Result<Vec<String>, client::ClassifiedError> {
+            match cli::fts_apply_plan(op, args) {
+                cli::FtsApplyPlan::Ping => Ok(cli::fts_ping_payload()),
+                cli::FtsApplyPlan::Search { .. } => Ok(strs(vec!["1", "1", "1.5", "I1"])),
+                cli::FtsApplyPlan::Build => Ok(vec![]),
+                cli::FtsApplyPlan::RefreshDeferred => Ok(vec![]),
+                cli::FtsApplyPlan::Error(m) => Err(client::other_error(&m)),
+                _ => Err(client::other_error(&format!("unknown op: {}", op))),
+            }
+        };
+        let _ = cli::fts_serve_exec("unused.duck", &sock, Some(2.0), &mut apply);
+    });
+    Ok(454545)
+}
+
+// Fake CLI backend: canned reports, records calls.
+#[derive(Drop)]
+struct FakeCli {
+    calls: Vec<String>,
+}
+
+impl cli::CliBackend for FakeCli {
+    fn integrity_check_file(&mut self, path: &str) -> Result<cli::IntegrityReport, String> {
+        self.calls.push(format!("integrity {}", path));
+        if path == "bad.duck" {
+            Ok(cli::IntegrityReport { lines: strs(vec!["corrupt page"]), ok: false })
+        } else {
+            Ok(cli::IntegrityReport { lines: strs(vec!["ok"]), ok: true })
+        }
+    }
+    fn recover_file(&mut self, _src: &str, _dst: &str) -> Result<cli::RecoverReport, String> {
+        Ok(cli::RecoverReport { lines: strs(vec!["salvage note"]), rows_recovered: 5 })
+    }
+    fn truncate_invalid_tail(&mut self, _path: &str) -> Result<i64, String> { Ok(7) }
+    fn dump_file(&mut self, _path: &str) -> Result<String, String> {
+        Ok("CREATE TABLE \"alpha\" (\"id\");\n".to_string())
+    }
+    fn write_atomic(&mut self, dst: &str, _text: &str) -> Result<(), String> {
+        self.calls.push(format!("write_atomic {}", dst));
+        Ok(())
+    }
+    fn import_dump_file(&mut self, _d: &str, _dst: &str) -> Result<cli::ImportDumpReport, String> {
+        Ok(cli::ImportDumpReport { tables: 2, rows: 9 })
+    }
+    fn backup_file(&mut self, _s: &str, _d: &str) -> Result<cli::BackupReport, String> {
+        Ok(cli::BackupReport { tables: 2, rows: 9, bytes: 100 })
+    }
+    fn vacuum_file(&mut self, _p: &str) -> Result<cli::VacuumReport, String> {
+        Ok(cli::VacuumReport { tables: 2, rows: 9, bytes_before: 100, bytes_after: 60, reclaimed_bytes: 40 })
+    }
+    fn checkpoint_file(&mut self, _p: &str, mode: Option<&str>) -> Result<cli::CheckpointReport, String> {
+        match mode {
+            None | Some("passive") | Some("full") | Some("restart") | Some("truncate") => {
+                Ok(cli::CheckpointReport { busy: 0, frames: 3, checkpointed: 3 })
+            }
+            Some(m) => Err(format!("bad checkpoint mode: {}", m)),
+        }
+    }
+    fn pragma_file(&mut self, _p: &str, name: &str, _arg: Option<&str>) -> Result<Vec<String>, String> {
+        if name == "integrity_check" {
+            Ok(strs(vec!["bad"]))
+        } else {
+            Ok(strs(vec!["3"]))
+        }
+    }
+    fn load(&mut self, path: &str) -> Result<(), String> {
+        self.calls.push(format!("load {}", path));
+        Ok(())
+    }
+    fn analyze(&mut self, _t: Option<&str>) -> Result<Vec<cli::AnalyzeStat>, String> {
+        self.calls.push("analyze".to_string());
+        Ok(vec![cli::AnalyzeStat { table: "alpha".to_string(), index_name: "idx_alpha_id".to_string(), rows: 9, distinct: 9, nulls: 0 }])
+    }
+    fn reindex(&mut self, _n: Option<&str>) -> Result<cli::ReindexReport, String> {
+        self.calls.push("reindex".to_string());
+        Ok(cli::ReindexReport { indexes: strs(vec!["idx_alpha_id"]), rows: 9 })
+    }
+    fn save(&mut self, path: &str) -> Result<(), String> {
+        self.calls.push(format!("save {}", path));
+        Ok(())
+    }
+    fn serve(&mut self, _db: &str, _sock: &str, _busy: i64) -> Result<(), String> { Ok(()) }
+    fn stop_daemon_file(&mut self, _db: &str) -> Result<(), String> { Ok(()) }
+    fn seal_file(&mut self, _s: &str, _d: &str) -> Result<String, String> { Ok("machine".to_string()) }
+    fn unseal_file(&mut self, _s: &str, _d: &str) -> Result<(), String> { Ok(()) }
+    fn sealed_info_file(&mut self, path: &str) -> Result<cli::SealedInfoReport, String> {
+        if path == "plain.duck" {
+            Ok(cli::SealedInfoReport { mode: None, iters: 0, frames: 0, compressed: 0, bytes: 42, journal_frames: 0, journal_bytes: 0, torn_bytes: 0 })
+        } else {
+            Ok(cli::SealedInfoReport { mode: Some("machine".to_string()), iters: 0, frames: 2, compressed: 10, bytes: 20, journal_frames: 1, journal_bytes: 3, torn_bytes: 0 })
+        }
+    }
+}
+
+#[derive(Drop)]
+struct FakeConvert {
+    calls: Vec<String>,
+}
+
+impl convert::ConvertBackend for FakeConvert {
+    fn import_to_duck(&mut self, src: &str) -> Result<convert::ImportReport, String> {
+        self.calls.push(format!("import {}", src));
+        Ok(convert::ImportReport {
+            imported: vec![("alpha".to_string(), 5), ("beta".to_string(), 3)],
+            float_cells: 2,
+            shadow_tables: strs(vec!["s"]),
+            skipped: vec![("v".to_string(), "view".to_string())],
+        })
+    }
+    fn save(&mut self, dst: &str) -> Result<(), String> {
+        self.calls.push(format!("save {}", dst));
+        Ok(())
+    }
+    fn load(&mut self, src: &str) -> Result<(), String> {
+        self.calls.push(format!("load {}", src));
+        Ok(())
+    }
+    fn write_options(&mut self, schema: Option<&str>) -> Result<(), String> {
+        self.calls.push(format!("options {:?}", schema));
+        Ok(())
+    }
+    fn write_sqlite(&mut self, dst: &str) -> Result<convert::ExportReport, String> {
+        self.calls.push(format!("write {}", dst));
+        Ok(convert::ExportReport { tables: 2, rows: 8, indexes: 1, blob_cells: 0 })
+    }
+}
+
+fn oracle_mode(sock: &str, file: &str) {
+    let mut exec = client::new_exec_session();
+    let mut call = |op: &str, args: &[String]| {
+        client::call_exec(&mut exec, Some(file), sock, op, args)
+    };
+    let rows = client::list_rows_exec(&mut call, "alpha", &strs(vec!["id", "name"])).unwrap();
+    for row in rows.iter() {
+        let fields: Vec<String> = row.iter().map(|c| client::cell_to_field(c)).collect();
+        println!("ROW {}", fields.join(" "));
+    }
+    let got = client::get_row_exec(&mut call, "alpha", &strs(vec!["id", "name"]), &vec![("id".to_string(), Cell::Int(2))]).unwrap();
+    println!("GET {:?}", got.map(|r| r.len()));
+    let exists = client::exists_many_exec(&mut call, "alpha", &strs(vec!["id", "name"]), &strs(vec!["id"]), &vec![vec![Cell::Int(1)], vec![Cell::Int(9)]]).unwrap();
+    println!("EXISTS {:?}", exists);
+    let mut fold = |acc: i64, _row: Vec<Cell>| acc + 1;
+    let n = client::fold_rows_exec(&mut exec, Some(file), sock, "alpha", &strs(vec!["id", "name"]), 0i64, &mut fold).unwrap();
+    println!("FOLD {}", n);
+    println!("oracle-client ok");
+}
+
 pub fn main() {
+    let argv: Vec<String> = std::env::try_args().map(|it| it.collect()).unwrap_or_default();
+    if argv.len() >= 4 && argv[1] == "oracle" {
+        oracle_mode(&argv[2], &argv[3]);
+        return;
+    }
+    if argv.len() >= 2 && argv[1] == "help" {
+        print!("{}", cli::help_text());
+        return;
+    }
     // ---- cli: normalize_command ----
     check("normalize dot", cli::normalize_command(".dump") == "dump");
     check("normalize case", cli::normalize_command("DUMP") == "dump");
@@ -636,7 +959,7 @@ pub fn main() {
     client::disconnect(&mut rs);
     check("disconnect resets", rs.reader_route == "undecided" && rs.reader_disabled.is_none() && rs.conn_sock.is_none());
     check("stop daemon no file", client::stop_daemon_no_file_error().message == "no file-backed store, no auto daemon to stop");
-    check("io gap registry", client::io_gap_registry().len() == 15);
+    check("io gap registry", client::io_gap_registry().len() == 10);
 
     // ---- batch 2: client fts/attach codecs ----
     check("fts requests", client::fts_search_request("idx", "q", 10).args == strs(vec!["idx", "q", "10"])
@@ -785,6 +1108,263 @@ pub fn main() {
         && convert::import_total_rows(&report) == 8 && convert::import_table_count(&report) == 2
         && convert::import_table_lines(&report)[0] == "alpha rows=5");
 
+
+    // ---- batch 3: frame codec ----
+    let frame = client::encode_frame(&strs(vec!["1", "hello", "1"]));
+    check("frame encode bytes", frame.len() == 23 && frame[3] == 19 && frame[7] == 1 && frame[8] == b'1');
+    check("frame decode roundtrip", client::decode_payload(&frame[4..]).unwrap() == strs(vec!["1", "hello", "1"]));
+    check("frame decode truncated header", client::decode_payload(&[0, 0]).unwrap_err().message == "truncated frame field header");
+    check("frame decode truncated field", client::decode_payload(&[0, 0, 0, 5, b'a']).unwrap_err().message == "truncated frame field");
+    let (mut pa, mut pb) = UnixStream::pair().unwrap();
+    client::write_frame(&mut pa, &strs(vec!["7", "ok", "pong"])).unwrap();
+    check("read_frame pair", client::read_frame(&mut pb).unwrap() == Some(strs(vec!["7", "ok", "pong"])));
+    drop(pa);
+    check("read_frame eof", client::read_frame(&mut pb).unwrap().is_none());
+    check("kind_of_string", matches!(client::kind_of_string("io"), ErrorKind::IoError)
+        && matches!(client::kind_of_string("bogus"), ErrorKind::OtherError)
+        && matches!(client::kind_of_string("out-of-memory"), ErrorKind::OutOfMemoryError));
+
+    // ---- batch 3: client executor vs fake daemon ----
+    let tmp = std::env::temp_dir().join(format!("s7b3-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp);
+    let tmp = tmp.to_string_lossy().into_owned();
+    let duck_file = format!("{}/a.duck", tmp);
+    std::fs::write(&duck_file, b"synthetic duck file contents for generation").unwrap();
+    let sock = format!("{}/a.sock", tmp);
+    let log = spawn_fake(&sock, &duck_file);
+    let mut exec = client::new_exec_session();
+    check("connect wrong db refused", match client::connect_tagged(&sock, Some("/tmp/other.duck")) {
+        client::ConnectTagged::WrongDb(e) => e.message.contains("refusing (no embedded fallback)"),
+        _ => false,
+    });
+    check("connect unreachable shape", match client::connect_tagged(&format!("{}/nope.sock", tmp), None) {
+        client::ConnectTagged::ConnectFailed(e) => e.message.contains("unreachable:") && e.message.contains("(no embedded fallback)"),
+        _ => false,
+    });
+    let pong = client::call_exec(&mut exec, Some(&duck_file), &sock, "ping", &[]).unwrap();
+    check("call ping explicit", pong == strs(vec!["pong"]));
+    check("explicit socket route record", client::reader_route_state(&exec) == "undecided");
+    let snap = client::call_exec(&mut exec, Some(&duck_file), &sock, "row_get", &strs(vec!["alpha", "1", "id", "I1"])).unwrap();
+    check("snapshot explicit stays daemon", snap == strs(vec!["1", "2", "I1", "Ta"])
+        && client::reader_route_state(&exec).contains("explicit socket"));
+    let mut call = |op: &str, args: &[String]| client::call_exec(&mut exec, Some(&duck_file), &sock, op, args);
+    let rows = client::list_rows_exec(&mut call, "alpha", &strs(vec!["id", "name"])).unwrap();
+    check("list_rows stream assemble", rows.len() == 2 && matches!(rows[1][0], Cell::Int(2)));
+    let got = client::get_row_exec(&mut call, "beta", &strs(vec!["id"]), &vec![("id".to_string(), Cell::Int(1))]).unwrap();
+    check("get_row missing table creates", got.is_none()
+        && log.lock().iter().any(|l| l.starts_with("create_table beta")));
+    let payloads = client::apply_ops_exec(&mut call, &vec![client::put_op("alpha", &vec![Cell::Int(3)]), client::delete_keys_op("alpha", &vec![("id".to_string(), Cell::Int(1))])]).unwrap();
+    check("apply_ops batch", payloads.len() == 2 && payloads[0] == strs(vec!["1"]));
+    check("apply_ops empty no daemon", client::apply_ops_exec(&mut call, &vec![]).unwrap().is_empty());
+    let exists = client::exists_many_exec(&mut call, "alpha", &strs(vec!["id"]), &strs(vec!["id"]), &vec![vec![Cell::Int(1)], vec![Cell::Int(9)]]).unwrap();
+    check("exists_many exec", exists == vec![true, false]);
+    let hashes = client::lookup_many_exec(&mut call, "alpha", &strs(vec!["id"]), &strs(vec!["id"]), &vec![vec![Cell::Int(1)], vec![Cell::Int(9)]]).unwrap();
+    check("lookup_many exec", hashes[0].as_deref() == Some("hash0") && hashes[1].is_none());
+    let (total, page) = client::list_key_hashes_exec(&mut call, "alpha", &strs(vec!["id"]), &strs(vec!["id"]), 0, 10).unwrap();
+    check("list_key_hashes exec", total == 3 && page.len() == 1 && page[0].1 == "hash1");
+    let hits = client::fts_search_exec(&mut call, "idx", "q", 10).unwrap();
+    check("fts_search exec", hits.len() == 1 && hits[0].0 == 1.5);
+    client::attach_exec(&mut call, "aux", "b.duck", true).unwrap();
+    let attached = client::attached_exec(&mut call).unwrap();
+    check("attach/attached exec", attached.len() == 1 && attached[0].2
+        && log.lock().iter().any(|l| l.starts_with("attach aux /") && l.ends_with(" ro")));
+    check("unknown op passthrough", client::call_exec(&mut exec, Some(&duck_file), &sock, "bogus_x", &[]).unwrap_err().message == "unknown op: bogus_x");
+    let idle = client::call_daemon_exec(&mut exec, Some(&duck_file), &sock, "idle_test", &[]).unwrap();
+    check("idle-close retry once exec", idle == strs(vec!["pong"]));
+    let mut body = |exec2: &mut client::ExecSession| -> Result<i64, client::ClassifiedError> {
+        client::call_locked_exec(exec2, Some(&duck_file), &sock, "ping", &[])?;
+        Ok(9)
+    };
+    let txn_val = client::with_txn_exec(&mut exec, Some(&duck_file), &sock, &mut body).unwrap();
+    check("with_txn commit", txn_val == 9 && log.lock().iter().any(|l| l.starts_with("commit")));
+    let mut body_err = |_exec2: &mut client::ExecSession| -> Result<i64, client::ClassifiedError> {
+        Err(client::other_error("body failed"))
+    };
+    check("with_txn rollback", client::with_txn_exec(&mut exec, Some(&duck_file), &sock, &mut body_err).unwrap_err().message == "body failed"
+        && log.lock().iter().any(|l| l.starts_with("rollback")));
+    let mut fold = |acc: i64, _row: Vec<Cell>| acc + 1;
+    let folded = client::fold_rows_exec(&mut exec, Some(&duck_file), &sock, "alpha", &strs(vec!["id"]), 0i64, &mut fold).unwrap();
+    check("fold_rows daemon stream", folded == 2);
+    client::disconnect_exec(&mut exec);
+    check("disconnect exec", exec.conn.is_none() && client::reader_route_state(&exec) == "undecided");
+
+    // ---- batch 3: ensure_auto spawn hook + reader routing ----
+    let auto_file = format!("{}/auto.duck", tmp);
+    std::fs::write(&auto_file, b"auto duck contents").unwrap();
+    let mut exec2 = client::new_exec_session();
+    exec2.daemon_spawn_hook = Some(daemon_hook);
+    exec2.reader_spawn_hook = Some(reader_hook);
+    // reader exe resolution: env override in test env may be absent;
+    // point the hook path through a sibling-free fallback check:
+    // ensure_reader needs an exe; set via spawn hook only when exe resolves.
+    let put = client::call_exec(&mut exec2, Some(&auto_file), "auto", "row_put", &strs(vec!["alpha", "I1"]));
+    check("ensure_auto spawn hook (unknown op surfaces, daemon up)", put.is_err()
+        && exec2.session.spawned.len() == 1 && exec2.session.spawned[0].1 == 424242);
+    let pong2 = client::call_exec(&mut exec2, Some(&auto_file), "auto", "ping", &[]).unwrap();
+    check("ensure_auto reuse", pong2 == strs(vec!["pong"]));
+    check("generation absent/sealed", client::file_generation_exec(&format!("{}/absent.duck", tmp)) == "absent"
+        && !client::file_is_sealed_exec(&auto_file));
+    let sealed_file = format!("{}/sealed.duck", tmp);
+    std::fs::write(&sealed_file, b"DUCKDB8\nrest").unwrap();
+    check("sealed probe", client::file_is_sealed_exec(&sealed_file));
+    let gen1 = client::file_generation_exec(&auto_file);
+    std::fs::write(&auto_file, b"auto duck contents changed longer").unwrap();
+    check("generation moves", client::file_generation_exec(&auto_file) != gen1 && gen1.contains(':'));
+    // reader routing needs a resolved reader exe; when absent the
+    // fallback route is the assertion (recorded, daemon answers).
+    let snap2 = client::call_exec(&mut exec2, Some(&auto_file), "auto", "row_get", &strs(vec!["alpha", "1", "id", "I1"])).unwrap();
+    check("snapshot auto answered", snap2 == strs(vec!["1", "2", "I1", "Ta"]));
+    let route = client::reader_route_state(&exec2).to_string();
+    check("reader route recorded", route.starts_with("reader ("));
+    if route.starts_with("reader (") {
+        std::fs::write(&auto_file, b"auto duck contents changed again even longer").unwrap();
+        let _ = client::call_exec(&mut exec2, Some(&auto_file), "auto", "row_get", &strs(vec!["alpha", "1", "id", "I1"])).unwrap();
+        check("reader reload route", client::reader_route_state(&exec2).contains("reloaded"));
+    }
+    client::stop_auto_daemons_exec(&mut exec2);
+    check("stop_auto_daemons clears", exec2.session.spawned.is_empty());
+    // stop_daemon against the auto fake daemon
+    let stopped = client::stop_daemon_exec(&mut exec2, Some(&auto_file));
+    check("stop_daemon exec", stopped.is_ok() && !std::path::Path::new(&format!("{}.sock", auto_file)).exists());
+    check("stop_daemon no file", client::stop_daemon_exec(&mut exec2, None).unwrap_err().message == "no file-backed store, no auto daemon to stop");
+    // log append: regular file appends, directory falls back
+    let logpath = format!("{}/x.log", tmp);
+    client::append_log_line(&logpath, "hello log\n");
+    check("log append regular", std::fs::read_to_string(&logpath).unwrap() == "hello log\n");
+    client::append_log_line(&tmp, "into the void\n");
+    check("log append dir fallback", true);
+
+    // ---- batch 3: cli executor ----
+    let mut fake = FakeCli { calls: Vec::new() };
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["--help"]), None);
+    check("cli help exec", out.exit_code == 0 && out.stdout == cli::help_text() && out.stderr.is_empty());
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec![]), None);
+    check("cli usage exec", out.exit_code == 1 && out.stderr == cli::help_text());
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["bogus", "x"]), None);
+    check("cli unknown exec", out.exit_code == 1 && out.stderr.starts_with("Error: unknown duck command or wrong arguments: bogus x\n"));
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["integrity-check", "a.duck"]), None);
+    check("cli integrity ok exec", out.exit_code == 0 && out.stdout == "ok\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["integrity-check", "bad.duck"]), None);
+    check("cli integrity bad exec", out.exit_code == 1 && out.stdout == "corrupt page\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["recover", "a.duck", "b.duck"]), None);
+    check("cli recover exec", out.stdout == "salvage note\nrecovered 5 rows into b.duck\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["dump", "a.duck"]), None);
+    check("cli dump stdout exec", out.stdout.contains("CREATE TABLE"));
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["dump", "a.duck", "out.sql"]), None);
+    check("cli dump file exec", out.exit_code == 0 && fake.calls.iter().any(|c| c == "write_atomic out.sql"));
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["pragma", "a.duck", "integrity_check"]), None);
+    check("cli pragma integrity exit exec", out.exit_code == 1 && out.stdout == "bad\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["pragma", "a.duck", "user_version", "3", "extra"]), None);
+    check("cli pragma extra usage exec", out.exit_code == 1 && out.stderr == cli::help_text());
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["analyze", "a.duck"]), None);
+    check("cli analyze exec", out.stdout == "alpha|idx_alpha_id 9 9 0\n"
+        && fake.calls.iter().filter(|c| c.starts_with("load") || *c == "analyze" || c.starts_with("save")).count() >= 3);
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["reindex", "a.duck"]), None);
+    check("cli reindex exec", out.stdout == "idx_alpha_id\nreindexed 1 indexes 9 rows\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["checkpoint", "a.duck", "bogus"]), None);
+    check("cli checkpoint bad mode exec", out.exit_code == 1 && out.stderr.contains("bad checkpoint mode"));
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["vacuum", "a.duck"]), None);
+    check("cli vacuum exec", out.stdout == "vacuum 2 tables 9 rows 100 -> 60 bytes (reclaimed 40)\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["seal", "a.duck"]), None);
+    check("cli seal exec", out.stdout == "sealed a.duck mode=machine\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["sealed-info", "plain.duck"]), None);
+    check("cli sealed-info plain exec", out.stdout == "plaintext bytes=42\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["stop", "a.duck"]), None);
+    check("cli stop exec", out.stdout == "stopped daemon for a.duck\n");
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["import-sqlite", "a.db", "b.duck"]), None);
+    check("cli convert standalone refusal exec", out.exit_code == 1 && out.stderr.contains("sqlite conversion runs via"));
+    fn hook_ok(_cmd: &str, _args: &[String]) -> Option<cli::CliOutput> {
+        Some(cli::CliOutput { exit_code: 0, stdout: "converted\n".to_string(), stderr: String::new() })
+    }
+    let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["import-sqlite", "a.db", "b.duck"]), Some(hook_ok));
+    check("cli convert hook exec", out.exit_code == 0 && out.stdout == "converted\n");
+
+    // ---- batch 3: fts helper delegation + serve ----
+    let mut helper = cli::new_fts_helper_state();
+    helper.spawn_hook = Some(fts_hook);
+    let helper_db = format!("{}/helper.duck", tmp);
+    std::fs::write(&helper_db, b"helper db").unwrap();
+    let ping = cli::fts_helper_call_exec(&mut helper, &helper_db, false, "ping", &[]);
+    check("fts helper ping exec", matches!(ping, Some(Ok(ref p)) if p == &strs(vec!["pong"])));
+    let search = cli::fts_helper_call_exec(&mut helper, &helper_db, false, "fts_search", &strs(vec!["idx", "q"]));
+    check("fts helper search exec", matches!(search, Some(Ok(ref p)) if p.len() == 4));
+    check("fts helper dirty fallback", cli::fts_helper_call_exec(&mut helper, &helper_db, true, "fts_search", &strs(vec!["idx", "q"])).is_none());
+    let begin = cli::fts_helper_call_exec(&mut helper, &helper_db, true, "fts_build_begin", &strs(vec!["idx", "t", "c", "porter"]));
+    check("fts helper build begin exec", matches!(begin, Some(Ok(ref p)) if p.is_empty()) && helper.lock_held);
+    let wait = cli::fts_helper_call_exec(&mut helper, &helper_db, true, "fts_build_wait", &strs(vec!["idx"]));
+    check("fts helper build wait exec", matches!(wait, Some(Ok(ref p)) if p.is_empty()) && !helper.lock_held);
+    check("fts helper spawn env scrub", {
+        let env = cli::fts_helper_spawn_env(&strs(vec!["OPENCODE_DUCK_KEY=x", "OPENCODE_DUCK_SEALED_MODE=machine", "PATH=/bin"]));
+        env == strs(vec!["PATH=/bin", "OPENCODE_DUCK_FTS_HELPER=off"])
+    });
+    check("fts demote env shapes", cli::fts_demote_lazy_idle_s(None) == Some(2.0)
+        && cli::fts_demote_lazy_idle_s(Some("0")).is_none()
+        && cli::fts_demote_after_searches(None) == 8
+        && cli::fts_demote_after_searches(Some("0")) == 0);
+
+    // ---- batch 3: convert executor ----
+    let mut conv = FakeConvert { calls: Vec::new() };
+    let dst = format!("{}/conv-out.duck", tmp);
+    let out = convert::import_sqlite_exec(&mut conv, "a.db", &dst);
+    check("convert import exec", out.exit_code == 0
+        && out.stdout.starts_with("import-sqlite tables=2 rows=8 float_cells=2 shadow_tables=1 skipped=1\nskipped v: view\n")
+        && conv.calls == strs(vec!["import a.db", &format!("save {}", dst)]));
+    std::fs::write(&dst, b"exists").unwrap();
+    let out = convert::import_sqlite_exec(&mut conv, "a.db", &dst);
+    check("convert import refuse existing exec", out.exit_code == 1
+        && out.stderr == format!("Error: import-sqlite target exists, refusing to clobber: {}\n", dst));
+    let dst2 = format!("{}/conv-out.db", tmp);
+    let out = convert::export_sqlite_exec(&mut conv, "a.duck", &dst2, Some("s.db"));
+    check("convert export exec", out.exit_code == 0
+        && out.stdout == "export-sqlite tables=2 rows=8 indexes=1 blob_cells=0\n");
+    check("convert hook nomatch exec", convert::convert_hook_exec(&mut conv, "import-sqlite", &strs(vec!["only"])).is_none());
+
+    // ---- batch 3: geopoly dispatch ----
+    check("geo dispatch area", matches!(geopoly::geopoly_call("geopoly_area", &vec![Value::Text(sqj.to_string())]), Some(Value::Float(a)) if a == 4.0));
+    check("geo dispatch blob/json", matches!(geopoly::geopoly_call("geopoly_blob", &vec![Value::Text(sqj.to_string())]), Some(Value::Blob(_)))
+        && matches!(geopoly::geopoly_call("geopoly_json", &vec![Value::Text(sqj.to_string())]), Some(Value::Text(_))));
+    check("geo dispatch contains/overlap/within", matches!(geopoly::geopoly_call("geopoly_contains_point", &vec![Value::Text(sqj.to_string()), Value::Float(1.0), Value::Float(1.0)]), Some(Value::Int(2)))
+        && matches!(geopoly::geopoly_call("geopoly_overlap", &vec![Value::Text(sqj.to_string()), Value::Text(partial.to_string())]), Some(Value::Int(1)))
+        && matches!(geopoly::geopoly_call("geopoly_within", &vec![Value::Text(inner.to_string()), Value::Text(sqj.to_string())]), Some(Value::Int(1))));
+    check("geo dispatch xform/regular/debug", matches!(geopoly::geopoly_call("geopoly_xform", &vec![Value::Text(sqj.to_string()), Value::Float(1.0), Value::Float(0.0), Value::Float(0.0), Value::Float(1.0), Value::Float(0.0), Value::Float(0.0)]), Some(Value::Blob(_)))
+        && matches!(geopoly::geopoly_call("geopoly_regular", &vec![Value::Float(0.0), Value::Float(0.0), Value::Float(1.0), Value::Int(4)]), Some(Value::Blob(_)))
+        && matches!(geopoly::geopoly_call("geopoly_debug", &vec![Value::Null]), Some(Value::Null)));
+    check("geo dispatch unknown/arity", geopoly::geopoly_call("geopoly_nope", &vec![]).is_none()
+        && geopoly::geopoly_call("geopoly_area", &vec![]).is_none()
+        && matches!(geopoly::geopoly_call("geopoly_area", &vec![Value::Text("junk".to_string())]), Some(Value::Null)));
+    let mut gb = geopoly::group_bbox_init();
+    geopoly::group_bbox_step(&mut gb, &Value::Text(sqj.to_string()));
+    geopoly::group_bbox_step(&mut gb, &Value::Text("junk".to_string()));
+    geopoly::group_bbox_step(&mut gb, &Value::Blob(vec![9, 9]));
+    check("geo group bbox aggregate", match geopoly::group_bbox_final(&gb) {
+        Value::Blob(b) => geopoly::geopoly_group_bbox(&vec![Value::Text(sqj.to_string()), Value::Blob(vec![9, 9])]) == Some(b),
+        _ => false,
+    });
+
+    // ---- batch 3: lookup streaming/probe/embedded ----
+    let mut src_rows: Vec<Vec<Cell>> = rows.iter().map(|r| client::clone_cells(r)).collect();
+    let mut next = move || -> Option<Vec<Cell>> {
+        if src_rows.is_empty() { None } else { Some(src_rows.remove(0)) }
+    };
+    let streamed = lookup::exists_many_streaming("t", Some(&cols), &mut next, &strs(vec!["id"]), &tuples).unwrap();
+    check("lookup streaming exists", streamed == vec![true, false, true, true]);
+    let mut probe = |tuple: &[Cell]| -> Option<Vec<Cell>> {
+        lookup::probe_first_match(&rows, &vec![0], tuple).map(|r| client::clone_cells(&r))
+    };
+    let probed = lookup::find_many_probe("t", Some(&cols), &mut probe, &strs(vec!["id"]), &tuples).unwrap();
+    check("lookup probe find", probed.len() == 4 && probed[1].is_none() && probed[0].is_some());
+    let mut mem = lookup::new_mem_embedded();
+    mem.add_table("t", &cols, rows.iter().map(|r| client::clone_cells(r)).collect());
+    let emb_exists = client::exists_many_embedded(&mut mem, "t", &cols, &strs(vec!["id"]), &tuples).unwrap();
+    check("embedded exists twin", emb_exists == vec![true, false, true, true]);
+    let emb_hashes = client::lookup_many_embedded(&mut mem, "t", &cols, &strs(vec!["id"]), &tuples).unwrap();
+    check("embedded lookup twin", emb_hashes[0].as_deref() == Some("d186096cf7e15ec550d3e0bc6a995850") && emb_hashes[1].is_none());
+    let mut count_fold = |acc: i64, _row: Vec<Cell>| acc + 1;
+    let emb_folded = client::fold_rows_embedded(&mut mem, "newt", &cols, 0i64, &mut count_fold).unwrap();
+    check("embedded fold creates table", emb_folded == 0);
+    let emb_folded2 = client::fold_rows_embedded(&mut mem, "t", &cols, 0i64, &mut count_fold).unwrap();
+    check("embedded fold rows", emb_folded2 == 2);
+
     println!("s7 harness: all ok");
 }
 EOF
@@ -798,10 +1378,68 @@ EOF
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
   s7_test="$TMP/src/main.rt,core,std"
-OUT="$("$TMP/s7-test")"
+OUT="$(OPENCODE_DUCK_READER_EXE=/bin/true "$TMP/s7-test")" || { echo "$OUT"; echo "s7 harness failed" >&2; exit 1; }
 echo "$OUT"
 echo "$OUT" | grep -qx "s7 harness: all ok"
 COUNT="$(echo "$OUT" | grep -c '^ok ')"
 echo "s7 checks: $COUNT"
-[ "$COUNT" = "151" ]
+[ "$COUNT" = "233" ]
+
+# ---- OCaml oracle differential ----
+# Rattle client executor against the OCaml daemon
+# (frame equivalence live), CLI output shapes
+# against the duck binary. Synthetic db only.
+DUCK_OCAML="${DUCK_OCAML:-$HOME/workspace/ococ/_build/default/bin/duck_main.exe}"
+if [ -x "$DUCK_OCAML" ]; then
+  cat > "$TMP/synth.dump" <<'DUMP'
+BEGIN TRANSACTION;
+CREATE TABLE "alpha" ("id","name");
+INSERT INTO "alpha" VALUES (1,'a');
+INSERT INTO "alpha" VALUES (2,'b');
+COMMIT;
+DUMP
+  "$DUCK_OCAML" import "$TMP/synth.dump" "$TMP/synth.duck" > "$TMP/import.out"
+  grep -Eq '^imported 1 tables 2 rows into ' "$TMP/import.out"
+  "$DUCK_OCAML" serve "$TMP/synth.duck" "$TMP/synth.sock" &
+  SRV=$!
+  trap 'kill $SRV 2>/dev/null || true; rm -rf "$TMP"' EXIT
+  i=0
+  while [ ! -S "$TMP/synth.sock" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ]; then echo "FAIL: oracle daemon socket never appeared" >&2; exit 1; fi
+    sleep 0.1
+  done
+  "$TMP/s7-test" oracle "$TMP/synth.sock" "$TMP/synth.duck" > "$TMP/oracle-client.out"
+  cat "$TMP/oracle-client.out"
+  grep -qx "ROW I1 Ta" "$TMP/oracle-client.out"
+  grep -qx "ROW I2 Tb" "$TMP/oracle-client.out"
+  grep -qx "GET Some(2)" "$TMP/oracle-client.out"
+  grep -qx "EXISTS \[true, false\]" "$TMP/oracle-client.out"
+  grep -qx "FOLD 2" "$TMP/oracle-client.out"
+  grep -qx "oracle-client ok" "$TMP/oracle-client.out"
+  kill $SRV 2>/dev/null || true
+  SRV=""
+  # CLI output shapes: help byte-identical, unknown
+  # command + convert refusal stderr/exit, integrity
+  # and pragma lines, vacuum line shape.
+  "$DUCK_OCAML" help > "$TMP/oracle-help.out"
+  "$TMP/s7-test" help > "$TMP/rattle-help.out"
+  cmp "$TMP/oracle-help.out" "$TMP/rattle-help.out"
+  set +e
+  "$DUCK_OCAML" bogus x > "$TMP/o.out" 2> "$TMP/o.err"; OC=$?
+  "$DUCK_OCAML" import-sqlite a.db b.duck > "$TMP/c.out" 2> "$TMP/c.err"; CC=$?
+  set -e
+  [ "$OC" = "1" ] && [ "$CC" = "1" ]
+  head -1 "$TMP/o.err" | grep -qx "Error: unknown duck command or wrong arguments: bogus x"
+  grep -q "sqlite conversion runs via" "$TMP/c.err"
+  "$DUCK_OCAML" integrity-check "$TMP/synth.duck" > "$TMP/ic.out"
+  grep -qx "ok" "$TMP/ic.out"
+  "$DUCK_OCAML" pragma "$TMP/synth.duck" user_version > "$TMP/pragma.out"
+  grep -Eq '^[0-9]+$' "$TMP/pragma.out"
+  "$DUCK_OCAML" vacuum "$TMP/synth.duck" > "$TMP/vacuum.out"
+  grep -Eq '^vacuum [0-9]+ tables [0-9]+ rows [0-9]+ -> [0-9]+ bytes \(reclaimed [0-9]+\)$' "$TMP/vacuum.out"
+  echo "ocaml oracle differential: ok"
+else
+  echo "ocaml oracle differential: skipped (no duck_main.exe)"
+fi
 echo "test_s7_client: ok"

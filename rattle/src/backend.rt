@@ -1096,3 +1096,881 @@ pub fn plan_lock_file(
         LockFileAction::Refused(lock_replaced_error(lock_path))
     }
 }
+
+// ============================================================
+// Batch 3: backend execution bodies. The batch-2 plans
+// above become the state transitions of a real carrier:
+// init_tables runs over the S1 engine (crate::db_engine,
+// existing public surface) with the S4 schema columns
+// (crate::domain::known_schema), state/registry/persist/
+// reload/with_duck/transaction execute their OCaml
+// control flow, and the advisory-lock retry loop runs for
+// real around an injected take-lock attempt.
+//
+// Seams (dependencies not yet landed, listed not hidden):
+//   - S1 persistence: Duck_db.open_file_classified /
+//     save_classified (DUCKDB7/8 load+save, journal append,
+//     fsync-before-ack) are not in db_engine yet, so load
+//     and save arrive as caller closures returning the
+//     classified shapes; every decision around them
+//     (broken, known_stat, last_error, deferred persist,
+//     reload-under-lock) executes here exactly as OCaml.
+//   - S4 per-table init bodies: init_tables_exec creates
+//     each table create-if-missing (p15_init, the shape
+//     every Duck_domain *_init takes) in init_tables
+//     order with known_schema columns, then declares the
+//     42 domain indexes via db_engine. Any extra per-table
+//     default/FK registration inside a domain init body
+//     is S4's batch-3 surface and is not duplicated here.
+//   - lockf: std has no lockf (S3 recorded: raw flock
+//     only, different semantics). No FFI shape is chosen
+//     (copy rule); the open/create/regular-file/inode-
+//     verify/retry-100 shell and the F_TLOCK retry loop
+//     with monotonic deadline execute here, the single
+//     lockf attempt itself is the injected seam.
+//   - Mutex/thread identity: OCaml holds state.mutex and
+//     compares Thread.id; here the caller supplies its
+//     owner id and serialises registry access (the
+//     re-entrancy/depth/broken-restore semantics execute
+//     identically). Wiring a real mutex is integration.
+// ============================================================
+
+use crate::db_engine;
+use crate::db_format::Cell;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+
+// ---- cell helpers (Duck_db.cell shapes) ----
+
+pub fn cell_text(s: &str) -> Cell {
+    Cell::Text(s.as_bytes().to_vec())
+}
+
+pub fn cell_text_opt(s: Option<&str>) -> Cell {
+    match s {
+        Some(v) => cell_text(v),
+        None => Cell::Null,
+    }
+}
+
+pub fn cell_int(v: i64) -> Cell {
+    Cell::Int(v)
+}
+
+pub fn cell_int_opt(v: Option<i64>) -> Cell {
+    match v {
+        Some(n) => Cell::Int(n),
+        None => Cell::Null,
+    }
+}
+
+// daemon_cell_text / cell_text_opt: Text only, lossy for
+// non-UTF8 bytes (OCaml carries raw bytes; store text
+// columns are UTF-8 by construction).
+pub fn text_of_cell(cell: &Cell) -> Option<String> {
+    match cell {
+        Cell::Text(b) => Some(String::from_utf8_lossy(b).into_owned()),
+        _ => None,
+    }
+}
+
+pub fn int_of_cell(cell: &Cell) -> Option<i64> {
+    match cell {
+        Cell::Int(v) => Some(*v),
+        _ => None,
+    }
+}
+
+pub fn row_text(row: &[Cell], i: usize) -> Option<String> {
+    row.get(i).and_then(text_of_cell)
+}
+
+pub fn row_int(row: &[Cell], i: usize) -> Option<i64> {
+    row.get(i).and_then(int_of_cell)
+}
+
+// S1 classified kind -> backend kind (phase 71 names).
+pub fn map_engine_kind(kind: &db_engine::ErrorKind) -> ErrorKind {
+    match kind {
+        db_engine::ErrorKind::CorruptFile => ErrorKind::Corrupt,
+        db_engine::ErrorKind::LockTimeout => ErrorKind::LockTimeout,
+        db_engine::ErrorKind::IoError => ErrorKind::Io,
+        db_engine::ErrorKind::UnsupportedFile => ErrorKind::Unsupported,
+        db_engine::ErrorKind::OtherError => ErrorKind::Other,
+        // IncompleteTail / OutOfMemory have no backend kind;
+        // both are storage failures, never caller-shape.
+        db_engine::ErrorKind::IncompleteTail => ErrorKind::Corrupt,
+        db_engine::ErrorKind::OutOfMemoryError => ErrorKind::Io,
+    }
+}
+
+pub fn map_engine_error(e: &db_engine::ClassifiedError) -> ClassifiedError {
+    classified(map_engine_kind(&e.kind), e.message.clone())
+}
+
+pub fn fk_error(table: &str, column: &str, parent: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::Other,
+        format!("FOREIGN KEY constraint failed: {}.{} -> {}", table, column, parent),
+    )
+}
+
+// ---- init_tables execution ----
+
+pub fn schema_columns(table: &str) -> Option<Vec<Vec<u8>>> {
+    let schema = crate::domain::known_schema();
+    let mut i: usize = 0;
+    while i < schema.len() {
+        if schema[i].name == table {
+            return Some(
+                schema[i]
+                    .columns
+                    .iter()
+                    .map(|c| c.as_bytes().to_vec())
+                    .collect(),
+            );
+        }
+        i += 1;
+    }
+    None
+}
+
+// init_tables + init_classified: 33 inits in order, then
+// domain indexes; failure is Other, chain short-circuits.
+pub fn init_tables_exec(db: &mut db_engine::Db) -> Result<(), ClassifiedError> {
+    for entry in TABLE_INITS {
+        let columns = match schema_columns(entry.table) {
+            Some(c) => c,
+            None => {
+                return Err(init_classified_error(format!(
+                    "no such table: {}",
+                    entry.table
+                )))
+            }
+        };
+        if let Err(msg) = db_engine::p15_init(db, entry.table.as_bytes(), columns) {
+            return Err(init_classified_error(msg));
+        }
+    }
+    match db_engine::init_domain_indexes(db) {
+        Ok(()) => Ok(()),
+        Err(msg) => Err(init_classified_error(msg)),
+    }
+}
+
+pub fn fresh_db_exec() -> Result<db_engine::Db, ClassifiedError> {
+    let mut db = db_engine::open_db();
+    init_tables_exec(&mut db)?;
+    Ok(db)
+}
+
+// ---- row execution over the S1 engine ----
+// The shapes Duck_client row_list/row_get/row_replace/
+// row_put/row_delete_keys apply daemon-side and the
+// embedded family bodies apply through Duck_domain; here
+// they execute directly so store composites share one
+// body for embedded and daemon-batch computation.
+
+pub fn rows_exec(
+    db: &db_engine::Db,
+    table: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    match db_engine::select_all_classified(db, table.as_bytes()) {
+        Ok(rows) => Ok(rows),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+pub fn get_row_exec(
+    db: &mut db_engine::Db,
+    table: &str,
+    pairs: &[(&str, Cell)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let owned: Vec<(Vec<u8>, Cell)> = pairs
+        .iter()
+        .map(|(c, v)| (c.as_bytes().to_vec(), v.clone()))
+        .collect();
+    match db_engine::get_row_qualified_classified(db, table.as_bytes(), &owned) {
+        Ok(row) => Ok(row),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+pub fn replace_row_exec(
+    db: &mut db_engine::Db,
+    table: &str,
+    key_cols: &[&str],
+    cells: Vec<Cell>,
+) -> Result<(), ClassifiedError> {
+    let owned: Vec<Vec<u8>> = key_cols.iter().map(|c| c.as_bytes().to_vec()).collect();
+    match db_engine::replace_qualified_classified(db, table.as_bytes(), &owned, cells) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+// row_put: insert; an existing row with the same key
+// columns is the UNIQUE refusal (p15_insert shape).
+pub fn put_row_exec(
+    db: &mut db_engine::Db,
+    table: &str,
+    key_cols: &[&str],
+    cells: Vec<Cell>,
+) -> Result<(), ClassifiedError> {
+    let columns = match db_engine::table_columns(db, table.as_bytes()) {
+        Some(c) => c,
+        None => {
+            return Err(classified(
+                ErrorKind::Other,
+                format!("no such table: {}", table),
+            ))
+        }
+    };
+    let mut key_idx: Vec<usize> = Vec::new();
+    for col in key_cols {
+        match db_engine::column_index(&columns, col.as_bytes()) {
+            Some(i) => key_idx.push(i),
+            None => {
+                return Err(classified(
+                    ErrorKind::Other,
+                    format!("no such column: {}", col),
+                ))
+            }
+        }
+    }
+    let what = format!("{}.{}", table, key_cols.join("."));
+    let key_cells: Vec<Cell> = key_idx.iter().map(|i| cells[*i].clone()).collect();
+    let result = db_engine::p15_insert_classified(
+        db,
+        table.as_bytes(),
+        cells,
+        |row: &Vec<Cell>| {
+            let mut same = true;
+            let mut i: usize = 0;
+            while i < key_idx.len() {
+                if row.get(key_idx[i]) != Some(&key_cells[i]) {
+                    same = false;
+                }
+                i += 1;
+            }
+            same
+        },
+        what.as_bytes(),
+    );
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+pub fn delete_keys_exec(
+    db: &mut db_engine::Db,
+    table: &str,
+    pairs: &[(&str, Cell)],
+) -> Result<usize, ClassifiedError> {
+    let owned: Vec<(Vec<u8>, Cell)> = pairs
+        .iter()
+        .map(|(c, v)| (c.as_bytes().to_vec(), v.clone()))
+        .collect();
+    match db_engine::delete_keys_qualified_classified(db, table.as_bytes(), &owned) {
+        Ok(n) => Ok(n),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+// One daemon apply batch (Duck_client.apply_ops shape):
+// replace / put / delete-keys ops applied atomically --
+// a refusal rolls the whole batch back, matching the
+// daemon transaction the composites run inside.
+#[derive(Drop, Clone)]
+pub enum ApplyOp {
+    Replace {
+        table: String,
+        key_cols: Vec<String>,
+        cells: Vec<Cell>,
+    },
+    Put {
+        table: String,
+        key_cols: Vec<String>,
+        cells: Vec<Cell>,
+    },
+    DeleteKeys {
+        table: String,
+        pairs: Vec<(String, Cell)>,
+    },
+}
+
+pub fn replace_op(table: &str, key_cols: &[&str], cells: Vec<Cell>) -> ApplyOp {
+    ApplyOp::Replace {
+        table: table.to_string(),
+        key_cols: key_cols.iter().map(|c| c.to_string()).collect(),
+        cells,
+    }
+}
+
+pub fn put_op(table: &str, key_cols: &[&str], cells: Vec<Cell>) -> ApplyOp {
+    ApplyOp::Put {
+        table: table.to_string(),
+        key_cols: key_cols.iter().map(|c| c.to_string()).collect(),
+        cells,
+    }
+}
+
+pub fn delete_keys_op(table: &str, pairs: &[(&str, Cell)]) -> ApplyOp {
+    ApplyOp::DeleteKeys {
+        table: table.to_string(),
+        pairs: pairs
+            .iter()
+            .map(|(c, v)| (c.to_string(), v.clone()))
+            .collect(),
+    }
+}
+
+pub const APPLY_SAVEPOINT: &str = "__duck_backend_apply__";
+
+pub fn apply_ops_exec(
+    db: &mut db_engine::Db,
+    ops: &[ApplyOp],
+) -> Result<usize, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if let Err(e) = db_engine::savepoint_classified(db, APPLY_SAVEPOINT.as_bytes()) {
+        return Err(map_engine_error(&e));
+    }
+    let mut count: usize = 0;
+    let mut failure: Option<ClassifiedError> = None;
+    for op in ops {
+        let step = match op {
+            ApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => {
+                let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
+                replace_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
+            }
+            ApplyOp::Put {
+                table,
+                key_cols,
+                cells,
+            } => {
+                let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
+                put_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
+            }
+            ApplyOp::DeleteKeys { table, pairs } => {
+                let owned: Vec<(&str, Cell)> =
+                    pairs.iter().map(|(c, v)| (c.as_str(), v.clone())).collect();
+                delete_keys_exec(db, table, &owned)
+            }
+        };
+        match step {
+            Ok(n) => count += n,
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        }
+    }
+    match failure {
+        Some(e) => {
+            let _ = db_engine::rollback_to_classified(db, APPLY_SAVEPOINT.as_bytes());
+            let _ = db_engine::release_classified(db, APPLY_SAVEPOINT.as_bytes());
+            Err(e)
+        }
+        None => match db_engine::release_classified(db, APPLY_SAVEPOINT.as_bytes()) {
+            Ok(()) => Ok(count),
+            Err(e) => Err(map_engine_error(&e)),
+        },
+    }
+}
+
+// ---- real env / stat reads ----
+
+pub fn env_error_exec(explicit: &ExplicitDuck) -> Option<String> {
+    explicit.env_error(std::env::var("OPENCODE_KV_BACKEND").ok().as_deref())
+}
+
+pub fn file_of_exec(db_path: &str) -> Option<String> {
+    file_of(
+        db_path,
+        std::env::var("OPENCODE_KV_DUCK_PATH").ok().as_deref(),
+    )
+}
+
+pub fn lock_timeout_exec() -> Option<i64> {
+    lock_timeout_ms_of(
+        std::env::var("OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
+// stat_key: (inode, size, mtime); None on any stat error.
+pub fn stat_key_exec(path: &str) -> Option<StatKey> {
+    match std::fs::metadata(path) {
+        Ok(m) => Some(StatKey {
+            inode: m.ino(),
+            size: m.len(),
+            mtime_ms: m.mtime() * 1000 + m.mtime_nsec() / 1_000_000,
+        }),
+        Err(_) => None,
+    }
+}
+
+// ---- advisory lock execution (lockf seam) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LockTry {
+    Acquired,
+    // EAGAIN/EACCES contender under F_TLOCK.
+    Busy,
+    Failed(String),
+}
+
+// take_lock loop: no timeout = blocking acquire (busy is
+// never an outcome; the seam's blocking attempt reports
+// Acquired/Failed); with a timeout, busy retries sleeping
+// min(5ms, remaining) until the monotonic deadline.
+pub fn take_lock_exec<F: FnMut() -> LockTry + Drop>(
+    lock_path: &str,
+    timeout_ms: Option<i64>,
+    attempt: &mut F,
+) -> Result<(), ClassifiedError> {
+    match timeout_ms {
+        None => match attempt() {
+            LockTry::Acquired => Ok(()),
+            LockTry::Busy => Ok(()), // blocking F_LOCK waits it out
+            LockTry::Failed(msg) => Err(lock_io_error(lock_path, &msg)),
+        },
+        Some(ms) => {
+            let deadline =
+                std::time::Instant::now() + std::time::Duration::from_millis(ms as u64);
+            loop {
+                match attempt() {
+                    LockTry::Acquired => return Ok(()),
+                    LockTry::Failed(msg) => {
+                        return Err(lock_io_error(lock_path, &msg));
+                    }
+                    LockTry::Busy => {
+                        let now = std::time::Instant::now();
+                        if now >= deadline {
+                            return Err(lock_timeout_error(lock_path, ms));
+                        }
+                        let remaining = deadline - now;
+                        let nap = if remaining < std::time::Duration::from_millis(5) {
+                            remaining
+                        } else {
+                            std::time::Duration::from_millis(5)
+                        };
+                        std::thread::sleep(nap);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// with_file_lock shell: open/create 0o600, regular-file
+// refusal named (phase 298), take the lock, verify the
+// path still names the held inode (phase 302, retry 100),
+// run f, unlock by dropping the fd. The lockf attempt is
+// the seam closure over the opened file.
+pub fn with_file_lock_exec<T, A, F>(
+    path: &str,
+    timeout_ms: Option<i64>,
+    take: &mut A,
+    f: &mut F,
+) -> Result<T, ClassifiedError>
+where
+    A: FnMut(&std::fs::File) -> LockTry + Drop,
+    F: FnMut() -> T + Drop,
+{
+    let lock_path = lock_path_of(path);
+    let mut retries_left: u32 = LOCK_REPLACE_RETRIES;
+    loop {
+        let file = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .open(&lock_path)
+        {
+            Ok(f) => f,
+            Err(e) => return Err(lock_io_error(&lock_path, &format!("{}", e))),
+        };
+        let meta = match file.metadata() {
+            Ok(m) => m,
+            Err(e) => return Err(lock_io_error(&lock_path, &format!("{}", e))),
+        };
+        if !meta.file_type().is_file() {
+            let kind = if meta.file_type().is_fifo() {
+                "fifo"
+            } else if meta.file_type().is_dir() {
+                "directory"
+            } else if meta.file_type().is_socket() {
+                "socket"
+            } else if meta.file_type().is_char_device() {
+                "character device"
+            } else if meta.file_type().is_block_device() {
+                "block device"
+            } else {
+                "symlink"
+            };
+            return Err(classified(
+                ErrorKind::Io,
+                format!(
+                    "not a regular file: {} ({}); refusing",
+                    lock_path, kind
+                ),
+            ));
+        }
+        let held_ino = meta.ino();
+        let held_dev = meta.dev();
+        let mut attempt = || take(&file);
+        take_lock_exec(&lock_path, timeout_ms, &mut attempt)?;
+        let path_names_held = match std::fs::metadata(&lock_path) {
+            Ok(m) => m.ino() == held_ino && m.dev() == held_dev,
+            Err(_) => false,
+        };
+        match plan_lock_file(&lock_path, true, "", path_names_held, retries_left) {
+            LockFileAction::Proceed => return Ok(f()),
+            LockFileAction::RetryReplaced { retries_left: left } => {
+                retries_left = left;
+            }
+            LockFileAction::Refused(e) => return Err(e),
+        }
+    }
+}
+
+// ---- backend state execution ----
+
+#[derive(Drop)]
+pub struct StateExec {
+    pub db: db_engine::Db,
+    pub plan: StatePlan,
+}
+
+impl StateExec {
+    pub fn is_broken(&self) -> bool {
+        self.plan.is_broken()
+    }
+    pub fn broken_error(&self) -> Option<ClassifiedError> {
+        self.plan.broken_error()
+    }
+    pub fn last_error(&self) -> Option<ClassifiedError> {
+        self.plan.last_error.clone()
+    }
+}
+
+// What the S1 load seam produced for make_state/reload.
+#[derive(Drop)]
+pub enum LoadExec {
+    Loaded {
+        db: db_engine::Db,
+        stat: Option<StatKey>,
+    },
+    // Initial load after a lock failure: db loaded
+    // unlocked, known_stat stays None, lock error kept.
+    LoadedUnlocked {
+        db: db_engine::Db,
+        lock_error: ClassifiedError,
+    },
+    Failed(ClassifiedError),
+}
+
+// make_state: broken on load failure (empty db, file
+// untouched, stderr line returned for the caller to
+// print), lock failure kept in last_error only.
+pub fn make_state_exec(
+    label: &str,
+    file: Option<&str>,
+    load: LoadExec,
+) -> (StateExec, Option<String>) {
+    match load {
+        LoadExec::Loaded { db, stat } => {
+            let (plan, line) = plan_make_state(
+                label,
+                file,
+                InitialLock::Acquired,
+                LoadOutcome::Loaded { stat },
+            );
+            (StateExec { db, plan }, line)
+        }
+        LoadExec::LoadedUnlocked { db, lock_error } => {
+            let (plan, line) = plan_make_state(
+                label,
+                file,
+                InitialLock::Failed(lock_error),
+                LoadOutcome::Loaded { stat: None },
+            );
+            (StateExec { db, plan }, line)
+        }
+        LoadExec::Failed(e) => {
+            let (plan, line) = plan_make_state(
+                label,
+                file,
+                InitialLock::Acquired,
+                LoadOutcome::Failed(e),
+            );
+            (
+                StateExec {
+                    db: db_engine::open_db(),
+                    plan,
+                },
+                line,
+            )
+        }
+    }
+}
+
+// :memory: state: init_classified over a fresh db.
+pub fn memory_state_exec(label: &str) -> (StateExec, Option<String>) {
+    match fresh_db_exec() {
+        Ok(db) => make_state_exec(
+            label,
+            None,
+            LoadExec::Loaded { db, stat: None },
+        ),
+        Err(e) => make_state_exec(label, None, LoadExec::Failed(e)),
+    }
+}
+
+// persist: deferred inside a transaction, noop on
+// :memory:/broken, otherwise the S1 save seam runs and
+// known_stat/last_error follow plan_persist.
+pub fn persist_exec<F: FnMut(&mut db_engine::Db, &str) -> Result<Option<StatKey>, ClassifiedError> + Drop>(
+    label: &str,
+    state: &mut StateExec,
+    save: &mut F,
+) -> PersistAction {
+    let needs_save =
+        state.plan.txn_depth == 0 && state.plan.file.is_some() && !state.is_broken();
+    let result = if needs_save {
+        let path = state.plan.file.clone().unwrap();
+        save(&mut state.db, &path)
+    } else {
+        Ok(None)
+    };
+    let action = plan_persist(label, &mut state.plan, result);
+    if let PersistAction::Failed { stderr } = &action {
+        eprintln!("{}", stderr);
+    }
+    action
+}
+
+// reload: skipped unless the file stat moved; a failed
+// reload breaks the state and leaves the file untouched.
+pub fn reload_exec<F: FnMut(&str) -> LoadExec + Drop>(
+    label: &str,
+    state: &mut StateExec,
+    load: &mut F,
+) -> ReloadAction {
+    let current = match &state.plan.file {
+        Some(path) => stat_key_exec(path),
+        None => None,
+    };
+    if !reload_needed(&state.plan, current) {
+        return ReloadAction::Skipped;
+    }
+    let path = state.plan.file.clone().unwrap();
+    match load(&path) {
+        LoadExec::Loaded { db, stat } => {
+            state.db = db;
+            plan_reload(
+                label,
+                &mut state.plan,
+                current,
+                LoadOutcome::Loaded { stat },
+            )
+        }
+        LoadExec::LoadedUnlocked { db, .. } => {
+            state.db = db;
+            plan_reload(
+                label,
+                &mut state.plan,
+                current,
+                LoadOutcome::Loaded { stat: None },
+            )
+        }
+        LoadExec::Failed(e) => {
+            let action = plan_reload(
+                label,
+                &mut state.plan,
+                current,
+                LoadOutcome::Failed(e),
+            );
+            if let ReloadAction::BecameBroken { stderr } = &action {
+                eprintln!("{}", stderr);
+            }
+            action
+        }
+    }
+}
+
+// with_duck: re-entrant for the owner, memory under the
+// (caller-held) mutex only, file-backed reload-then-f
+// under the lock outcome, lock refusal runs f with
+// temporarily-broken state and restores it after.
+pub fn with_duck_exec<T, F: FnMut(&mut StateExec) -> T + Drop>(
+    label: &str,
+    state: &mut StateExec,
+    me: u64,
+    lock: Result<(), ClassifiedError>,
+    f: &mut F,
+) -> T {
+    let plan = plan_with_duck(label, &mut state.plan, me, lock);
+    if let WithDuckMode::FileLockRefused { stderr, .. } = &plan.mode {
+        eprintln!("{}", stderr);
+    }
+    let result = f(state);
+    plan_with_duck_finish(&mut state.plan, &plan);
+    result
+}
+
+#[derive(Drop)]
+pub enum TxnBodyResult<T: Drop> {
+    Returned(T),
+    // OCaml exception path: rollback + re-raise, nothing
+    // persisted. The message stands in for the exception
+    // (no panic-catch shape is chosen in the copy).
+    Raised(String),
+}
+
+// transaction: nested joins; savepoint, body, release,
+// persist exactly once iff dirty; raised rolls back.
+pub fn transaction_exec<T: Drop, S, F>(
+    label: &str,
+    state: &mut StateExec,
+    save: &mut S,
+    f: &mut F,
+) -> Result<T, ClassifiedError>
+where
+    S: FnMut(&mut db_engine::Db, &str) -> Result<Option<StatKey>, ClassifiedError> + Drop,
+    F: FnMut(&mut StateExec) -> TxnBodyResult<T> + Drop,
+{
+    if state.plan.txn_depth > 0 {
+        return match f(state) {
+            TxnBodyResult::Returned(v) => Ok(v),
+            TxnBodyResult::Raised(msg) => {
+                Err(classified(ErrorKind::Other, msg))
+            }
+        };
+    }
+    if let Err(e) =
+        db_engine::savepoint_classified(&mut state.db, TRANSACTION_SAVEPOINT.as_bytes())
+    {
+        return Err(map_engine_error(&e));
+    }
+    state.plan.txn_depth = 1;
+    state.plan.txn_dirty = false;
+    match f(state) {
+        TxnBodyResult::Raised(msg) => {
+            let _ = db_engine::rollback_to_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let _ = db_engine::release_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            state.plan.txn_depth = 0;
+            state.plan.txn_dirty = false;
+            Err(classified(ErrorKind::Other, msg))
+        }
+        TxnBodyResult::Returned(v) => {
+            let released = db_engine::release_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let dirty = state.plan.txn_dirty;
+            state.plan.txn_depth = 0;
+            state.plan.txn_dirty = false;
+            match released {
+                Ok(()) => {
+                    if dirty {
+                        persist_exec(label, state, save);
+                    }
+                    Ok(v)
+                }
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+    }
+}
+
+// ---- state registry execution (state_of) ----
+
+#[derive(Drop)]
+pub struct BackendRegistry {
+    pub file_states: Vec<(String, StateExec)>,
+    pub memory_states: Vec<(u64, StateExec)>,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum StateHandle {
+    File(usize),
+    Memory(usize),
+}
+
+impl BackendRegistry {
+    pub fn new() -> BackendRegistry {
+        BackendRegistry {
+            file_states: Vec::new(),
+            memory_states: Vec::new(),
+        }
+    }
+
+    pub fn get_mut(&mut self, handle: StateHandle) -> &mut StateExec {
+        match handle {
+            StateHandle::File(i) => &mut self.file_states[i].1,
+            StateHandle::Memory(i) => &mut self.memory_states[i].1,
+        }
+    }
+
+    // state_of: one state per duck file path (exact
+    // string), :memory: per token identity. The load
+    // seam runs only on creation; its stderr line (load
+    // failure) is printed here like make_state does.
+    pub fn state_of_exec<F: FnMut(Option<&str>) -> LoadExec + Drop>(
+        &mut self,
+        label: &str,
+        db_path: &str,
+        token: u64,
+        duck_path_raw: Option<&str>,
+        load: &mut F,
+    ) -> StateHandle {
+        match file_of(db_path, duck_path_raw) {
+            Some(path) => {
+                let mut i: usize = 0;
+                while i < self.file_states.len() {
+                    if self.file_states[i].0 == path {
+                        return StateHandle::File(i);
+                    }
+                    i += 1;
+                }
+                let (state, line) =
+                    make_state_exec(label, Some(&path), load(Some(&path)));
+                if let Some(line) = line {
+                    eprintln!("{}", line);
+                }
+                self.file_states.push((path, state));
+                StateHandle::File(self.file_states.len() - 1)
+            }
+            None => {
+                let mut i: usize = 0;
+                while i < self.memory_states.len() {
+                    if self.memory_states[i].0 == token {
+                        return StateHandle::Memory(i);
+                    }
+                    i += 1;
+                }
+                let (state, line) = make_state_exec(label, None, load(None));
+                if let Some(line) = line {
+                    eprintln!("{}", line);
+                }
+                self.memory_states.push((token, state));
+                StateHandle::Memory(self.memory_states.len() - 1)
+            }
+        }
+    }
+}

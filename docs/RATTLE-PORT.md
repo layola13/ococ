@@ -276,3 +276,76 @@ S4 per-table op bodies; S6 crypto/zlib/CSPRNG shape
 decision only when copy reaches execution; S2 manager/
 registry; S5/S7 IO wiring on S1/S3; S8 journal replay
 once S1 lands it.
+
+## Batch 3 status (2027-01-02)
+
+All 8 shards landed third sub-slices in parallel, disjoint
+files; coordinator wired `db_persist` into `main.rt`, re-ran
+all 12 test scripts green (info, s1 format/engine/persist,
+s2, s3, s4, s5, s6, s7, s8, diff_harness equal=98 gap=2),
+integrated build 768ms wall, 168.1MiB peak child RSS,
+157792B static-pie binary, `info` unchanged. Rattle source
+~65.4k lines vs 84,849 OCaml lines (~77% by lines; note
+tokenizer tables are duplicated into fts.rt for the
+standalone-crate shape, dedup at integration).
+
+- S1 db_persist.rt 3894 (new): compact codec, segment/index
+  payload, snapshot plan/compaction, lazy snapshot/overlay,
+  save/load IO + fsync order, FK enforcement, change feed;
+  102 checks; Rattle snapshot save byte-identical to OCaml
+  import snapshot (359B), OCaml dump/integrity ok on Rattle
+  files, vacuum equivalence. Gaps: preserving/reuse layout
+  family (canonical contiguous written, offsets may differ),
+  base-digest same-size flip + identical-rename rebind,
+  lockf, symlink/read-only/windows guards, cross-file txn
+  recovery, DUCKDB1/2 decode, X/Y/Z index decode.
+- S2 fts.rt 10668: fold/porter/trigram apply, registry/
+  manager, helper/demote, sidecar file IO; batch3 34
+  checks; sqlite FTS5 +12 queries ord+score identical,
+  OCaml sidecar 9 indexes byte-identical. Gaps: lazy
+  postings decode, snippet/highlight marks, packed mmap,
+  performance shapes.
+- S3 serve.rt 7671: apply_op bodies (46), dispatch txn/
+  savepoint/batch/idem/stream, socket loop, lockf via raw
+  fcntl_setlk (same POSIX lock, excludes OCaml daemon);
+  274 checks; 52-frame apply_op sequence replies
+  byte-identical vs OCaml daemon (fts_stats source frame
+  is the one located divergence, pinned). Gaps:
+  persistence ack durability (S1 wiring), FTS manager/
+  helper delegation, batch raw/spool, sealed mount.
+- S4 domain.rt 11432: 428/428 per-table op bodies, 28
+  record codecs, classified kinds; 62 batch3 checks;
+  ~90-op oracle sequence 88 seq/dump lines identical.
+  Gaps: journal/lazy raise points (S1), keyed probe
+  visibility, attached schema, change feed wiring.
+- S5 store.rt 4261 + backend.rt 1976: family bodies,
+  open/import/lock execution, daemon/reader lifecycle
+  state machines; 667 checks. Gaps: S1 load/save seam,
+  S7 socket/process IO seam, record codecs, stats JSON.
+- S6 sealed.rt 4525 + tokenizer.rt 2828: pure-Rattle
+  MD5/SHA-256/HMAC/PBKDF2/AES-256-GCM/zlib/CSPRNG, sealed
+  execution + session IO; 300 checks; four-mode seal/
+  unseal bidirectional byte-identical vs OCaml. Recorded
+  deviation: deflate bytes not libz-identical (cross-
+  inflate identical both ways). Gaps: session IO whole-
+  buffer, scrub_env_key, hostname/stat granularity.
+- S7 client 5149/cli 2035/geopoly 1325/lookup 884/
+  convert 428: IO execution bodies, embedded twin seams;
+  233 checks; client vs OCaml daemon + CLI differentials
+  ok. Gaps: std has no process spawn/kill/wait (hook
+  seams), lockf via flock (semantic difference recorded),
+  embedded attach twin, backend bodies behind traits.
+- S8 reader.rt 4343: journal replay wiring, DUCKDB1-3 +
+  schema migration judgement, index probe, signalfd
+  SIGHUP/SIGQUIT; 104 checks; harness equal=98 gap=2.
+  Gaps: migration persist + .bak-v0, SIGXCPU/SIGPIPE std
+  gap, replay materialization boundary.
+
+Next batches: coordinator integration wiring (S1 persist
+into S3 ack path, S5 load/save seam, S4 change feed, FTS
+manager into serve, embedded twins, main.rt command
+surface beyond info), then remaining copy tails
+(preserving layout, snippet marks, record codecs, stats),
+then fix/improve, then three-way comparison. Std gaps
+recorded, no FFI decision: process spawn/kill/wait,
+lockf high-level, SIGPIPE/SIGXCPU, select/poll high-level.

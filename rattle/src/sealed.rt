@@ -1,4 +1,4 @@
-// S6 sealed, copy batches 1-2: direct translation of
+// S6 sealed, copy batches 1-3: direct translation of
 // lib/duck_sealed.ml (2939 lines) envelope slice.
 //
 // Translated in this batch:
@@ -39,36 +39,24 @@
 // commit/compaction decision, none-mode whole
 // envelope build + reconstruct with supplied digests.
 //
-// NOT translated yet: session/IO bodies
-// (open_session, reseal/append+fsync, streaming file
-// IO, attach_mount), env/file reads themselves.
-//
-// Crypto gaps (verified 2027-01-02 against std source at
-// rattle 3237c1496, library/std + library/core: no AES,
-// no GCM, no SHA-256, no HMAC, no PBKDF2, no MD5, no
-// zlib, no CSPRNG bytes API found; ffi/ has only
-// c_string/os_string/views):
-//   - AES-256-GCM encrypt/decrypt (OCaml: libcrypto stub
-//     ocaml_duck_aes_gcm_encrypt/decrypt) -- MISSING.
-//   - PBKDF2-HMAC-SHA256 key derivation
-//     (ocaml_duck_pbkdf2 -> PKCS5_PBKDF2_HMAC with
-//     EVP_sha256, duck_stubs.c) -- MISSING, so
-//     derive_key stops at factor material.
-//   - SHA-256 / HMAC -- MISSING (no direct use in
-//     duck_sealed.ml itself; needed inside PBKDF2).
-//     OCaml dlopens libcrypto/libz lazily on first
-//     sealed use (phase 220, ~1.35MiB RSS tax avoided);
-//     any FFI fallback should keep that shape.
-//   - MD5 (journal payload prefix + terminator checksum,
-//     ocaml_duck_md5_*) -- MISSING.
-//   - zlib-1 compress/uncompress (segment frames) --
-//     MISSING.
-//   - random_bytes (salt/nonce, ocaml_duck_random_bytes)
-//     -- MISSING.
-// No algorithm is implemented here, mirroring OCaml
-// ("no algorithm is implemented here"); the fallback
-// (FFI to libcrypto/libz vs pure Rattle) is a phase-4
-// decision per docs/RATTLE-PORT.md, not improvised.
+// Batch 3 adds the execution bodies, pure Rattle,
+// no FFI: MD5 whole+incremental, SHA-256, HMAC,
+// PBKDF2-HMAC-SHA256, AES-256-GCM, zlib inflate
+// (exact) + deflate (valid stream, not libz
+// level-1 byte-identical -- registered deviation),
+// CSPRNG via /dev/urandom, derive/verify execution,
+// seal_bytes_internal / unseal_full execution,
+// journal frame build execution, config/machine-code
+// env+file execution, session IO (open/reload/
+// reseal/append+fsync/commit/stale+rebind/cleanup,
+// sweep/make tmp dir), seal/unseal/info file.
+// Bounds: whole-buffer session IO (OCaml streams,
+// phase 220; semantics/fsync-before-ack same, peak
+// memory differs), Duck_db write-path guards and
+// attach registry are S1/S4 shapes, hostname via
+// /proc, stat stability sec-granular, no libcrypto
+// constant-time claim. Std still has no crypto
+// (verified batch 2); nothing here needs it.
 
 #[derive(Drop)]
 pub struct SealedHeader {
@@ -1624,8 +1612,8 @@ pub fn sealed_reconstruct_none(
     Some(out)
 }
 
-// ---- std gap call-point inventory (batch 2) ----
-// No FFI scheme is chosen here (phase-4 decision).
+// ---- std gap call-point inventory (batch 2;
+// all filled pure-Rattle in batch 3 below) ----
 // Exact OCaml call points awaiting a provider:
 //   random_bytes(16) salt, random_bytes(12) verifier
 //     nonce and per-record / per-journal-frame nonce
@@ -1653,8 +1641,2885 @@ pub fn sealed_reconstruct_none(
 //     whole-buffer fallback when unavailable.
 //   CSPRNG is random_bytes above (RAND_bytes stub).
 // OCaml dlopens libcrypto/libz lazily on first sealed
-// use (phase 220); any provider should keep that
-// shape. Session/IO bodies (open_session, reseal,
-// append+fsync, attach_mount) are not translated in
-// this batch; their decision/framing shapes above
-// are the contract they will sit on.
+// use (phase 220); the pure-Rattle providers below
+// need no load and keep the same call shapes.
+
+// ---- copy batch 3: pure-Rattle crypto execution ----
+// The std gaps recorded above are now filled here, in
+// this shard, with no FFI decision taken: MD5 (whole +
+// incremental, the phase-220 ctx shape), SHA-256,
+// HMAC-SHA256, PBKDF2-HMAC-SHA256 (32-byte key),
+// AES-256-GCM (encrypt block + GHASH; GCM never needs
+// the inverse cipher), zlib (inflate exact incl.
+// dynamic Huffman; deflate fixed-Huffman LZ77 -- a
+// valid zlib stream cross-readable both ways, but
+// NOT byte-identical to libz compress2 level 1 match
+// choices, registered as the one envelope-byte
+// deviation), CSPRNG from /dev/urandom (the OS
+// CSPRNG, RAND_bytes' own source class). Algorithms
+// are the public standards (RFC 1321 / FIPS 180-4 /
+// RFC 2104 / RFC 2898 / FIPS 197 / SP 800-38D /
+// RFC 1950+1951); equivalence is pinned against
+// OCaml-oracle vectors and cross seal/unseal in
+// rattle/test/test_s6_sealed.sh. Side-channel bound:
+// table-free AES (S-box computed by GF inversion),
+// tag compare folds all bytes; no claim of libcrypto
+// constant-time equivalence.
+
+#[derive(Drop)]
+pub struct SealedError {
+    // "corrupt" (unified key error), "other", "io":
+    // Duck_db classified kinds duck_sealed.ml raises.
+    pub kind: &'static str,
+    pub message: String,
+}
+
+pub fn sealed_key_error() -> SealedError {
+    SealedError {
+        kind: "corrupt",
+        message: sealed_key_error_message().to_string(),
+    }
+}
+
+pub fn sealed_other_error(message: String) -> SealedError {
+    SealedError { kind: "other", message }
+}
+
+pub fn sealed_io_error(message: String) -> SealedError {
+    SealedError { kind: "io", message }
+}
+
+// ---- MD5 (RFC 1321) ----
+const SEALED_MD5_S: [u32; 64] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+];
+const SEALED_MD5_K: [u32; 64] = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
+    0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
+    0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
+    0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
+    0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
+    0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
+    0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
+    0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
+    0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
+    0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
+    0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+];
+
+#[derive(Drop)]
+pub struct SealedMd5 {
+    pub a: u32,
+    pub b: u32,
+    pub c: u32,
+    pub d: u32,
+    pub buf: Vec<u8>,
+    pub total: u64,
+}
+
+pub fn sealed_md5_init() -> SealedMd5 {
+    SealedMd5 {
+        a: 0x67452301,
+        b: 0xefcdab89,
+        c: 0x98badcfe,
+        d: 0x10325476,
+        buf: Vec::new(),
+        total: 0,
+    }
+}
+
+fn sealed_md5_block(ctx: &mut SealedMd5, block: &[u8]) {
+    let mut m: [u32; 16] = [0; 16];
+    let mut j: usize = 0;
+    while j < 16 {
+        let p = 4 * j;
+        m[j] = (block[p] as u32)
+            | ((block[p + 1] as u32) << 8)
+            | ((block[p + 2] as u32) << 16)
+            | ((block[p + 3] as u32) << 24);
+        j += 1;
+    }
+    let mut a = ctx.a;
+    let mut b = ctx.b;
+    let mut c = ctx.c;
+    let mut d = ctx.d;
+    let mut i: usize = 0;
+    while i < 64 {
+        let (f, g) = if i < 16 {
+            ((b & c) | (!b & d), i)
+        } else if i < 32 {
+            ((d & b) | (!d & c), (5 * i + 1) % 16)
+        } else if i < 48 {
+            (b ^ c ^ d, (3 * i + 5) % 16)
+        } else {
+            (c ^ (b | !d), (7 * i) % 16)
+        };
+        let tmp = d;
+        d = c;
+        c = b;
+        let sum = a
+            .wrapping_add(f)
+            .wrapping_add(SEALED_MD5_K[i])
+            .wrapping_add(m[g]);
+        b = b.wrapping_add(sum.rotate_left(SEALED_MD5_S[i]));
+        a = tmp;
+        i += 1;
+    }
+    ctx.a = ctx.a.wrapping_add(a);
+    ctx.b = ctx.b.wrapping_add(b);
+    ctx.c = ctx.c.wrapping_add(c);
+    ctx.d = ctx.d.wrapping_add(d);
+}
+
+// md5_update: always true here (pure; the OCaml stub
+// returns false only when libcrypto is unusable).
+pub fn sealed_md5_update(ctx: &mut SealedMd5, data: &[u8]) {
+    ctx.total = ctx.total.wrapping_add(data.len() as u64);
+    ctx.buf.extend_from_slice(data);
+    while ctx.buf.len() >= 64 {
+        let block = sealed_slice(&ctx.buf, 0, 64);
+        sealed_md5_block(ctx, &block);
+        ctx.buf = sealed_slice(&ctx.buf, 64, ctx.buf.len() - 64);
+    }
+}
+
+pub fn sealed_md5_final(ctx: &mut SealedMd5) -> Vec<u8> {
+    let bit_len = ctx.total.wrapping_mul(8);
+    let mut pad: Vec<u8> = Vec::new();
+    pad.push(0x80);
+    while (ctx.buf.len() + pad.len()) % 64 != 56 {
+        pad.push(0);
+    }
+    let mut k: u32 = 0;
+    while k < 8 {
+        pad.push(((bit_len >> (8 * k)) & 0xff) as u8);
+        k += 1;
+    }
+    // Feed padding without touching total.
+    ctx.buf.extend_from_slice(&pad);
+    while ctx.buf.len() >= 64 {
+        let block = sealed_slice(&ctx.buf, 0, 64);
+        sealed_md5_block(ctx, &block);
+        ctx.buf = sealed_slice(&ctx.buf, 64, ctx.buf.len() - 64);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let words = [ctx.a, ctx.b, ctx.c, ctx.d];
+    let mut w: usize = 0;
+    while w < 4 {
+        let mut k2: u32 = 0;
+        while k2 < 4 {
+            out.push(((words[w] >> (8 * k2)) & 0xff) as u8);
+            k2 += 1;
+        }
+        w += 1;
+    }
+    out
+}
+
+// Digest.string equivalent.
+pub fn sealed_md5(data: &[u8]) -> Vec<u8> {
+    let mut ctx = sealed_md5_init();
+    sealed_md5_update(&mut ctx, data);
+    sealed_md5_final(&mut ctx)
+}
+
+// ---- SHA-256 (FIPS 180-4) ----
+const SEALED_SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
+    0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+    0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+    0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
+    0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+pub fn sealed_sha256(data: &[u8]) -> Vec<u8> {
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let mut msg: Vec<u8> = data.to_vec();
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    let mut k: i64 = 7;
+    while k >= 0 {
+        msg.push(((bit_len >> (8 * k as u32)) & 0xff) as u8);
+        k -= 1;
+    }
+    let mut chunk: usize = 0;
+    while chunk < msg.len() {
+        let mut w: [u32; 64] = [0; 64];
+        let mut t: usize = 0;
+        while t < 16 {
+            w[t] = sealed_get_u32be(&msg, chunk + 4 * t);
+            t += 1;
+        }
+        while t < 64 {
+            let s0 = w[t - 15].rotate_right(7)
+                ^ w[t - 15].rotate_right(18)
+                ^ (w[t - 15] >> 3);
+            let s1 = w[t - 2].rotate_right(17)
+                ^ w[t - 2].rotate_right(19)
+                ^ (w[t - 2] >> 10);
+            w[t] = w[t - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[t - 7])
+                .wrapping_add(s1);
+            t += 1;
+        }
+        let mut a = h[0];
+        let mut b = h[1];
+        let mut c = h[2];
+        let mut d = h[3];
+        let mut e = h[4];
+        let mut f = h[5];
+        let mut g = h[6];
+        let mut hh = h[7];
+        t = 0;
+        while t < 64 {
+            let s1 = e.rotate_right(6)
+                ^ e.rotate_right(11)
+                ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(SEALED_SHA256_K[t])
+                .wrapping_add(w[t]);
+            let s0 = a.rotate_right(2)
+                ^ a.rotate_right(13)
+                ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+            t += 1;
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+        chunk += 64;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < 8 {
+        sealed_put_u32be(&mut out, h[i]);
+        i += 1;
+    }
+    out
+}
+
+// HMAC-SHA256 (RFC 2104), 64-byte block.
+pub fn sealed_hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut k: Vec<u8> = if key.len() > 64 {
+        sealed_sha256(key)
+    } else {
+        key.to_vec()
+    };
+    while k.len() < 64 {
+        k.push(0);
+    }
+    let mut inner: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < 64 {
+        inner.push(k[i] ^ 0x36);
+        i += 1;
+    }
+    inner.extend_from_slice(data);
+    let inner_hash = sealed_sha256(&inner);
+    let mut outer: Vec<u8> = Vec::new();
+    i = 0;
+    while i < 64 {
+        outer.push(k[i] ^ 0x5c);
+        i += 1;
+    }
+    outer.extend_from_slice(&inner_hash);
+    sealed_sha256(&outer)
+}
+
+// PBKDF2-HMAC-SHA256, 32-byte output (the stub's
+// PKCS5_PBKDF2_HMAC/EVP_sha256 shape). None on
+// iters == 0 (stub refuses negative; header parse
+// already refuses 0 for encrypted modes).
+pub fn sealed_pbkdf2(
+    material: &[u8],
+    salt: &[u8],
+    iters: u32,
+) -> Option<Vec<u8>> {
+    if iters == 0 {
+        return None;
+    }
+    let mut block: Vec<u8> = salt.to_vec();
+    sealed_put_u32be(&mut block, 1);
+    let mut u = sealed_hmac_sha256(material, &block);
+    let mut out = u.clone();
+    let mut i: u32 = 1;
+    while i < iters {
+        u = sealed_hmac_sha256(material, &u);
+        let mut j: usize = 0;
+        while j < 32 {
+            out[j] ^= u[j];
+            j += 1;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+// derive_key execution: factor material -> PBKDF2.
+pub fn sealed_derive_key(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    salt: &[u8],
+    iters: u32,
+) -> Option<Vec<u8>> {
+    let material =
+        sealed_factor_material(mode, passphrase, machine_id)?;
+    sealed_pbkdf2(&material, salt, iters)
+}
+
+// ---- AES-256 (FIPS 197, encrypt block only) + GCM
+// (SP 800-38D, 12-byte nonce, 16-byte tag, no AAD:
+// the stub's EVP_aes_256_gcm shape) ----
+fn sealed_gf_mul(mut a: u8, mut b: u8) -> u8 {
+    let mut r: u8 = 0;
+    while b != 0 {
+        if b & 1 != 0 {
+            r ^= a;
+        }
+        let hi = a & 0x80;
+        a <<= 1;
+        if hi != 0 {
+            a ^= 0x1b;
+        }
+        b >>= 1;
+    }
+    r
+}
+
+fn sealed_aes_sbox() -> Vec<u8> {
+    // S(x) = affine(x^-1), 0 maps to 0 before affine.
+    let mut sbox: Vec<u8> = Vec::new();
+    let mut x: usize = 0;
+    while x < 256 {
+        let inv = if x == 0 {
+            0
+        } else {
+            // x^254 by square-and-multiply.
+            let mut result: u8 = 1;
+            let mut base = x as u8;
+            let mut exp: u32 = 254;
+            while exp != 0 {
+                if exp & 1 != 0 {
+                    result = sealed_gf_mul(result, base);
+                }
+                base = sealed_gf_mul(base, base);
+                exp >>= 1;
+            }
+            result
+        };
+        let s = inv
+            ^ inv.rotate_left(1)
+            ^ inv.rotate_left(2)
+            ^ inv.rotate_left(3)
+            ^ inv.rotate_left(4)
+            ^ 0x63;
+        sbox.push(s);
+        x += 1;
+    }
+    sbox
+}
+
+// Round keys: 15 * 16 bytes, column-major state.
+fn sealed_aes256_expand(key: &[u8], sbox: &[u8]) -> Vec<u8> {
+    let mut w: Vec<u8> = key.to_vec();
+    let rcon: [u8; 7] = [1, 2, 4, 8, 16, 32, 64];
+    let mut i: usize = 8;
+    while i < 60 {
+        let mut t: [u8; 4] = [
+            w[4 * (i - 1)],
+            w[4 * (i - 1) + 1],
+            w[4 * (i - 1) + 2],
+            w[4 * (i - 1) + 3],
+        ];
+        if i % 8 == 0 {
+            t = [
+                sbox[t[1] as usize] ^ rcon[i / 8 - 1],
+                sbox[t[2] as usize],
+                sbox[t[3] as usize],
+                sbox[t[0] as usize],
+            ];
+        } else if i % 8 == 4 {
+            t = [
+                sbox[t[0] as usize],
+                sbox[t[1] as usize],
+                sbox[t[2] as usize],
+                sbox[t[3] as usize],
+            ];
+        }
+        let mut j: usize = 0;
+        while j < 4 {
+            let v = w[4 * (i - 8) + j] ^ t[j];
+            w.push(v);
+            j += 1;
+        }
+        i += 1;
+    }
+    w
+}
+
+fn sealed_aes256_block(
+    round_keys: &[u8],
+    sbox: &[u8],
+    input: &[u8],
+) -> Vec<u8> {
+    // state[col*4+row] = input[col*4+row]
+    let mut st: Vec<u8> = input.to_vec();
+    let mut round: usize = 0;
+    loop {
+        let mut i: usize = 0;
+        while i < 16 {
+            st[i] ^= round_keys[round * 16 + i];
+            i += 1;
+        }
+        if round == 14 {
+            break;
+        }
+        // SubBytes
+        i = 0;
+        while i < 16 {
+            st[i] = sbox[st[i] as usize];
+            i += 1;
+        }
+        // ShiftRows: row r rotates left by r columns.
+        let old = st.clone();
+        let mut r: usize = 0;
+        while r < 4 {
+            let mut c: usize = 0;
+            while c < 4 {
+                st[c * 4 + r] = old[((c + r) % 4) * 4 + r];
+                c += 1;
+            }
+            r += 1;
+        }
+        // MixColumns (not in the final round).
+        if round < 13 {
+            let mut c: usize = 0;
+            while c < 4 {
+                let a0 = st[c * 4];
+                let a1 = st[c * 4 + 1];
+                let a2 = st[c * 4 + 2];
+                let a3 = st[c * 4 + 3];
+                st[c * 4] = sealed_gf_mul(a0, 2)
+                    ^ sealed_gf_mul(a1, 3)
+                    ^ a2
+                    ^ a3;
+                st[c * 4 + 1] = a0
+                    ^ sealed_gf_mul(a1, 2)
+                    ^ sealed_gf_mul(a2, 3)
+                    ^ a3;
+                st[c * 4 + 2] = a0
+                    ^ a1
+                    ^ sealed_gf_mul(a2, 2)
+                    ^ sealed_gf_mul(a3, 3);
+                st[c * 4 + 3] = sealed_gf_mul(a0, 3)
+                    ^ a1
+                    ^ a2
+                    ^ sealed_gf_mul(a3, 2);
+                c += 1;
+            }
+        }
+        round += 1;
+    }
+    st
+}
+
+// GHASH multiply in GF(2^128), SP 800-38D bit order.
+fn sealed_ghash_mul(x: &[u8], h: &[u8]) -> Vec<u8> {
+    let mut z: Vec<u8> = vec![0; 16];
+    let mut v: Vec<u8> = h.to_vec();
+    let mut i: usize = 0;
+    while i < 128 {
+        if (x[i / 8] >> (7 - (i % 8))) & 1 != 0 {
+            let mut j: usize = 0;
+            while j < 16 {
+                z[j] ^= v[j];
+                j += 1;
+            }
+        }
+        let lsb = v[15] & 1;
+        let mut j: usize = 15;
+        loop {
+            let carry = if j > 0 { (v[j - 1] & 1) << 7 } else { 0 };
+            v[j] = (v[j] >> 1) | carry;
+            if j == 0 {
+                break;
+            }
+            j -= 1;
+        }
+        if lsb != 0 {
+            v[0] ^= 0xe1;
+        }
+        i += 1;
+    }
+    z
+}
+
+fn sealed_ghash(h: &[u8], ct: &[u8]) -> Vec<u8> {
+    // No AAD: GHASH over ct blocks + len block
+    // (0 AAD bits || ct bits, u64be each).
+    let mut y: Vec<u8> = vec![0; 16];
+    let mut pos: usize = 0;
+    while pos < ct.len() {
+        let take = if ct.len() - pos > 16 {
+            16
+        } else {
+            ct.len() - pos
+        };
+        let mut j: usize = 0;
+        while j < take {
+            y[j] ^= ct[pos + j];
+            j += 1;
+        }
+        y = sealed_ghash_mul(&y, h);
+        pos += take;
+    }
+    let mut len_block: Vec<u8> = vec![0; 16];
+    let bits = (ct.len() as u64) * 8;
+    let mut k: usize = 0;
+    while k < 8 {
+        len_block[15 - k] = ((bits >> (8 * k as u32)) & 0xff) as u8;
+        k += 1;
+    }
+    let mut j: usize = 0;
+    while j < 16 {
+        y[j] ^= len_block[j];
+        j += 1;
+    }
+    sealed_ghash_mul(&y, h)
+}
+
+fn sealed_gcm_crypt(
+    key: &[u8],
+    nonce: &[u8],
+    data: &[u8],
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    if key.len() != 32 || nonce.len() != 12 {
+        return None;
+    }
+    let sbox = sealed_aes_sbox();
+    let rk = sealed_aes256_expand(key, &sbox);
+    let h = sealed_aes256_block(&rk, &sbox, &[0; 16]);
+    // J0 = nonce || 0x00000001; counter starts J0+1.
+    let mut counter: Vec<u8> = nonce.to_vec();
+    counter.extend_from_slice(&[0, 0, 0, 1]);
+    let j0 = counter.clone();
+    let mut out: Vec<u8> = Vec::new();
+    let mut pos: usize = 0;
+    while pos < data.len() {
+        // inc32
+        let mut c = sealed_get_u32be(&counter, 12);
+        c = c.wrapping_add(1);
+        counter[12] = ((c >> 24) & 0xff) as u8;
+        counter[13] = ((c >> 16) & 0xff) as u8;
+        counter[14] = ((c >> 8) & 0xff) as u8;
+        counter[15] = (c & 0xff) as u8;
+        let keystream = sealed_aes256_block(&rk, &sbox, &counter);
+        let take = if data.len() - pos > 16 {
+            16
+        } else {
+            data.len() - pos
+        };
+        let mut j: usize = 0;
+        while j < take {
+            out.push(data[pos + j] ^ keystream[j]);
+            j += 1;
+        }
+        pos += take;
+    }
+    let s = sealed_ghash(&h, &out);
+    let mask = sealed_aes256_block(&rk, &sbox, &j0);
+    let mut tag: Vec<u8> = Vec::new();
+    let mut j: usize = 0;
+    while j < 16 {
+        tag.push(s[j] ^ mask[j]);
+        j += 1;
+    }
+    Some((out, tag))
+}
+
+// aes_encrypt stub shape: (ciphertext, tag16).
+pub fn sealed_aes_gcm_encrypt(
+    key: &[u8],
+    nonce: &[u8],
+    plain: &[u8],
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    sealed_gcm_crypt(key, nonce, plain)
+}
+
+// aes_decrypt stub shape: None on tag mismatch.
+// Tag is verified over the ciphertext before any
+// plaintext is returned (fold over all 16 bytes).
+pub fn sealed_aes_gcm_decrypt(
+    key: &[u8],
+    nonce: &[u8],
+    ct: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    if tag.len() != 16 {
+        return None;
+    }
+    // GHASH is over the ciphertext: verify the tag
+    // directly before decrypting anything.
+    if key.len() != 32 || nonce.len() != 12 {
+        return None;
+    }
+    let sbox = sealed_aes_sbox();
+    let rk = sealed_aes256_expand(key, &sbox);
+    let h = sealed_aes256_block(&rk, &sbox, &[0; 16]);
+    let mut j0: Vec<u8> = nonce.to_vec();
+    j0.extend_from_slice(&[0, 0, 0, 1]);
+    let s = sealed_ghash(&h, ct);
+    let mask = sealed_aes256_block(&rk, &sbox, &j0);
+    let mut diff: u8 = 0;
+    let mut j: usize = 0;
+    while j < 16 {
+        diff |= (s[j] ^ mask[j]) ^ tag[j];
+        j += 1;
+    }
+    if diff != 0 {
+        return None;
+    }
+    match sealed_gcm_crypt(key, nonce, ct) {
+        Some((plain, _)) => Some(plain),
+        None => None,
+    }
+}
+
+// verify_key execution.
+#[derive(Drop)]
+pub enum SealedVerify {
+    NoKey,
+    Key(Vec<u8>),
+    Refuse,
+}
+
+pub fn sealed_verify_key(
+    hdr: &SealedHeader,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+) -> SealedVerify {
+    match hdr.mode {
+        SealedMode::NoneMode => SealedVerify::NoKey,
+        _ => {
+            if !hdr.has_verifier {
+                return SealedVerify::Refuse;
+            }
+            let key = match sealed_derive_key(
+                &hdr.mode,
+                passphrase,
+                machine_id,
+                &hdr.salt,
+                hdr.iters,
+            ) {
+                Some(k) => k,
+                None => return SealedVerify::Refuse,
+            };
+            match sealed_aes_gcm_decrypt(
+                &key,
+                &hdr.verifier_nonce,
+                &hdr.verifier_ct,
+                &hdr.verifier_tag,
+            ) {
+                Some(pt)
+                    if pt
+                        == sealed_verifier_plain().as_bytes() =>
+                {
+                    SealedVerify::Key(key)
+                }
+                _ => SealedVerify::Refuse,
+            }
+        }
+    }
+}
+
+// ---- zlib (RFC 1950) / DEFLATE (RFC 1951) ----
+// Inflate is exact: stored, fixed-Huffman and
+// dynamic-Huffman blocks, adler32 verified, output
+// capped at the caller's orig_len (the stub's
+// uncompress exact-length shape). Deflate emits one
+// fixed-Huffman block with greedy LZ77 (hash chains,
+// window 32KiB, match 3..258): a valid zlib stream
+// libz reads back byte-identical, but the compressed
+// bytes are not libz level-1's bytes (registered
+// deviation; envelope equivalence holds through
+// cross-unseal, not compressed-byte identity).
+pub fn sealed_adler32(data: &[u8]) -> u32 {
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    let mut i: usize = 0;
+    while i < data.len() {
+        a = (a + data[i] as u32) % 65521;
+        b = (b + a) % 65521;
+        i += 1;
+    }
+    (b << 16) | a
+}
+
+#[derive(Drop)]
+pub struct SealedBitReader {
+    pub data: Vec<u8>,
+    pub pos: usize,
+    pub bit: u32,
+}
+
+fn sealed_bits(r: &mut SealedBitReader, n: u32) -> Option<u32> {
+    let mut v: u32 = 0;
+    let mut i: u32 = 0;
+    while i < n {
+        if r.pos >= r.data.len() {
+            return None;
+        }
+        let bit = (r.data[r.pos] >> r.bit) & 1;
+        v |= (bit as u32) << i;
+        r.bit += 1;
+        if r.bit == 8 {
+            r.bit = 0;
+            r.pos += 1;
+        }
+        i += 1;
+    }
+    Some(v)
+}
+
+// Canonical Huffman decode table: counts per length
+// + symbols sorted by code (puff-style decode).
+#[derive(Drop)]
+pub struct SealedHuffman {
+    pub counts: Vec<u32>,
+    pub symbols: Vec<u32>,
+}
+
+fn sealed_huffman_build(lengths: &[u8]) -> Option<SealedHuffman> {
+    let mut counts: Vec<u32> = vec![0; 16];
+    let mut i: usize = 0;
+    while i < lengths.len() {
+        if lengths[i] > 15 {
+            return None;
+        }
+        counts[lengths[i] as usize] += 1;
+        i += 1;
+    }
+    if counts[0] == lengths.len() as u32 {
+        // No codes at all: only legal for the distance
+        // table when unused; decode then refuses.
+        return Some(SealedHuffman {
+            counts,
+            symbols: Vec::new(),
+        });
+    }
+    // Over-subscription check (incomplete codes are
+    // tolerated only as zlib tolerates: single code).
+    let mut left: i64 = 1;
+    let mut len: usize = 1;
+    while len <= 15 {
+        left <<= 1;
+        left -= counts[len] as i64;
+        if left < 0 {
+            return None;
+        }
+        len += 1;
+    }
+    let mut offs: Vec<u32> = vec![0; 16];
+    len = 1;
+    while len < 15 {
+        offs[len + 1] = offs[len] + counts[len];
+        len += 1;
+    }
+    let total: usize =
+        (lengths.len() as u32 - counts[0]) as usize;
+    let mut symbols: Vec<u32> = vec![0; total];
+    i = 0;
+    while i < lengths.len() {
+        if lengths[i] != 0 {
+            symbols[offs[lengths[i] as usize] as usize] =
+                i as u32;
+            offs[lengths[i] as usize] += 1;
+        }
+        i += 1;
+    }
+    Some(SealedHuffman { counts, symbols })
+}
+
+fn sealed_huffman_decode(
+    r: &mut SealedBitReader,
+    h: &SealedHuffman,
+) -> Option<u32> {
+    let mut code: i64 = 0;
+    let mut first: i64 = 0;
+    let mut index: i64 = 0;
+    let mut len: usize = 1;
+    while len <= 15 {
+        let bit = sealed_bits(r, 1)? as i64;
+        code = (code << 1) | bit;
+        let count = h.counts[len] as i64;
+        if code - first < count {
+            return Some(h.symbols[(index + (code - first)) as usize]);
+        }
+        index += count;
+        first = (first + count) << 1;
+        len += 1;
+    }
+    None
+}
+
+const SEALED_LEN_BASE: [u32; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27,
+    31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195,
+    227, 258,
+];
+const SEALED_LEN_EXTRA: [u32; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3,
+    3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const SEALED_DIST_BASE: [u32; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97,
+    129, 193, 257, 385, 513, 769, 1025, 1537, 2049,
+    3073, 4097, 6145, 8193, 12289, 16385, 24577,
+];
+const SEALED_DIST_EXTRA: [u32; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7,
+    7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+];
+
+fn sealed_inflate_block(
+    r: &mut SealedBitReader,
+    lit: &SealedHuffman,
+    dist: &SealedHuffman,
+    out: &mut Vec<u8>,
+    cap: usize,
+) -> Option<()> {
+    loop {
+        let sym = sealed_huffman_decode(r, lit)?;
+        if sym < 256 {
+            if out.len() >= cap {
+                return None;
+            }
+            out.push(sym as u8);
+        } else if sym == 256 {
+            return Some(());
+        } else if sym <= 285 {
+            let li = (sym - 257) as usize;
+            let length = SEALED_LEN_BASE[li]
+                + sealed_bits(r, SEALED_LEN_EXTRA[li])?;
+            let dsym = sealed_huffman_decode(r, dist)?;
+            if dsym > 29 {
+                return None;
+            }
+            let distance = SEALED_DIST_BASE[dsym as usize]
+                + sealed_bits(
+                    r,
+                    SEALED_DIST_EXTRA[dsym as usize],
+                )?;
+            if distance as usize > out.len()
+                || out.len() + length as usize > cap
+            {
+                return None;
+            }
+            let start = out.len() - distance as usize;
+            let mut j: usize = 0;
+            while j < length as usize {
+                let byte = out[start + j];
+                out.push(byte);
+                j += 1;
+            }
+        } else {
+            return None;
+        }
+    }
+}
+
+// zlib_uncompress stub shape: exact orig_len or None.
+pub fn sealed_zlib_uncompress(
+    data: &[u8],
+    orig_len: usize,
+) -> Option<Vec<u8>> {
+    if data.len() < 2 + 4 {
+        return None;
+    }
+    let cmf = data[0] as u32;
+    let flg = data[1] as u32;
+    if cmf & 0x0f != 8
+        || (cmf << 8 | flg) % 31 != 0
+        || flg & 0x20 != 0
+    {
+        return None;
+    }
+    let mut r = SealedBitReader {
+        data: sealed_slice(data, 2, data.len() - 2 - 4),
+        pos: 0,
+        bit: 0,
+    };
+    let mut out: Vec<u8> = Vec::new();
+    loop {
+        let bfinal = sealed_bits(&mut r, 1)?;
+        let btype = sealed_bits(&mut r, 2)?;
+        if btype == 0 {
+            // Stored: align to byte, LEN/NLEN.
+            if r.bit != 0 {
+                r.bit = 0;
+                r.pos += 1;
+            }
+            if r.pos + 4 > r.data.len() {
+                return None;
+            }
+            let len = (r.data[r.pos] as usize)
+                | ((r.data[r.pos + 1] as usize) << 8);
+            let nlen = (r.data[r.pos + 2] as usize)
+                | ((r.data[r.pos + 3] as usize) << 8);
+            if len != (!nlen & 0xffff)
+                || r.pos + 4 + len > r.data.len()
+                || out.len() + len > orig_len
+            {
+                return None;
+            }
+            out.extend_from_slice(
+                &r.data[r.pos + 4..r.pos + 4 + len],
+            );
+            r.pos += 4 + len;
+        } else if btype == 1 || btype == 2 {
+            let (lit, dist) = if btype == 1 {
+                let mut lit_len: Vec<u8> = Vec::new();
+                let mut i: usize = 0;
+                while i < 288 {
+                    lit_len.push(if i < 144 {
+                        8
+                    } else if i < 256 {
+                        9
+                    } else if i < 280 {
+                        7
+                    } else {
+                        8
+                    });
+                    i += 1;
+                }
+                let dist_len: Vec<u8> = vec![5; 30];
+                (
+                    sealed_huffman_build(&lit_len)?,
+                    sealed_huffman_build(&dist_len)?,
+                )
+            } else {
+                let hlit = sealed_bits(&mut r, 5)? as usize + 257;
+                let hdist = sealed_bits(&mut r, 5)? as usize + 1;
+                let hclen = sealed_bits(&mut r, 4)? as usize + 4;
+                if hlit > 288 || hdist > 32 {
+                    return None;
+                }
+                let order: [usize; 19] = [
+                    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11,
+                    4, 12, 3, 13, 2, 14, 1, 15,
+                ];
+                let mut code_len: Vec<u8> = vec![0; 19];
+                let mut i: usize = 0;
+                while i < hclen {
+                    code_len[order[i]] =
+                        sealed_bits(&mut r, 3)? as u8;
+                    i += 1;
+                }
+                let code_huff =
+                    sealed_huffman_build(&code_len)?;
+                let mut lengths: Vec<u8> = Vec::new();
+                while lengths.len() < hlit + hdist {
+                    let sym =
+                        sealed_huffman_decode(&mut r, &code_huff)?;
+                    if sym < 16 {
+                        lengths.push(sym as u8);
+                    } else if sym == 16 {
+                        if lengths.is_empty() {
+                            return None;
+                        }
+                        let prev = lengths[lengths.len() - 1];
+                        let repeat =
+                            3 + sealed_bits(&mut r, 2)? as usize;
+                        let mut j: usize = 0;
+                        while j < repeat {
+                            lengths.push(prev);
+                            j += 1;
+                        }
+                    } else if sym == 17 {
+                        let repeat =
+                            3 + sealed_bits(&mut r, 3)? as usize;
+                        let mut j: usize = 0;
+                        while j < repeat {
+                            lengths.push(0);
+                            j += 1;
+                        }
+                    } else if sym == 18 {
+                        let repeat =
+                            11 + sealed_bits(&mut r, 7)? as usize;
+                        let mut j: usize = 0;
+                        while j < repeat {
+                            lengths.push(0);
+                            j += 1;
+                        }
+                    } else {
+                        return None;
+                    }
+                }
+                if lengths.len() != hlit + hdist {
+                    return None;
+                }
+                // End-of-block code must exist (zlib).
+                if lengths[256] == 0 {
+                    return None;
+                }
+                (
+                    sealed_huffman_build(&lengths[..hlit])?,
+                    sealed_huffman_build(&lengths[hlit..])?,
+                )
+            };
+            sealed_inflate_block(
+                &mut r, &lit, &dist, &mut out, orig_len,
+            )?;
+        } else {
+            return None;
+        }
+        if bfinal == 1 {
+            break;
+        }
+    }
+    if out.len() != orig_len {
+        return None;
+    }
+    let adler = sealed_get_u32be(data, data.len() - 4);
+    if adler != sealed_adler32(&out) {
+        return None;
+    }
+    Some(out)
+}
+
+#[derive(Drop)]
+pub struct SealedBitWriter {
+    pub out: Vec<u8>,
+    pub acc: u32,
+    pub nbits: u32,
+}
+
+fn sealed_put_bits(w: &mut SealedBitWriter, value: u32, n: u32) {
+    w.acc |= value << w.nbits;
+    w.nbits += n;
+    while w.nbits >= 8 {
+        w.out.push((w.acc & 0xff) as u8);
+        w.acc >>= 8;
+        w.nbits -= 8;
+    }
+}
+
+// Huffman codes are emitted most-significant-bit
+// first into the LSB-first stream: reverse the code.
+fn sealed_put_code(w: &mut SealedBitWriter, code: u32, n: u32) {
+    let mut rev: u32 = 0;
+    let mut i: u32 = 0;
+    while i < n {
+        rev = (rev << 1) | ((code >> i) & 1);
+        i += 1;
+    }
+    sealed_put_bits(w, rev, n);
+}
+
+fn sealed_fixed_lit_code(sym: u32) -> (u32, u32) {
+    if sym < 144 {
+        (0x30 + sym, 8)
+    } else if sym < 256 {
+        (0x190 + (sym - 144), 9)
+    } else if sym < 280 {
+        (sym - 256, 7)
+    } else {
+        (0xc0 + (sym - 280), 8)
+    }
+}
+
+fn sealed_emit_match(
+    w: &mut SealedBitWriter,
+    length: usize,
+    distance: usize,
+) {
+    // Length symbol: largest base <= length (258 is
+    // symbol 285 exactly).
+    let mut li: usize = 28;
+    if length < 258 {
+        li = 0;
+        while li < 28
+            && SEALED_LEN_BASE[li + 1] as usize <= length
+        {
+            li += 1;
+        }
+    }
+    let (code, n) = sealed_fixed_lit_code(257 + li as u32);
+    sealed_put_code(w, code, n);
+    if SEALED_LEN_EXTRA[li] > 0 {
+        sealed_put_bits(
+            w,
+            (length - SEALED_LEN_BASE[li] as usize) as u32,
+            SEALED_LEN_EXTRA[li],
+        );
+    }
+    let mut di: usize = 0;
+    while di < 29
+        && SEALED_DIST_BASE[di + 1] as usize <= distance
+    {
+        di += 1;
+    }
+    sealed_put_code(w, di as u32, 5);
+    if SEALED_DIST_EXTRA[di] > 0 {
+        sealed_put_bits(
+            w,
+            (distance - SEALED_DIST_BASE[di] as usize) as u32,
+            SEALED_DIST_EXTRA[di],
+        );
+    }
+}
+
+// zlib_compress stub shape (always Some here; the
+// caller keeps it only when strictly smaller).
+pub fn sealed_zlib_compress(data: &[u8]) -> Vec<u8> {
+    let mut w = SealedBitWriter {
+        out: Vec::new(),
+        acc: 0,
+        nbits: 0,
+    };
+    // Header 0x78 0x01: 32K window, fastest (level 1
+    // FLEVEL), check bits valid.
+    w.out.push(0x78);
+    w.out.push(0x01);
+    sealed_put_bits(&mut w, 1, 1); // BFINAL
+    sealed_put_bits(&mut w, 1, 2); // BTYPE fixed
+    let n = data.len();
+    let mut head: Vec<i64> = vec![-1; 65536];
+    let mut prev: Vec<i64> = vec![-1; n];
+    let hash3 = |data: &[u8], i: usize| -> usize {
+        (((data[i] as usize) << 10)
+            ^ ((data[i + 1] as usize) << 5)
+            ^ (data[i + 2] as usize))
+            & 0xffff
+    };
+    let mut i: usize = 0;
+    while i < n {
+        let mut best_len: usize = 0;
+        let mut best_dist: usize = 0;
+        if i + 3 <= n {
+            let h = hash3(data, i);
+            let mut cand = head[h];
+            let mut chain: usize = 0;
+            // Level-1-class effort: short chain.
+            while cand >= 0 && chain < 32 {
+                let c = cand as usize;
+                if i - c > 32768 {
+                    break;
+                }
+                let mut len: usize = 0;
+                while i + len < n
+                    && len < 258
+                    && data[c + len] == data[i + len]
+                {
+                    len += 1;
+                }
+                if len >= 3 && len > best_len {
+                    best_len = len;
+                    best_dist = i - c;
+                    if len >= 258 {
+                        break;
+                    }
+                }
+                cand = prev[c];
+                chain += 1;
+            }
+        }
+        if best_len >= 3 {
+            sealed_emit_match(&mut w, best_len, best_dist);
+            // Insert every covered position (bounded:
+            // matches are at most 258 long).
+            let mut j: usize = 0;
+            while j < best_len {
+                if i + j + 3 <= n {
+                    let h = hash3(data, i + j);
+                    prev[i + j] = head[h];
+                    head[h] = (i + j) as i64;
+                }
+                j += 1;
+            }
+            i += best_len;
+        } else {
+            let (code, bits) =
+                sealed_fixed_lit_code(data[i] as u32);
+            sealed_put_code(&mut w, code, bits);
+            if i + 3 <= n {
+                let h = hash3(data, i);
+                prev[i] = head[h];
+                head[h] = i as i64;
+            }
+            i += 1;
+        }
+    }
+    let (code, bits) = sealed_fixed_lit_code(256);
+    sealed_put_code(&mut w, code, bits);
+    if w.nbits > 0 {
+        w.out.push((w.acc & 0xff) as u8);
+    }
+    sealed_put_u32be(&mut w.out, sealed_adler32(data));
+    w.out
+}
+
+// CSPRNG: /dev/urandom (OS CSPRNG). None on any
+// short read / open failure, the stub's None shape.
+pub fn sealed_random_bytes(n: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut file =
+        match std::fs::File::open("/dev/urandom") {
+            Ok(f) => f,
+            Err(_) => return None,
+        };
+    let mut out: Vec<u8> = vec![0; n];
+    let mut got: usize = 0;
+    while got < n {
+        match file.read(&mut out[got..]) {
+            Ok(0) => return None,
+            Ok(k) => got += k,
+            Err(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+// ---- seal / unseal execution (seal_bytes_internal,
+// unseal_full) ----
+#[derive(Drop)]
+pub struct SealedSealOut {
+    pub bytes: Vec<u8>,
+    pub key: Option<Vec<u8>>,
+    pub salt: Vec<u8>,
+    pub iters: u32,
+}
+
+// Deterministic core: salt + nonce source supplied
+// (nonces consumed in OCaml order: verifier first,
+// then one per encrypted base record). The random
+// wrapper below feeds /dev/urandom; tests feed fixed
+// synthetic nonces for byte-exact vectors.
+pub fn sealed_seal_bytes_with(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    iters: u32,
+    plain: &[u8],
+    salt: &[u8],
+    nonces: &Vec<Vec<u8>>,
+) -> Result<SealedSealOut, SealedError> {
+    if sealed_is_sealed_bytes(plain) {
+        return Err(sealed_other_error(
+            sealed_already_sealed_message().to_string(),
+        ));
+    }
+    let split = match sealed_split_frames(plain) {
+        Some(s) => s,
+        None => {
+            return Err(sealed_other_error(
+                sealed_not_duck_message().to_string(),
+            ))
+        }
+    };
+    let iters = match mode {
+        SealedMode::NoneMode => 0,
+        _ => iters,
+    };
+    if salt.len() != 16 {
+        return Err(sealed_other_error(
+            sealed_crypto_unavailable_message().to_string(),
+        ));
+    }
+    let key: Option<Vec<u8>> = match mode {
+        SealedMode::NoneMode => None,
+        _ => match sealed_derive_key(
+            mode,
+            passphrase,
+            machine_id,
+            salt,
+            iters,
+        ) {
+            Some(k) => Some(k),
+            None => {
+                return Err(sealed_other_error(
+                    sealed_missing_factor_message(mode)
+                        .unwrap_or_else(|| {
+                            "sealed mode: missing factor"
+                                .to_string()
+                        }),
+                ))
+            }
+        },
+    };
+    let mut nonce_idx: usize = 0;
+    let mut out: Vec<u8> = Vec::new();
+    // Header (terminator flag always set, phase 217).
+    match &key {
+        None => {
+            match sealed_build_header(
+                mode, 0, salt, &[], &[], &[], true,
+            ) {
+                Some(h) => out.extend_from_slice(&h),
+                None => {
+                    return Err(sealed_other_error(
+                        "sealed mode: verifier encryption failed"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
+        Some(k) => {
+            if nonce_idx >= nonces.len() {
+                return Err(sealed_other_error(
+                    "sealed mode: verifier encryption failed"
+                        .to_string(),
+                ));
+            }
+            let nonce = &nonces[nonce_idx];
+            nonce_idx += 1;
+            let (ct, tag) = match sealed_aes_gcm_encrypt(
+                k,
+                nonce,
+                sealed_verifier_plain().as_bytes(),
+            ) {
+                Some(v) => v,
+                None => {
+                    return Err(sealed_other_error(
+                        "sealed mode: verifier encryption failed"
+                            .to_string(),
+                    ))
+                }
+            };
+            match sealed_build_header(
+                mode, iters, salt, nonce, &tag, &ct, true,
+            ) {
+                Some(h) => out.extend_from_slice(&h),
+                None => {
+                    return Err(sealed_other_error(
+                        "sealed mode: verifier encryption failed"
+                            .to_string(),
+                    ))
+                }
+            }
+        }
+    }
+    // Units: magic, frame units, torn tail, terminator
+    // (emit order verbatim), each chunked at 64KiB
+    // with the whole unit's segment flag (bytes path).
+    let mut units: Vec<Vec<u8>> = Vec::new();
+    units.push(split.magic.clone());
+    let mut ui: usize = 0;
+    while ui < split.units.len() {
+        units.push(split.units[ui].clone());
+        ui += 1;
+    }
+    if let Some(tail) = &split.tail {
+        units.push(tail.clone());
+    }
+    let term = match sealed_build_terminator(
+        plain.len() as u64,
+        &sealed_md5(plain),
+    ) {
+        Some(t) => t,
+        None => {
+            return Err(sealed_other_error(
+                "sealed mode: frame encryption failed"
+                    .to_string(),
+            ))
+        }
+    };
+    units.push(term);
+    ui = 0;
+    while ui < units.len() {
+        let unit = &units[ui];
+        let plan = sealed_chunk_plan_bytes(unit);
+        let mut ci: usize = 0;
+        while ci < plan.len() {
+            let (off, len, segment) = plan[ci];
+            let chunk = &unit[off..off + len];
+            // Segment frames: zlib candidate kept only
+            // when strictly smaller (compress-then-
+            // encrypt); other chunks stored raw.
+            let candidate = if segment {
+                Some(sealed_zlib_compress(chunk))
+            } else {
+                None
+            };
+            let (body, compressed) = match &candidate {
+                Some(c) if c.len() < chunk.len() => {
+                    (c.clone(), true)
+                }
+                _ => (chunk.to_vec(), false),
+            };
+            let record = match &key {
+                None => sealed_build_base_record(
+                    compressed,
+                    false,
+                    segment,
+                    len as u32,
+                    &body,
+                    &[],
+                    &[],
+                ),
+                Some(k) => {
+                    if nonce_idx >= nonces.len() {
+                        None
+                    } else {
+                        let nonce = &nonces[nonce_idx];
+                        nonce_idx += 1;
+                        match sealed_aes_gcm_encrypt(
+                            k, nonce, &body,
+                        ) {
+                            Some((ct, tag)) => {
+                                sealed_build_base_record(
+                                    compressed,
+                                    true,
+                                    segment,
+                                    len as u32,
+                                    &ct,
+                                    nonce,
+                                    &tag,
+                                )
+                            }
+                            None => None,
+                        }
+                    }
+                }
+            };
+            match record {
+                Some(rec) => out.extend_from_slice(&rec),
+                None => {
+                    return Err(sealed_other_error(
+                        "sealed mode: frame encryption failed"
+                            .to_string(),
+                    ))
+                }
+            }
+            ci += 1;
+        }
+        ui += 1;
+    }
+    Ok(SealedSealOut {
+        bytes: out,
+        key,
+        salt: salt.to_vec(),
+        iters,
+    })
+}
+
+// seal_bytes_internal with OS randomness: salt first
+// (None -> crypto-unavailable other), then verifier
+// and per-record nonces (None -> the OCaml failed
+// messages). Nonce count is bounded by chunk count;
+// generate lazily in blocks via the deterministic
+// core retry shape: pre-generate an upper bound.
+pub fn sealed_seal_bytes_internal(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    iters: u32,
+    plain: &[u8],
+) -> Result<SealedSealOut, SealedError> {
+    if sealed_is_sealed_bytes(plain) {
+        return Err(sealed_other_error(
+            sealed_already_sealed_message().to_string(),
+        ));
+    }
+    if sealed_split_frames(plain).is_none() {
+        return Err(sealed_other_error(
+            sealed_not_duck_message().to_string(),
+        ));
+    }
+    let salt = match sealed_random_bytes(16) {
+        Some(s) => s,
+        None => {
+            return Err(sealed_other_error(
+                sealed_crypto_unavailable_message().to_string(),
+            ))
+        }
+    };
+    // Upper bound on records: one per 64KiB chunk of
+    // every unit plus magic/tail/terminator slack.
+    let max_records = plain.len() / 65536 + 8;
+    let mut nonces: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i <= max_records {
+        match sealed_random_bytes(12) {
+            Some(n) => nonces.push(n),
+            None => {
+                return Err(sealed_other_error(
+                    if i == 0 {
+                        "sealed mode: verifier encryption failed"
+                    } else {
+                        "sealed mode: frame encryption failed"
+                    }
+                    .to_string(),
+                ))
+            }
+        }
+        i += 1;
+    }
+    sealed_seal_bytes_with(
+        mode,
+        passphrase,
+        machine_id,
+        iters,
+        plain,
+        &salt,
+        &nonces,
+    )
+}
+
+pub fn sealed_seal_bytes(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    iters: u32,
+    plain: &[u8],
+) -> Result<Vec<u8>, SealedError> {
+    match sealed_seal_bytes_internal(
+        mode,
+        passphrase,
+        machine_id,
+        iters,
+        plain,
+    ) {
+        Ok(out) => Ok(out.bytes),
+        Err(e) => Err(e),
+    }
+}
+
+#[derive(Drop)]
+pub struct SealedJournalMeta {
+    pub base_bytes: usize,
+    pub journal_frames: usize,
+    pub journal_bytes: usize,
+    pub torn_bytes: usize,
+    pub plain_bytes: usize,
+}
+
+#[derive(Drop)]
+pub struct SealedUnsealOut {
+    pub plain: Vec<u8>,
+    pub meta: SealedJournalMeta,
+    pub key: Option<Vec<u8>>,
+    // None for a plaintext passthrough.
+    pub header: Option<SealedHeader>,
+}
+
+fn sealed_record_plain(
+    rec: &SealedRecord,
+    key: &Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let body = match key {
+        Some(k) => {
+            if !rec.encrypted {
+                return None;
+            }
+            sealed_aes_gcm_decrypt(
+                k,
+                &rec.nonce,
+                &rec.stored,
+                &rec.tag,
+            )?
+        }
+        None => {
+            if rec.encrypted {
+                return None;
+            }
+            rec.stored.clone()
+        }
+    };
+    if rec.compressed {
+        sealed_zlib_uncompress(&body, rec.orig_len as usize)
+    } else if body.len() == rec.orig_len as usize {
+        Some(body)
+    } else {
+        None
+    }
+}
+
+// unseal_full execution. Plaintext passthrough;
+// every sealed failure is the unified key error.
+// Structural scan first (batch 2), then verifier,
+// then per-record decrypt/uncompress in order,
+// terminator MD5 over the base plaintext (fed
+// incrementally as units land, phase 220 shape),
+// journal inner MD5/seq/base chain.
+pub fn sealed_unseal_full(
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    data: &[u8],
+) -> Result<SealedUnsealOut, SealedError> {
+    if !sealed_is_sealed_bytes(data) {
+        return Ok(SealedUnsealOut {
+            plain: data.to_vec(),
+            meta: SealedJournalMeta {
+                base_bytes: data.len(),
+                journal_frames: 0,
+                journal_bytes: 0,
+                torn_bytes: 0,
+                plain_bytes: data.len(),
+            },
+            key: None,
+            header: None,
+        });
+    }
+    let scan = match sealed_scan_frames(data, false) {
+        Some(s) => s,
+        None => return Err(sealed_key_error()),
+    };
+    let key: Option<Vec<u8>> = match sealed_verify_key(
+        &scan.header,
+        passphrase,
+        machine_id,
+    ) {
+        SealedVerify::NoKey => None,
+        SealedVerify::Key(k) => Some(k),
+        SealedVerify::Refuse => {
+            return Err(sealed_key_error())
+        }
+    };
+    let mut plain: Vec<u8> = Vec::new();
+    let mut md5 = sealed_md5_init();
+    let mut i: usize = 0;
+    while i < scan.base_records.len() {
+        let unit = match sealed_record_plain(
+            &scan.base_records[i],
+            &key,
+        ) {
+            Some(u) => u,
+            None => return Err(sealed_key_error()),
+        };
+        sealed_md5_update(&mut md5, &unit);
+        plain.extend_from_slice(&unit);
+        i += 1;
+    }
+    if scan.header.terminator {
+        let term_rec = match &scan.terminator_record {
+            Some(r) => r,
+            None => return Err(sealed_key_error()),
+        };
+        let unit = match sealed_record_plain(term_rec, &key) {
+            Some(u) => u,
+            None => return Err(sealed_key_error()),
+        };
+        let digest = sealed_md5_final(&mut md5);
+        if !sealed_check_terminator(
+            &unit,
+            plain.len() as i64,
+            &digest,
+        ) {
+            return Err(sealed_key_error());
+        }
+    }
+    let mut j: usize = 0;
+    while j < scan.journal_records.len() {
+        let rec = &scan.journal_records[j];
+        let payload = match sealed_record_plain(rec, &key) {
+            Some(p) => p,
+            None => return Err(sealed_key_error()),
+        };
+        // Inner check: MD5(delta) prefix + seq/base.
+        if payload.len() < sealed_journal_payload_prefix() {
+            return Err(sealed_key_error());
+        }
+        let delta = sealed_slice(
+            &payload,
+            sealed_journal_payload_prefix(),
+            payload.len() - sealed_journal_payload_prefix(),
+        );
+        let digest = sealed_md5(&delta);
+        match sealed_journal_delta(
+            &payload,
+            rec.seq,
+            plain.len() as i64,
+            &digest,
+        ) {
+            Some(d) => plain.extend_from_slice(&d),
+            None => return Err(sealed_key_error()),
+        }
+        j += 1;
+    }
+    let plain_bytes = plain.len();
+    Ok(SealedUnsealOut {
+        plain,
+        meta: SealedJournalMeta {
+            base_bytes: scan.base_bytes,
+            journal_frames: scan.journal_records.len(),
+            journal_bytes: scan.journal_bytes,
+            torn_bytes: scan.torn_bytes,
+            plain_bytes,
+        },
+        key,
+        header: Some(scan.header),
+    })
+}
+
+pub fn sealed_unseal_bytes(
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    data: &[u8],
+) -> Result<Vec<u8>, SealedError> {
+    match sealed_unseal_full(passphrase, machine_id, data) {
+        Ok(out) => Ok(out.plain),
+        Err(e) => Err(e),
+    }
+}
+
+// append_journal_frame's frame construction (the IO
+// half is the session below): payload MD5||seq||
+// base_len||delta, zlib only when delta > 4096 and
+// strictly smaller, then AES-256-GCM under the
+// session key with the supplied nonce.
+pub fn sealed_build_journal_frame_exec(
+    key: Option<&[u8]>,
+    seq: u32,
+    committed_len: u64,
+    delta: &[u8],
+    nonce: Option<&[u8]>,
+) -> Result<Vec<u8>, SealedError> {
+    let payload = match sealed_journal_payload(
+        delta,
+        seq,
+        committed_len,
+        &sealed_md5(delta),
+    ) {
+        Some(p) => p,
+        None => {
+            return Err(sealed_other_error(
+                "sealed mode: journal frame encryption failed"
+                    .to_string(),
+            ))
+        }
+    };
+    let candidate = if delta.len() > 4096 {
+        Some(sealed_zlib_compress(&payload))
+    } else {
+        None
+    };
+    let (body, compressed) = match &candidate {
+        Some(c) if c.len() < payload.len() => {
+            (c.clone(), true)
+        }
+        _ => (payload.clone(), false),
+    };
+    let frame = match key {
+        None => sealed_build_journal_frame(
+            compressed,
+            false,
+            payload.len() as u32,
+            &body,
+            seq,
+            committed_len,
+            &[],
+            &[],
+        ),
+        Some(k) => match nonce {
+            Some(n) => match sealed_aes_gcm_encrypt(k, n, &body)
+            {
+                Some((ct, tag)) => sealed_build_journal_frame(
+                    compressed,
+                    true,
+                    payload.len() as u32,
+                    &ct,
+                    seq,
+                    committed_len,
+                    n,
+                    &tag,
+                ),
+                None => None,
+            },
+            None => None,
+        },
+    };
+    match frame {
+        Some(f) => Ok(f),
+        None => Err(sealed_other_error(
+            "sealed mode: journal frame encryption failed"
+                .to_string(),
+        )),
+    }
+}
+
+// ---- config / machine code execution ----
+// config_of_env + machine_code over the real
+// environment and files; resolution shapes are the
+// batch-2 pure functions above.
+pub fn sealed_machine_code_exec() -> String {
+    let env_value = std::env::var("DUCK_MACHINE_ID").ok();
+    let etc = std::fs::read("/etc/machine-id")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok());
+    let dbus = std::fs::read("/var/lib/dbus/machine-id")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok());
+    // Unix.gethostname: /proc/sys/kernel/hostname on
+    // Linux (std has no hostname call in this
+    // preview); trimmed, empty falls through to "".
+    let hostname = std::fs::read("/proc/sys/kernel/hostname")
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    sealed_machine_code(
+        env_value.as_deref(),
+        etc.as_deref(),
+        dbus.as_deref(),
+        &hostname,
+    )
+}
+
+pub fn sealed_config_of_env(
+) -> Result<SealedConfig, SealedError> {
+    let mode_raw =
+        std::env::var("OPENCODE_DUCK_SEALED_MODE").ok();
+    let key_file =
+        std::env::var("OPENCODE_DUCK_KEY_FILE").ok();
+    let key_file_content = match &key_file {
+        Some(path) if !path.is_empty() => std::fs::read(path)
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok()),
+        _ => None,
+    };
+    let key_env = std::env::var("OPENCODE_DUCK_KEY").ok();
+    match sealed_resolve_config(
+        mode_raw.as_deref(),
+        key_file.as_deref(),
+        key_file_content.as_deref(),
+        key_env.as_deref(),
+        &sealed_machine_code_exec(),
+    ) {
+        Ok(cfg) => Ok(cfg),
+        Err(message) => Err(sealed_other_error(message)),
+    }
+}
+
+// scrub_env_key: children must not inherit the key.
+// Std gap (verified batch 3): std::env is read-only
+// in this preview (no set_var/remove_var), so the
+// scrub cannot land here; returns false until std
+// grows it or S3's process spawn scrubs the child
+// environment explicitly. Registered, not faked.
+pub fn sealed_scrub_env_key() -> bool {
+    false
+}
+
+// ---- session execution ----
+// Whole-buffer form of the session IO (the OCaml
+// streams record-by-record, phase 220; observable
+// semantics, error classes, fsync-before-ack and
+// torn-tail recovery are the same, peak memory is
+// the registered bound). Duck_db-side guards
+// (validate_write_path, check_append_writable,
+// recover_txn_for_path, write_atomic symlink rules)
+// are S1's; the shapes used here are regular-file
+// checks, 0600 work file in a 0700 tmp dir, atomic
+// temp+rename reseal, append with size/ino guard
+// and truncate-back on failure.
+#[derive(Drop)]
+pub struct SealedSession {
+    pub mode: SealedMode,
+    pub passphrase: Option<String>,
+    pub machine_id: String,
+    pub tmp_dir: String,
+    pub work_path: String,
+    pub key: Option<Vec<u8>>,
+    pub iters: u32,
+    pub has_base: bool,
+    pub committed_len: usize,
+    pub work_ino: Option<u64>,
+    pub sealed_len: usize,
+    pub sealed_ino: Option<u64>,
+    pub journal_frames: usize,
+    pub journal_bytes: usize,
+    pub max_journal_frames: usize,
+    pub max_journal_bytes: usize,
+    pub is_mount: bool,
+}
+
+pub fn sealed_fresh_session(
+    mode: SealedMode,
+    passphrase: Option<String>,
+    machine_id: String,
+    tmp_dir: String,
+) -> SealedSession {
+    let work_path = format!("{}/work.duck", tmp_dir);
+    SealedSession {
+        mode,
+        passphrase,
+        machine_id,
+        tmp_dir,
+        work_path,
+        key: None,
+        iters: sealed_default_iters(),
+        has_base: false,
+        committed_len: 0,
+        work_ino: None,
+        sealed_len: 0,
+        sealed_ino: None,
+        journal_frames: 0,
+        journal_bytes: 0,
+        max_journal_frames: sealed_default_journal_max_frames(),
+        max_journal_bytes: sealed_default_journal_max_bytes(),
+        is_mount: false,
+    }
+}
+
+pub fn sealed_session_set_journal_limits(
+    s: &mut SealedSession,
+    max_frames: usize,
+    max_bytes: usize,
+) {
+    let (f, b) =
+        sealed_clamp_journal_limits(max_frames, max_bytes);
+    s.max_journal_frames = f;
+    s.max_journal_bytes = b;
+}
+
+fn sealed_stat_ino(path: &str) -> Option<u64> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(path) {
+        Ok(m) => Some(m.ino()),
+        Err(_) => None,
+    }
+}
+
+fn sealed_write_file_sync(
+    path: &str,
+    data: &[u8],
+) -> Result<(), SealedError> {
+    use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
+    let mut file = match std::fs::File::create(path) {
+        Ok(f) => f,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let _ = std::fs::set_permissions(
+        path,
+        std::fs::Permissions::from_mode(0o600),
+    );
+    match file.write_all(data) {
+        Ok(()) => {}
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+    match file.sync_all() {
+        Ok(()) => Ok(()),
+        Err(e) => Err(sealed_io_error(format!("{}", e))),
+    }
+}
+
+fn sealed_fsync_dir_of(path: &str) {
+    let dir = match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    };
+    if let Ok(d) = std::fs::File::open(&dir) {
+        let _ = d.sync_all();
+    }
+}
+
+// sweep_stale_tmp (phase 309): own-uid
+// /dev/shm/.duck-sealed-<pid>-<rand> dirs whose pid
+// is dead. Pid liveness via /proc (kill(pid,0)
+// equivalent on Linux); best effort throughout.
+pub fn sealed_sweep_stale_tmp() {
+    use std::os::unix::fs::MetadataExt;
+    let prefix = ".duck-sealed-";
+    let self_pid = std::process::id();
+    let names = match std::fs::read_dir("/dev/shm") {
+        Ok(n) => n,
+        Err(_) => return,
+    };
+    for entry in names {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(prefix) {
+            continue;
+        }
+        let rest = &name[prefix.len()..];
+        let dash = match rest.find('-') {
+            Some(d) => d,
+            None => continue,
+        };
+        let pid: u32 = match rest[..dash].parse() {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        if pid == self_pid || pid == 0 {
+            continue;
+        }
+        if std::fs::metadata(format!("/proc/{}", pid)).is_ok() {
+            continue;
+        }
+        let dir = format!("/dev/shm/{}", name);
+        let meta = match std::fs::symlink_metadata(&dir) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        // Own uid only: compare against /proc/self.
+        let own_uid = match std::fs::metadata("/proc/self") {
+            Ok(m) => m.uid(),
+            Err(_) => continue,
+        };
+        if !meta.is_dir() || meta.uid() != own_uid {
+            continue;
+        }
+        if let Ok(files) = std::fs::read_dir(&dir) {
+            for f in files {
+                if let Ok(f) = f {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+        }
+        let _ = std::fs::remove_dir(&dir);
+    }
+}
+
+// make_tmp_dir: /dev/shm first, then the db
+// directory; 0700; random suffix, pid fallback.
+pub fn sealed_make_tmp_dir(
+    db_path: &str,
+) -> Result<String, SealedError> {
+    use std::os::unix::fs::PermissionsExt;
+    sealed_sweep_stale_tmp();
+    let suffix = match sealed_random_bytes(6) {
+        Some(raw) => {
+            let mut s = String::new();
+            let mut i: usize = 0;
+            while i < raw.len() {
+                s.push_str(&format!("{:02x}", raw[i]));
+                i += 1;
+            }
+            s
+        }
+        None => format!("{}", std::process::id()),
+    };
+    let name = format!(
+        ".duck-sealed-{}-{}",
+        std::process::id(),
+        suffix
+    );
+    let db_dir = match db_path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => db_path[..i].to_string(),
+        None => ".".to_string(),
+    };
+    let candidates = vec!["/dev/shm".to_string(), db_dir];
+    let mut i: usize = 0;
+    while i < candidates.len() {
+        let path = format!("{}/{}", candidates[i], name);
+        match std::fs::create_dir(&path) {
+            Ok(()) => {
+                let _ = std::fs::set_permissions(
+                    &path,
+                    std::fs::Permissions::from_mode(0o700),
+                );
+                return Ok(path);
+            }
+            Err(_) => {}
+        }
+        i += 1;
+    }
+    Err(sealed_other_error(
+        "sealed mode: cannot create private temp directory"
+            .to_string(),
+    ))
+}
+
+pub fn sealed_cleanup_session(s: &SealedSession) {
+    if let Ok(files) = std::fs::read_dir(&s.tmp_dir) {
+        for f in files {
+            if let Ok(f) = f {
+                let _ = std::fs::remove_file(f.path());
+            }
+        }
+    }
+    let _ = std::fs::remove_dir(&s.tmp_dir);
+}
+
+// truncate_sealed: drop a torn journal tail after
+// the key verified. Refuses a read-only file
+// (phase 299 shape: no write permission bits).
+pub fn sealed_truncate_sealed(
+    db_path: &str,
+    len: usize,
+) -> Result<(), SealedError> {
+    use std::os::unix::fs::PermissionsExt;
+    match std::fs::metadata(db_path) {
+        Ok(m) => {
+            if m.permissions().mode() & 0o222 == 0 {
+                return Err(sealed_io_error(format!(
+                    "sealed file is read-only: {}",
+                    db_path
+                )));
+            }
+        }
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+    let file = match std::fs::OpenOptions::new()
+        .write(true)
+        .open(db_path)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    match file.set_len(len as u64) {
+        Ok(()) => {}
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+    match file.sync_all() {
+        Ok(()) => Ok(()),
+        Err(e) => Err(sealed_io_error(format!("{}", e))),
+    }
+}
+
+fn sealed_adopt_unsealed(
+    s: &mut SealedSession,
+    db_path: &str,
+    key: Option<Vec<u8>>,
+    iters: u32,
+    meta: &SealedJournalMeta,
+    sealed_len: usize,
+) {
+    s.sealed_ino = sealed_stat_ino(db_path);
+    s.key = key;
+    s.iters = iters;
+    s.has_base = true;
+    s.committed_len = meta.plain_bytes;
+    s.sealed_len = sealed_len;
+    s.journal_frames = meta.journal_frames;
+    s.journal_bytes = meta.journal_bytes;
+    s.work_ino = sealed_stat_ino(&s.work_path);
+}
+
+// Unseal db_path into the work file via temp sibling
+// + rename (a failed unseal leaves the previous work
+// file byte-identical). Mode pinning checked from
+// the header before plaintext lands.
+fn sealed_unseal_to_work(
+    s: &SealedSession,
+    db_path: &str,
+    pinned_mode: Option<&SealedMode>,
+    declared_mode: Option<&SealedMode>,
+) -> Result<
+    (SealedJournalMeta, Option<Vec<u8>>, Option<SealedHeader>, usize),
+    SealedError,
+> {
+    let data = match std::fs::read(db_path) {
+        Ok(d) => d,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let file_len = data.len();
+    if sealed_is_sealed_bytes(&data) {
+        let hdr = match sealed_parse_header(&data) {
+            Some(h) => h,
+            None => return Err(sealed_key_error()),
+        };
+        let want = match pinned_mode {
+            Some(m) => Some(m),
+            None => declared_mode,
+        };
+        if let Some(m) = want {
+            if sealed_mode_byte(m)
+                != sealed_mode_byte(&hdr.mode)
+            {
+                return Err(sealed_key_error());
+            }
+        }
+    }
+    let out = sealed_unseal_full(
+        s.passphrase.as_deref(),
+        Some(&s.machine_id),
+        &data,
+    )?;
+    let tmp_path = format!("{}.unseal-tmp", s.work_path);
+    sealed_write_file_sync(&tmp_path, &out.plain)?;
+    match std::fs::rename(&tmp_path, &s.work_path) {
+        Ok(()) => {}
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(sealed_io_error(format!("{}", e)));
+        }
+    }
+    sealed_fsync_dir_of(&s.work_path);
+    Ok((out.meta, out.key, out.header, file_len))
+}
+
+#[derive(Drop)]
+pub struct SealedFactors {
+    pub cfg: SealedConfig,
+    // Some when main is sealed: mount must match.
+    pub pinned_mode: Option<SealedMode>,
+}
+
+pub fn sealed_factors_of_config(cfg: SealedConfig) -> SealedFactors {
+    SealedFactors { cfg, pinned_mode: None }
+}
+
+pub fn sealed_factors_of_session(
+    s: &SealedSession,
+) -> SealedFactors {
+    // Mode is Copy-shaped via byte round trip.
+    let mode = sealed_mode_of_byte(sealed_mode_byte(&s.mode));
+    SealedFactors {
+        cfg: SealedConfig {
+            has_mode: false,
+            mode: sealed_mode_of_byte(0),
+            passphrase: s.passphrase.clone(),
+            machine_id: s.machine_id.clone(),
+        },
+        pinned_mode: Some(mode),
+    }
+}
+
+// open_session_with execution: header authoritative,
+// plaintext stays plaintext, missing file sealed
+// only under a pinned/configured non-none mode,
+// readonly never truncates a torn tail.
+pub fn sealed_open_session_with(
+    factors: &SealedFactors,
+    read_only: bool,
+    db_path: &str,
+) -> Result<Option<SealedSession>, SealedError> {
+    use std::io::Read;
+    let cfg = &factors.cfg;
+    // 8-byte magic probe only (phase 218).
+    let existing: Option<Vec<u8>> =
+        match std::fs::File::open(db_path) {
+            Ok(mut f) => {
+                let mut buf = vec![0; 8];
+                let mut got: usize = 0;
+                loop {
+                    if got >= 8 {
+                        break;
+                    }
+                    match f.read(&mut buf[got..]) {
+                        Ok(0) => break,
+                        Ok(n) => got += n,
+                        Err(e) => {
+                            return Err(sealed_io_error(
+                                format!("{}", e),
+                            ))
+                        }
+                    }
+                }
+                buf.truncate(got);
+                Some(buf)
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    None
+                } else {
+                    return Err(sealed_io_error(format!(
+                        "{}",
+                        e
+                    )));
+                }
+            }
+        };
+    match existing {
+        Some(prefix) if sealed_is_sealed_bytes(&prefix) => {
+            let tmp_dir = sealed_make_tmp_dir(db_path)?;
+            let placeholder = sealed_fresh_session(
+                SealedMode::Machine,
+                cfg.passphrase.clone(),
+                cfg.machine_id.clone(),
+                tmp_dir.clone(),
+            );
+            let declared = if cfg.has_mode {
+                Some(&cfg.mode)
+            } else {
+                None
+            };
+            let result = sealed_unseal_to_work(
+                &placeholder,
+                db_path,
+                factors.pinned_mode.as_ref(),
+                declared,
+            );
+            match result {
+                Err(e) => {
+                    sealed_cleanup_session(&placeholder);
+                    Err(e)
+                }
+                Ok((meta, key, Some(hdr), file_len)) => {
+                    let sealed_len = file_len - meta.torn_bytes;
+                    let recovered = if meta.torn_bytes == 0
+                        || read_only
+                    {
+                        Ok(())
+                    } else {
+                        sealed_truncate_sealed(
+                            db_path, sealed_len,
+                        )
+                    };
+                    match recovered {
+                        Err(e) => {
+                            sealed_cleanup_session(&placeholder);
+                            Err(e)
+                        }
+                        Ok(()) => {
+                            let mut s = sealed_fresh_session(
+                                hdr.mode,
+                                cfg.passphrase.clone(),
+                                cfg.machine_id.clone(),
+                                tmp_dir,
+                            );
+                            sealed_adopt_unsealed(
+                                &mut s,
+                                db_path,
+                                key,
+                                hdr.iters,
+                                &meta,
+                                sealed_len,
+                            );
+                            Ok(Some(s))
+                        }
+                    }
+                }
+                Ok((_, _, None, _)) => {
+                    sealed_cleanup_session(&placeholder);
+                    Err(sealed_key_error())
+                }
+            }
+        }
+        Some(_) => Ok(None),
+        None => {
+            let mode = match &factors.pinned_mode {
+                Some(m) => Some(sealed_mode_of_byte(
+                    sealed_mode_byte(m),
+                )),
+                None => {
+                    if cfg.has_mode {
+                        Some(sealed_mode_of_byte(
+                            sealed_mode_byte(&cfg.mode),
+                        ))
+                    } else {
+                        None
+                    }
+                }
+            };
+            match mode {
+                None => Ok(None),
+                Some(SealedMode::NoneMode) => Ok(None),
+                Some(mode) => {
+                    let needs_pass = match mode {
+                        SealedMode::UserKey
+                        | SealedMode::MachineUserKey => true,
+                        _ => false,
+                    };
+                    if needs_pass && cfg.passphrase.is_none() {
+                        return Err(sealed_other_error(
+                            format!(
+                                "sealed mode {} for a new database needs OPENCODE_DUCK_KEY or OPENCODE_DUCK_KEY_FILE (never argv)",
+                                sealed_mode_to_string(&mode)
+                            ),
+                        ));
+                    }
+                    let tmp_dir =
+                        sealed_make_tmp_dir(db_path)?;
+                    Ok(Some(sealed_fresh_session(
+                        mode,
+                        cfg.passphrase.clone(),
+                        cfg.machine_id.clone(),
+                        tmp_dir,
+                    )))
+                }
+            }
+        }
+    }
+}
+
+pub fn sealed_reload_work(
+    s: &mut SealedSession,
+    db_path: &str,
+) -> Result<(), SealedError> {
+    let (meta, key, hdr, file_len) =
+        sealed_unseal_to_work(s, db_path, None, None)?;
+    let sealed_len = file_len - meta.torn_bytes;
+    if meta.torn_bytes != 0 {
+        sealed_truncate_sealed(db_path, sealed_len)?;
+    }
+    let iters = match &hdr {
+        Some(h) => h.iters,
+        None => s.iters,
+    };
+    sealed_adopt_unsealed(
+        s, db_path, key, iters, &meta, sealed_len,
+    );
+    Ok(())
+}
+
+// Whole reseal: fresh salt, atomic temp+rename,
+// journal resets. (OCaml streams through
+// write_atomic_with; symlink-follow and headroom
+// guards are S1 Duck_db shapes, registered.)
+pub fn sealed_reseal_work(
+    s: &mut SealedSession,
+    db_path: &str,
+) -> Result<(), SealedError> {
+    let plain = match std::fs::read(&s.work_path) {
+        Ok(p) => p,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let out = sealed_seal_bytes_internal(
+        &s.mode,
+        s.passphrase.as_deref(),
+        Some(&s.machine_id),
+        s.iters,
+        &plain,
+    )?;
+    let tmp_path = format!("{}.seal-tmp-{}", db_path, std::process::id());
+    sealed_write_file_sync(&tmp_path, &out.bytes)?;
+    match std::fs::rename(&tmp_path, db_path) {
+        Ok(()) => {}
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(sealed_io_error(format!("{}", e)));
+        }
+    }
+    sealed_fsync_dir_of(db_path);
+    s.key = out.key;
+    s.iters = out.iters;
+    s.has_base = true;
+    s.committed_len = plain.len();
+    s.sealed_len = out.bytes.len();
+    s.journal_frames = 0;
+    s.journal_bytes = 0;
+    s.sealed_ino = sealed_stat_ino(db_path);
+    s.work_ino = sealed_stat_ino(&s.work_path);
+    Ok(())
+}
+
+// Append one journal frame, fsync, then advance
+// state; failure truncates back best-effort.
+pub fn sealed_append_journal_frame(
+    s: &mut SealedSession,
+    db_path: &str,
+    delta: &[u8],
+) -> Result<(), SealedError> {
+    use std::io::Write;
+    use std::os::unix::fs::MetadataExt;
+    let seq = (s.journal_frames + 1) as u32;
+    let nonce = match &s.key {
+        Some(_) => match sealed_random_bytes(12) {
+            Some(n) => Some(n),
+            None => {
+                return Err(sealed_other_error(
+                    "sealed mode: journal frame encryption failed"
+                        .to_string(),
+                ))
+            }
+        },
+        None => None,
+    };
+    let frame = sealed_build_journal_frame_exec(
+        s.key.as_deref(),
+        seq,
+        s.committed_len as u64,
+        delta,
+        nonce.as_deref(),
+    )?;
+    let frame_len = frame.len();
+    let mut file = match std::fs::OpenOptions::new()
+        .append(true)
+        .open(db_path)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let meta = match file.metadata() {
+        Ok(m) => m,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    if meta.len() as usize != s.sealed_len
+        || match s.sealed_ino {
+            Some(ino) => meta.ino() != ino,
+            None => false,
+        }
+    {
+        return Err(sealed_other_error(
+            "sealed file changed under us; reload and retry"
+                .to_string(),
+        ));
+    }
+    let write_result = file
+        .write_all(&frame)
+        .and_then(|()| file.sync_all());
+    match write_result {
+        Ok(()) => {
+            s.journal_frames = seq as usize;
+            s.journal_bytes += frame_len;
+            s.sealed_len += frame_len;
+            s.committed_len += delta.len();
+            Ok(())
+        }
+        Err(e) => {
+            let _ = file.set_len(s.sealed_len as u64);
+            let _ = file.sync_all();
+            Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+}
+
+// sealed_rebind_identical (phase 295): inode moved,
+// size exact, candidate unseals under session
+// factors to exactly the acked plaintext with same
+// key/mode/iters/journal stats, no torn tail, stat
+// stable across the unseal. FULL_DIGEST=off keeps
+// the refusal. Stat stability here is sec-granular
+// mtime/ctime (OCaml compares float times; bound).
+fn sealed_rebind_identical(
+    s: &mut SealedSession,
+    db_path: &str,
+    old_ino: u64,
+) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if let Ok(v) = std::env::var("OPENCODE_DUCK_FULL_DIGEST") {
+        let lv = v.to_lowercase();
+        if lv == "off" || lv == "0" || lv == "false" {
+            return false;
+        }
+    }
+    let before = match std::fs::metadata(db_path) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if before.ino() == old_ino
+        || before.len() as usize != s.sealed_len
+    {
+        return false;
+    }
+    let data = match std::fs::read(db_path) {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
+    let out = match sealed_unseal_full(
+        s.passphrase.as_deref(),
+        Some(&s.machine_id),
+        &data,
+    ) {
+        Ok(o) => o,
+        Err(_) => return false,
+    };
+    let hdr = match &out.header {
+        Some(h) => h,
+        None => return false,
+    };
+    if data.len() != s.sealed_len
+        || out.meta.torn_bytes != 0
+        || out.meta.plain_bytes != s.committed_len
+        || out.meta.journal_frames != s.journal_frames
+        || out.meta.journal_bytes != s.journal_bytes
+        || out.key != s.key
+        || sealed_mode_byte(&hdr.mode)
+            != sealed_mode_byte(&s.mode)
+        || hdr.iters != s.iters
+    {
+        return false;
+    }
+    let work = match std::fs::read(&s.work_path) {
+        Ok(w) => w,
+        Err(_) => return false,
+    };
+    if work.len() < s.committed_len
+        || work[..s.committed_len] != out.plain[..]
+    {
+        return false;
+    }
+    let after = match std::fs::metadata(db_path) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if after.ino() == before.ino()
+        && after.len() == before.len()
+        && after.mtime() == before.mtime()
+        && after.ctime() == before.ctime()
+    {
+        s.sealed_ino = Some(before.ino());
+        true
+    } else {
+        false
+    }
+}
+
+fn sealed_stale(s: &mut SealedSession, db_path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let meta = match std::fs::metadata(db_path) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    if !s.has_base {
+        meta.len() > 0
+    } else if meta.len() as usize != s.sealed_len {
+        true
+    } else {
+        match s.sealed_ino {
+            Some(ino) if meta.ino() != ino => {
+                !sealed_rebind_identical(s, db_path, ino)
+            }
+            _ => false,
+        }
+    }
+}
+
+// commit_work execution (phase 286/295/301 shapes
+// via the batch-2 decision table + stale guard).
+pub fn sealed_commit_work(
+    s: &mut SealedSession,
+    db_path: &str,
+) -> Result<(), SealedError> {
+    use std::os::unix::fs::MetadataExt;
+    if sealed_stale(s, db_path) {
+        return Err(sealed_other_error(
+            "sealed file changed under us; reload and retry"
+                .to_string(),
+        ));
+    }
+    let work_meta = match std::fs::metadata(&s.work_path) {
+        Ok(m) => m,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let size = work_meta.len() as usize;
+    let sealed_missing = s.has_base
+        && match std::fs::metadata(db_path) {
+            Ok(_) => false,
+            Err(e) => {
+                e.kind() == std::io::ErrorKind::NotFound
+            }
+        };
+    let same_inode = s.work_ino == Some(work_meta.ino());
+    let decision = sealed_commit_decision(
+        s.has_base,
+        same_inode,
+        size,
+        s.committed_len,
+        s.journal_frames,
+        s.journal_bytes,
+        s.max_journal_frames,
+        s.max_journal_bytes,
+        sealed_missing,
+        s.is_mount,
+    );
+    match decision {
+        SealedCommitDecision::VanishedMount => {
+            Err(sealed_io_error(format!(
+                "attached sealed database file vanished: {}",
+                db_path
+            )))
+        }
+        SealedCommitDecision::Reseal => {
+            sealed_reseal_work(s, db_path)
+        }
+        SealedCommitDecision::Noop => Ok(()),
+        SealedCommitDecision::AppendJournal(delta_len) => {
+            let work = match std::fs::read(&s.work_path) {
+                Ok(w) => w,
+                Err(e) => {
+                    return Err(sealed_io_error(format!(
+                        "{}",
+                        e
+                    )))
+                }
+            };
+            if work.len() < s.committed_len + delta_len {
+                return Err(sealed_other_error(
+                    "work file shrank mid-commit".to_string(),
+                ));
+            }
+            let delta = sealed_slice(
+                &work,
+                s.committed_len,
+                delta_len,
+            );
+            sealed_append_journal_frame(s, db_path, &delta)
+        }
+    }
+}
+
+pub fn sealed_open_session(
+    db_path: &str,
+) -> Result<Option<SealedSession>, SealedError> {
+    let cfg = sealed_config_of_env()?;
+    sealed_open_session_with(
+        &sealed_factors_of_config(cfg),
+        false,
+        db_path,
+    )
+}
+
+// seal_file / unseal_file / info_file execution
+// (whole-buffer; atomic temp+rename so src == dst
+// in-place conversion is safe).
+pub fn sealed_seal_file(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    iters: u32,
+    src: &str,
+    dst: &str,
+) -> Result<(), SealedError> {
+    let plain = match std::fs::read(src) {
+        Ok(p) => p,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let sealed =
+        sealed_seal_bytes(mode, passphrase, machine_id, iters, &plain)?;
+    let tmp_path =
+        format!("{}.seal-tmp-{}", dst, std::process::id());
+    sealed_write_file_sync(&tmp_path, &sealed)?;
+    match std::fs::rename(&tmp_path, dst) {
+        Ok(()) => {
+            sealed_fsync_dir_of(dst);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+}
+
+pub fn sealed_unseal_file(
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    src: &str,
+    dst: &str,
+) -> Result<(), SealedError> {
+    let data = match std::fs::read(src) {
+        Ok(d) => d,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    let plain =
+        sealed_unseal_bytes(passphrase, machine_id, &data)?;
+    let tmp_path =
+        format!("{}.unseal-tmp-{}", dst, std::process::id());
+    sealed_write_file_sync(&tmp_path, &plain)?;
+    match std::fs::rename(&tmp_path, dst) {
+        Ok(()) => {
+            sealed_fsync_dir_of(dst);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp_path);
+            Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+}
+
+pub fn sealed_info_file(
+    path: &str,
+) -> Result<SealedInfo, SealedError> {
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    match sealed_info_bytes(&data) {
+        Some(info) => Ok(info),
+        None => Err(sealed_key_error()),
+    }
+}
+
+// attach_mount: the mount session half is
+// sealed_open_session_with + is_mount + commit_work
+// above; registration into a Duck_db attachment
+// table (attach_validate / register_attachment /
+// flush+cleanup hooks) is S1/S4's registry and is
+// not duplicated here. Decision shape for the
+// caller: sealed/missing-under-mode -> session,
+// plaintext -> plain attach, readonly missing ->
+// io refusal before any factor probe.
+#[derive(Drop)]
+pub enum SealedAttachDecision {
+    Session,
+    PlainAttach,
+    ReadonlyMissing,
+}
+
+pub fn sealed_attach_decision(
+    path_exists: bool,
+    prefix_is_sealed: bool,
+    read_only: bool,
+    pinned_or_declared_mode: bool,
+) -> SealedAttachDecision {
+    if read_only && !path_exists {
+        SealedAttachDecision::ReadonlyMissing
+    } else if prefix_is_sealed
+        || (!path_exists && pinned_or_declared_mode)
+    {
+        SealedAttachDecision::Session
+    } else {
+        SealedAttachDecision::PlainAttach
+    }
+}

@@ -1,10 +1,12 @@
 #!/bin/bash
-# S2 FTS copy batches 1-2 synthetic test: builds
+# S2 FTS copy batches 1-3 synthetic test: builds
 # rattle/src/fts.rt standalone against the precompiled
 # std (.rti roots only, never std source roots -- see
 # rattle/build.sh) and runs its self-tests, then diffs
 # printed lines against sqlite FTS5 (bm25/phrase/
 # prefix/boolean/NEAR/weights on a synthetic ASCII
+# corpus; batch 3: porter/trigram/fold rd0/rd2/
+# categories/tokenchars on a synthetic non-ASCII
 # corpus) and, when the OCaml duck binary is present,
 # against a real OCaml DUCKFTS6 sidecar seeded with
 # the same synthetic rows (blob fields, doc keys,
@@ -28,7 +30,7 @@ trap 'rm -rf "$TMP"' EXIT
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
   fts_s2=src/fts.rt,core,std
-OUT="$("$TMP/fts_s2")"
+OUT="$(FTS_S2_TMP="$TMP" "$TMP/fts_s2")"
 echo "$OUT"
 echo "$OUT" | grep -qx "alpha hits 1 -0.361092156 0 -0.305253163"
 echo "$OUT" | grep -qx "fts selftest fails 0"
@@ -37,15 +39,17 @@ if echo "$OUT" | grep -q "^FAIL "; then
   echo "test_s2_fts: FAIL" >&2; exit 1
 fi
 echo "$OUT" | grep -E "^fts batch2 checks [0-9]+ fails 0$"
+echo "$OUT" | grep -E "^fts batch3 checks [0-9]+ fails 0$"
 DUCK_ORACLE="${DUCK_ORACLE:-$PWD/../_build/default/bin/duck_main.exe}"
 printf '%s\n' "$OUT" > "$TMP/out.txt"
-python3 - "$TMP" "$DUCK_ORACLE" <<'PYEOF'
+python3 - "$TMP" "$DUCK_ORACLE" "$TMP/fts_s2" <<'PYEOF'
 import os, socket, sqlite3, struct, subprocess, sys, time
 
-tmp, duck = sys.argv[1], sys.argv[2]
+tmp, duck, rattle_bin = sys.argv[1], sys.argv[2], sys.argv[3]
 lines = open(os.path.join(tmp, "out.txt")).read().splitlines()
 diff = {}
-sidecar_hex = fingerprint = None
+diff3 = {}
+sidecar_hex = sidecar3_hex = fingerprint = None
 for line in lines:
     if line.startswith("diff "):
         parts = line.split()
@@ -53,6 +57,14 @@ for line in lines:
             (int(p.split(":")[0]), float(p.split(":")[1]))
             for p in parts[2:]
         ]
+    elif line.startswith("diff3 "):
+        parts = line.split()
+        diff3[parts[1]] = [
+            (p.rsplit(":", 1)[0], float(p.rsplit(":", 1)[1]))
+            for p in parts[2:]
+        ]
+    elif line.startswith("oracle3-sidecar-hex "):
+        sidecar3_hex = line.split()[1]
     elif line.startswith("oracle-sidecar-hex "):
         sidecar_hex = line.split()[1]
     elif line.startswith("oracle-fingerprint "):
@@ -102,6 +114,46 @@ for (ord_, score), (word, wscore) in zip(rows, want):
     assert ord_ == word and abs(score - wscore) < 2e-9, (rows, want)
 n_checked += 1
 print(f"sqlite differential ok queries {n_checked}")
+
+# ---- sqlite FTS5 batch-3 differential ----
+# porter/trigram/fold/categories/tokenchars on
+# the synthetic pdocs corpus (ids p0..p6)
+pdocs = ["running runners run", "runs easily walking",
+         "Café naïve résumé", "cafe plain angstrom",
+         "hello yellow world", "Ångström œuvre ế",
+         "foo-bar baz qux"]
+specs3 = {
+    "porter_running": ("porter", "running"),
+    "porter_walking": ("porter", "walking"),
+    "trigram_ell": ("trigram", "ell"),
+    "trigram_hello": ("trigram", "hello"),
+    "rd2_cafe": ("unicode61 remove_diacritics 2", "cafe"),
+    "rd2_e": ("unicode61 remove_diacritics 2", "e"),
+    "rd0_cafe": ("unicode61 remove_diacritics 0", "cafe"),
+    "cat_cafe": ("unicode61 categories 'L* N*'", "cafe"),
+    "tok_foobar": ("unicode61 tokenchars '-'", '"foo-bar"'),
+    "cs_hello": ("trigram case_sensitive 1", "hello"),
+    "cs_Hello": ("trigram case_sensitive 1", "Hello"),
+    "ascii_cafe": ("ascii", "café"),
+}
+n3 = 0
+for label, (spec, q) in specs3.items():
+    con.execute("DROP TABLE IF EXISTS ft3")
+    con.execute(
+        "CREATE VIRTUAL TABLE ft3 USING fts5(body, tokenize='%s')"
+        % spec.replace("'", "''"))
+    con.executemany("INSERT INTO ft3(rowid, body) VALUES(?, ?)",
+                    [(i + 1, d) for i, d in enumerate(pdocs)])
+    rows = con.execute(
+        "SELECT rowid - 1, bm25(ft3) FROM ft3 WHERE ft3 MATCH ?"
+        " ORDER BY bm25(ft3), rowid", (q,)).fetchall()
+    want = diff3[label]
+    assert len(rows) == len(want), (label, rows, want)
+    for (ord_, score), (wid, wscore) in zip(rows, want):
+        assert "p%d" % ord_ == wid, (label, rows, want)
+        assert abs(score - wscore) < 2e-9, (label, rows, want)
+    n3 += 1
+print(f"sqlite batch3 differential ok queries {n3}")
 
 # ---- OCaml sidecar differential ----
 if not os.path.isfile(duck):
@@ -153,12 +205,14 @@ def parse_sidecar(raw):
         n = varint()
         s = payload[pos:pos + n].decode(); pos += n
         return s
-    assert varint() == 1
-    name = string()
-    blob_len = varint()
-    blob = payload[pos:pos + blob_len]; pos += blob_len
+    out = {}
+    for _ in range(varint()):
+        name = string()
+        blob_len = varint()
+        out[name] = payload[pos:pos + blob_len]
+        pos += blob_len
     assert pos == len(payload)
-    return name, blob
+    return out
 
 def parse_blob(blob):
     pos = 0
@@ -214,9 +268,10 @@ def parse_blob(blob):
     return table, columns, tokenizer, fp, trust, docs, tokens, blob[suffix_at:]
 
 rattle_raw = bytes.fromhex(sidecar_hex)
-r_name, r_blob = parse_sidecar(rattle_raw)
-r = parse_blob(r_blob)
-assert r_name == "docs_fts" and r[3] == fingerprint, (r_name, r[3])
+r = parse_blob(parse_sidecar(rattle_raw)["docs_fts"])
+assert r[3] == fingerprint, r[3]
+r3 = {name: parse_blob(blob) for name, blob in
+      parse_sidecar(bytes.fromhex(sidecar3_hex)).items()}
 
 db = os.path.join(tmp, "oracle.duck")
 sock = os.path.join(tmp, "oracle.sock")
@@ -256,14 +311,51 @@ try:
         call("row_put", "docs", f"Tk{i}", f"T{body}")
     call("fts_create", "docs_fts", "docs", "body")
     call("fts_bm25", "docs_fts", "alpha")
+    call("create_table", "pdocs", "id", "body")
+    for i, body in enumerate(pdocs):
+        call("row_put", "pdocs", f"Tp{i}", f"T{body}")
+    for name, spec in [
+            ("p_porter", "porter"),
+            ("p_trigram", "trigram"),
+            ("p_rd2", "unicode61 remove_diacritics 2"),
+            ("p_rd0", "unicode61 remove_diacritics 0"),
+            ("p_cat", "unicode61 categories 'L* N*'"),
+            ("p_tok", "unicode61 tokenchars '-'"),
+            ("p_cs", "trigram case_sensitive 1"),
+            ("p_ascii", "ascii")]:
+        call("fts_create", name, "pdocs", "body", spec)
+    oracle3 = {}
+    for label, index, q in [
+            ("porter_running", "p_porter", "running"),
+            ("porter_walking", "p_porter", "walking"),
+            ("trigram_ell", "p_trigram", "ell"),
+            ("trigram_hello", "p_trigram", "hello"),
+            ("rd2_cafe", "p_rd2", "cafe"),
+            ("rd2_e", "p_rd2", "e"),
+            ("rd0_cafe", "p_rd0", "cafe"),
+            ("cat_cafe", "p_cat", "cafe"),
+            ("tok_foobar", "p_tok", "foo-bar"),
+            ("cs_hello", "p_cs", "hello"),
+            ("cs_Hello", "p_cs", "Hello"),
+            ("ascii_cafe", "p_ascii", "café")]:
+        out = call("fts_bm25", index, q, "100")
+        count, ncols = int(out[2]), int(out[3])
+        hits = []
+        at = 4
+        for _ in range(count):
+            score = float(out[at]); at += 1
+            cells = out[at:at + ncols]; at += ncols
+            assert cells[0].startswith("T"), cells
+            hits.append((cells[0][1:], score))
+        oracle3[label] = hits
     s.close()
 finally:
     proc.terminate()
     proc.wait(timeout=10)
 
-o_name, o_blob = parse_sidecar(open(db + ".ftsidx", "rb").read())
+o_blobs = parse_sidecar(open(db + ".ftsidx", "rb").read())
+o_blob = o_blobs["docs_fts"]
 o = parse_blob(o_blob)
-assert o_name == r_name
 # table, columns, tokenizer, fingerprint, docs, tokens
 # (entry bytes included) must match exactly; trust is
 # the daemon's db stat vs none in the Rattle print.
@@ -275,5 +367,47 @@ assert o[7] == r[7]  # whole suffix from doc slots on
 print(f"ocaml oracle differential ok docs {len(o[5])} "
       f"tokens {len(o[6])} blob {len(o_blob)}B "
       f"(trust stat daemon-only)")
+
+# batch 3: per-index sidecar bytes + search order/score
+assert set(o_blobs) == set(r3), (sorted(o_blobs), sorted(r3))
+for name in sorted(o_blobs):
+    oo = parse_blob(o_blobs[name])
+    rr = r3[name]
+    assert oo[:4] == rr[:4], (name, oo[:4], rr[:4])
+    assert oo[4] is not None and rr[4] is None, (name, oo[4], rr[4])
+    assert oo[5] == rr[5] and oo[6] == rr[6], name
+    assert oo[7] == rr[7], name
+for label, hits in oracle3.items():
+    want = diff3[label]
+    assert len(hits) == len(want), (label, hits, want)
+    for (hid, score), (wid, wscore) in zip(hits, want):
+        assert hid == wid, (label, hits, want)
+        assert abs(score - wscore) < 2e-9, (label, hits, want)
+print(f"ocaml batch3 differential ok indexes {len(o_blobs)} "
+      f"queries {len(oracle3)} (sidecar suffix byte-identical, "
+      f"trust stat daemon-only)")
+
+# Rattle reads the OCaml sidecar in place: trust
+# path, demote to packed, packed search
+env = dict(os.environ, FTS_S2_TMP=tmp, FTS_S2_ORACLE_DB=db)
+out = subprocess.run([rattle_bin], env=env,
+                     capture_output=True, text=True)
+assert out.returncode == 0, out.stdout[-2000:] + out.stderr
+olines = {}
+for line in out.stdout.splitlines():
+    if line.startswith("oracle3 "):
+        parts = line.split()
+        olines[parts[1]] = [
+            (p.rsplit(":", 1)[0], float(p.rsplit(":", 1)[1]))
+            for p in parts[2:]]
+    elif line.startswith("oracle3-"):
+        olines[line.split()[0]] = line
+for label in ["porter_running", "trigram_ell", "rd2_cafe"]:
+    assert olines[label] == diff3[label], (label, olines[label])
+assert [h[0] for h in olines["docs_alpha"]] == ["k1", "k0"]
+assert "source sidecar persisted 1" in olines["oracle3-stats"], olines
+assert olines["oracle3-demote"] == \
+    "oracle3-demote 1 packed 1 hits k1,k0", olines
+print("ocaml sidecar trust/demote/packed read ok")
 PYEOF
 echo "test_s2_fts: ok"

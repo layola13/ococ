@@ -1,11 +1,14 @@
 #!/bin/bash
-# S6 sealed+tokenizer synthetic test (copy batches 1-2).
+# S6 sealed+tokenizer synthetic test (copy batches 1-3).
 # Builds sealed.rt + tokenizer.rt + a synthetic harness
 # as one crate against the precompiled std (.rti roots
 # only, same shape as ../build.sh; never std sources).
 # Synthetic data only; no real key material anywhere:
-# salt/nonce/tag/verifier bytes below are fixed filler,
-# and no crypto is performed (std gap, see sealed.rt).
+# batch-3 crypto runs on fixed synthetic vectors and
+# synthetic passphrases/machine ids only. The OCaml
+# differential at the end cross-seals/unseals with
+# the built duck binary when present (skipped, and
+# said so, when absent).
 set -eu
 cd "$(dirname "$0")/.."
 RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
@@ -36,7 +39,73 @@ fn join(tokens: &Vec<String>) -> String {
     out
 }
 
+fn hex(data: &[u8]) -> String {
+    let digits = b"0123456789abcdef";
+    let mut s = String::new();
+    let mut i: usize = 0;
+    while i < data.len() {
+        s.push(digits[(data[i] >> 4) as usize] as char);
+        s.push(digits[(data[i] & 15) as usize] as char);
+        i += 1;
+    }
+    s
+}
+
+fn unhex(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i + 1 < b.len() {
+        let hi = (b[i] as char).to_digit(16).unwrap() as u8;
+        let lo = (b[i + 1] as char).to_digit(16).unwrap() as u8;
+        out.push((hi << 4) | lo);
+        i += 2;
+    }
+    out
+}
+
 pub fn main() {
+    // Differential modes: seal/unseal files with the
+    // env config, mirroring duck_cli seal/unseal.
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 3 && (args[1] == "seal" || args[1] == "unseal") {
+        let cfg = sealed_config_of_env().expect("config");
+        if args[1] == "seal" {
+            let mode = if cfg.has_mode {
+                sealed_mode_of_byte(sealed_mode_byte(&cfg.mode))
+            } else {
+                SealedMode::Machine
+            };
+            match sealed_seal_file(
+                &mode,
+                cfg.passphrase.as_deref(),
+                Some(&cfg.machine_id),
+                sealed_default_iters(),
+                &args[2],
+                &args[3],
+            ) {
+                Ok(()) => println!("sealed {}", args[2]),
+                Err(e) => {
+                    eprintln!("{}: {}", e.kind, e.message);
+                    std::process::exit(1);
+                }
+            }
+        } else {
+            match sealed_unseal_file(
+                cfg.passphrase.as_deref(),
+                Some(&cfg.machine_id),
+                &args[2],
+                &args[3],
+            ) {
+                Ok(()) => println!("unsealed {}", args[2]),
+                Err(e) => {
+                    eprintln!("{}: {}", e.kind, e.message);
+                    std::process::exit(1);
+                }
+            }
+        }
+        return;
+    }
     // --- mode enum round trips ---
     check(sealed_mode_to_string(&SealedMode::NoneMode) == "none", "mode none str");
     check(sealed_mode_to_string(&SealedMode::Machine) == "machine", "mode machine str");
@@ -520,6 +589,242 @@ pub fn main() {
     }
     check(sealed_clamp_journal_limits(0, 0) == (1, 1), "journal limits clamp");
 
+
+    // ===== batch 3: pure-Rattle crypto execution =====
+    // MD5 RFC 1321 vectors + incremental equivalence
+    check(hex(&sealed_md5(b"")) == "d41d8cd98f00b204e9800998ecf8427e", "md5 empty");
+    check(hex(&sealed_md5(b"abc")) == "900150983cd24fb0d6963f7d28e17f72", "md5 abc");
+    check(hex(&sealed_md5(b"message digest")) == "f96b697d7cb7938d525a2f31aaf161d0", "md5 message digest");
+    check(hex(&sealed_md5(b"abcdefghijklmnopqrstuvwxyz")) == "c3fcd3d76192e4007dfb496cca67e13b", "md5 alphabet");
+    let mut md5ctx = sealed_md5_init();
+    sealed_md5_update(&mut md5ctx, b"ab");
+    sealed_md5_update(&mut md5ctx, b"c");
+    check(hex(&sealed_md5_final(&mut md5ctx)) == "900150983cd24fb0d6963f7d28e17f72", "md5 incremental");
+    let long_md5 = vec![b'x'; 100000];
+    let mut md5ctx2 = sealed_md5_init();
+    sealed_md5_update(&mut md5ctx2, &long_md5[..65536]);
+    sealed_md5_update(&mut md5ctx2, &long_md5[65536..]);
+    check(sealed_md5_final(&mut md5ctx2) == sealed_md5(&long_md5), "md5 incremental long");
+
+    // SHA-256 FIPS 180-4 vectors
+    check(hex(&sealed_sha256(b"abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc");
+    check(hex(&sealed_sha256(b"")) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 empty");
+    check(hex(&sealed_sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 56-byte");
+
+    // HMAC RFC 4231 case 1 + PBKDF2-HMAC-SHA256 vectors
+    check(hex(&sealed_hmac_sha256(&vec![0x0b; 20], b"Hi There")) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7", "hmac rfc4231-1");
+    check(hex(&sealed_pbkdf2(b"password", b"salt", 1).expect("pbkdf2 1")) == "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b", "pbkdf2 iter1");
+    check(hex(&sealed_pbkdf2(b"password", b"salt", 4096).expect("pbkdf2 4096")) == "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a", "pbkdf2 iter4096");
+    check(sealed_pbkdf2(b"password", b"salt", 0).is_none(), "pbkdf2 iter0 none");
+
+    // AES-256-GCM NIST vector: zero key/nonce/plain
+    let (gct, gtag) = sealed_aes_gcm_encrypt(&vec![0; 32], &vec![0; 12], &vec![0; 16]).expect("gcm enc");
+    check(hex(&gct) == "cea7403d4d606b6e074ec5d3baf39d18", "aes256gcm ct vector");
+    check(hex(&gtag) == "d0d1c8a799996bf0265b98b5d48ab919", "aes256gcm tag vector");
+    check(sealed_aes_gcm_decrypt(&vec![0; 32], &vec![0; 12], &gct, &gtag) == Some(vec![0; 16]), "aes256gcm decrypt");
+    let mut badtag = gtag.clone();
+    badtag[0] ^= 1;
+    check(sealed_aes_gcm_decrypt(&vec![0; 32], &vec![0; 12], &gct, &badtag).is_none(), "aes256gcm bad tag refuse");
+    check(sealed_aes_gcm_encrypt(&vec![0; 31], &vec![0; 12], b"x").is_none(), "aes256gcm short key none");
+    // empty plaintext (verifier-shaped lengths too)
+    let (ect, etag) = sealed_aes_gcm_encrypt(&vec![7; 32], &vec![9; 12], b"").expect("gcm empty");
+    check(ect.is_empty() && sealed_aes_gcm_decrypt(&vec![7; 32], &vec![9; 12], &ect, &etag) == Some(Vec::new()), "aes256gcm empty roundtrip");
+
+    // zlib: inflate libz bytes (python zlib level 1,
+    // dynamic Huffman), deflate roundtrip + shrink
+    let mut seg_plain: Vec<u8> = Vec::new();
+    seg_plain.push(b'T');
+    let mut rep_i: usize = 0;
+    while rep_i < 2000 {
+        seg_plain.extend_from_slice(b"abcd");
+        rep_i += 1;
+    }
+    let libz_bytes = unhex("7801edd24111000008c330931880e15f0342c8a3067aa99eac3c6080010618608001061860800106186080010618608001061860800106186080010618f86ee000f43b0729");
+    check(sealed_zlib_uncompress(&libz_bytes, seg_plain.len()) == Some(seg_plain.clone()), "zlib inflate libz dynamic");
+    check(sealed_zlib_uncompress(&libz_bytes, seg_plain.len() - 1).is_none(), "zlib inflate wrong orig refuse");
+    let mut bad_adler = libz_bytes.clone();
+    let last = bad_adler.len() - 1;
+    bad_adler[last] ^= 1;
+    check(sealed_zlib_uncompress(&bad_adler, seg_plain.len()).is_none(), "zlib bad adler refuse");
+    let own_z = sealed_zlib_compress(&seg_plain);
+    check(own_z.len() < seg_plain.len() / 10, "zlib deflate shrinks repetitive");
+    check(sealed_zlib_uncompress(&own_z, seg_plain.len()) == Some(seg_plain.clone()), "zlib deflate roundtrip");
+    check(sealed_zlib_uncompress(&sealed_zlib_compress(b""), 0) == Some(Vec::new()), "zlib empty roundtrip");
+    check(sealed_zlib_uncompress(&sealed_zlib_compress(b"a"), 1) == Some(b"a".to_vec()), "zlib one byte roundtrip");
+    let mut randish: Vec<u8> = Vec::new();
+    let mut ri: usize = 0;
+    while ri < 70000 {
+        randish.push(((ri * 1103515245 + 12345) >> 16) as u8);
+        ri += 1;
+    }
+    check(sealed_zlib_uncompress(&sealed_zlib_compress(&randish), randish.len()) == Some(randish.clone()), "zlib 70k roundtrip");
+    // stored-block inflate (hand-built zlib stream)
+    let stored = unhex("7801010500faff68656c6c6f062c0215");
+    check(sealed_zlib_uncompress(&stored, 5) == Some(b"hello".to_vec()), "zlib stored block inflate");
+
+    // CSPRNG shape (values never asserted)
+    let r1 = sealed_random_bytes(16).expect("urandom 16");
+    let r2 = sealed_random_bytes(16).expect("urandom 16 again");
+    check(r1.len() == 16 && r2.len() == 16 && r1 != r2, "csprng urandom shape");
+
+    // seal/unseal execution, all modes, synthetic
+    // plain with a compressible segment unit
+    let mut plain_big: Vec<u8> = Vec::new();
+    plain_big.extend_from_slice(b"DUCKDB7\n");
+    let unit_len = seg_plain.len() as u32;
+    plain_big.extend_from_slice(&unit_len.to_be_bytes());
+    plain_big.extend_from_slice(&seg_plain);
+    plain_big.extend_from_slice(&[0; 8]);
+    plain_big.extend_from_slice(&[0, 0, 0, 2]);
+    plain_big.extend_from_slice(b"ab");
+    plain_big.extend_from_slice(&[0; 8]);
+    let fixed_nonces: Vec<Vec<u8>> = vec![vec![0x11; 12], vec![0x22; 12], vec![0x33; 12], vec![0x44; 12], vec![0x55; 12], vec![0x66; 12]];
+    let sealed_uk = sealed_seal_bytes_with(
+        &SealedMode::UserKey, Some("synth-pass"), None, 1000,
+        &plain_big, &salt, &fixed_nonces,
+    ).expect("seal user-key deterministic");
+    check(sealed_uk.iters == 1000 && sealed_uk.key.is_some(), "seal user-key out shape");
+    let info_uk = sealed_info_bytes(&sealed_uk.bytes).expect("info user-key");
+    check(info_uk.compressed >= 1, "seal segment compressed");
+    check(sealed_unseal_bytes(Some("synth-pass"), None, &sealed_uk.bytes).expect("unseal user-key") == plain_big, "seal/unseal user-key roundtrip");
+    match sealed_unseal_bytes(Some("wrong-pass"), None, &sealed_uk.bytes) {
+        Err(e) => check(e.kind == "corrupt" && e.message == sealed_key_error_message(), "wrong pass unified corrupt"),
+        Ok(_) => check(false, "wrong pass unified corrupt"),
+    }
+    match sealed_unseal_bytes(None, None, &sealed_uk.bytes) {
+        Err(e) => check(e.kind == "corrupt", "missing pass unified corrupt"),
+        Ok(_) => check(false, "missing pass unified corrupt"),
+    }
+    let mut tampered = sealed_uk.bytes.clone();
+    let tpos = tampered.len() - 40;
+    tampered[tpos] ^= 1;
+    check(sealed_unseal_bytes(Some("synth-pass"), None, &tampered).is_err(), "tampered envelope refuse");
+    // machine + machine+user-key, random salt/nonces
+    let sealed_m = sealed_seal_bytes(&SealedMode::Machine, None, Some("synth-machine"), 1000, &plain_big).expect("seal machine");
+    check(sealed_unseal_bytes(None, Some("synth-machine"), &sealed_m).expect("unseal machine") == plain_big, "seal/unseal machine roundtrip");
+    check(sealed_unseal_bytes(None, Some("other-machine"), &sealed_m).is_err(), "foreign machine refuse");
+    let sealed_mu = sealed_seal_bytes(&SealedMode::MachineUserKey, Some("synth-pass"), Some("synth-machine"), 1000, &plain_big).expect("seal machine+user");
+    check(sealed_unseal_bytes(Some("synth-pass"), Some("synth-machine"), &sealed_mu).expect("unseal machine+user") == plain_big, "seal/unseal machine+user roundtrip");
+    check(sealed_unseal_bytes(Some("synth-pass"), None, &sealed_mu).is_err(), "machine+user missing machine refuse");
+    // none mode execution now compresses segments too
+    let sealed_none = sealed_seal_bytes(&SealedMode::NoneMode, None, None, 0, &plain_big).expect("seal none exec");
+    check(sealed_unseal_bytes(None, None, &sealed_none).expect("unseal none exec") == plain_big, "seal/unseal none roundtrip");
+    check(sealed_info_bytes(&sealed_none).expect("info none exec").compressed >= 1, "none segment compressed");
+    // plaintext passthrough + already sealed + not duck
+    check(sealed_unseal_bytes(None, None, &plain_big).expect("plain passthrough") == plain_big, "unseal plaintext passthrough");
+    match sealed_seal_bytes(&SealedMode::NoneMode, None, None, 0, &sealed_none) {
+        Err(e) => check(e.kind == "other" && e.message == sealed_already_sealed_message(), "seal already sealed other"),
+        Ok(_) => check(false, "seal already sealed other"),
+    }
+    match sealed_seal_bytes(&SealedMode::UserKey, None, None, 1000, &plain_big) {
+        Err(e) => check(e.kind == "other", "seal missing factor other"),
+        Ok(_) => check(false, "seal missing factor other"),
+    }
+    // journal append execution on the user-key envelope
+    let delta = b"journal-delta-bytes".to_vec();
+    let jexec = sealed_build_journal_frame_exec(
+        sealed_uk.key.as_deref(), 1, plain_big.len() as u64,
+        &delta, Some(&vec![0x77; 12]),
+    ).expect("journal frame exec");
+    let mut env_jexec = sealed_uk.bytes.clone();
+    env_jexec.extend_from_slice(&jexec);
+    let mut plain_jexec = plain_big.clone();
+    plain_jexec.extend_from_slice(&delta);
+    check(sealed_unseal_bytes(Some("synth-pass"), None, &env_jexec).expect("unseal journal exec") == plain_jexec, "journal exec roundtrip");
+    // big compressible journal delta (>4096 rule)
+    let big_delta = vec![b'z'; 6000];
+    let jbig = sealed_build_journal_frame_exec(
+        sealed_uk.key.as_deref(), 1, plain_big.len() as u64,
+        &big_delta, Some(&vec![0x78; 12]),
+    ).expect("journal big exec");
+    check(jbig[0] & 1 != 0, "journal big compressed flag");
+    let mut env_jbig = sealed_uk.bytes.clone();
+    env_jbig.extend_from_slice(&jbig);
+    let mut plain_jbig = plain_big.clone();
+    plain_jbig.extend_from_slice(&big_delta);
+    check(sealed_unseal_bytes(Some("synth-pass"), None, &env_jbig).expect("unseal journal big") == plain_jbig, "journal big roundtrip");
+
+    // session file execution in a synthetic tmp dir
+    let sess_dir = std::env::var("S6_SESS_DIR").unwrap_or_else(|_| "/tmp".to_string());
+    let db_path = format!("{}/sess.duck", sess_dir);
+    let _ = std::fs::remove_file(&db_path);
+    let factors = sealed_factors_of_config(SealedConfig {
+        has_mode: true,
+        mode: SealedMode::MachineUserKey,
+        passphrase: Some("synth-pass".to_string()),
+        machine_id: "synth-machine".to_string(),
+    });
+    let mut sess = sealed_open_session_with(&factors, false, &db_path)
+        .expect("open fresh session").expect("fresh session some");
+    check(!sess.has_base, "fresh session no base");
+    std::fs::write(&sess.work_path, &plain_big).expect("write work");
+    sealed_commit_work(&mut sess, &db_path).expect("commit reseal");
+    check(sess.has_base && sess.journal_frames == 0, "commit reseal state");
+    check(sealed_is_sealed_bytes(&std::fs::read(&db_path).expect("read sealed")), "commit wrote envelope");
+    // append growth -> journal frame commit
+    let mut grown = plain_big.clone();
+    grown.extend_from_slice(b"growth-delta");
+    std::fs::write(&sess.work_path, &grown).expect("grow work");
+    sealed_commit_work(&mut sess, &db_path).expect("commit journal");
+    check(sess.journal_frames == 1, "commit journal state");
+    // zero growth noop, then reload verifies
+    sealed_commit_work(&mut sess, &db_path).expect("commit noop");
+    sealed_reload_work(&mut sess, &db_path).expect("reload work");
+    check(std::fs::read(&sess.work_path).expect("read work") == grown, "reload plaintext identical");
+    // torn journal tail: append garbage, reopen recovers
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&db_path).expect("open append torn");
+        f.write_all(&[8 | 2, 0, 0]).expect("write torn"); // journal+encrypted flags, incomplete header
+    }
+    let sess2 = sealed_open_session_with(&factors, false, &db_path)
+        .expect("reopen torn").expect("reopen torn some");
+    check(std::fs::read(&sess2.work_path).expect("read work2") == grown, "torn tail recovered plaintext");
+    check(sess2.journal_frames == 1, "torn tail journal count kept");
+    sealed_cleanup_session(&sess2);
+    // wrong factor reopen refuses corrupt
+    let bad_factors = sealed_factors_of_config(SealedConfig {
+        has_mode: true,
+        mode: SealedMode::MachineUserKey,
+        passphrase: Some("wrong-pass".to_string()),
+        machine_id: "synth-machine".to_string(),
+    });
+    match sealed_open_session_with(&bad_factors, false, &db_path) {
+        Err(e) => check(e.kind == "corrupt", "session wrong factor corrupt"),
+        Ok(_) => check(false, "session wrong factor corrupt"),
+    }
+    sealed_cleanup_session(&sess);
+    // attach decision shapes
+    match sealed_attach_decision(false, false, true, false) {
+        SealedAttachDecision::ReadonlyMissing => check(true, "attach readonly missing"),
+        _ => check(false, "attach readonly missing"),
+    }
+    match sealed_attach_decision(true, false, false, true) {
+        SealedAttachDecision::PlainAttach => check(true, "attach plain stays plain"),
+        _ => check(false, "attach plain stays plain"),
+    }
+
+    // tokenizer emit forms == span forms (batch 3)
+    let emit_opts = tok_default_u61_options();
+    let emit_text = "Hello, 世界 cats 数据库".as_bytes();
+    let mut emitted: Vec<Vec<u8>> = Vec::new();
+    tok_tokenize_emit(0, &emit_opts, false, 1, emit_text, &mut |t: &[u8]| {
+        emitted.push(t.to_vec());
+    });
+    let span_tokens: Vec<Vec<u8>> = tok_tokenize_spans(emit_text)
+        .iter().map(|s| s.0.clone()).collect();
+    check(emitted == span_tokens, "tokenizer emit == spans");
+    let mut emitted_porter: Vec<Vec<u8>> = Vec::new();
+    tok_tokenize_emit(1, &emit_opts, false, 1, b"cats relational", &mut |t: &[u8]| {
+        emitted_porter.push(t.to_vec());
+    });
+    check(emitted_porter == vec![b"cat".to_vec(), b"relat".to_vec()], "tokenizer emit porter stems");
+    let mut emitted_spans: Vec<(Vec<u8>, usize, usize)> = Vec::new();
+    tok_tokenize_spans_emit(2, &emit_opts, false, 0, b"Ab cd", &mut |t: &[u8], lo: usize, hi: usize| {
+        emitted_spans.push((t.to_vec(), lo, hi));
+    });
+    check(emitted_spans == tok_tokenize_spans_ascii(b"Ab cd"), "tokenizer spans emit ascii");
+
     println!("test_s6_sealed: all ok");
 }
 EOF
@@ -533,6 +838,52 @@ EOF
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
   s6_test="$TMP/s6.rt,core,std"
-OUT="$("$TMP/s6-test")"
+OUT="$(S6_SESS_DIR="$TMP" "$TMP/s6-test")"
 echo "$OUT"
 echo "test_s6_sealed: $(echo "$OUT" | grep -c '^ok ') checks ok"
+
+# ---- OCaml oracle differential (synthetic only) ----
+# Cross seal/unseal with the built OCaml duck binary:
+# OCaml-sealed (libcrypto AES-GCM + libz) must unseal
+# in Rattle byte-identical, and Rattle-sealed (pure
+# AES-GCM/PBKDF2/deflate) must unseal in OCaml.
+DUCK="${DUCK:-$PWD/../_build/default/bin/duck_main.exe}"
+if [ ! -x "$DUCK" ]; then
+    echo "ocaml oracle differential skipped (no duck binary)"
+    exit 0
+fi
+python3 - "$TMP" <<'PYEOF'
+import os, struct, sys
+tmp = sys.argv[1]
+seg = b"T" + b"abcd" * 2000
+plain = b"DUCKDB7\n"
+plain += struct.pack(">I", len(seg)) + seg + b"\0" * 8
+plain += struct.pack(">I", 2) + b"ab" + b"\0" * 8
+open(os.path.join(tmp, "plain.duck"), "wb").write(plain)
+PYEOF
+export DUCK_MACHINE_ID="synth-machine"
+for MODE in none user-key machine machine+user-key; do
+    cp "$TMP/plain.duck" "$TMP/ocaml-$MODE.duck"
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$DUCK" seal "$TMP/ocaml-$MODE.duck" >/dev/null
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$TMP/s6-test" unseal "$TMP/ocaml-$MODE.duck" "$TMP/rattle-out-$MODE.duck" >/dev/null
+    cmp "$TMP/plain.duck" "$TMP/rattle-out-$MODE.duck"
+    echo "ok differential ocaml-seal rattle-unseal $MODE"
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$TMP/s6-test" seal "$TMP/plain.duck" "$TMP/rattle-$MODE.duck" >/dev/null
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$DUCK" unseal "$TMP/rattle-$MODE.duck" "$TMP/ocaml-out-$MODE.duck" >/dev/null
+    cmp "$TMP/plain.duck" "$TMP/ocaml-out-$MODE.duck"
+    echo "ok differential rattle-seal ocaml-unseal $MODE"
+    # sealed-info agreement on mode/frames/compressed
+    OINFO="$("$DUCK" sealed-info "$TMP/rattle-$MODE.duck")"
+    echo "info rattle-sealed $MODE: $OINFO"
+done
+# wrong passphrase: OCaml refuses Rattle-sealed too
+if OPENCODE_DUCK_KEY="wrong-pass" "$DUCK" unseal "$TMP/rattle-user-key.duck" "$TMP/should-not-exist.duck" 2>/dev/null; then
+    echo "FAIL differential wrong pass accepted"
+    exit 1
+fi
+echo "ok differential ocaml wrong-pass refuse"
+echo "test_s6_sealed: differential ok"

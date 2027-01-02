@@ -23,6 +23,11 @@
 // Batch 2: overlap sweep-line classification and
 // within (lines 517-703) translated at the end of
 // this file; the wrapper set is now complete.
+//
+// Batch 3 adds the SQL dispatch executor
+// (geopoly_call + group_bbox aggregate step/final)
+// at the end; no geopoly gap remains in this
+// module (registration arity errors are S1's).
 
 #[derive(Drop)]
 pub enum Value {
@@ -1183,4 +1188,138 @@ pub fn function_names() -> Vec<&'static str> {
         "geopoly_regular",
         "geopoly_debug",
     ]
+}
+
+// ---- batch 3: SQL function dispatch executor ----
+// The registration seam S1 calls: name + argument
+// values in, result value out (Value::Null is SQL
+// NULL, the wrappers' None). Arity is the sqlite
+// geopoly arity; a wrong arity or unknown name is
+// None here (the SQL layer raises its own error
+// before dispatch in sqlite; S1 owns that shape).
+// geopoly_group_bbox is the aggregate: dispatch
+// takes the whole value list, and the step/final
+// pair below is the streaming aggregate shape.
+
+pub fn clone_value(v: &Value) -> Value {
+    match v {
+        Value::Null => Value::Null,
+        Value::Int(i) => Value::Int(*i),
+        Value::Float(f) => Value::Float(*f),
+        Value::Text(s) => Value::Text(s.clone()),
+        Value::Blob(b) => Value::Blob(b.clone()),
+    }
+}
+
+fn opt_blob(v: Option<Vec<u8>>) -> Value {
+    match v {
+        Some(b) => Value::Blob(b),
+        None => Value::Null,
+    }
+}
+
+fn opt_text(v: Option<String>) -> Value {
+    match v {
+        Some(s) => Value::Text(s),
+        None => Value::Null,
+    }
+}
+
+fn opt_int(v: Option<i64>) -> Value {
+    match v {
+        Some(i) => Value::Int(i),
+        None => Value::Null,
+    }
+}
+
+pub fn geopoly_call(name: &str, args: &[Value]) -> Option<Value> {
+    match (name, args.len()) {
+        ("geopoly_area", 1) => Some(match geopoly_area(&args[0]) {
+            Some(a) => Value::Float(a),
+            None => Value::Null,
+        }),
+        ("geopoly_blob", 1) => Some(opt_blob(geopoly_blob(&args[0]))),
+        ("geopoly_json", 1) => Some(opt_text(geopoly_json(&args[0]))),
+        ("geopoly_svg", n) if n >= 1 => {
+            // attrs are the trailing text arguments;
+            // NULL attr stays None (to_svg skips it).
+            let attrs: Vec<Option<String>> = args[1..]
+                .iter()
+                .map(|v| match v {
+                    Value::Text(s) => Some(s.clone()),
+                    Value::Null => None,
+                    other => Some(match other {
+                        Value::Int(i) => i.to_string(),
+                        Value::Float(f) => render_g(*f),
+                        _ => String::new(),
+                    }),
+                })
+                .collect();
+            Some(opt_text(geopoly_svg(&args[0], &attrs)))
+        }
+        ("geopoly_bbox", 1) => Some(opt_blob(geopoly_bbox(&args[0]))),
+        ("geopoly_group_bbox", _) => {
+            Some(opt_blob(geopoly_group_bbox(args)))
+        }
+        ("geopoly_contains_point", 3) => Some(opt_int(
+            geopoly_contains_point(&args[0], &args[1], &args[2]),
+        )),
+        ("geopoly_overlap", 2) => {
+            Some(opt_int(geopoly_overlap(&args[0], &args[1])))
+        }
+        ("geopoly_within", 2) => {
+            Some(opt_int(geopoly_within(&args[0], &args[1])))
+        }
+        ("geopoly_ccw", 1) => Some(opt_blob(geopoly_ccw(&args[0]))),
+        ("geopoly_xform", 7) => {
+            Some(opt_blob(geopoly_xform(&args[0], &args[1..])))
+        }
+        ("geopoly_regular", 4) => Some(opt_blob(geopoly_regular(
+            &args[0], &args[1], &args[2], &args[3],
+        ))),
+        ("geopoly_debug", 1) => {
+            geopoly_debug(&args[0]);
+            Some(Value::Null)
+        }
+        _ => None,
+    }
+}
+
+// Aggregate step/final for geopoly_group_bbox:
+// invalid TEXT/other inputs are skipped, an
+// invalid BLOB contributes a zero box, no
+// contributing input is NULL -- the same fold as
+// geopoly_group_bbox, one row at a time.
+#[derive(Drop)]
+pub struct GroupBboxState {
+    pub acc: Option<(f64, f64, f64, f64)>,
+}
+
+pub fn group_bbox_init() -> GroupBboxState {
+    GroupBboxState { acc: None }
+}
+
+pub fn group_bbox_step(state: &mut GroupBboxState, v: &Value) {
+    let coords = match parse_value(v) {
+        Some(p) => Some(bbox_coords(&p)),
+        None => match v {
+            Value::Blob(_) => Some((0.0, 0.0, 0.0, 0.0)),
+            _ => None,
+        },
+    };
+    if let Some((mnx, mxx, mny, mxy)) = coords {
+        state.acc = Some(match state.acc {
+            None => (mnx, mxx, mny, mxy),
+            Some((a, b, c, d)) => {
+                (a.min(mnx), b.max(mxx), c.min(mny), d.max(mxy))
+            }
+        });
+    }
+}
+
+pub fn group_bbox_final(state: &GroupBboxState) -> Value {
+    match state.acc {
+        Some(coords) => Value::Blob(to_blob(&bbox_of_coords(coords))),
+        None => Value::Null,
+    }
 }

@@ -1376,3 +1376,2886 @@ pub fn transaction_error(via_daemon: bool, message: &str) -> (StoreError, Option
 pub fn unknown_session_v2_column_error() -> StoreError {
     StoreError::Invalid("unknown session_v2 column".to_string())
 }
+
+// ============================================================
+// Batch 3: store execution bodies. Family bodies execute
+// over the S1 engine through backend::StateExec (embedded)
+// and compute the same daemon apply batches the OCaml
+// thin-client composites send (daemon transport is the
+// S7 seam: ops in, classified result out; no embedded
+// fallback on daemon failure). Open/import/mkdir execute
+// for real; reader and daemon lifecycles are executable
+// state machines over injected spawn/call outcomes.
+//
+// Seams / gaps (listed, not hidden):
+//   - S1 save/load persistence and S7 socket/process IO
+//     (daemon spawn, identify, reader spawn/handshake,
+//     frame call) are injected outcomes; every decision,
+//     error shape and state transition around them is
+//     the OCaml one. std lockf gap is backend's note.
+//   - Record codecs (Session.t/Message.t/Json) are not
+//     in this shard: session/message bodies execute at
+//     the row-cell level the composites themselves use
+//     (37-col session_v2 rows, session_message rows with
+//     seq assignment), JSON text carried verbatim.
+//     save_session classification (stamp/fast/slow,
+//     asset externalisation, blob file release) and
+//     stats aggregation over parsed JSON stay gaps.
+//   - Credential value codec (Credential.value_of_string)
+//     is caller-side: values execute as stored text, the
+//     entry shape/active rules are verbatim.
+// ============================================================
+
+use crate::db_format::Cell;
+
+// ---- SQL literal encoding (reference shapes, phase 175) ----
+
+pub fn hex_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+pub fn hex_decode(s: &str) -> Result<String, String> {
+    if s.len() % 2 != 0 {
+        return Err("bad hex".to_string());
+    }
+    let digit = |c: u8| -> Result<u8, String> {
+        match c {
+            b'0'..=b'9' => Ok(c - b'0'),
+            b'a'..=b'f' => Ok(c - b'a' + 10),
+            b'A'..=b'F' => Ok(c - b'A' + 10),
+            _ => Err("bad hex".to_string()),
+        }
+    };
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        out.push(digit(bytes[i])? * 16 + digit(bytes[i + 1])?);
+        i += 2;
+    }
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+pub fn sql_text(s: &str) -> String {
+    format!("CAST(x'{}' AS TEXT)", hex_encode(s))
+}
+
+pub fn sql_text_opt(s: Option<&str>) -> String {
+    match s {
+        None => "NULL".to_string(),
+        Some(v) => sql_text(v),
+    }
+}
+
+pub fn decode_row(line: &str) -> Result<Vec<Option<String>>, String> {
+    let mut out: Vec<Option<String>> = Vec::new();
+    for field in line.split('|') {
+        if field == "N" {
+            out.push(None);
+        } else if field.starts_with('V') {
+            out.push(Some(hex_decode(&field[1..])?));
+        } else {
+            return Err(format!("bad encoded field: {}", field));
+        }
+    }
+    Ok(out)
+}
+
+pub fn is_encoded_row(line: &str) -> bool {
+    if line.is_empty() {
+        return false;
+    }
+    for field in line.split('|') {
+        if field == "N" {
+            continue;
+        }
+        if !field.starts_with('V') {
+            return false;
+        }
+        let hex = &field[1..];
+        if hex.len() % 2 != 0
+            || !hex
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+// cells_to_row: Null -> None, Int -> decimal, Text verbatim.
+pub fn cells_to_row(cells: &[Cell]) -> Vec<Option<String>> {
+    cells
+        .iter()
+        .map(|c| match c {
+            Cell::Null => None,
+            Cell::Int(v) => Some(format!("{}", v)),
+            Cell::Text(b) => Some(String::from_utf8_lossy(b).into_owned()),
+        })
+        .collect()
+}
+
+// ---- mkdir_p execution ----
+
+// Real mkdir_p: ancestors parent-first 0o755, parent
+// fsync best-effort after each create (phase 217),
+// EEXIST swallowed, other errors propagate (OCaml raises
+// Unix_error; here the message surfaces as Err).
+pub fn mkdir_p_exec(dir: &str) -> Result<(), String> {
+    if dir.is_empty() || dir == "." || std::path::Path::new(dir).exists() {
+        return Ok(());
+    }
+    mkdir_p_exec(&dirname_of(dir))?;
+    match std::fs::create_dir(dir) {
+        Ok(()) => {
+            if let Ok(parent) = std::fs::File::open(dirname_of(dir)) {
+                let _ = parent.sync_all();
+            }
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(format!("{}", e)),
+    }
+}
+
+// ---- legacy import execution ----
+
+#[derive(Drop)]
+pub struct ImportTableData {
+    pub input: ImportTableInput,
+    // Scanned sqlite rows (rowid dropped, as OCaml).
+    pub rows: Vec<Vec<ImportValue>>,
+}
+
+fn duck_cell_of_import(cell: &DuckCell) -> Cell {
+    match cell {
+        DuckCell::Null => Cell::Null,
+        DuckCell::Int(v) => Cell::Int(*v),
+        DuckCell::Text(s) => backend::cell_text(s),
+    }
+}
+
+// import_legacy_to_duck execution: fresh db + init_tables,
+// fold full_tables importing shared columns (missing
+// sqlite column -> NULL, affinity conversion per cell),
+// digest re-check, then the save seam. Returns
+// (rows, db) so the caller owns the imported state.
+pub fn import_legacy_exec<S: FnMut(&mut crate::db_engine::Db, &str) -> Result<(), String> + Drop>(
+    image_error: Option<&str>,
+    tables: &[ImportTableData],
+    digest_before: &(Option<String>, Option<String>),
+    digest_after: &(Option<String>, Option<String>),
+    path: &str,
+    duck_path: &str,
+    save: &mut S,
+) -> Result<(u64, crate::db_engine::Db), String> {
+    let mut db = crate::db_engine::open_db();
+    if let Err(e) = backend::init_tables_exec(&mut db) {
+        return Err(format!("duck import init: {}", e.message));
+    }
+    if let Some(msg) = image_error {
+        return Err(format!("duck import: {}", msg));
+    }
+    let inputs: Vec<ImportTableInput> = tables
+        .iter()
+        .map(|t| ImportTableInput {
+            table: t.input.table,
+            present: t.input.present,
+            virtual_module: t.input.virtual_module.clone(),
+            sqlite_columns: t.input.sqlite_columns.clone(),
+            duck_columns: t.input.duck_columns.clone(),
+            scan_error: t.input.scan_error.clone(),
+            row_count: t.rows.len() as u64,
+            import_error: t.input.import_error.clone(),
+        })
+        .collect();
+    let plan = plan_import_legacy(None, None, &inputs, false, path, None);
+    if let Some(e) = &plan.error {
+        return Err(e.clone());
+    }
+    for table_plan in &plan.tables {
+        if let Some(ImportTableAction::Import { column_plan, .. }) = &table_plan.action {
+            let data = tables
+                .iter()
+                .find(|t| t.input.table == table_plan.table)
+                .unwrap();
+            let mut cell_rows: Vec<Vec<Cell>> = Vec::new();
+            for values in &data.rows {
+                let mut row: Vec<Cell> = Vec::new();
+                for entry in column_plan {
+                    match entry {
+                        None => row.push(Cell::Null),
+                        Some((index, affinity)) => match values.get(*index) {
+                            Some(value) => {
+                                row.push(duck_cell_of_import(&import_cell(
+                                    *affinity, value,
+                                )))
+                            }
+                            None => row.push(Cell::Null),
+                        },
+                    }
+                }
+                cell_rows.push(row);
+            }
+            if let Err(msg) =
+                crate::db_engine::import_rows(&mut db, table_plan.table.as_bytes(), cell_rows)
+            {
+                return Err(format!("duck import {}: {}", table_plan.table, msg));
+            }
+        }
+    }
+    if digest_before != digest_after {
+        return Err(format!(
+            "duck import aborted: sqlite file changed during read: {}",
+            path
+        ));
+    }
+    match save(&mut db, duck_path) {
+        Ok(()) => Ok((plan.total_rows, db)),
+        Err(msg) => Err(format!("duck import save: {}", msg)),
+    }
+}
+
+// ---- store carrier + open execution ----
+
+#[derive(Drop)]
+pub struct StoreExec {
+    pub path: String,
+    pub switch: DaemonSwitch,
+    pub duck_file: Option<String>,
+    pub token: u64,
+    pub media_blob: bool,
+    pub blob_dir: Option<String>,
+    pub in_transaction: bool,
+    pub duck_save_storage_failed: bool,
+    pub cache_capacity: u32,
+    // Embedded state (daemon path leaves it untouched;
+    // the daemon owns the file, phase 189).
+    pub state: backend::StateExec,
+    // S1 save seam outcome + call count for persist.
+    pub save_failure: Option<backend::ClassifiedError>,
+    pub save_calls: u32,
+    // repl_release_hook record + blob hashes whose files
+    // release_blob_files would unlink (file IO seam).
+    pub released_sessions: Vec<String>,
+    pub released_blob_hashes: Vec<String>,
+    // saved_messages / stamp caches at row level:
+    // session -> (message id, seq) and mutation stamp.
+    pub saved_messages: Vec<(String, Vec<(String, i64)>)>,
+    pub saved_stamps: Vec<(String, Vec<u64>)>,
+}
+
+impl StoreExec {
+    pub fn set_media_blob(&mut self, enabled: bool, blob_dir: Option<String>) {
+        self.media_blob = enabled;
+        self.blob_dir = blob_dir;
+    }
+    pub fn blob_dir_of(&self) -> Option<&str> {
+        if self.media_blob {
+            self.blob_dir.as_deref()
+        } else {
+            None
+        }
+    }
+    pub fn close(&mut self) {}
+    pub fn exec(&self, _script: &str) -> Result<Vec<String>, StoreError> {
+        Err(backend_removed_error())
+    }
+    pub fn query(&self) -> Result<Vec<Vec<Option<String>>>, StoreError> {
+        Err(backend_removed_error())
+    }
+    pub fn query_one(&self) -> Result<Option<Vec<Option<String>>>, StoreError> {
+        match self.query() {
+            Ok(rows) => Ok(rows.into_iter().next()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+// Persist through the save seam: records the call, the
+// failure (if armed) is the S1 save result, success
+// re-stats the file for known_stat.
+pub fn persist_store(label: &str, store: &mut StoreExec) -> backend::PersistAction {
+    let failure = store.save_failure.clone();
+    let mut calls = 0u32;
+    let action = {
+        let mut save = |_db: &mut crate::db_engine::Db,
+                        path: &str|
+         -> Result<Option<backend::StatKey>, backend::ClassifiedError> {
+            calls += 1;
+            match &failure {
+                Some(e) => Err(e.clone()),
+                None => Ok(backend::stat_key_exec(path)),
+            }
+        };
+        backend::persist_exec(label, &mut store.state, &mut save)
+    };
+    store.save_calls += calls;
+    action
+}
+
+// open_store execution: env refusal, stock import unless
+// a daemon owns the file (import seam runs the legacy
+// read; failure removes the partial duck file and
+// surfaces SqliteError), mkdir parent for real, construct.
+// The sqlite file is never created or chmodded.
+pub fn open_store_exec<I: FnMut(&str, &str) -> Result<u64, String> + Drop>(
+    inputs: &OpenInputs,
+    token: u64,
+    import: &mut I,
+) -> Result<StoreExec, StoreError> {
+    let plan = plan_open_store(inputs)?;
+    if let ImportDecision::Run { path, duck_path } = &plan.import {
+        match import(path, duck_path) {
+            Ok(rows) => {
+                eprintln!(
+                    "{}",
+                    import_outcome(Ok(rows), path, duck_path).unwrap()
+                );
+            }
+            Err(msg) => {
+                let _ = std::fs::remove_file(duck_path);
+                return Err(StoreError::SqliteError(msg));
+            }
+        }
+    }
+    if inputs.path != ":memory:" && !inputs.path.is_empty() {
+        mkdir_p_exec(&dirname_of(&inputs.path))
+            .map_err(StoreError::SqliteError)?;
+    }
+    let (state, line) = backend::memory_state_exec("store");
+    if let Some(line) = line {
+        eprintln!("{}", line);
+    }
+    let mut state = state;
+    state.plan.file = plan.duck_file.clone();
+    Ok(StoreExec {
+        path: inputs.path.clone(),
+        switch: plan.switch,
+        duck_file: plan.duck_file,
+        token,
+        media_blob: plan.media_blob,
+        blob_dir: plan.blob_dir,
+        in_transaction: plan.in_transaction,
+        duck_save_storage_failed: plan.duck_save_storage_failed,
+        cache_capacity: plan.cache_capacity,
+        state,
+        save_failure: None,
+        save_calls: 0,
+        released_sessions: Vec::new(),
+        released_blob_hashes: Vec::new(),
+        saved_messages: Vec::new(),
+        saved_stamps: Vec::new(),
+    })
+}
+
+// open_store with real env/filesystem probes.
+pub fn open_store_env_exec<I: FnMut(&str, &str) -> Result<u64, String> + Drop>(
+    path: &str,
+    explicit_duck: bool,
+    token: u64,
+    import: &mut I,
+) -> Result<StoreExec, StoreError> {
+    let duck_path_raw = std::env::var("OPENCODE_KV_DUCK_PATH").ok();
+    let duck_file = backend::file_of(path, duck_path_raw.as_deref());
+    let duck_exists = match &duck_file {
+        Some(f) => std::path::Path::new(f).exists(),
+        None => false,
+    };
+    let legacy_meta = std::fs::metadata(path).ok();
+    let inputs = OpenInputs {
+        path: path.to_string(),
+        explicit_duck,
+        env_backend: std::env::var("OPENCODE_KV_BACKEND").ok(),
+        daemon_raw: std::env::var("OPENCODE_DUCK_DAEMON").ok(),
+        duck_path_raw,
+        duck_exists,
+        legacy_exists: legacy_meta.is_some(),
+        legacy_size: legacy_meta.map(|m| m.len()).unwrap_or(0),
+    };
+    open_store_exec(&inputs, token, import)
+}
+
+// ---- daemon lifecycle state machine ----
+// ensure_auto / explicit-socket identify: probe, spawn,
+// wait-ready, identify. Every failure is explicit with
+// "(no embedded fallback)"; an explicit socket never
+// spawns and never falls back. Spawn/connect/identify
+// outcomes are the S7 seam.
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum DaemonState {
+    Unknown,
+    Ready { pid: Option<i64> },
+    Refused(String),
+}
+
+#[derive(Drop)]
+pub struct DaemonWorker {
+    pub switch: DaemonSwitch,
+    pub socket: Option<String>,
+    pub duck_file: Option<String>,
+    pub state: DaemonState,
+    pub spawned: Vec<(String, i64)>,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ProbeOutcome {
+    // A daemon answered identify for this duck file.
+    Ready,
+    // Nothing listening / stale socket: spawn (auto only).
+    Absent,
+    // Answered but for another db: refuse, never spawn over.
+    WrongDb(String),
+    Failed(String),
+}
+
+impl DaemonWorker {
+    pub fn new(switch: DaemonSwitch, duck_file: Option<String>) -> DaemonWorker {
+        let socket = match &switch {
+            DaemonSwitch::ExplicitSocket(s) => Some(s.clone()),
+            DaemonSwitch::Auto => duck_file
+                .as_deref()
+                .and_then(|f| auto_socket_of(Some(f)).ok().map(|(_, s)| s)),
+            DaemonSwitch::Embedded => None,
+        };
+        DaemonWorker {
+            switch,
+            socket,
+            duck_file,
+            state: DaemonState::Unknown,
+            spawned: Vec::new(),
+        }
+    }
+
+    fn refuse(&mut self, message: String) -> Result<(), String> {
+        self.state = DaemonState::Refused(message.clone());
+        Err(message)
+    }
+
+    // One ensure pass. [spawn] returns the child pid,
+    // [wait_ready] the identify result after spawn.
+    pub fn ensure<S, W>(
+        &mut self,
+        probe: ProbeOutcome,
+        spawn: &mut S,
+        wait_ready: &mut W,
+    ) -> Result<(), String>
+    where
+        S: FnMut(&str, &str) -> Result<i64, String> + Drop,
+        W: FnMut(&str, i64) -> Result<(), String> + Drop,
+    {
+        match &self.switch {
+            DaemonSwitch::Embedded => return Ok(()),
+            DaemonSwitch::Auto => {
+                if let Err(e) = auto_socket_of(self.duck_file.as_deref()) {
+                    return self.refuse(e);
+                }
+            }
+            DaemonSwitch::ExplicitSocket(_) => {}
+        }
+        if matches!(self.state, DaemonState::Ready { .. }) {
+            return Ok(());
+        }
+        let sock = self.socket.clone().unwrap_or_default();
+        match probe {
+            ProbeOutcome::Ready => {
+                self.state = DaemonState::Ready { pid: None };
+                Ok(())
+            }
+            ProbeOutcome::WrongDb(msg) => {
+                self.refuse(format!("{} (no embedded fallback)", msg))
+            }
+            ProbeOutcome::Failed(msg) => {
+                self.refuse(format!("{} (no embedded fallback)", msg))
+            }
+            ProbeOutcome::Absent => match &self.switch {
+                DaemonSwitch::ExplicitSocket(_) => self.refuse(format!(
+                    "daemon at {} connection lost: connect failed (no embedded fallback)",
+                    sock
+                )),
+                DaemonSwitch::Embedded => Ok(()),
+                DaemonSwitch::Auto => {
+                    let file = self.duck_file.clone().unwrap_or_default();
+                    match spawn(&file, &sock) {
+                        Err(msg) => self.refuse(format!(
+                            "{} (no embedded fallback)",
+                            msg
+                        )),
+                        Ok(pid) => {
+                            self.spawned.push((sock.clone(), pid));
+                            match wait_ready(&sock, pid) {
+                                Ok(()) => {
+                                    self.state =
+                                        DaemonState::Ready { pid: Some(pid) };
+                                    Ok(())
+                                }
+                                Err(msg) => self.refuse(format!(
+                                    "{} (see {}.daemon.log; no embedded fallback)",
+                                    msg, file
+                                )),
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    // Connection lost after ready: forget readiness so the
+    // next ensure re-probes (idle-close retry is S7's
+    // call classification; the state transition is here).
+    pub fn note_connection_lost(&mut self) {
+        self.state = DaemonState::Unknown;
+    }
+}
+
+// ---- reader worker lifecycle state machine ----
+// ensure_reader_locked + reader_call_locked/fold: warm
+// worker at the current generation serves, generation
+// moves on every write (note_write), spawn/handshake
+// failure is remembered per generation, transport crash
+// restarts once then falls back, missing table falls
+// back for daemon schema init. Spawn/call outcomes are
+// the S7/S8 seam; route reasons are recorded verbatim.
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ReaderState {
+    Cold,
+    Warm {
+        pid: i64,
+        exe: String,
+        generation: u64,
+    },
+    SpawnFailed {
+        generation: u64,
+    },
+}
+
+#[derive(Drop)]
+pub struct ReaderWorker {
+    pub state: ReaderState,
+    pub write_generation: u64,
+    pub route_log: Vec<String>,
+    pub restarts: u32,
+}
+
+impl ReaderWorker {
+    pub fn new() -> ReaderWorker {
+        ReaderWorker {
+            state: ReaderState::Cold,
+            write_generation: 0,
+            route_log: Vec::new(),
+            restarts: 0,
+        }
+    }
+
+    // A daemon write moves the file generation; a warm
+    // worker at the old generation must reload.
+    pub fn note_write(&mut self) {
+        self.write_generation += 1;
+    }
+
+    pub fn warm_current(&self) -> bool {
+        match &self.state {
+            ReaderState::Warm { generation, .. } => {
+                *generation == self.write_generation
+            }
+            _ => false,
+        }
+    }
+
+    // Decide + transition for one snapshot op. [spawn]
+    // runs only on the cold/reload path and returns
+    // (pid, exe) or the failure detail.
+    pub fn ensure<S: FnMut() -> Result<(i64, String), String> + Drop>(
+        &mut self,
+        inputs: &RouteInputs,
+        op: &str,
+        args: &[&str],
+        spawn: &mut S,
+    ) -> Route {
+        let mut effective = RouteInputs {
+            switch: match &inputs.switch {
+                DaemonSwitch::Embedded => DaemonSwitch::Embedded,
+                DaemonSwitch::Auto => DaemonSwitch::Auto,
+                DaemonSwitch::ExplicitSocket(s) => {
+                    DaemonSwitch::ExplicitSocket(s.clone())
+                }
+            },
+            file_backed: inputs.file_backed,
+            sealed: inputs.sealed,
+            reader_env_off: inputs.reader_env_off,
+            reader_exe_found: inputs.reader_exe_found,
+            warm_worker_current: self.warm_current(),
+            reader_spawn_ok: true,
+        };
+        // A remembered spawn failure at this generation
+        // does not respawn until the generation moves.
+        if let ReaderState::SpawnFailed { generation } = &self.state {
+            if *generation == self.write_generation {
+                effective.reader_spawn_ok = false;
+            }
+        }
+        let (route, reason) = route_decision(&effective, op, args);
+        if route != Route::Reader {
+            if let Some(reason) = reason {
+                self.route_log.push(reason.to_string());
+            }
+            return route;
+        }
+        if self.warm_current() {
+            return Route::Reader;
+        }
+        match spawn() {
+            Ok((pid, exe)) => {
+                self.state = ReaderState::Warm {
+                    pid,
+                    exe: exe.clone(),
+                    generation: self.write_generation,
+                };
+                self.route_log.push(format!(
+                    "reader (spawned {} generation {})",
+                    exe, self.write_generation
+                ));
+                Route::Reader
+            }
+            Err(detail) => {
+                self.state = ReaderState::SpawnFailed {
+                    generation: self.write_generation,
+                };
+                self.route_log.push(format!(
+                    "daemon (reader spawn/handshake failed: {}; fallback)",
+                    detail
+                ));
+                Route::Daemon
+            }
+        }
+    }
+
+    // Post-answer transition for one reader attempt.
+    pub fn note_outcome(
+        &mut self,
+        attempt: u32,
+        transport_crash: bool,
+        error_message: Option<&str>,
+        fold: bool,
+    ) -> ReaderOutcome {
+        let (outcome, reason) = reader_outcome(attempt, transport_crash, error_message);
+        if transport_crash {
+            self.state = ReaderState::Cold;
+            if outcome == ReaderOutcome::RestartOnce {
+                self.restarts += 1;
+            }
+        }
+        let reason = if fold {
+            match outcome {
+                ReaderOutcome::RestartOnce => Some(FOLD_WORKER_LOST_REASON),
+                ReaderOutcome::FallbackDaemon if transport_crash => {
+                    Some(FOLD_CRASHED_TWICE_REASON)
+                }
+                ReaderOutcome::FallbackDaemon => Some(FOLD_MISSING_TABLE_REASON),
+                ReaderOutcome::Answered => None,
+            }
+        } else {
+            reason
+        };
+        if let Some(reason) = reason {
+            self.route_log.push(reason.to_string());
+        }
+        outcome
+    }
+
+    pub fn stop(&mut self) {
+        self.state = ReaderState::Cold;
+    }
+}
+
+// ---- family execution helpers ----
+
+fn fam_read_err(
+    family: &str,
+    label: &str,
+    e: &backend::ClassifiedError,
+) -> StoreError {
+    let (err, log) =
+        map_classified_error(family, ErrorFace::Read, false, e.kind, &e.message, label);
+    if let Some(log) = log {
+        eprintln!("{}", log);
+    }
+    err
+}
+
+fn fam_write_err(
+    family: &str,
+    label: &str,
+    e: &backend::ClassifiedError,
+) -> StoreError {
+    let (err, log) =
+        map_classified_error(family, ErrorFace::Write, false, e.kind, &e.message, label);
+    if let Some(log) = log {
+        eprintln!("{}", log);
+    }
+    err
+}
+
+fn table_rows(
+    store: &StoreExec,
+    table: &str,
+) -> Result<Vec<Vec<Cell>>, backend::ClassifiedError> {
+    backend::rows_exec(&store.state.db, table)
+}
+
+fn find_row<'a>(rows: &'a [Vec<Cell>], col: usize, value: &str) -> Option<&'a Vec<Cell>> {
+    rows.iter()
+        .find(|r| backend::row_text(r, col).as_deref() == Some(value))
+}
+
+// Apply computed ops one by one (embedded sequential
+// puts, OCaml order); the daemon path sends the same
+// list as one batch through the transport seam.
+fn apply_ops_sequential(
+    store: &mut StoreExec,
+    ops: &[backend::ApplyOp],
+) -> Result<usize, backend::ClassifiedError> {
+    let mut count: usize = 0;
+    for op in ops {
+        count += backend::apply_ops_exec(&mut store.state.db, std::slice::from_ref(op))?;
+    }
+    Ok(count)
+}
+
+pub fn daemon_apply_exec<T: FnMut(&[backend::ApplyOp]) -> Result<usize, backend::ClassifiedError> + Drop>(
+    ops: &[backend::ApplyOp],
+    transport: &mut T,
+) -> Result<usize, backend::ClassifiedError> {
+    transport(ops)
+}
+
+// exists: project/workspace/session_v2 probe duck (row_get
+// daemon-side, classified get embedded); broken/error is
+// the historical false with a stderr line; any other
+// table falls into the removed raw-SQL query_one.
+pub fn exists_exec(store: &mut StoreExec, table: &str, id: &str) -> Result<bool, StoreError> {
+    if table != "project" && table != "workspace" && table != "session_v2" {
+        return Err(backend_removed_error());
+    }
+    if store.state.is_broken() {
+        return Ok(false);
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        table,
+        &[("id", backend::cell_text(id))],
+    ) {
+        Ok(row) => Ok(row.is_some()),
+        Err(e) => {
+            eprintln!("{} duck backend: exists failed: {}", table, e.message);
+            Ok(false)
+        }
+    }
+}
+
+pub fn exists_daemon_exec(
+    table: &str,
+    probe: Result<bool, backend::ClassifiedError>,
+) -> Result<bool, StoreError> {
+    if table != "project" && table != "workspace" && table != "session_v2" {
+        return Err(backend_removed_error());
+    }
+    match probe {
+        Ok(present) => Ok(present),
+        Err(e) => {
+            eprintln!("{} duck daemon: exists failed: {}", table, e.message);
+            Ok(false)
+        }
+    }
+}
+
+fn fk_session_check(
+    store: &mut StoreExec,
+    table: &str,
+    session_id: &str,
+) -> Result<(), backend::ClassifiedError> {
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "session_v2",
+        &[("id", backend::cell_text(session_id))],
+    )? {
+        Some(_) => Ok(()),
+        None => Err(backend::fk_error(table, "session_id", "session_v2")),
+    }
+}
+
+// ---- instruction family ----
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct InstructionEntry {
+    pub session_id: String,
+    pub key: String,
+    pub value: Option<String>,
+    pub removed: bool,
+    pub created: i64,
+    pub updated: i64,
+}
+
+fn instruction_entry_of_row(row: &[Cell]) -> Option<InstructionEntry> {
+    if row.len() != 6 {
+        return None;
+    }
+    Some(InstructionEntry {
+        session_id: backend::row_text(row, 0)?,
+        key: backend::row_text(row, 1)?,
+        value: backend::row_text(row, 2),
+        removed: backend::row_int(row, 3).unwrap_or(0) != 0,
+        created: backend::row_int(row, 4).unwrap_or(0),
+        updated: backend::row_int(row, 5).unwrap_or(0),
+    })
+}
+
+fn instruction_entry_cells(e: &InstructionEntry) -> Vec<Cell> {
+    vec![
+        backend::cell_text(&e.session_id),
+        backend::cell_text(&e.key),
+        backend::cell_text_opt(e.value.as_deref()),
+        backend::cell_int(if e.removed { 1 } else { 0 }),
+        backend::cell_int(e.created),
+        backend::cell_int(e.updated),
+    ]
+}
+
+pub fn instruction_entry_rows_exec(
+    store: &StoreExec,
+    session_id: &str,
+) -> Vec<InstructionEntry> {
+    if store.state.is_broken() {
+        return Vec::new();
+    }
+    match table_rows(store, "instruction_entry") {
+        Ok(rows) => rows
+            .iter()
+            .filter_map(|r| instruction_entry_of_row(r))
+            .filter(|e| e.session_id == session_id)
+            .collect(),
+        Err(e) => {
+            eprintln!("instruction duck backend: entries failed: {}", e.message);
+            Vec::new()
+        }
+    }
+}
+
+// Entry put: FK session pre-check, time_created kept on
+// upsert, removed = value absent. Result shape kept.
+pub fn instruction_entry_put_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    key: &str,
+    value: Option<&str>,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid("duck backend broken".to_string()));
+    }
+    if let Err(e) = fk_session_check(store, "instruction_entry", session_id) {
+        return Err(StoreError::Invalid(e.message));
+    }
+    let old = backend::get_row_exec(
+        &mut store.state.db,
+        "instruction_entry",
+        &[
+            ("session_id", backend::cell_text(session_id)),
+            ("key", backend::cell_text(key)),
+        ],
+    );
+    let created = match old {
+        Ok(Some(row)) => backend::row_int(&row, 4).unwrap_or(now_ms),
+        Ok(None) => now_ms,
+        Err(e) => return Err(StoreError::Invalid(e.message)),
+    };
+    let entry = InstructionEntry {
+        session_id: session_id.to_string(),
+        key: key.to_string(),
+        value: value.map(|v| v.to_string()),
+        removed: value.is_none(),
+        created,
+        updated: now_ms,
+    };
+    match backend::replace_row_exec(
+        &mut store.state.db,
+        "instruction_entry",
+        &["session_id", "key"],
+        instruction_entry_cells(&entry),
+    ) {
+        Ok(()) => {
+            persist_store("instruction", store);
+            Ok(())
+        }
+        Err(e) => Err(StoreError::Invalid(e.message)),
+    }
+}
+
+// Fork copy: preflight whole table + child FK, copy
+// parent entries whose key the child lacks (insert-ignore
+// shape), timestamps reset to now. Unit shape: refusal
+// logs "dropped" and writes nothing.
+pub fn instruction_entries_copy_exec(
+    store: &mut StoreExec,
+    parent_id: &str,
+    child_id: &str,
+    now_ms: i64,
+) {
+    if store.state.is_broken() {
+        return;
+    }
+    let rows = match table_rows(store, "instruction_entry") {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("instruction duck backend: fork copy dropped: {}", e.message);
+            return;
+        }
+    };
+    if let Err(e) = fk_session_check(store, "instruction_entry", child_id) {
+        eprintln!("instruction duck backend: fork copy dropped: {}", e.message);
+        return;
+    }
+    let entries: Vec<InstructionEntry> =
+        rows.iter().filter_map(|r| instruction_entry_of_row(r)).collect();
+    let child_keys: Vec<String> = entries
+        .iter()
+        .filter(|e| e.session_id == child_id)
+        .map(|e| e.key.clone())
+        .collect();
+    let ops: Vec<backend::ApplyOp> = entries
+        .iter()
+        .filter(|e| e.session_id == parent_id && !child_keys.contains(&e.key))
+        .map(|e| {
+            backend::put_op(
+                "instruction_entry",
+                &["session_id", "key"],
+                instruction_entry_cells(&InstructionEntry {
+                    session_id: child_id.to_string(),
+                    key: e.key.clone(),
+                    value: e.value.clone(),
+                    removed: e.removed,
+                    created: now_ms,
+                    updated: now_ms,
+                }),
+            )
+        })
+        .collect();
+    match apply_ops_sequential(store, &ops) {
+        Ok(_) => {
+            persist_store("instruction", store);
+        }
+        Err(e) => {
+            eprintln!("instruction duck backend: fork copy dropped: {}", e.message);
+        }
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct InstructionState {
+    pub session_id: String,
+    pub epoch_start: i64,
+    pub through_seq: i64,
+    pub initial: Option<String>,
+    pub current: Option<String>,
+}
+
+fn instruction_state_of_row(row: &[Cell]) -> Option<InstructionState> {
+    if row.len() != 5 {
+        return None;
+    }
+    Some(InstructionState {
+        session_id: backend::row_text(row, 0)?,
+        epoch_start: backend::row_int(row, 1).unwrap_or(0),
+        through_seq: backend::row_int(row, 2).unwrap_or(0),
+        initial: backend::row_text(row, 3),
+        current: backend::row_text(row, 4),
+    })
+}
+
+fn instruction_state_cells(s: &InstructionState) -> Vec<Cell> {
+    vec![
+        backend::cell_text(&s.session_id),
+        backend::cell_int(s.epoch_start),
+        backend::cell_int(s.through_seq),
+        backend::cell_text_opt(s.initial.as_deref()),
+        backend::cell_text_opt(s.current.as_deref()),
+    ]
+}
+
+pub fn instruction_state_get_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+) -> Option<InstructionState> {
+    if store.state.is_broken() {
+        return None;
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "instruction_state",
+        &[("session_id", backend::cell_text(session_id))],
+    ) {
+        Ok(row) => row.as_ref().and_then(|r| instruction_state_of_row(r)),
+        Err(e) => {
+            eprintln!("instruction duck backend: state_get failed: {}", e.message);
+            None
+        }
+    }
+}
+
+fn instruction_unit(
+    store: &mut StoreExec,
+    label: &str,
+    result: Result<(), backend::ClassifiedError>,
+) {
+    match result {
+        Ok(()) => {
+            persist_store("instruction", store);
+        }
+        Err(e) => {
+            eprintln!(
+                "instruction duck backend: {} dropped: {}",
+                label, e.message
+            );
+        }
+    }
+}
+
+// Save-current: FK check; existing row keeps epoch/initial,
+// first insert seeds initial = current, epoch/through 0.
+pub fn instruction_state_save_current_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    current: Option<&str>,
+) {
+    if store.state.is_broken() {
+        return;
+    }
+    if let Err(e) = fk_session_check(store, "instruction_state", session_id) {
+        instruction_unit(store, "state save", Err(e));
+        return;
+    }
+    let old = instruction_state_get_exec(store, session_id);
+    let row = match old {
+        Some(mut s) => {
+            s.current = current.map(|v| v.to_string());
+            s
+        }
+        None => InstructionState {
+            session_id: session_id.to_string(),
+            epoch_start: 0,
+            through_seq: 0,
+            initial: current.map(|v| v.to_string()),
+            current: current.map(|v| v.to_string()),
+        },
+    };
+    let result = backend::replace_row_exec(
+        &mut store.state.db,
+        "instruction_state",
+        &["session_id"],
+        instruction_state_cells(&row),
+    );
+    instruction_unit(store, "state save", result);
+}
+
+// Advance: epoch_start = through_seq = epoch, initial
+// becomes the old current; missing row is a unit noop.
+pub fn instruction_state_advance_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    epoch_start: i64,
+) {
+    if store.state.is_broken() {
+        return;
+    }
+    match instruction_state_get_exec(store, session_id) {
+        None => {}
+        Some(mut s) => {
+            s.epoch_start = epoch_start;
+            s.through_seq = epoch_start;
+            s.initial = s.current.clone();
+            let result = backend::replace_row_exec(
+                &mut store.state.db,
+                "instruction_state",
+                &["session_id"],
+                instruction_state_cells(&s),
+            );
+            instruction_unit(store, "advance", result);
+        }
+    }
+}
+
+// Fork seed: insert-ignore with FK check.
+pub fn instruction_state_insert_ignore_exec(
+    store: &mut StoreExec,
+    row: &InstructionState,
+) {
+    if store.state.is_broken() {
+        return;
+    }
+    if let Err(e) = fk_session_check(store, "instruction_state", &row.session_id) {
+        instruction_unit(store, "fork seed", Err(e));
+        return;
+    }
+    if instruction_state_get_exec(store, &row.session_id).is_some() {
+        return;
+    }
+    let result = backend::put_row_exec(
+        &mut store.state.db,
+        "instruction_state",
+        &["session_id"],
+        instruction_state_cells(row),
+    );
+    instruction_unit(store, "fork seed", result);
+}
+
+pub fn instruction_blob_get_exec(store: &mut StoreExec, hash: &str) -> Option<String> {
+    if store.state.is_broken() {
+        return None;
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "instruction_blob",
+        &[("hash", backend::cell_text(hash))],
+    ) {
+        Ok(Some(row)) => backend::row_text(&row, 1),
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!("instruction duck backend: blob_get failed: {}", e.message);
+            None
+        }
+    }
+}
+
+pub fn instruction_blob_put_exec(
+    store: &mut StoreExec,
+    hash: &str,
+    value: Option<&str>,
+) {
+    if store.state.is_broken() {
+        return;
+    }
+    let result = backend::replace_row_exec(
+        &mut store.state.db,
+        "instruction_blob",
+        &["hash"],
+        vec![
+            backend::cell_text(hash),
+            backend::cell_text_opt(value),
+        ],
+    );
+    instruction_unit(store, "blob put", result);
+}
+
+pub fn instruction_epoch_start_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+) -> Option<i64> {
+    instruction_state_get_exec(store, session_id).map(|s| s.epoch_start)
+}
+
+// ---- project family ----
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct ProjectEntry {
+    pub id: String,
+    pub worktree: String,
+    pub vcs: Option<String>,
+    pub name: Option<String>,
+}
+
+// Upsert conflict semantics: vcs + time_updated only;
+// insert defaults sandboxes "[]", active = now.
+pub fn project_upsert_ops(
+    rows: &[Vec<Cell>],
+    id: &str,
+    worktree: &str,
+    vcs: Option<&str>,
+    name: Option<&str>,
+    now_ms: i64,
+) -> Vec<backend::ApplyOp> {
+    let cells = match find_row(rows, 0, id) {
+        Some(old) => {
+            let mut cells = old.clone();
+            cells[2] = backend::cell_text_opt(vcs);
+            cells[8] = backend::cell_int(now_ms);
+            cells
+        }
+        None => vec![
+            backend::cell_text(id),
+            backend::cell_text(worktree),
+            backend::cell_text_opt(vcs),
+            backend::cell_text_opt(name),
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            backend::cell_int(now_ms),
+            backend::cell_int(now_ms),
+            Cell::Null,
+            backend::cell_int(now_ms),
+            Cell::Null,
+            backend::cell_text("[]"),
+            Cell::Null,
+        ],
+    };
+    vec![backend::replace_op("project", &["id"], cells)]
+}
+
+pub fn upsert_project_exec(
+    store: &mut StoreExec,
+    id: &str,
+    worktree: &str,
+    vcs: Option<&str>,
+    name: Option<&str>,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "project duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "project")
+        .map_err(|e| StoreError::SqliteError(e.message))?;
+    let ops = project_upsert_ops(&rows, id, worktree, vcs, name, now_ms);
+    match apply_ops_sequential(store, &ops) {
+        Ok(_) => {
+            persist_store("project", store);
+            Ok(())
+        }
+        Err(e) => Err(StoreError::SqliteError(e.message)),
+    }
+}
+
+pub fn get_project_exec(store: &StoreExec, id: &str) -> Option<ProjectEntry> {
+    if store.state.is_broken() {
+        return None;
+    }
+    match table_rows(store, "project") {
+        Ok(rows) => find_row(&rows, 0, id).map(|r| ProjectEntry {
+            id: backend::row_text(r, 0).unwrap_or_default(),
+            worktree: backend::row_text(r, 1).unwrap_or_default(),
+            vcs: backend::row_text(r, 2),
+            name: backend::row_text(r, 3),
+        }),
+        Err(e) => {
+            eprintln!("project duck backend: get failed: {}", e.message);
+            None
+        }
+    }
+}
+
+// ---- session_v2 family (37-column rows) ----
+
+pub const SESSION_COLUMNS: &[&str] = &[
+    "id", "project_id", "workspace_id", "parent_id", "fork_session_id",
+    "fork_boundary", "slug", "directory", "path", "title", "version",
+    "share_url", "summary_additions", "summary_deletions", "summary_files",
+    "summary_diffs", "metadata", "cost", "tokens_input", "tokens_output",
+    "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "revert",
+    "permission", "agent", "model", "time_created", "time_updated",
+    "time_busy", "time_idle", "time_viewed", "idle_outcome",
+    "time_compacting", "time_archived", "time_suspended", "resume_attempts",
+];
+
+// GLOB matcher (* ? [class]) over chars, sqlite GLOB shape.
+pub fn glob_match(pattern: &str, text: &str) -> bool {
+    let pat: Vec<char> = pattern.chars().collect();
+    let txt: Vec<char> = text.chars().collect();
+    fn go(pat: &[char], txt: &[char], pi: usize, ti: usize) -> bool {
+        if pi >= pat.len() {
+            return ti >= txt.len();
+        }
+        match pat[pi] {
+            '*' => {
+                go(pat, txt, pi + 1, ti)
+                    || (ti < txt.len() && go(pat, txt, pi, ti + 1))
+            }
+            '?' => ti < txt.len() && go(pat, txt, pi + 1, ti + 1),
+            '[' => {
+                let mut close: Option<usize> = None;
+                let mut j = pi + 1;
+                while j < pat.len() {
+                    if pat[j] == ']' && j > pi + 1 {
+                        close = Some(j);
+                        break;
+                    }
+                    j += 1;
+                }
+                match close {
+                    Some(close) => {
+                        ti < txt.len()
+                            && pat[pi + 1..close].contains(&txt[ti])
+                            && go(pat, txt, close + 1, ti + 1)
+                    }
+                    None => {
+                        ti < txt.len()
+                            && txt[ti] == '['
+                            && go(pat, txt, pi + 1, ti + 1)
+                    }
+                }
+            }
+            c => ti < txt.len() && txt[ti] == c && go(pat, txt, pi + 1, ti + 1),
+        }
+    }
+    go(&pat, &txt, 0, 0)
+}
+
+// title_pattern: % -> *, _ -> ?, glob metachars bracketed,
+// ASCII letters case-variant bracketed (unicode case
+// variants are Session_store's table, a listed gap).
+pub fn title_pattern(search: &str) -> String {
+    let mut out = String::from("*");
+    for c in search.chars() {
+        match c {
+            '%' => out.push('*'),
+            '_' => out.push('?'),
+            '*' | '?' | '[' => {
+                out.push('[');
+                out.push(c);
+                out.push(']');
+            }
+            c if c.is_ascii_alphabetic() => {
+                out.push('[');
+                out.push(c.to_ascii_lowercase());
+                out.push(c.to_ascii_uppercase());
+                out.push(']');
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('*');
+    out
+}
+
+pub fn put_session_row_exec(
+    store: &mut StoreExec,
+    cells: Vec<Cell>,
+) -> Result<(), StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "session_v2 duck backend broken".to_string(),
+        ));
+    }
+    if cells.len() != 37 {
+        return Err(StoreError::Invalid(
+            "column count mismatch".to_string(),
+        ));
+    }
+    // FK: a text project_id must name a project row.
+    if let Some(project_id) = backend::row_text(&cells, 1) {
+        let present = backend::get_row_exec(
+            &mut store.state.db,
+            "project",
+            &[("id", backend::cell_text(&project_id))],
+        );
+        match present {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                return Err(fam_write_err(
+                    "session_v2",
+                    "put",
+                    &backend::fk_error("session_v2", "project_id", "project"),
+                ))
+            }
+            Err(e) => return Err(fam_write_err("session_v2", "put", &e)),
+        }
+    }
+    match backend::replace_row_exec(&mut store.state.db, "session_v2", &["id"], cells) {
+        Ok(()) => {
+            persist_store("session_v2", store);
+            Ok(())
+        }
+        Err(e) => Err(fam_write_err("session_v2", "put", &e)),
+    }
+}
+
+pub fn touch_session_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid("duck backend broken".to_string()));
+    }
+    let rows = table_rows(store, "session_v2")
+        .map_err(|e| fam_write_err("session_v2", "touch", &e))?;
+    match find_row(&rows, 0, session_id) {
+        None => Ok(false),
+        Some(row) => {
+            let mut cells = row.clone();
+            cells[28] = backend::cell_int(now_ms);
+            match backend::replace_row_exec(
+                &mut store.state.db,
+                "session_v2",
+                &["id"],
+                cells,
+            ) {
+                Ok(()) => {
+                    persist_store("session_v2", store);
+                    Ok(true)
+                }
+                Err(e) => Err(fam_write_err("session_v2", "touch", &e)),
+            }
+        }
+    }
+}
+
+pub fn get_session_row_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+) -> Result<Option<Vec<Cell>>, StoreError> {
+    if store.state.is_broken() {
+        return Ok(None);
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "session_v2",
+        &[("id", backend::cell_text(session_id))],
+    ) {
+        Ok(row) => Ok(row.filter(|r| r.len() == 37)),
+        Err(e) => Err(fam_read_err("session_v2", "get", &e)),
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub enum ParentFilter {
+    All,
+    Root,
+    Parent(String),
+}
+
+#[derive(Drop)]
+pub struct ListSessionsFilter {
+    pub order_desc: bool,
+    pub parent: ParentFilter,
+    pub search: Option<String>,
+    pub directory: Option<String>,
+    pub project_id: Option<String>,
+    pub archived: Option<bool>,
+    pub limit: usize,
+}
+
+pub fn list_session_rows_exec(
+    store: &StoreExec,
+    filter: &ListSessionsFilter,
+) -> Result<Vec<Vec<Cell>>, StoreError> {
+    if store.state.is_broken() {
+        return Ok(Vec::new());
+    }
+    let rows = table_rows(store, "session_v2")
+        .map_err(|e| fam_read_err("session_v2", "list", &e))?;
+    let mut kept: Vec<Vec<Cell>> = rows
+        .into_iter()
+        .filter(|r| r.len() == 37)
+        .filter(|r| {
+            let parent_ok = match &filter.parent {
+                ParentFilter::All => true,
+                ParentFilter::Root => r[3] == Cell::Null,
+                ParentFilter::Parent(pid) => {
+                    backend::row_text(r, 3).as_deref() == Some(pid.as_str())
+                }
+            };
+            let search_ok = match &filter.search {
+                Some(pattern) if !pattern.is_empty() => {
+                    match backend::row_text(r, 9) {
+                        Some(title) => {
+                            glob_match(&title_pattern(pattern), &title)
+                        }
+                        None => false,
+                    }
+                }
+                _ => true,
+            };
+            let dir_ok = match &filter.directory {
+                Some(d) => backend::row_text(r, 7).as_deref() == Some(d.as_str()),
+                None => true,
+            };
+            let proj_ok = match &filter.project_id {
+                Some(p) => backend::row_text(r, 1).as_deref() == Some(p.as_str()),
+                None => true,
+            };
+            let arch_ok = match filter.archived {
+                Some(true) => r[34] != Cell::Null,
+                Some(false) => r[34] == Cell::Null,
+                None => true,
+            };
+            parent_ok && search_ok && dir_ok && proj_ok && arch_ok
+        })
+        .collect();
+    kept.sort_by(|a, b| {
+        let ua = backend::row_int(a, 28).unwrap_or(0);
+        let ub = backend::row_int(b, 28).unwrap_or(0);
+        let c = ua.cmp(&ub).then_with(|| {
+            backend::row_text(a, 0)
+                .unwrap_or_default()
+                .cmp(&backend::row_text(b, 0).unwrap_or_default())
+        });
+        if filter.order_desc {
+            c.reverse()
+        } else {
+            c
+        }
+    });
+    kept.truncate(filter.limit);
+    Ok(kept)
+}
+
+pub fn session_v2_update_columns_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    updates: &[(&str, Option<&str>)],
+) -> Result<bool, StoreError> {
+    if !updates.iter().all(|(name, _)| SESSION_COLUMNS.contains(name)) {
+        return Err(unknown_session_v2_column_error());
+    }
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "session_v2 duck backend broken".to_string(),
+        ));
+    }
+    let row = match get_session_row_exec(store, session_id) {
+        Ok(r) => r,
+        Err(e) => return Err(e),
+    };
+    match row {
+        None => Ok(false),
+        Some(cells) => {
+            let mut cells = cells;
+            for (i, name) in SESSION_COLUMNS.iter().enumerate() {
+                if let Some((_, value)) = updates.iter().find(|(n, _)| n == name) {
+                    cells[i] = backend::cell_text_opt(*value);
+                }
+            }
+            match backend::replace_row_exec(
+                &mut store.state.db,
+                "session_v2",
+                &["id"],
+                cells,
+            ) {
+                Ok(()) => {
+                    persist_store("session_v2", store);
+                    Ok(true)
+                }
+                Err(e) => Err(fam_write_err("session_v2", "put", &e)),
+            }
+        }
+    }
+}
+
+// (id, project_id, directory, workspace_id, path,
+// fork_session_id, fork_boundary, revert) per session.
+pub fn session_v2_location_rows_exec(
+    store: &StoreExec,
+) -> Vec<Vec<Option<String>>> {
+    if store.state.is_broken() {
+        return Vec::new();
+    }
+    match table_rows(store, "session_v2") {
+        Ok(rows) => rows
+            .iter()
+            .filter(|r| r.len() == 37)
+            .map(|r| {
+                let row = cells_to_row(r);
+                [0usize, 1, 7, 2, 8, 4, 5, 23]
+                    .iter()
+                    .map(|i| row.get(*i).cloned().unwrap_or(None))
+                    .collect()
+            })
+            .collect(),
+        Err(e) => {
+            eprintln!("session_v2 duck backend: list failed: {}", e.message);
+            Vec::new()
+        }
+    }
+}
+
+// remove_session cascade: descendants via parent_id,
+// preflight the cascade tables, delete per id in OCaml
+// order, record the repl-release hook calls. Blob file
+// release records hashes (unlink is the IO seam).
+pub fn remove_session_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+) -> Result<(), StoreError> {
+    if !exists_exec(store, "session_v2", session_id)? {
+        return Err(StoreError::NotFound(session_id.to_string()));
+    }
+    let rows = table_rows(store, "session_v2")
+        .map_err(|e| fam_write_err("session_v2", "delete", &e))?;
+    let mut ids: Vec<String> = vec![session_id.to_string()];
+    let mut frontier: Vec<String> = vec![session_id.to_string()];
+    while let Some(parent) = frontier.pop() {
+        for row in &rows {
+            if backend::row_text(row, 3).as_deref() == Some(parent.as_str()) {
+                if let Some(child) = backend::row_text(row, 0) {
+                    if !ids.contains(&child) {
+                        ids.push(child.clone());
+                        frontier.push(child);
+                    }
+                }
+            }
+        }
+    }
+    for table in [
+        "session_v2",
+        "session_message",
+        "session_part",
+        "session_asset",
+        "job",
+        "session_inbox",
+        "instruction_entry",
+        "instruction_state",
+        "blob_ref",
+        "blob_ref_v2",
+        "blob_v2",
+        "codemode_repl_session",
+        "codemode_repl_blob_ref",
+        "codemode_repl_blob",
+    ] {
+        if let Err(e) = table_rows(store, table) {
+            return Err(fam_write_err("session_v2", "delete", &e));
+        }
+    }
+    // Referenced blob hashes for file release.
+    if let Ok(refs) = table_rows(store, "blob_ref") {
+        for row in &refs {
+            if let Some(sid) = backend::row_text(row, 0) {
+                if ids.contains(&sid) {
+                    if let Some(hash) = backend::row_text(row, 2) {
+                        store.released_blob_hashes.push(hash);
+                    }
+                }
+            }
+        }
+    }
+    for id in &ids {
+        for (table, col) in [
+            ("session_asset", "session_id"),
+            ("blob_ref_v2", "session_id"),
+            ("session_message", "session_id"),
+            ("session_part", "session_id"),
+            ("instruction_entry", "session_id"),
+            ("instruction_state", "session_id"),
+            ("session_inbox", "session_id"),
+            ("job", "session_id"),
+            ("codemode_repl_session", "session_id"),
+            ("codemode_repl_blob_ref", "session_id"),
+            ("blob_ref", "session_id"),
+        ] {
+            let _ = backend::delete_keys_exec(
+                &mut store.state.db,
+                table,
+                &[(col, backend::cell_text(id))],
+            );
+        }
+        let _ = backend::delete_keys_exec(
+            &mut store.state.db,
+            "session_v2",
+            &[("id", backend::cell_text(id))],
+        );
+        store.released_sessions.push(id.clone());
+    }
+    persist_store("session_v2", store);
+    Ok(())
+}
+
+// ---- session_message family (row level) ----
+// Columns: id, session_id, type, seq, time_created,
+// time_updated, data. Append assigns seq = max+1 in the
+// session; duplicate id is the UNIQUE refusal.
+
+pub fn append_message_row_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    message_id: &str,
+    type_: &str,
+    data: &str,
+    now_ms: i64,
+) -> Result<i64, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "session_message duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "session_message")
+        .map_err(|e| fam_write_err("session_message", "append", &e))?;
+    if find_row(&rows, 0, message_id).is_some() {
+        return Err(StoreError::Invalid(format!(
+            "UNIQUE constraint failed: session_message.id: {}",
+            message_id
+        )));
+    }
+    let seq = rows
+        .iter()
+        .filter(|r| backend::row_text(r, 1).as_deref() == Some(session_id))
+        .filter_map(|r| backend::row_int(r, 3))
+        .max()
+        .map(|m| m + 1)
+        .unwrap_or(0);
+    let cells = vec![
+        backend::cell_text(message_id),
+        backend::cell_text(session_id),
+        backend::cell_text(type_),
+        backend::cell_int(seq),
+        backend::cell_int(now_ms),
+        backend::cell_int(now_ms),
+        backend::cell_text(data),
+    ];
+    match backend::put_row_exec(&mut store.state.db, "session_message", &["id"], cells) {
+        Ok(()) => {
+            persist_store("session_message", store);
+            Ok(seq)
+        }
+        Err(e) => Err(fam_write_err("session_message", "append", &e)),
+    }
+}
+
+pub fn message_rows_exec(
+    store: &StoreExec,
+    session_id: &str,
+    order_desc: bool,
+    limit: Option<usize>,
+    type_: Option<&str>,
+) -> Vec<Vec<Cell>> {
+    if store.state.is_broken() {
+        return Vec::new();
+    }
+    match table_rows(store, "session_message") {
+        Ok(rows) => {
+            let mut kept: Vec<Vec<Cell>> = rows
+                .into_iter()
+                .filter(|r| {
+                    backend::row_text(r, 1).as_deref() == Some(session_id)
+                        && match type_ {
+                            Some(t) => {
+                                backend::row_text(r, 2).as_deref() == Some(t)
+                            }
+                            None => true,
+                        }
+                })
+                .collect();
+            kept.sort_by(|a, b| {
+                let c = backend::row_int(a, 3)
+                    .unwrap_or(0)
+                    .cmp(&backend::row_int(b, 3).unwrap_or(0));
+                if order_desc {
+                    c.reverse()
+                } else {
+                    c
+                }
+            });
+            if let Some(limit) = limit {
+                kept.truncate(limit);
+            }
+            kept
+        }
+        Err(e) => {
+            eprintln!("session_message duck backend: list failed: {}", e.message);
+            Vec::new()
+        }
+    }
+}
+
+pub fn get_message_row_exec(
+    store: &mut StoreExec,
+    message_id: &str,
+) -> Option<Vec<Cell>> {
+    if store.state.is_broken() {
+        return None;
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "session_message",
+        &[("id", backend::cell_text(message_id))],
+    ) {
+        Ok(row) => row,
+        Err(e) => {
+            eprintln!("session_message duck backend: get failed: {}", e.message);
+            None
+        }
+    }
+}
+
+pub fn update_message_row_exec(
+    store: &mut StoreExec,
+    message_id: &str,
+    data: &str,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "session_message duck backend broken".to_string(),
+        ));
+    }
+    match get_message_row_exec(store, message_id) {
+        None => Ok(false),
+        Some(mut cells) => {
+            cells[5] = backend::cell_int(now_ms);
+            cells[6] = backend::cell_text(data);
+            match backend::replace_row_exec(
+                &mut store.state.db,
+                "session_message",
+                &["id"],
+                cells,
+            ) {
+                Ok(()) => {
+                    persist_store("session_message", store);
+                    Ok(true)
+                }
+                Err(e) => Err(fam_write_err("session_message", "update", &e)),
+            }
+        }
+    }
+}
+
+pub fn delete_message_row_exec(
+    store: &mut StoreExec,
+    message_id: &str,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "session_message duck backend broken".to_string(),
+        ));
+    }
+    let _ = backend::delete_keys_exec(
+        &mut store.state.db,
+        "session_part",
+        &[("message_id", backend::cell_text(message_id))],
+    );
+    match backend::delete_keys_exec(
+        &mut store.state.db,
+        "session_message",
+        &[("id", backend::cell_text(message_id))],
+    ) {
+        Ok(n) => {
+            if n > 0 {
+                persist_store("session_message", store);
+            }
+            Ok(n > 0)
+        }
+        Err(e) => Err(fam_write_err("session_message", "delete", &e)),
+    }
+}
+
+pub fn message_seq_exec(
+    store: &mut StoreExec,
+    session_id: &str,
+    message_id: &str,
+) -> Option<i64> {
+    let row = get_message_row_exec(store, message_id)?;
+    if backend::row_text(&row, 1).as_deref() == Some(session_id) {
+        backend::row_int(&row, 3)
+    } else {
+        None
+    }
+}
+
+// save_session at row level: session row + full message
+// sync (absent deleted, present replaced) in one backend
+// transaction, stamp + saved-message cache recorded. The
+// OCaml stamp/fast-path classification and asset second
+// phase are the listed gap; observable rows match.
+pub fn save_session_rows_exec(
+    store: &mut StoreExec,
+    session_cells: Vec<Cell>,
+    message_rows: Vec<Vec<Cell>>,
+) -> Result<(), StoreError> {
+    let session_id = backend::row_text(&session_cells, 0).unwrap_or_default();
+    let mut save = |_db: &mut crate::db_engine::Db,
+                    _path: &str|
+     -> Result<Option<backend::StatKey>, backend::ClassifiedError> {
+        Ok(None)
+    };
+    let mut body = |state: &mut backend::StateExec| {
+        if state.is_broken() {
+            return backend::TxnBodyResult::Raised(
+                "session_v2 duck backend broken".to_string(),
+            );
+        }
+        if let Err(e) = backend::replace_row_exec(
+            &mut state.db,
+            "session_v2",
+            &["id"],
+            session_cells.clone(),
+        ) {
+            return backend::TxnBodyResult::Raised(e.message);
+        }
+        let existing = match backend::rows_exec(&state.db, "session_message") {
+            Ok(r) => r,
+            Err(e) => return backend::TxnBodyResult::Raised(e.message),
+        };
+        let keep: Vec<String> = message_rows
+            .iter()
+            .filter_map(|r| backend::row_text(r, 0))
+            .collect();
+        for row in &existing {
+            if backend::row_text(row, 1).as_deref() == Some(session_id.as_str()) {
+                if let Some(id) = backend::row_text(row, 0) {
+                    if !keep.contains(&id) {
+                        let _ = backend::delete_keys_exec(
+                            &mut state.db,
+                            "session_message",
+                            &[("id", backend::cell_text(&id))],
+                        );
+                    }
+                }
+            }
+        }
+        for row in &message_rows {
+            if let Err(e) = backend::replace_row_exec(
+                &mut state.db,
+                "session_message",
+                &["id"],
+                row.clone(),
+            ) {
+                return backend::TxnBodyResult::Raised(e.message);
+            }
+        }
+        state.plan.txn_dirty = true;
+        backend::TxnBodyResult::Returned(())
+    };
+    match backend::transaction_exec("session_v2", &mut store.state, &mut save, &mut body) {
+        Ok(()) => {
+            let cache: Vec<(String, i64)> = message_rows
+                .iter()
+                .filter_map(|r| {
+                    Some((backend::row_text(r, 0)?, backend::row_int(r, 3)?))
+                })
+                .collect();
+            store
+                .saved_messages
+                .retain(|(sid, _)| sid != &session_id);
+            store.saved_messages.push((session_id.clone(), cache));
+            let stamp = crate::db_engine::mutation_stamp(
+                &store.state.db,
+                &[
+                    b"session_v2".to_vec(),
+                    b"session_message".to_vec(),
+                    b"session_part".to_vec(),
+                    b"session_asset".to_vec(),
+                ],
+            );
+            store.saved_stamps.retain(|(sid, _)| sid != &session_id);
+            store.saved_stamps.push((session_id, stamp));
+            persist_store("session_v2", store);
+            Ok(())
+        }
+        Err(e) => Err(StoreError::Invalid(e.message)),
+    }
+}
+
+// ---- credential family ----
+// Columns: id, integration_id, label, value, connector_id,
+// method_id, active, time_created, time_updated. NULL
+// integration rows are invisible to entries but delete.
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct CredentialEntry {
+    pub id: String,
+    pub integration_id: String,
+    pub label: String,
+    pub active: bool,
+    pub value: String,
+}
+
+fn credential_entry_of_row(row: &[Cell]) -> Option<CredentialEntry> {
+    if row.len() != 9 {
+        return None;
+    }
+    Some(CredentialEntry {
+        id: backend::row_text(row, 0)?,
+        integration_id: backend::row_text(row, 1)?,
+        label: backend::row_text(row, 2).unwrap_or_default(),
+        active: backend::row_int(row, 6) == Some(1),
+        value: backend::row_text(row, 3).unwrap_or_default(),
+    })
+}
+
+fn credential_active_key(row: &[Cell]) -> i64 {
+    backend::row_int(row, 6).unwrap_or(-1)
+}
+
+fn credential_rows_sorted(rows: &[Vec<Cell>]) -> Vec<CredentialEntry> {
+    let mut sorted: Vec<Vec<Cell>> = rows.to_vec();
+    sorted.sort_by(|a, b| {
+        credential_active_key(a)
+            .cmp(&credential_active_key(b))
+            .then_with(|| {
+                backend::row_int(a, 7)
+                    .unwrap_or(0)
+                    .cmp(&backend::row_int(b, 7).unwrap_or(0))
+            })
+            .then_with(|| {
+                backend::row_text(a, 0)
+                    .unwrap_or_default()
+                    .cmp(&backend::row_text(b, 0).unwrap_or_default())
+            })
+    });
+    sorted.iter().filter_map(|r| credential_entry_of_row(r)).collect()
+}
+
+fn credential_active_row<'a>(
+    rows: &'a [Vec<Cell>],
+    integration_id: &str,
+) -> Option<&'a Vec<Cell>> {
+    let mut candidates: Vec<&Vec<Cell>> = rows
+        .iter()
+        .filter(|r| backend::row_text(r, 1).as_deref() == Some(integration_id))
+        .collect();
+    candidates.sort_by(|a, b| {
+        credential_active_key(b)
+            .cmp(&credential_active_key(a))
+            .then_with(|| {
+                backend::row_int(b, 7)
+                    .unwrap_or(0)
+                    .cmp(&backend::row_int(a, 7).unwrap_or(0))
+            })
+            .then_with(|| {
+                backend::row_text(b, 0)
+                    .unwrap_or_default()
+                    .cmp(&backend::row_text(a, 0).unwrap_or_default())
+            })
+    });
+    candidates.into_iter().next()
+}
+
+fn credential_read_rows(
+    store: &StoreExec,
+    label: &str,
+) -> Result<Vec<Vec<Cell>>, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        ));
+    }
+    table_rows(store, "credential").map_err(|e| fam_read_err("credential", label, &e))
+}
+
+pub fn credential_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<CredentialEntry>, StoreError> {
+    Ok(credential_rows_sorted(&credential_read_rows(store, "list")?))
+}
+
+pub fn credential_list_exec(
+    store: &StoreExec,
+    integration_id: &str,
+) -> Result<Vec<CredentialEntry>, StoreError> {
+    let rows = credential_read_rows(store, "list")?;
+    let filtered: Vec<Vec<Cell>> = rows
+        .into_iter()
+        .filter(|r| backend::row_text(r, 1).as_deref() == Some(integration_id))
+        .collect();
+    Ok(credential_rows_sorted(&filtered))
+}
+
+pub fn credential_get_exec(
+    store: &StoreExec,
+    id: &str,
+) -> Result<Option<CredentialEntry>, StoreError> {
+    let rows = credential_read_rows(store, "get")?;
+    Ok(find_row(&rows, 0, id).and_then(|r| credential_entry_of_row(r)))
+}
+
+pub fn credential_active_exec(
+    store: &StoreExec,
+    integration_id: &str,
+) -> Result<Option<CredentialEntry>, StoreError> {
+    let rows = credential_read_rows(store, "active")?;
+    Ok(credential_active_row(&rows, integration_id)
+        .and_then(|r| credential_entry_of_row(r)))
+}
+
+fn credential_replace_ops(rows: &[Vec<Cell>]) -> Vec<backend::ApplyOp> {
+    rows.iter()
+        .map(|r| backend::replace_op("credential", &["id"], r.clone()))
+        .collect()
+}
+
+// Create computation shared by embedded (sequential) and
+// daemon (one batch): duplicate id refusal, activate
+// defaulting (Some(false) activates only when none
+// current), siblings deactivated / current re-activated.
+pub fn credential_create_ops(
+    rows: &[Vec<Cell>],
+    id: &str,
+    label: Option<&str>,
+    activate: Option<bool>,
+    integration_id: &str,
+    value: &str,
+    now_ms: i64,
+) -> Result<(CredentialEntry, Vec<backend::ApplyOp>), backend::ClassifiedError> {
+    if find_row(rows, 0, id).is_some() {
+        return Err(backend::classified(
+            backend::ErrorKind::Other,
+            format!("credential already exists: {}", id),
+        ));
+    }
+    let current = credential_active_row(rows, integration_id);
+    let activate = match activate {
+        Some(false) => current.is_none(),
+        _ => true,
+    };
+    let entry = CredentialEntry {
+        id: id.to_string(),
+        integration_id: integration_id.to_string(),
+        label: label.unwrap_or("default").to_string(),
+        active: activate,
+        value: value.to_string(),
+    };
+    let row = vec![
+        backend::cell_text(id),
+        backend::cell_text(integration_id),
+        backend::cell_text(&entry.label),
+        backend::cell_text(value),
+        Cell::Null,
+        Cell::Null,
+        backend::cell_int(if activate { 1 } else { 0 }),
+        backend::cell_int(now_ms),
+        backend::cell_int(now_ms),
+    ];
+    if let Err(e) = crate::db_engine::check_cells_classified(&row) {
+        return Err(backend::map_engine_error(&e));
+    }
+    let mut updates: Vec<Vec<Cell>> = Vec::new();
+    if activate {
+        for r in rows {
+            if backend::row_text(r, 1).as_deref() == Some(integration_id) {
+                let mut r = r.clone();
+                r[6] = backend::cell_int(0);
+                updates.push(r);
+            }
+        }
+    } else if let Some(cur) = current {
+        if backend::row_int(cur, 6) != Some(1) {
+            let mut cur = cur.clone();
+            cur[6] = backend::cell_int(1);
+            updates.push(cur);
+        }
+    }
+    updates.push(row);
+    Ok((entry, credential_replace_ops(&updates)))
+}
+
+fn credential_write<T>(
+    store: &mut StoreExec,
+    result: Result<T, backend::ClassifiedError>,
+) -> Result<T, StoreError> {
+    match result {
+        Ok(v) => {
+            persist_store("credential", store);
+            Ok(v)
+        }
+        Err(e) => Err(fam_write_err("credential", "write", &e)),
+    }
+}
+
+pub fn credential_create_exec(
+    store: &mut StoreExec,
+    id: &str,
+    label: Option<&str>,
+    activate: Option<bool>,
+    integration_id: &str,
+    value: &str,
+    now_ms: i64,
+) -> Result<CredentialEntry, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "credential")
+        .map_err(|e| fam_write_err("credential", "list", &e))?;
+    let (entry, ops) =
+        credential_create_ops(&rows, id, label, activate, integration_id, value, now_ms)
+            .map_err(|e| StoreError::Invalid(e.message))?;
+    let applied = apply_ops_sequential(store, &ops);
+    credential_write(store, applied.map(|_| entry))
+}
+
+pub fn credential_activate_exec(
+    store: &mut StoreExec,
+    id: &str,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "credential")
+        .map_err(|e| fam_write_err("credential", "list", &e))?;
+    let row = match find_row(&rows, 0, id) {
+        None => return Ok(false),
+        Some(r) => r.clone(),
+    };
+    let integration_id = match backend::row_text(&row, 1) {
+        None => return Ok(false),
+        Some(i) => i,
+    };
+    if let Some(cur) = credential_active_row(&rows, &integration_id) {
+        if backend::row_text(cur, 0).as_deref() == Some(id) {
+            return Ok(true);
+        }
+    }
+    let updates: Vec<Vec<Cell>> = rows
+        .iter()
+        .filter(|r| backend::row_text(r, 1).as_deref() == Some(integration_id.as_str()))
+        .map(|r| {
+            let mut r = r.clone();
+            r[6] = backend::cell_int(
+                if backend::row_text(&r, 0).as_deref() == Some(id) {
+                    1
+                } else {
+                    0
+                },
+            );
+            r
+        })
+        .collect();
+    let applied = apply_ops_sequential(store, &credential_replace_ops(&updates));
+    credential_write(store, applied.map(|_| true))
+}
+
+pub fn credential_update_exec(
+    store: &mut StoreExec,
+    id: &str,
+    label: Option<&str>,
+    value: Option<&str>,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "credential")
+        .map_err(|e| fam_write_err("credential", "get", &e))?;
+    let row = match find_row(&rows, 0, id) {
+        None => return Ok(false),
+        Some(r) => r.clone(),
+    };
+    if backend::row_text(&row, 1).is_none() {
+        return Ok(false);
+    }
+    if label.is_none() && value.is_none() {
+        return Ok(true);
+    }
+    if label.is_some()
+        && label == backend::row_text(&row, 2).as_deref()
+        && value.is_none()
+    {
+        return Ok(true);
+    }
+    let mut row = row;
+    if let Some(label) = label {
+        row[2] = backend::cell_text(label);
+    }
+    if let Some(value) = value {
+        row[3] = backend::cell_text(value);
+    }
+    row[8] = backend::cell_int(now_ms);
+    if let Err(e) = crate::db_engine::check_cells_classified(&row) {
+        return Err(StoreError::Invalid(e.message));
+    }
+    let applied =
+        apply_ops_sequential(store, &credential_replace_ops(&[row]));
+    credential_write(store, applied.map(|_| true))
+}
+
+pub fn credential_remove_exec(
+    store: &mut StoreExec,
+    id: &str,
+) -> Result<bool, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        ));
+    }
+    let rows = table_rows(store, "credential")
+        .map_err(|e| fam_write_err("credential", "list", &e))?;
+    let row = match find_row(&rows, 0, id) {
+        None => return Ok(false),
+        Some(r) => r.clone(),
+    };
+    let integration_id = backend::row_text(&row, 1);
+    let was_active = match &integration_id {
+        None => false,
+        Some(i) => credential_active_row(&rows, i)
+            .map(|cur| backend::row_text(cur, 0).as_deref() == Some(id))
+            .unwrap_or(false),
+    };
+    let deleted = backend::delete_keys_exec(
+        &mut store.state.db,
+        "credential",
+        &[("id", backend::cell_text(id))],
+    );
+    if let Err(e) = deleted {
+        return Err(fam_write_err("credential", "delete", &e));
+    }
+    if !was_active {
+        persist_store("credential", store);
+        return Ok(true);
+    }
+    let integration_id = integration_id.unwrap();
+    let after = table_rows(store, "credential")
+        .map_err(|e| fam_write_err("credential", "list", &e))?;
+    let mut candidates: Vec<Vec<Cell>> = after
+        .iter()
+        .filter(|r| backend::row_text(r, 1).as_deref() == Some(integration_id.as_str()))
+        .cloned()
+        .collect();
+    candidates.sort_by(|a, b| {
+        backend::row_int(b, 7)
+            .unwrap_or(0)
+            .cmp(&backend::row_int(a, 7).unwrap_or(0))
+            .then_with(|| {
+                backend::row_text(b, 0)
+                    .unwrap_or_default()
+                    .cmp(&backend::row_text(a, 0).unwrap_or_default())
+            })
+    });
+    match candidates.into_iter().next() {
+        None => {
+            persist_store("credential", store);
+            Ok(true)
+        }
+        Some(repl) => {
+            let repl_id = backend::row_text(&repl, 0).unwrap_or_default();
+            let updates: Vec<Vec<Cell>> = after
+                .iter()
+                .filter(|r| {
+                    backend::row_text(r, 1).as_deref()
+                        == Some(integration_id.as_str())
+                })
+                .map(|r| {
+                    let mut r = r.clone();
+                    r[6] = backend::cell_int(
+                        if backend::row_text(&r, 0).as_deref()
+                            == Some(repl_id.as_str())
+                        {
+                            1
+                        } else {
+                            0
+                        },
+                    );
+                    r
+                })
+                .collect();
+            let applied =
+                apply_ops_sequential(store, &credential_replace_ops(&updates));
+            credential_write(store, applied.map(|_| true))
+        }
+    }
+}
+
+// ---- worktree family ----
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct WorktreeEntry {
+    pub directory: String,
+    pub strategy: Option<String>,
+}
+
+pub fn worktree_absolute(directory: &str) -> Result<String, StoreError> {
+    let bytes = directory.as_bytes();
+    let windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes[2] == b'/';
+    if directory.starts_with('/') || windows_drive {
+        Ok(directory.to_string())
+    } else {
+        Err(StoreError::Invalid(format!(
+            "Path is not absolute: {}",
+            directory
+        )))
+    }
+}
+
+pub fn worktree_list_exec(
+    store: &StoreExec,
+    project_id: &str,
+) -> Result<Vec<WorktreeEntry>, StoreError> {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    if !store.state.is_broken() {
+        match table_rows(store, "worktree") {
+            Ok(all) => {
+                rows = all
+                    .into_iter()
+                    .filter(|r| {
+                        backend::row_text(r, 0).as_deref() == Some(project_id)
+                    })
+                    .collect();
+                rows.sort_by(|a, b| {
+                    backend::row_int(b, 3)
+                        .unwrap_or(0)
+                        .cmp(&backend::row_int(a, 3).unwrap_or(0))
+                        .then_with(|| {
+                            backend::row_text(a, 1)
+                                .unwrap_or_default()
+                                .cmp(&backend::row_text(b, 1).unwrap_or_default())
+                        })
+                });
+            }
+            Err(e) => {
+                eprintln!("worktree duck backend: list failed: {}", e.message);
+            }
+        }
+    }
+    let mut out: Vec<WorktreeEntry> = Vec::new();
+    for row in &rows {
+        let directory = backend::row_text(row, 1)
+            .ok_or_else(|| StoreError::DecodeError("bad worktree row".to_string()))?;
+        out.push(WorktreeEntry {
+            directory: worktree_absolute(&directory)?,
+            strategy: backend::row_text(row, 2),
+        });
+    }
+    Ok(out)
+}
+
+pub fn worktree_find_exec(
+    store: &mut StoreExec,
+    project_id: &str,
+    directory: &str,
+) -> Result<Option<WorktreeEntry>, StoreError> {
+    let directory = worktree_absolute(directory)?;
+    if store.state.is_broken() {
+        return Ok(None);
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "worktree",
+        &[
+            ("project_id", backend::cell_text(project_id)),
+            ("directory", backend::cell_text(&directory)),
+        ],
+    ) {
+        Ok(Some(row)) => Ok(Some(WorktreeEntry {
+            directory: worktree_absolute(
+                &backend::row_text(&row, 1).unwrap_or_default(),
+            )?,
+            strategy: backend::row_text(&row, 2),
+        })),
+        Ok(None) => Ok(None),
+        Err(e) => {
+            eprintln!("worktree duck backend: find failed: {}", e.message);
+            Ok(None)
+        }
+    }
+}
+
+// Create claim rule: insert, or update strategy only when
+// replace, or a strategy is supplied and the stored one
+// is NULL; time_created kept. FK project pre-check.
+pub fn worktree_create_exec(
+    store: &mut StoreExec,
+    project_id: &str,
+    directory: &str,
+    strategy: Option<&str>,
+    replace: bool,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let directory = worktree_absolute(directory)?;
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "worktree duck backend broken".to_string(),
+        ));
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "project",
+        &[("id", backend::cell_text(project_id))],
+    ) {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return Err(StoreError::SqliteError(
+                backend::fk_error("worktree", "project_id", "project").message,
+            ))
+        }
+        Err(e) => return Err(StoreError::SqliteError(e.message)),
+    }
+    let old = backend::get_row_exec(
+        &mut store.state.db,
+        "worktree",
+        &[
+            ("project_id", backend::cell_text(project_id)),
+            ("directory", backend::cell_text(&directory)),
+        ],
+    )
+    .map_err(|e| StoreError::SqliteError(e.message))?;
+    match old {
+        None => {
+            let cells = vec![
+                backend::cell_text(project_id),
+                backend::cell_text(&directory),
+                backend::cell_text_opt(strategy),
+                backend::cell_int(now_ms),
+            ];
+            match backend::put_row_exec(
+                &mut store.state.db,
+                "worktree",
+                &["project_id", "directory"],
+                cells,
+            ) {
+                Ok(()) => {
+                    persist_store("worktree", store);
+                    Ok(true)
+                }
+                Err(e) => Err(StoreError::SqliteError(e.message)),
+            }
+        }
+        Some(mut cells) => {
+            let lands = replace
+                || (strategy.is_some() && backend::row_text(&cells, 2).is_none());
+            if !lands {
+                return Ok(false);
+            }
+            cells[2] = backend::cell_text_opt(strategy);
+            match backend::replace_row_exec(
+                &mut store.state.db,
+                "worktree",
+                &["project_id", "directory"],
+                cells,
+            ) {
+                Ok(()) => {
+                    persist_store("worktree", store);
+                    Ok(true)
+                }
+                Err(e) => Err(StoreError::SqliteError(e.message)),
+            }
+        }
+    }
+}
+
+pub fn worktree_remove_exec(
+    store: &mut StoreExec,
+    project_id: &str,
+    directory: &str,
+) -> Result<bool, StoreError> {
+    let directory = worktree_absolute(directory)?;
+    if store.state.is_broken() {
+        return Err(StoreError::SqliteError(
+            "worktree duck backend broken".to_string(),
+        ));
+    }
+    match backend::delete_keys_exec(
+        &mut store.state.db,
+        "worktree",
+        &[
+            ("project_id", backend::cell_text(project_id)),
+            ("directory", backend::cell_text(&directory)),
+        ],
+    ) {
+        Ok(n) => {
+            if n > 0 {
+                persist_store("worktree", store);
+            }
+            Ok(n > 0)
+        }
+        Err(e) => Err(StoreError::SqliteError(e.message)),
+    }
+}
+
+// ---- event family ----
+// event_sequence(aggregate_id, seq, owner_id),
+// event(id, aggregate_id, seq, created, type, data).
+// Data executes as stored JSON text (parse is caller-side).
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct DurableEvent {
+    pub id: String,
+    pub aggregate_id: String,
+    pub seq: i64,
+    pub created: i64,
+    pub type_: String,
+    pub data: String,
+}
+
+fn event_of_row(row: &[Cell]) -> Option<DurableEvent> {
+    if row.len() != 6 {
+        return None;
+    }
+    Some(DurableEvent {
+        id: backend::row_text(row, 0)?,
+        aggregate_id: backend::row_text(row, 1)?,
+        seq: backend::row_int(row, 2)?,
+        created: backend::row_int(row, 3)?,
+        type_: backend::row_text(row, 4)?,
+        data: backend::row_text(row, 5)?,
+    })
+}
+
+pub fn event_latest_seq_exec(
+    store: &mut StoreExec,
+    aggregate_id: &str,
+) -> Option<i64> {
+    if store.state.is_broken() {
+        return None;
+    }
+    match backend::get_row_exec(
+        &mut store.state.db,
+        "event_sequence",
+        &[("aggregate_id", backend::cell_text(aggregate_id))],
+    ) {
+        Ok(Some(row)) => match backend::row_int(&row, 1) {
+            Some(seq) if seq >= 0 => Some(seq),
+            _ => None,
+        },
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!("event duck backend: latest_seq failed: {}", e.message);
+            None
+        }
+    }
+}
+
+// Append: validate + preflight event table before
+// advancing the sequence (no seq gap on refusal), owner
+// rule verbatim, duplicate id UNIQUE refusal.
+pub fn event_append_owned_exec(
+    store: &mut StoreExec,
+    owner: Option<&str>,
+    aggregate_id: &str,
+    type_: &str,
+    data: &str,
+    event_id: &str,
+    now_ms: i64,
+) -> Result<DurableEvent, StoreError> {
+    if store.state.is_broken() {
+        return Err(StoreError::Invalid(
+            "event duck backend broken".to_string(),
+        ));
+    }
+    let probe = vec![
+        backend::cell_text(event_id),
+        backend::cell_text(aggregate_id),
+        backend::cell_int(0),
+        backend::cell_int(now_ms),
+        backend::cell_text(type_),
+        backend::cell_text(data),
+        backend::cell_text(aggregate_id),
+    ];
+    if let Err(e) = crate::db_engine::check_cells_classified(&probe) {
+        return Err(fam_write_err("event", "append", &backend::map_engine_error(&e)));
+    }
+    let events = table_rows(store, "event")
+        .map_err(|e| fam_write_err("event", "append", &e))?;
+    if find_row(&events, 0, event_id).is_some() {
+        return Err(StoreError::Invalid(format!(
+            "UNIQUE constraint failed: event.id: {}",
+            event_id
+        )));
+    }
+    let seq_row = backend::get_row_exec(
+        &mut store.state.db,
+        "event_sequence",
+        &[("aggregate_id", backend::cell_text(aggregate_id))],
+    )
+    .map_err(|e| fam_write_err("event", "append", &e))?;
+    let (seq, owner_out): (i64, Option<String>) = match &seq_row {
+        None => (0, owner.map(|o| o.to_string())),
+        Some(row) => {
+            let cur_seq = backend::row_int(row, 1).unwrap_or(-1);
+            let cur_owner = backend::row_text(row, 2);
+            if let (Some(owner), Some(cur)) = (owner, &cur_owner) {
+                if owner != cur {
+                    return Err(StoreError::Invalid(format!(
+                        "event_sequence owned by {}",
+                        cur
+                    )));
+                }
+            }
+            (
+                cur_seq + 1,
+                owner.map(|o| o.to_string()).or(cur_owner),
+            )
+        }
+    };
+    let ops = vec![
+        backend::replace_op(
+            "event_sequence",
+            &["aggregate_id"],
+            vec![
+                backend::cell_text(aggregate_id),
+                backend::cell_int(seq),
+                backend::cell_text_opt(owner_out.as_deref()),
+            ],
+        ),
+        backend::put_op(
+            "event",
+            &["id"],
+            vec![
+                backend::cell_text(event_id),
+                backend::cell_text(aggregate_id),
+                backend::cell_int(seq),
+                backend::cell_int(now_ms),
+                backend::cell_text(type_),
+                backend::cell_text(data),
+            ],
+        ),
+    ];
+    match apply_ops_sequential(store, &ops) {
+        Ok(_) => {
+            persist_store("event", store);
+            Ok(DurableEvent {
+                id: event_id.to_string(),
+                aggregate_id: aggregate_id.to_string(),
+                seq,
+                created: now_ms,
+                type_: type_.to_string(),
+                data: data.to_string(),
+            })
+        }
+        Err(e) => Err(fam_write_err("event", "append", &e)),
+    }
+}
+
+pub fn event_log_read_exec(
+    store: &StoreExec,
+    aggregate_id: &str,
+    after: i64,
+    limit: usize,
+) -> Vec<DurableEvent> {
+    if store.state.is_broken() {
+        return Vec::new();
+    }
+    match table_rows(store, "event") {
+        Ok(rows) => {
+            let mut events: Vec<DurableEvent> = rows
+                .iter()
+                .filter_map(|r| event_of_row(r))
+                .filter(|e| e.aggregate_id == aggregate_id && e.seq > after)
+                .collect();
+            events.sort_by(|a, b| {
+                a.seq.cmp(&b.seq).then_with(|| a.id.cmp(&b.id))
+            });
+            events.truncate(limit);
+            events
+        }
+        Err(e) => {
+            eprintln!("event duck backend: log_read failed: {}", e.message);
+            Vec::new()
+        }
+    }
+}
+
+pub fn event_scan_type_exec(store: &StoreExec, type_: &str) -> Vec<DurableEvent> {
+    if store.state.is_broken() {
+        return Vec::new();
+    }
+    match table_rows(store, "event") {
+        Ok(rows) => {
+            let mut events: Vec<DurableEvent> = rows
+                .iter()
+                .filter_map(|r| event_of_row(r))
+                .filter(|e| e.type_ == type_)
+                .collect();
+            events.sort_by(|a, b| {
+                a.aggregate_id
+                    .cmp(&b.aggregate_id)
+                    .then_with(|| a.seq.cmp(&b.seq))
+            });
+            events
+        }
+        Err(e) => {
+            eprintln!("event duck backend: scan_type failed: {}", e.message);
+            Vec::new()
+        }
+    }
+}
+
+// ---- transaction execution ----
+// Daemon: identify probe first (refusal = callback does
+// not run, no cross-call rollback, phase 189). Embedded:
+// backend transaction savepoint, persist once on commit.
+pub fn transaction_daemon_exec<T: Drop, I, F>(
+    identify: &mut I,
+    f: &mut F,
+) -> Result<T, StoreError>
+where
+    I: FnMut() -> Result<(), backend::ClassifiedError> + Drop,
+    F: FnMut() -> T + Drop,
+{
+    match identify() {
+        Ok(()) => Ok(f()),
+        Err(e) => {
+            let (err, log) = transaction_error(true, &e.message);
+            if let Some(log) = log {
+                eprintln!("{}", log);
+            }
+            Err(err)
+        }
+    }
+}
+
+pub fn transaction_embedded_exec<T: Drop, F>(
+    store: &mut StoreExec,
+    f: &mut F,
+) -> Result<T, StoreError>
+where
+    F: FnMut(&mut StoreExec) -> backend::TxnBodyResult<T> + Drop,
+{
+    // The body needs the whole store; run it through a
+    // savepoint on the state db with the same nesting /
+    // dirty / persist-once rules as backend::transaction.
+    if store.state.plan.txn_depth > 0 {
+        return match f(store) {
+            backend::TxnBodyResult::Returned(v) => Ok(v),
+            backend::TxnBodyResult::Raised(msg) => {
+                Err(StoreError::SqliteError(msg))
+            }
+        };
+    }
+    if let Err(e) = crate::db_engine::savepoint_classified(
+        &mut store.state.db,
+        backend::TRANSACTION_SAVEPOINT.as_bytes(),
+    ) {
+        return Err(StoreError::SqliteError(e.message));
+    }
+    store.state.plan.txn_depth = 1;
+    store.state.plan.txn_dirty = false;
+    store.in_transaction = true;
+    match f(store) {
+        backend::TxnBodyResult::Raised(msg) => {
+            let _ = crate::db_engine::rollback_to_classified(
+                &mut store.state.db,
+                backend::TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let _ = crate::db_engine::release_classified(
+                &mut store.state.db,
+                backend::TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            store.state.plan.txn_depth = 0;
+            store.state.plan.txn_dirty = false;
+            store.in_transaction = false;
+            Err(StoreError::SqliteError(msg))
+        }
+        backend::TxnBodyResult::Returned(v) => {
+            let released = crate::db_engine::release_classified(
+                &mut store.state.db,
+                backend::TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let dirty = store.state.plan.txn_dirty;
+            store.state.plan.txn_depth = 0;
+            store.state.plan.txn_dirty = false;
+            store.in_transaction = false;
+            match released {
+                Ok(()) => {
+                    if dirty {
+                        persist_store("transaction", store);
+                    }
+                    Ok(v)
+                }
+                Err(e) => Err(StoreError::SqliteError(e.message)),
+            }
+        }
+    }
+}

@@ -42,12 +42,29 @@
 // table-creation retry plans -- all pure decisions
 // over injected outcomes, no socket IO.
 //
-// Gaps (later batches):
-// - Socket/process IO itself (see io_gap_registry
-//   at the end: connect/hello/identify, frame call,
-//   call_stream, spawn, lockf, kill/waitpid, stat/
-//   read generation, env reads, mutex, at_exit).
-//   Embedded twins need S1/S6 bodies.
+// Batch 3 adds the IO executors at the end of this
+// file: frame codec + wire call/call_stream,
+// connect_tagged (hello+identify), ensure_auto with
+// spawn lock + wait_ready polling, with-client
+// cache/retry, reader routing execution (generation
+// probe, sealed probe, route log, reload/restart/
+// fallback), fold streaming, the family executors
+// (rows/get/apply/fk/fts/lookup/attach/qualified),
+// stop_daemon, and the embedded-twin seam traits
+// (lookup/fold twin implemented in lookup.rt over
+// an in-memory store; attach twin is S1/S6).
+//
+// Remaining gaps (io_gap_registry at the end):
+// std has no process spawn/kill/waitpid (no
+// fork/execve/wait/kill syscalls, no Command), so
+// spawn_default / reader spawn / reap / child-exit
+// probe / stop-at-exit go through injected hooks
+// or surface the registered gap error -- no FFI
+// shape is chosen here. lockf is flock (different
+// semantics, noted), validate_write_path/file_of/
+// open_read_regular are S1, the process-global
+// mutex/at_exit/SIGPIPE registration is the
+// coordinator's, OOM/stack cannot be caught.
 // - bounded_echo in bad-cell messages (S3): here the
 //   field is echoed whole; S3's bound must be applied
 //   at integration so a huge bad field cannot flood
@@ -2382,70 +2399,2751 @@ pub fn count_reply_of_payload(
 }
 
 // ---- socket / process IO gap registry ----
-// Shapes only (batch rule): the executor that owns
-// these is S3 serve + std unix coverage. Each entry
-// is (name, signature shape, OCaml call site).
+// Batch 3 executed 15 shapes down to these std /
+// cross-shard gaps. Each entry is (name, shape).
+// No FFI shape is decided for any of them.
 pub fn io_gap_registry() -> Vec<(&'static str, &'static str)> {
     vec![
         (
-            "connect_tagged",
-            "(sock, expected) -> Connected|WrongDb|ConnectFailed; hello+identify gate (Duck_serve)",
-        ),
-        (
-            "serve_call",
-            "(client, op, args) -> Result<payload>; one frame each way, idle-close frame distinct",
-        ),
-        (
-            "serve_call_stream",
-            "(client, op, args, init, fold) -> Result<acc>; bounded chunk frames",
-        ),
-        (
-            "close_client",
-            "(client) -> (); Unix_error swallowed at drop",
-        ),
-        (
             "spawn_process_env",
-            "(exe, argv, env, devnull, log, log) -> pid; create_process_env",
+            "std has no fork/execve/posix_spawn/Command: spawn_default writes the log note then surfaces the gap error; ensure_auto/reader take injected spawn hooks (OCaml auto_spawn_hook shape)",
         ),
         (
-            "spawn_lock",
-            "(lock_path) -> fd; O_RDWR|O_CREAT 0600, regular-file check, lockf F_TLOCK poll",
-        ),
-        (
-            "kill_waitpid",
-            "(pid, SIGTERM|SIGKILL), waitpid WNOHANG; ECHILD = dead",
+            "kill_waitpid_reap",
+            "std has no kill/waitpid: child_exited probe assumes alive (wait_ready polls to deadline instead of fail-fast), reap/stop_auto_daemons cannot SIGTERM/SIGKILL; bookkeeping still cleared",
         ),
         (
             "reap_async_thread",
-            "(pid, cleanup) -> (); thread create failure degrades, never raw",
+            "thread spawn exists but waitpid does not: no reaper thread; zombie bound is the spawn hook owner's",
         ),
         (
-            "file_generation_probe",
-            "(file) -> stat + head/tail 64B read + MD5 hex",
+            "spawn_lock_lockf",
+            "lockf F_TLOCK is raw flock LOCK_EX|LOCK_NB here: per-open-file-description, released when any fd of the description closes; poll/deadline shape identical",
         ),
         (
-            "sealed_magic_probe",
-            "(file) -> first 8 bytes == DUCKDB8\\n",
+            "log_append_nonblock",
+            "no fcntl F_SETFL in std to clear O_NONBLOCK: open_log_append pre-checks regular-file via metadata instead of open-nonblock+fstat+clear; a swap race between check and open is the stated bound",
         ),
         (
-            "env_reads",
-            "OPENCODE_DUCK_DAEMON{,_EXE,_AUTO_TIMEOUT_MS,_IDLE_MS}, OPENCODE_DUCK_READER{,_EXE} per call",
+            "mutex_at_exit_sigpipe",
+            "process-global client mutex, at_exit stop, SIGPIPE ignore: coordinator registers; executors here take &mut ExecSession (serialised by caller)",
         ),
         (
-            "mutex_at_exit",
-            "one client mutex serialises calls; at_exit stops spawned daemons + reader",
+            "validate_write_path_file_of",
+            "Duck_db.validate_write_path (headroom 40) and Duck_backend.file_of are S1/S5: auto_socket/stop take the resolved file; explicit-socket write-path refusal not yet wired",
         ),
         (
-            "unlink_stale_socket",
-            "(sock) -> bool; reader socket cleanup",
+            "open_read_regular",
+            "Duck_db.open_read_regular (S1) refusal shapes for generation/sealed probes: plain open here, unreadable/absent tokens identical",
         ),
         (
-            "log_append",
-            "(path) -> fd; daemon/reader log, append, best effort",
+            "oom_stack_catch",
+            "Out_of_memory/Stack_overflow cannot be caught in Rattle: fault_error mapping kept, call paths do not classify allocation failure",
         ),
         (
-            "sigpipe_ignore",
-            "SIGPIPE ignored process-wide at module init",
+            "embedded_attach_twin",
+            "attach/detach/save_schema/qualified embedded twins need S1 Duck_db + S6 Duck_sealed bodies: EmbeddedAttachTwin trait seam only",
         ),
     ]
+}
+
+// ============================================================
+// Batch 3: IO executors (duck_client.ml + the client
+// half of duck_serve.ml, lines 7527-7876). Equivalence
+// first: frame bytes, messages, retry/routing decisions
+// are the OCaml ones; the batch-2 plan functions above
+// are driven, not re-decided.
+// ============================================================
+
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::time::{Duration, Instant};
+
+// ---- MD5 (Digest.to_hex), pure Rattle ----
+// Moved here from lookup.rt (generation digest +
+// reader socket hash need it; lookup delegates).
+
+const MD5_S: [u32; 64] = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23,
+    4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15,
+    21, 6, 10, 15, 21,
+];
+
+const MD5_K: [u32; 64] = [
+    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a,
+    0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+    0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8,
+    0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+    0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+    0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+];
+
+pub fn md5_hex(data: &[u8]) -> String {
+    let mut a0: u32 = 0x67452301;
+    let mut b0: u32 = 0xefcdab89;
+    let mut c0: u32 = 0x98badcfe;
+    let mut d0: u32 = 0x10325476;
+    let mut msg: Vec<u8> = data.to_vec();
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    let mut k = 0u32;
+    while k < 8 {
+        msg.push(((bit_len >> (8 * k)) & 0xff) as u8);
+        k += 1;
+    }
+    let mut chunk_start = 0usize;
+    while chunk_start < msg.len() {
+        let mut m: [u32; 16] = [0; 16];
+        let mut j = 0usize;
+        while j < 16 {
+            let p = chunk_start + 4 * j;
+            m[j] = (msg[p] as u32)
+                | ((msg[p + 1] as u32) << 8)
+                | ((msg[p + 2] as u32) << 16)
+                | ((msg[p + 3] as u32) << 24);
+            j += 1;
+        }
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        let mut i = 0usize;
+        while i < 64 {
+            let (f, g) = if i < 16 {
+                ((b & c) | (!b & d), i)
+            } else if i < 32 {
+                ((d & b) | (!d & c), (5 * i + 1) % 16)
+            } else if i < 48 {
+                (b ^ c ^ d, (3 * i + 5) % 16)
+            } else {
+                (c ^ (b | !d), (7 * i) % 16)
+            };
+            let tmp = d;
+            d = c;
+            c = b;
+            let sum = a
+                .wrapping_add(f)
+                .wrapping_add(MD5_K[i])
+                .wrapping_add(m[g]);
+            b = b.wrapping_add(sum.rotate_left(MD5_S[i]));
+            a = tmp;
+            i += 1;
+        }
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+        chunk_start += 64;
+    }
+    let mut out = String::new();
+    for word in [a0, b0, c0, d0] {
+        let mut k = 0u32;
+        while k < 4 {
+            out.push_str(&format!("{:02x}", (word >> (8 * k)) & 0xff));
+            k += 1;
+        }
+    }
+    out
+}
+
+pub fn clone_cell(cell: &Cell) -> Cell {
+    match cell {
+        Cell::Null => Cell::Null,
+        Cell::Int(i) => Cell::Int(*i),
+        Cell::Text(s) => Cell::Text(s.clone()),
+    }
+}
+
+pub fn clone_cells(cells: &[Cell]) -> Vec<Cell> {
+    cells.iter().map(clone_cell).collect()
+}
+
+// ---- frame codec (duck_serve encode_frame/read_frame) ----
+
+pub const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024 + 64;
+pub const PROTO_VERSION: i64 = 1;
+
+fn put_u32(out: &mut Vec<u8>, n: usize) {
+    out.push(((n >> 24) & 0xff) as u8);
+    out.push(((n >> 16) & 0xff) as u8);
+    out.push(((n >> 8) & 0xff) as u8);
+    out.push((n & 0xff) as u8);
+}
+
+fn u32_at(payload: &[u8], i: usize) -> usize {
+    ((payload[i] as usize) << 24)
+        | ((payload[i + 1] as usize) << 16)
+        | ((payload[i + 2] as usize) << 8)
+        | (payload[i + 3] as usize)
+}
+
+// [payload_len u32be][field_len u32be field]...
+pub fn encode_frame(fields: &[String]) -> Vec<u8> {
+    let payload_len: usize =
+        fields.iter().map(|f| 4 + f.len()).sum();
+    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
+    put_u32(&mut out, payload_len);
+    for f in fields.iter() {
+        put_u32(&mut out, f.len());
+        out.extend_from_slice(f.as_bytes());
+    }
+    out
+}
+
+// decode_payload_bytes_len: bounds + verbatim errors.
+// Field bytes are lossy UTF-8 (OCaml passes raw bytes;
+// identical for every ASCII/UTF-8 payload).
+pub fn decode_payload(
+    payload: &[u8],
+) -> Result<Vec<String>, ClassifiedError> {
+    let n = payload.len();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        if i + 4 > n {
+            return Err(other_error("truncated frame field header"));
+        }
+        let len = u32_at(payload, i);
+        if len > MAX_FIELD_BYTES {
+            return Err(other_error("frame field over size bound"));
+        }
+        if i + 4 + len > n {
+            return Err(other_error("truncated frame field"));
+        }
+        out.push(
+            String::from_utf8_lossy(&payload[i + 4..i + 4 + len])
+                .into_owned(),
+        );
+        i += 4 + len;
+    }
+    Ok(out)
+}
+
+// OCaml read_frame raises Unix_error for transport
+// failure and returns classified other for shape
+// failure; the two stay distinct here because callers
+// map them differently.
+#[derive(Drop)]
+pub enum TransportError {
+    Classified(ClassifiedError),
+    Unix(String),
+}
+
+fn read_exact_n(
+    stream: &mut UnixStream,
+    buf: &mut [u8],
+) -> Result<bool, String> {
+    // Ok(true) full, Ok(false) clean EOF before any byte
+    // of this buffer (frame-boundary EOF shape).
+    let mut got = 0usize;
+    while got < buf.len() {
+        match stream.read(&mut buf[got..]) {
+            Ok(0) => return Ok(false),
+            Ok(n) => got += n,
+            Err(e) => return Err(format!("{}", e)),
+        }
+    }
+    Ok(true)
+}
+
+// read_frame: Ok(None) on clean EOF at a frame
+// boundary; truncated header/payload and over-bound
+// frames are classified other, verbatim.
+pub fn read_frame(
+    stream: &mut UnixStream,
+) -> Result<Option<Vec<String>>, TransportError> {
+    let mut hdr = [0u8; 4];
+    // Distinguish EOF at byte 0 from a truncated header:
+    // read the first byte separately.
+    match stream.read(&mut hdr[0..1]) {
+        Ok(0) => return Ok(None),
+        Ok(_) => {}
+        Err(e) => return Err(TransportError::Unix(format!("{}", e))),
+    }
+    match read_exact_n(stream, &mut hdr[1..4]) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(TransportError::Classified(other_error(
+                "truncated frame header",
+            )))
+        }
+        Err(m) => return Err(TransportError::Unix(m)),
+    }
+    let len = u32_at(&hdr, 0);
+    if len > MAX_FRAME_BYTES {
+        return Err(TransportError::Classified(other_error(
+            "frame over size bound",
+        )));
+    }
+    let mut payload = vec![0u8; len];
+    match read_exact_n(stream, &mut payload) {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(TransportError::Classified(other_error(
+                "truncated frame payload",
+            )))
+        }
+        Err(m) => return Err(TransportError::Unix(m)),
+    }
+    match decode_payload(&payload) {
+        Ok(fields) => Ok(Some(fields)),
+        Err(e) => Err(TransportError::Classified(e)),
+    }
+}
+
+pub fn write_frame(
+    stream: &mut UnixStream,
+    fields: &[String],
+) -> Result<(), String> {
+    stream
+        .write_all(&encode_frame(fields))
+        .map_err(|e| format!("{}", e))
+}
+
+// kind_of_string: unknown kinds are other.
+pub fn kind_of_string(kind: &str) -> ErrorKind {
+    match kind {
+        "corrupt" => ErrorKind::CorruptFile,
+        "incomplete-tail" => ErrorKind::IncompleteTail,
+        "lock-timeout" => ErrorKind::LockTimeout,
+        "io" => ErrorKind::IoError,
+        "unsupported" => ErrorKind::UnsupportedFile,
+        "out-of-memory" => ErrorKind::OutOfMemoryError,
+        _ => ErrorKind::OtherError,
+    }
+}
+
+fn io_classified(message: String) -> ClassifiedError {
+    classified(ErrorKind::IoError, message)
+}
+
+// ---- wire client (Duck_serve.client) ----
+
+#[derive(Drop)]
+pub struct WireClient {
+    pub stream: UnixStream,
+    pub next_id: i64,
+}
+
+pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
+    match UnixStream::connect(sock) {
+        Ok(stream) => Ok(WireClient {
+            stream,
+            next_id: 1,
+        }),
+        Err(e) => Err(format!("{}", e)),
+    }
+}
+
+pub fn close_client(client: WireClient) {
+    // Unix.close; errors swallowed at drop sites.
+    let _ = client.stream.shutdown(std::net::Shutdown::Both);
+}
+
+// Phase 229 pending idle-close: unsolicited readable
+// data on a reused connection can only be the
+// idle-close frame or clean EOF. select(0) in OCaml;
+// raw poll syscall here (std has no high-level
+// select/poll).
+fn stream_readable(stream: &UnixStream) -> bool {
+    let fd = stream.as_raw_fd();
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes()); // POLLIN
+    std::os::linux::poll(&mut pfd, 1, 0) > 0
+}
+
+pub fn pending_idle_close(client: &mut WireClient) -> bool {
+    if !stream_readable(&client.stream) {
+        return false;
+    }
+    match read_frame(&mut client.stream) {
+        Ok(None) => true,
+        Ok(Some(fields)) => {
+            fields.len() >= 2
+                && fields[0] == "0"
+                && fields[1] == "idle-close"
+        }
+        Err(_) => false,
+    }
+}
+
+fn idle_close_error() -> ClassifiedError {
+    io_classified(IDLE_CLOSE_MESSAGE.to_string())
+}
+
+fn daemon_lost_error(os_message: &str) -> ClassifiedError {
+    io_classified(format!("daemon connection lost: {}", os_message))
+}
+
+// call_plain_body + call_plain's Unix_error mapping.
+// (OOM/stack classification cannot be caught; gap.)
+pub fn wire_call_plain(
+    client: &mut WireClient,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    let id = client.next_id.to_string();
+    client.next_id += 1;
+    if pending_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    let mut fields: Vec<String> = vec![id.clone(), op.to_string()];
+    fields.extend(args.iter().cloned());
+    if let Err(m) = write_frame(&mut client.stream, &fields) {
+        if pending_idle_close(client) {
+            return Err(idle_close_error());
+        }
+        return Err(daemon_lost_error(&m));
+    }
+    match read_frame(&mut client.stream) {
+        Err(TransportError::Classified(e)) => Err(e),
+        Err(TransportError::Unix(m)) => Err(daemon_lost_error(&m)),
+        Ok(None) => Err(io_classified(
+            "daemon closed connection".to_string(),
+        )),
+        Ok(Some(f)) => {
+            if f.len() >= 2 && f[0] == "0" && f[1] == "idle-close" {
+                Err(idle_close_error())
+            } else if f.len() >= 2 && f[0] == id && f[1] == "ok" {
+                Ok(f[2..].to_vec())
+            } else if f.len() >= 4 && f[0] == id && f[1] == "err" {
+                Err(classified(kind_of_string(&f[2]), f[3].clone()))
+            } else {
+                Err(other_error("malformed response frame"))
+            }
+        }
+    }
+}
+
+// call_stream_body: chunk frames folded row by row;
+// an err terminator after chunks surfaces with the
+// prefix already folded; a malformed frame is io
+// (connection must be dropped by the caller).
+pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    client: &mut WireClient,
+    op: &str,
+    args: &[String],
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError> {
+    let id = client.next_id.to_string();
+    client.next_id += 1;
+    if pending_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    let mut fields: Vec<String> = vec![id.clone(), op.to_string()];
+    fields.extend(args.iter().cloned());
+    if let Err(m) = write_frame(&mut client.stream, &fields) {
+        if pending_idle_close(client) {
+            return Err(idle_close_error());
+        }
+        return Err(daemon_lost_error(&m));
+    }
+    let malformed = || {
+        io_classified(
+            "malformed row_list_stream reply (connection dropped)"
+                .to_string(),
+        )
+    };
+    let mut acc = init;
+    let mut seen: i64 = 0;
+    let mut ncols: i64 = 0;
+    loop {
+        let frame = match read_frame(&mut client.stream) {
+            Err(TransportError::Classified(e)) => return Err(e),
+            Err(TransportError::Unix(m)) => {
+                return Err(daemon_lost_error(&m))
+            }
+            Ok(None) => {
+                return Err(io_classified(
+                    "daemon closed connection".to_string(),
+                ))
+            }
+            Ok(Some(f)) => f,
+        };
+        if frame.len() >= 2 && frame[0] == "0" && frame[1] == "idle-close"
+        {
+            if seen == 0 {
+                return Err(idle_close_error());
+            }
+            return Err(malformed());
+        }
+        if frame.len() >= 4 && frame[0] == id && frame[1] == "chunk" {
+            let n = parse_int64(&frame[2]);
+            let nc = parse_int64(&frame[3]);
+            let cells = &frame[4..];
+            match (n, nc) {
+                (Some(n), Some(nc))
+                    if n >= 0
+                        && nc >= 0
+                        && cells.len() as i64 == n * nc
+                        && (ncols == 0 || nc == ncols || n == 0) =>
+                {
+                    let mut pos = 0usize;
+                    let mut row_i = 0i64;
+                    while row_i < n {
+                        let row_fields =
+                            &cells[pos..pos + nc as usize];
+                        match cells_of_fields(row_fields) {
+                            Ok(row) => acc = f(acc, row),
+                            Err(e) => return Err(e),
+                        }
+                        pos += nc as usize;
+                        row_i += 1;
+                    }
+                    seen += n;
+                    if nc > ncols {
+                        ncols = nc;
+                    }
+                }
+                _ => return Err(malformed()),
+            }
+        } else if frame.len() >= 4 && frame[0] == id && frame[1] == "ok" {
+            match parse_int64(&frame[2]) {
+                Some(total) if total == seen => return Ok(acc),
+                _ => return Err(malformed()),
+            }
+        } else if frame.len() >= 4 && frame[0] == id && frame[1] == "err" {
+            return Err(classified(
+                kind_of_string(&frame[2]),
+                frame[3].clone(),
+            ));
+        } else {
+            return Err(malformed());
+        }
+    }
+}
+
+// call: row_list / row_list_qualified ride the
+// streaming transport and assemble the historical
+// payload; an old daemon's unknown-op refusal
+// retries the plain op once.
+pub fn wire_call(
+    client: &mut WireClient,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    let stream_op = match op {
+        "row_list" => Some("row_list_stream"),
+        "row_list_qualified" => Some("row_list_qualified_stream"),
+        _ => None,
+    };
+    match stream_op {
+        None => wire_call_plain(client, op, args),
+        Some(stream_op) => {
+            let mut fold = |(n, _nc, mut fields): (
+                i64,
+                i64,
+                Vec<String>,
+            ),
+                            row: Vec<Cell>| {
+                let nc = row.len() as i64;
+                for cell in row.iter() {
+                    fields.push(cell_to_field(cell));
+                }
+                (n + 1, nc, fields)
+            };
+            match wire_call_stream(
+                client,
+                stream_op,
+                args,
+                (0i64, 0i64, Vec::new()),
+                &mut fold,
+            ) {
+                Ok((n, nc, fields)) => {
+                    let mut out = vec![
+                        n.to_string(),
+                        if n == 0 {
+                            "0".to_string()
+                        } else {
+                            nc.to_string()
+                        },
+                    ];
+                    out.extend(fields);
+                    Ok(out)
+                }
+                Err(e)
+                    if e.message
+                        == format!("unknown op: {}", stream_op) =>
+                {
+                    wire_call_plain(client, op, args)
+                }
+                Err(e) => Err(e),
+            }
+        }
+    }
+}
+
+// canon_path: realpath of the directory + basename;
+// failure keeps the path as given.
+pub fn canon_path(path: &str) -> String {
+    let dir = dirname(path);
+    let base = match path.rfind('/') {
+        Some(i) => &path[i + 1..],
+        None => path,
+    };
+    match std::fs::canonicalize(&dir) {
+        Ok(real) => join_path(&real.to_string_lossy(), base),
+        Err(_) => path.to_string(),
+    }
+}
+
+#[derive(Drop)]
+pub enum ConnectTagged {
+    Connected(WireClient),
+    WrongDb(ClassifiedError),
+    ConnectFailed(ClassifiedError),
+}
+
+// connect_tagged: hello, then identify must name
+// exactly the expected file (canon-compared).
+pub fn connect_tagged(
+    sock: &str,
+    expected: Option<&str>,
+) -> ConnectTagged {
+    let mut client = match wire_connect(sock) {
+        Ok(c) => c,
+        Err(m) => {
+            return ConnectTagged::ConnectFailed(io_classified(
+                format!(
+                    "daemon at {} unreachable: {} (no embedded fallback)",
+                    sock, m
+                ),
+            ))
+        }
+    };
+    match wire_call(&mut client, "hello", &["1".to_string()]) {
+        Err(e) => {
+            close_client(client);
+            ConnectTagged::ConnectFailed(e)
+        }
+        Ok(_) => match expected {
+            None => ConnectTagged::Connected(client),
+            Some(want) => {
+                match wire_call(&mut client, "identify", &[]) {
+                    Ok(payload) if payload.len() == 1 => {
+                        let served = &payload[0];
+                        if canon_path(served) == canon_path(want) {
+                            ConnectTagged::Connected(client)
+                        } else {
+                            let e = other_error(&format!(
+                                "daemon at {} serves {}, expected {}; refusing (no embedded fallback)",
+                                sock, served, want
+                            ));
+                            close_client(client);
+                            ConnectTagged::WrongDb(e)
+                        }
+                    }
+                    Ok(_) => {
+                        close_client(client);
+                        ConnectTagged::ConnectFailed(io_classified(
+                            format!(
+                                "daemon at {} gave malformed identify reply",
+                                sock
+                            ),
+                        ))
+                    }
+                    Err(e) => {
+                        close_client(client);
+                        ConnectTagged::ConnectFailed(e)
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn connect_exec(
+    sock: &str,
+    expected: Option<&str>,
+) -> Result<WireClient, ClassifiedError> {
+    match connect_tagged(sock, expected) {
+        ConnectTagged::Connected(c) => Ok(c),
+        ConnectTagged::WrongDb(e) => Err(e),
+        ConnectTagged::ConnectFailed(e) => Err(e),
+    }
+}
+
+// ---- log append / env / exe resolution (exec) ----
+
+// open_log_append (phase 298): best-effort append
+// log; anything but a regular file falls back to
+// the null device, never a hang. OCaml opens
+// O_NONBLOCK then fstats and clears nonblock; std
+// has no F_SETFL, so the regular-file check is a
+// metadata pre-check (swap race = stated bound).
+pub fn open_log_append(path: &str) -> std::fs::File {
+    let null_fd = || {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/null")
+            .expect("null device")
+    };
+    match std::fs::symlink_metadata(path) {
+        Ok(md) if !md.file_type().is_file() => return null_fd(),
+        _ => {}
+    }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(path)
+    {
+        Ok(f) => match f.metadata() {
+            Ok(md) if md.file_type().is_file() => f,
+            _ => null_fd(),
+        },
+        Err(_) => null_fd(),
+    }
+}
+
+pub fn append_log_line(path: &str, line: &str) {
+    let mut f = open_log_append(path);
+    let _ = f.write_all(line.as_bytes());
+}
+
+pub fn environ_exec() -> Vec<String> {
+    std::env::vars()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect()
+}
+
+pub fn spawn_env_exec() -> Vec<String> {
+    spawn_env(&environ_exec())
+}
+
+pub fn is_executable_file(path: &str) -> bool {
+    match std::fs::metadata(path) {
+        Ok(md) => {
+            md.file_type().is_file() && (md.mode() & 0o111) != 0
+        }
+        Err(_) => false,
+    }
+}
+
+fn self_exe() -> String {
+    match std::env::current_exe() {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(_) => String::new(),
+    }
+}
+
+pub fn resolve_daemon_exe_exec(
+) -> (String, Vec<String>, DaemonExeSource) {
+    let self_path = self_exe();
+    let env_exe = std::env::var("OPENCODE_DUCK_DAEMON_EXE").ok();
+    let sibling = join_path(
+        &dirname(&self_path),
+        standalone_duck_name(false),
+    );
+    resolve_daemon_exe_for(
+        &self_path,
+        env_exe.as_deref(),
+        is_executable_file(&sibling),
+        false,
+    )
+}
+
+pub fn resolve_reader_exe_exec() -> Option<String> {
+    let self_path = self_exe();
+    let env_exe = std::env::var("OPENCODE_DUCK_READER_EXE").ok();
+    let sibling = join_path(
+        &dirname(&self_path),
+        standalone_reader_name(false),
+    );
+    resolve_reader_exe_for(
+        &self_path,
+        env_exe.as_deref(),
+        is_executable_file(&sibling),
+        false,
+    )
+}
+
+pub fn auto_timeout_ms_exec() -> i64 {
+    auto_timeout_ms(
+        std::env::var("OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS")
+            .ok()
+            .as_deref(),
+    )
+}
+
+// spawn_default: the log note is written before
+// exec, exactly as OCaml; the exec itself is the
+// registered std gap (no fork/execve/Command), so
+// the failure keeps the OCaml error shape.
+pub fn spawn_default(
+    duck_file: &str,
+    _sock: &str,
+) -> Result<Option<i64>, String> {
+    let (exe, _argv_prefix, source) = resolve_daemon_exe_exec();
+    append_log_line(
+        &daemon_log_path(duck_file),
+        &spawn_log_note(&source, &exe, &self_exe(), false),
+    );
+    Err(spawn_error_message(
+        &exe,
+        "std process spawn unavailable (no fork/execve in std; FFI shape undecided)",
+    ))
+}
+
+// ---- exec session ----
+
+// Spawn hooks: OCaml auto_spawn_hook shape for the
+// daemon; the reader hook additionally gets the
+// resolved exe and must return a pid.
+pub type SpawnHook = fn(&str, &str) -> Result<Option<i64>, String>;
+pub type ReaderSpawnHook =
+    fn(&str, &str, &str) -> Result<i64, String>;
+
+#[derive(Drop)]
+pub struct ReaderExec {
+    pub client: WireClient,
+    pub sock: String,
+}
+
+// The OCaml module state (conn cache, spawned,
+// reader worker, route record) as one value; the
+// caller serialises (process-global mutex is the
+// coordinator's, see registry).
+#[derive(Drop)]
+pub struct ExecSession {
+    pub session: Session,
+    pub conn: Option<WireClient>,
+    pub reader: Option<ReaderExec>,
+    pub daemon_spawn_hook: Option<SpawnHook>,
+    pub reader_spawn_hook: Option<ReaderSpawnHook>,
+}
+
+pub fn new_exec_session() -> ExecSession {
+    ExecSession {
+        session: new_session(),
+        conn: None,
+        reader: None,
+        daemon_spawn_hook: None,
+        reader_spawn_hook: None,
+    }
+}
+
+fn drop_conn(exec: &mut ExecSession) {
+    cache_drop(&mut exec.session);
+    if let Some(client) = exec.conn.take() {
+        close_client(client);
+    }
+}
+
+// disconnect: drop conn + reader worker, clear the
+// disabled triple and route record. Killing the
+// reader pid is the kill gap; closing its socket
+// is what remains (idle exit then reaps it).
+pub fn disconnect_exec(exec: &mut ExecSession) {
+    drop_conn(exec);
+    stop_reader_exec(exec);
+    exec.session.reader_disabled = None;
+    exec.session.reader_route = "undecided".to_string();
+}
+
+pub fn stop_reader_exec(exec: &mut ExecSession) {
+    if let Some(w) = exec.reader.take() {
+        close_client(w.client);
+        unlink_stale_socket_exec(&w.sock);
+    }
+    stop_reader_worker(&mut exec.session);
+}
+
+// Duck_db.unlink_stale_socket shape: unlink only a
+// socket (or absent); anything else is left alone.
+pub fn unlink_stale_socket_exec(path: &str) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Err(_) => true,
+        Ok(md) if md.file_type().is_socket() => {
+            std::fs::remove_file(path).is_ok()
+        }
+        Ok(_) => false,
+    }
+}
+
+// child_exited: no waitpid in std (gap); assume
+// alive so wait_ready polls to its deadline.
+pub fn child_exited_exec(_pid: i64) -> bool {
+    false
+}
+
+// reap / stop_auto_daemons: no kill/waitpid (gap);
+// bookkeeping is cleared exactly as OCaml.
+pub fn stop_auto_daemons_exec(exec: &mut ExecSession) {
+    exec.session.spawned.clear();
+}
+
+fn sleep_ms(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+// wait_ready: poll connect/hello/identify to the
+// deadline; Wrong_db refused at once.
+pub fn wait_ready_exec(
+    sock: &str,
+    expected: Option<&str>,
+    pid_opt: Option<i64>,
+    deadline: Instant,
+) -> Result<WireClient, ClassifiedError> {
+    loop {
+        match connect_tagged(sock, expected) {
+            ConnectTagged::Connected(c) => return Ok(c),
+            ConnectTagged::WrongDb(e) => return Err(e),
+            ConnectTagged::ConnectFailed(e) => {
+                let exited = match pid_opt {
+                    Some(pid) => child_exited_exec(pid),
+                    None => false,
+                };
+                if exited {
+                    return Err(wait_ready_child_exited_error(
+                        sock, expected,
+                    ));
+                }
+                if Instant::now() >= deadline {
+                    return Err(wait_ready_timeout_error(
+                        sock,
+                        auto_timeout_ms_exec(),
+                        &e.message,
+                    ));
+                }
+                sleep_ms(POLL_SLEEP_MS as u64);
+            }
+        }
+    }
+}
+
+// ensure_auto: reuse a live daemon; else spawn
+// lock (flock, see registry), re-check under it,
+// spawn exactly one (hook or gap), wait ready
+// still under the lock. On success the client is
+// returned; the caller caches it.
+pub fn ensure_auto_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+) -> Result<(String, WireClient), ClassifiedError> {
+    let (duck_file, sock) = auto_socket(file)?;
+    let expected = Some(duck_file.as_str());
+    match connect_tagged(&sock, expected) {
+        ConnectTagged::Connected(c) => return Ok((sock, c)),
+        ConnectTagged::WrongDb(e) => return Err(e),
+        ConnectTagged::ConnectFailed(_) => {}
+    }
+    let lock_path = spawn_lock_path(&sock);
+    let lock_file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .open(&lock_path)
+    {
+        Ok(f) => match f.metadata() {
+            // phase 298: FIFO/device spawn lock refused
+            Ok(md) if md.file_type().is_file() => f,
+            _ => return Err(spawn_lock_error(&lock_path)),
+        },
+        Err(_) => return Err(spawn_lock_error(&lock_path)),
+    };
+    // flock LOCK_EX|LOCK_NB poll to timeout+5s.
+    let deadline = Instant::now()
+        + Duration::from_millis(auto_timeout_ms_exec() as u64)
+        + Duration::from_secs(SPAWN_LOCK_EXTRA_S as u64);
+    let mut locked = false;
+    loop {
+        let r = std::os::linux::flock(
+            lock_file.as_raw_fd() as u32,
+            2 | 4, // LOCK_EX | LOCK_NB
+        );
+        if r == 0 {
+            locked = true;
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        sleep_ms(POLL_SLEEP_MS as u64);
+    }
+    if !locked {
+        // Holder may have brought the daemon up.
+        return match connect_exec(&sock, expected) {
+            Ok(c) => Ok((sock, c)),
+            Err(e) => Err(e),
+        };
+    }
+    let result = ensure_auto_locked(exec, &duck_file, &sock);
+    // LOCK_UN; dropping the fd also releases.
+    let _ = std::os::linux::flock(lock_file.as_raw_fd() as u32, 8);
+    result
+}
+
+fn ensure_auto_locked(
+    exec: &mut ExecSession,
+    duck_file: &str,
+    sock: &str,
+) -> Result<(String, WireClient), ClassifiedError> {
+    let expected = Some(duck_file);
+    match connect_tagged(sock, expected) {
+        ConnectTagged::Connected(c) => {
+            return Ok((sock.to_string(), c))
+        }
+        ConnectTagged::WrongDb(e) => return Err(e),
+        ConnectTagged::ConnectFailed(_) => {}
+    }
+    let spawn = match exec.daemon_spawn_hook {
+        Some(hook) => hook(duck_file, sock),
+        None => spawn_default(duck_file, sock),
+    };
+    let pid_opt = match spawn {
+        Err(msg) => {
+            return Err(io_classified(format!(
+                "{} (no embedded fallback)",
+                msg
+            )))
+        }
+        Ok(pid_opt) => pid_opt,
+    };
+    if let Some(pid) = pid_opt {
+        spawned_register(&mut exec.session, sock, pid);
+    }
+    let ready_deadline = Instant::now()
+        + Duration::from_millis(auto_timeout_ms_exec() as u64);
+    match wait_ready_exec(sock, expected, pid_opt, ready_deadline) {
+        Ok(c) => Ok((sock.to_string(), c)),
+        Err(e) => {
+            // Do not leave a half-started daemon we
+            // spawned behind (kill is the gap;
+            // bookkeeping removal remains).
+            if let Some(pid) = pid_opt {
+                spawned_remove_pid(&mut exec.session, pid);
+            }
+            Err(e)
+        }
+    }
+}
+
+// with_client_locked executor: resolve, cache or
+// fresh connect (auto spawns), run f, classify:
+// idle-close retries once on a fresh connection,
+// io/oom drop the cache, everything else surfaces
+// keeping the connection. file is Duck_backend.
+// file_of's answer (None = :memory:), injected.
+pub fn with_client_exec<F: FnMut(&mut WireClient) -> CallResult + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    raw_sock: &str,
+    f: &mut F,
+) -> CallResult {
+    let auto = is_auto(raw_sock);
+    let sock = if auto {
+        match auto_socket(file) {
+            Ok((_file, derived)) => derived,
+            Err(e) => return Err(e),
+        }
+    } else {
+        match explicit_socket_guard(raw_sock) {
+            Ok(s) => s,
+            Err(e) => return Err(e),
+        }
+    };
+    let mut retried = false;
+    loop {
+        if !cache_hit(&exec.session, &sock, file) {
+            drop_conn(exec);
+            let fresh = if auto {
+                match ensure_auto_exec(exec, file) {
+                    Ok((_s, c)) => Ok(c),
+                    Err(e) => Err(e),
+                }
+            } else {
+                connect_exec(&sock, file)
+            };
+            match fresh {
+                Ok(c) => {
+                    cache_store(&mut exec.session, &sock, file);
+                    if let Some(old) = exec.conn.replace(c) {
+                        close_client(old);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let result = match exec.conn.as_mut() {
+            Some(client) => f(client),
+            None => {
+                return Err(io_classified(
+                    "daemon closed connection".to_string(),
+                ))
+            }
+        };
+        match attempt_result_step(&result, retried) {
+            AttemptStep::Done => return result,
+            AttemptStep::DropAndRetry => {
+                drop_conn(exec);
+                retried = true;
+            }
+            AttemptStep::DropAndSurface => {
+                drop_conn(exec);
+                return result;
+            }
+            _ => return result,
+        }
+    }
+}
+
+pub fn call_locked_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    raw_sock: &str,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    let mut f = |client: &mut WireClient| wire_call(client, op, args);
+    with_client_exec(exec, file, raw_sock, &mut f)
+}
+
+// call_daemon: never reader-routed.
+pub fn call_daemon_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    call_locked_exec(exec, file, sock, op, args)
+}
+
+// ---- reader routing execution (phase 228) ----
+
+// file_generation: stat + head/tail 64B MD5 digest;
+// absent / unreadable spellings verbatim. ctime
+// deliberately excluded (self-unstable token).
+pub fn file_generation_exec(file: &str) -> String {
+    let md = match std::fs::metadata(file) {
+        Ok(md) => md,
+        Err(_) => return GENERATION_ABSENT.to_string(),
+    };
+    let digest = match read_head_tail_digest(file, md.len()) {
+        Some(d) => d,
+        None => GENERATION_UNREADABLE.to_string(),
+    };
+    let mtime_s =
+        md.mtime() as f64 + (md.mtime_nsec() as f64) / 1.0e9;
+    format_generation(
+        md.ino() as i64,
+        md.len() as i64,
+        mtime_s,
+        &digest,
+    )
+}
+
+fn read_head_tail_digest(file: &str, size: u64) -> Option<String> {
+    let mut f = std::fs::File::open(file).ok()?;
+    let read_at = |f: &mut std::fs::File,
+                   off: u64,
+                   len: usize|
+     -> Option<Vec<u8>> {
+        f.seek(SeekFrom::Start(off)).ok()?;
+        let mut buf = vec![0u8; len];
+        let mut got = 0usize;
+        while got < len {
+            match f.read(&mut buf[got..]) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(_) => return None,
+            }
+        }
+        buf.truncate(got);
+        Some(buf)
+    };
+    let head_len = size.min(64) as usize;
+    let mut both = read_at(&mut f, 0, head_len)?;
+    if size > 64 {
+        let tail = read_at(&mut f, size - 64, 64)?;
+        both.extend_from_slice(&tail);
+    }
+    Some(md5_hex(&both))
+}
+
+pub fn current_generation_exec(file: Option<&str>) -> String {
+    match file {
+        None => GENERATION_MEMORY.to_string(),
+        Some(f) => file_generation_exec(f),
+    }
+}
+
+pub fn file_is_sealed_exec(file: &str) -> bool {
+    let mut f = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let mut buf = [0u8; 8];
+    let mut got = 0usize;
+    while got < 8 {
+        match f.read(&mut buf[got..]) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(_) => return false,
+        }
+    }
+    got == 8 && is_sealed_magic(&buf)
+}
+
+pub fn env_is_off_exec(name: &str) -> bool {
+    env_value_is_off(std::env::var(name).ok().as_deref())
+}
+
+// record_reader_route: in-memory record + log
+// append on change only.
+pub fn record_route_exec(
+    exec: &mut ExecSession,
+    file: &str,
+    decision: &str,
+) {
+    if record_reader_route(&mut exec.session, decision) {
+        append_log_line(
+            &reader_log_path(file),
+            &reader_route_record_line(decision),
+        );
+    }
+}
+
+pub fn reader_route_state(exec: &ExecSession) -> &str {
+    &exec.session.reader_route
+}
+
+pub fn reader_snapshot_generation(
+    exec: &ExecSession,
+) -> Option<String> {
+    exec.session.reader_generation.clone()
+}
+
+pub fn reader_worker_pid(exec: &ExecSession) -> Option<i64> {
+    exec.session.reader_pid
+}
+
+// ensure_reader: reuse at generation, reload in
+// place when the file moved, else spawn. Err is a
+// fallback reason, never a read failure.
+pub fn ensure_reader_exec(
+    exec: &mut ExecSession,
+    file: &str,
+) -> Result<(), String> {
+    let generation = file_generation_exec(file);
+    let worker_dead = exec.reader.is_none()
+        && exec.session.reader_pid.is_some();
+    let exe = resolve_reader_exe_exec();
+    let sock = reader_socket_path(
+        file,
+        std::process::id() as i64,
+        &std::env::temp_dir().to_string_lossy(),
+        &md5_hex(file.as_bytes()),
+    );
+    let step = reader_ensure_step(
+        &exec.session,
+        file,
+        &generation,
+        worker_dead,
+        env_is_off_exec("OPENCODE_DUCK_READER"),
+        file_is_sealed_exec(file),
+        exe.as_deref(),
+        sock.len(),
+    );
+    match step {
+        ReaderEnsureStep::ReuseWorker => Ok(()),
+        ReaderEnsureStep::ReloadWorker => {
+            let reloaded = match exec.reader.as_mut() {
+                Some(w) => wire_call(&mut w.client, "reload", &[])
+                    .is_ok(),
+                None => false,
+            };
+            if reloaded {
+                exec.session.reader_generation =
+                    Some(generation.clone());
+                exec.session.reader_disabled = None;
+                let pid = exec.session.reader_pid.unwrap_or(0);
+                record_route_exec(
+                    exec,
+                    file,
+                    &route_reader_reloaded(pid, &generation),
+                );
+                Ok(())
+            } else {
+                ensure_reader_spawn_exec(
+                    exec, file, &generation, exe, &sock,
+                )
+            }
+        }
+        ReaderEnsureStep::SpawnWorker => ensure_reader_spawn_exec(
+            exec, file, &generation, exe, &sock,
+        ),
+        ReaderEnsureStep::FallbackEnvOff => {
+            stop_reader_exec(exec);
+            record_route_exec(exec, file, route_daemon_env_off());
+            Err("reader disabled by env".to_string())
+        }
+        ReaderEnsureStep::FallbackSealed => {
+            stop_reader_exec(exec);
+            record_route_exec(exec, file, route_daemon_sealed());
+            Err("sealed file".to_string())
+        }
+        ReaderEnsureStep::FallbackReaderMissing => {
+            stop_reader_exec(exec);
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_reader_missing(),
+            );
+            Err("reader missing".to_string())
+        }
+        ReaderEnsureStep::FallbackPreviouslyFailed => {
+            stop_reader_exec(exec);
+            Err("reader spawn previously failed".to_string())
+        }
+        ReaderEnsureStep::FallbackSocketTooLong => {
+            stop_reader_exec(exec);
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_socket_too_long(),
+            );
+            Err("reader socket path too long".to_string())
+        }
+    }
+}
+
+fn ensure_reader_spawn_exec(
+    exec: &mut ExecSession,
+    file: &str,
+    generation: &str,
+    exe: Option<String>,
+    sock: &str,
+) -> Result<(), String> {
+    stop_reader_exec(exec);
+    if env_is_off_exec("OPENCODE_DUCK_READER") {
+        record_route_exec(exec, file, route_daemon_env_off());
+        return Err("reader disabled by env".to_string());
+    }
+    if file_is_sealed_exec(file) {
+        record_route_exec(exec, file, route_daemon_sealed());
+        return Err("sealed file".to_string());
+    }
+    let exe = match exe {
+        None => {
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_reader_missing(),
+            );
+            return Err("reader missing".to_string());
+        }
+        Some(exe) => exe,
+    };
+    if let Some((f, e, g)) = &exec.session.reader_disabled {
+        if f == file && e == &exe && g == generation {
+            return Err("reader spawn previously failed".to_string());
+        }
+    }
+    if sock.len() > 100 {
+        record_route_exec(exec, file, route_daemon_socket_too_long());
+        return Err("reader socket path too long".to_string());
+    }
+    unlink_stale_socket_exec(sock);
+    // Reader spawn is create_process_env in OCaml;
+    // std gap -> injected hook, else spawn failure
+    // fallback with the same route-record shape.
+    let spawned = match exec.reader_spawn_hook {
+        Some(hook) => hook(&exe, file, sock),
+        None => Err(
+            "std process spawn unavailable (no fork/execve in std; FFI shape undecided)"
+                .to_string(),
+        ),
+    };
+    let pid = match spawned {
+        Err(msg) => {
+            exec.session.reader_disabled = Some((
+                file.to_string(),
+                exe.clone(),
+                generation.to_string(),
+            ));
+            record_route_exec(
+                exec,
+                file,
+                &route_daemon_spawn_failed(&msg),
+            );
+            return Err("reader spawn failed".to_string());
+        }
+        Ok(pid) => pid,
+    };
+    let deadline =
+        Instant::now() + Duration::from_secs(READER_WAIT_S as u64);
+    let mut failure: Option<String> = None;
+    loop {
+        match connect_tagged(sock, Some(file)) {
+            ConnectTagged::Connected(client) => {
+                if let Some(old) = exec.reader.replace(ReaderExec {
+                    client,
+                    sock: sock.to_string(),
+                }) {
+                    close_client(old.client);
+                }
+                exec.session.reader_file =
+                    Some(file.to_string());
+                exec.session.reader_sock =
+                    Some(sock.to_string());
+                exec.session.reader_pid = Some(pid);
+                exec.session.reader_generation =
+                    Some(generation.to_string());
+                exec.session.reader_disabled = None;
+                record_route_exec(
+                    exec,
+                    file,
+                    &route_reader_spawned(&exe, generation),
+                );
+                return Ok(());
+            }
+            ConnectTagged::WrongDb(e) => {
+                failure = Some(e.message);
+                break;
+            }
+            ConnectTagged::ConnectFailed(e) => {
+                if child_exited_exec(pid) {
+                    failure = Some(format!(
+                        "reader exited during startup: {}",
+                        e.message
+                    ));
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    failure =
+                        Some(format!("reader not ready: {}", e.message));
+                    break;
+                }
+                sleep_ms(POLL_SLEEP_MS as u64);
+            }
+        }
+    }
+    let msg = failure.unwrap_or_default();
+    unlink_stale_socket_exec(sock);
+    exec.session.reader_disabled = Some((
+        file.to_string(),
+        exe.clone(),
+        generation.to_string(),
+    ));
+    record_route_exec(
+        exec,
+        file,
+        &route_daemon_handshake_failed(&msg),
+    );
+    Err("reader handshake failed".to_string())
+}
+
+#[derive(Drop)]
+enum ReaderAttempt {
+    Answered(CallResult),
+    Fallback,
+    Crashed,
+}
+
+fn reader_attempt_exec(
+    exec: &mut ExecSession,
+    file: &str,
+    op: &str,
+    args: &[String],
+) -> ReaderAttempt {
+    match ensure_reader_exec(exec, file) {
+        Err(_) => ReaderAttempt::Fallback,
+        Ok(()) => {
+            let result = match exec.reader.as_mut() {
+                Some(w) => wire_call(&mut w.client, op, args),
+                None => {
+                    return ReaderAttempt::Fallback;
+                }
+            };
+            match result {
+                Err(e) if matches!(e.kind, ErrorKind::IoError) => {
+                    stop_reader_exec(exec);
+                    ReaderAttempt::Crashed
+                }
+                result => ReaderAttempt::Answered(result),
+            }
+        }
+    }
+}
+
+// reader_call_locked: None = not routable here
+// (daemon decides); Some = the reader answered.
+pub fn reader_call_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &str,
+    args: &[String],
+) -> Option<CallResult> {
+    if !is_auto(sock) {
+        if let Some(file) = file {
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_explicit_socket(),
+            );
+        }
+        return None;
+    }
+    let file = file?;
+    match reader_attempt_exec(exec, file, op, args) {
+        ReaderAttempt::Answered(Err(e))
+            if is_no_such_table_prefix(&e.message) =>
+        {
+            stop_reader_exec(exec);
+            if let Some(exe) = resolve_reader_exe_exec() {
+                let generation = file_generation_exec(file);
+                exec.session.reader_disabled =
+                    Some((file.to_string(), exe, generation));
+            }
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_missing_table(),
+            );
+            None
+        }
+        ReaderAttempt::Answered(result) => Some(result),
+        ReaderAttempt::Fallback => None,
+        ReaderAttempt::Crashed => {
+            record_route_exec(exec, file, route_reader_lost());
+            match reader_attempt_exec(exec, file, op, args) {
+                ReaderAttempt::Answered(result) => Some(result),
+                ReaderAttempt::Fallback => None,
+                ReaderAttempt::Crashed => {
+                    record_route_exec(
+                        exec,
+                        file,
+                        route_daemon_crashed_twice(),
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+// call: snapshot reads try the reader first;
+// everything else goes to the daemon and an Ok
+// notes a write.
+pub fn call_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    if snapshot_op(op, args) {
+        match reader_call_exec(exec, file, sock, op, args) {
+            Some(result) => result,
+            None => call_locked_exec(exec, file, sock, op, args),
+        }
+    } else {
+        let result = call_locked_exec(exec, file, sock, op, args);
+        if result.is_ok() {
+            note_write(&mut exec.session);
+        }
+        result
+    }
+}
+
+pub fn batch_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[Request],
+) -> CallResult {
+    let result = call_daemon_exec(
+        exec,
+        file,
+        sock,
+        "batch",
+        &batch_fields(ops),
+    );
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+// with_txn: begin immediate; body Ok commits (Ok
+// notes a write), body Error rolls back and
+// surfaces. The body calls call_locked_exec --
+// never reader-routed. (Exception rollback has no
+// Rattle shape; body returns Result.)
+pub fn with_txn_exec<T: Drop, F: FnMut(&mut ExecSession) -> Result<T, ClassifiedError> + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    body: &mut F,
+) -> Result<T, ClassifiedError> {
+    match call_locked_exec(
+        exec,
+        file,
+        sock,
+        "begin",
+        &["immediate".to_string()],
+    ) {
+        Err(e) => Err(e),
+        Ok(_) => match body(exec) {
+            Ok(value) => {
+                match call_locked_exec(exec, file, sock, "commit", &[])
+                {
+                    Ok(_) => {
+                        note_write(&mut exec.session);
+                        Ok(value)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Err(e) => {
+                let _ =
+                    call_locked_exec(exec, file, sock, "rollback", &[]);
+                Err(e)
+            }
+        },
+    }
+}
+
+// stop_daemon_file core: shutdown only after
+// hello+identify prove the daemon serves exactly
+// this file; success means the socket file is
+// gone (bounded 2s wait). validate_write_path is
+// S1 (gap); the length guard is here.
+pub fn stop_daemon_file_exec(
+    exec: &mut ExecSession,
+    duck_file: &str,
+) -> Result<(), ClassifiedError> {
+    let sock = format!("{}.sock", duck_file);
+    if sock.len() > 100 {
+        return Err(other_error(&format!(
+            "daemon socket path too long for a unix socket: {}",
+            sock
+        )));
+    }
+    drop_conn(exec);
+    match connect_tagged(&sock, Some(duck_file)) {
+        ConnectTagged::WrongDb(e) => Err(e),
+        ConnectTagged::ConnectFailed(e) => Err(e),
+        ConnectTagged::Connected(mut client) => {
+            let reply = wire_call(&mut client, "shutdown", &[]);
+            close_client(client);
+            spawned_remove_sock(&mut exec.session, &sock);
+            let deadline =
+                Instant::now() + Duration::from_secs(2);
+            loop {
+                if !std::path::Path::new(&sock).exists() {
+                    return Ok(());
+                }
+                if Instant::now() >= deadline {
+                    let suffix = match &reply {
+                        Ok(_) => String::new(),
+                        Err(e) => format!(": {}", e.message),
+                    };
+                    return Err(io_classified(format!(
+                        "daemon at {} did not stop within 2 s{}",
+                        sock, suffix
+                    )));
+                }
+                sleep_ms(POLL_SLEEP_MS as u64);
+            }
+        }
+    }
+}
+
+pub fn stop_daemon_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+) -> Result<(), ClassifiedError> {
+    match file {
+        None => Err(stop_daemon_no_file_error()),
+        Some(duck_file) => stop_daemon_file_exec(exec, duck_file),
+    }
+}
+
+// ---- family executors (call-closure shape) ----
+// OCaml passes [call] (routed call, call_locked
+// inside with_txn, ...); same seam here.
+
+pub trait CallFn: FnMut(&str, &[String]) -> CallResult + Drop {}
+impl<F: FnMut(&str, &[String]) -> CallResult + Drop> CallFn for F {}
+
+fn with_table_creation_exec<T, F: CallFn, R: FnMut(&mut F) -> Result<T, ClassifiedError> + Drop>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    run: &mut R,
+) -> Result<T, ClassifiedError> {
+    match run(call) {
+        Err(e) if is_no_such_table(&e, table) => {
+            let req = create_table_request(table, columns);
+            match call(&req.op, &req.args) {
+                Ok(_) => run(call),
+                Err(e) => Err(e),
+            }
+        }
+        result => result,
+    }
+}
+
+pub fn list_rows_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut run = |call: &mut F| match call("row_list", &[table.to_string()]) {
+        Ok(payload) => rows_of_payload(&payload),
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+pub fn get_row_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    pairs: &[(String, Cell)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let req = row_get_request(table, pairs);
+    let mut run = |call: &mut F| match call(&req.op, &req.args) {
+        Ok(payload) => row_get_of_payload(&payload),
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+pub fn get_rows_many_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    let req = row_get_many_request(table, key_cols, tuples);
+    let mut run = |call: &mut F| match call(&req.op, &req.args) {
+        Ok(payload) => row_get_many_of_payload(&payload, tuples.len()),
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+// apply_ops: empty ops never reach the daemon.
+pub fn apply_ops_exec<F: CallFn>(
+    call: &mut F,
+    ops: &[Request],
+) -> Result<Vec<Vec<String>>, ClassifiedError> {
+    if apply_ops_short_circuits(ops) {
+        return Ok(Vec::new());
+    }
+    match call("batch", &batch_fields(ops)) {
+        Ok(payload) => batch_of_payload(&payload, ops.len()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn apply_exec<F: CallFn>(
+    call: &mut F,
+    ops: &[Request],
+) -> Result<(), ClassifiedError> {
+    apply_ops_exec(call, ops).map(|_| ())
+}
+
+pub fn apply_count_exec<F: CallFn>(
+    call: &mut F,
+    ops: &[Request],
+) -> Result<i64, ClassifiedError> {
+    match apply_ops_exec(call, ops) {
+        Ok(payloads) => apply_count_of_payloads(&payloads),
+        Err(e) => Err(e),
+    }
+}
+
+// fk parent pre-check: single-key read on the
+// parent's first column.
+pub fn fk_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    column: &str,
+    parent: &str,
+    parent_columns: &[String],
+    id: &str,
+) -> Result<(), ClassifiedError> {
+    match fk_plan(parent_columns) {
+        FkStep::CheckParent(key_col) => {
+            let pairs =
+                vec![(key_col, Cell::Text(id.to_string()))];
+            match get_row_exec(call, parent, parent_columns, &pairs) {
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => Err(fk_error(table, column, parent)),
+                Err(e) => Err(e),
+            }
+        }
+        _ => Err(fk_error(table, column, parent)),
+    }
+}
+
+// ---- FTS thin-client executors ----
+
+fn fts_hits_exec<F: CallFn>(
+    call: &mut F,
+    req: &Request,
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    match call(&req.op, &req.args) {
+        Ok(payload) => fts_hits_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn fts_search_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    fts_hits_exec(call, &fts_search_request(name, query, limit))
+}
+
+pub fn fts_bm25_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    fts_hits_exec(call, &fts_bm25_request(name, query, limit))
+}
+
+pub fn fts_search_weights_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &[f64],
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    fts_hits_exec(
+        call,
+        &fts_search_weights_request(name, query, limit, weights),
+    )
+}
+
+pub fn fts_bm25_weights_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &[f64],
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    fts_hits_exec(
+        call,
+        &fts_bm25_weights_request(name, query, limit, weights),
+    )
+}
+
+fn fts_unit_exec<F: CallFn>(
+    call: &mut F,
+    req: &Request,
+) -> Result<(), ClassifiedError> {
+    call(&req.op, &req.args).map(|_| ())
+}
+
+pub fn fts_create_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    table: &str,
+    column: &str,
+) -> Result<(), ClassifiedError> {
+    fts_unit_exec(call, &fts_create_request(name, table, column))
+}
+
+pub fn fts_create_columns_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    table: &str,
+    columns: &[String],
+) -> Result<(), ClassifiedError> {
+    fts_unit_exec(
+        call,
+        &fts_create_columns_request(name, table, columns),
+    )
+}
+
+pub fn fts_create_tokenizer_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    table: &str,
+    column: &str,
+    tokenizer: &str,
+) -> Result<(), ClassifiedError> {
+    fts_unit_exec(
+        call,
+        &fts_create_tokenizer_request(name, table, column, tokenizer),
+    )
+}
+
+pub fn fts_create_columns_tokenizer_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    table: &str,
+    columns: &[String],
+    tokenizer: &str,
+) -> Result<(), ClassifiedError> {
+    fts_unit_exec(
+        call,
+        &fts_create_columns_tokenizer_request(
+            name, table, columns, tokenizer,
+        ),
+    )
+}
+
+fn fts_text_hits_exec<F: CallFn>(
+    call: &mut F,
+    req: &Request,
+) -> Result<Vec<(f64, Vec<Cell>, String)>, ClassifiedError> {
+    match call(&req.op, &req.args) {
+        Ok(payload) => fts_text_hits_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn fts_snippet_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+    col: i64,
+    open_mark: &str,
+    close_mark: &str,
+    ellipsis: &str,
+    tokens: i64,
+) -> Result<Vec<(f64, Vec<Cell>, String)>, ClassifiedError> {
+    fts_text_hits_exec(
+        call,
+        &fts_snippet_request(
+            name, query, limit, col, open_mark, close_mark, ellipsis,
+            tokens,
+        ),
+    )
+}
+
+pub fn fts_highlight_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    query: &str,
+    limit: i64,
+    col: i64,
+    open_mark: &str,
+    close_mark: &str,
+) -> Result<Vec<(f64, Vec<Cell>, String)>, ClassifiedError> {
+    fts_text_hits_exec(
+        call,
+        &fts_highlight_request(
+            name, query, limit, col, open_mark, close_mark,
+        ),
+    )
+}
+
+pub fn fts_drop_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+) -> Result<i64, ClassifiedError> {
+    let req = fts_drop_request(name);
+    match call(&req.op, &req.args) {
+        Ok(payload) => fts_drop_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn fts_list_exec<F: CallFn>(
+    call: &mut F,
+) -> Result<Vec<(String, String, String)>, ClassifiedError> {
+    let req = fts_list_request();
+    match call(&req.op, &req.args) {
+        Ok(payload) => fts_list_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn fts_stats_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+) -> Result<FtsStats, ClassifiedError> {
+    let req = fts_stats_request(name);
+    match call(&req.op, &req.args) {
+        Ok(payload) => fts_stats_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+// ---- lookup thin-client executors ----
+
+pub fn exists_many_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    let req = exists_many_request(table, key_cols, tuples);
+    let mut run = |call: &mut F| match call(&req.op, &req.args) {
+        Ok(payload) => exists_of_payload(&payload, tuples.len()),
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+pub fn lookup_many_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    let req = lookup_many_request(table, key_cols, tuples);
+    let mut run = |call: &mut F| match call(&req.op, &req.args) {
+        Ok(payload) => lookup_of_payload(&payload, tuples.len()),
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+pub fn list_key_hashes_exec<F: CallFn>(
+    call: &mut F,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError> {
+    let req = list_key_hashes_request(table, key_cols, offset, limit);
+    let mut run = |call: &mut F| match call(&req.op, &req.args) {
+        Ok(payload) => {
+            list_key_hashes_of_payload(&payload, key_cols.len())
+        }
+        Err(e) => Err(e),
+    };
+    with_table_creation_exec(call, table, columns, &mut run)
+}
+
+// ---- attach / qualified executors ----
+
+fn empty_reply_exec<F: CallFn>(
+    call: &mut F,
+    req: &Request,
+) -> Result<(), ClassifiedError> {
+    match call(&req.op, &req.args) {
+        Ok(payload) => empty_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+// attach absolutizes a relative path against the
+// client's cwd before sending.
+pub fn attach_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+    path: &str,
+    read_only: bool,
+) -> Result<(), ClassifiedError> {
+    let cwd = std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    empty_reply_exec(call, &attach_request(&cwd, name, path, read_only))
+}
+
+pub fn detach_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+) -> Result<(), ClassifiedError> {
+    empty_reply_exec(call, &detach_request(name))
+}
+
+pub fn attached_exec<F: CallFn>(
+    call: &mut F,
+) -> Result<Vec<(String, String, bool)>, ClassifiedError> {
+    let req = attached_request();
+    match call(&req.op, &req.args) {
+        Ok(payload) => attached_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn save_schema_exec<F: CallFn>(
+    call: &mut F,
+    name: &str,
+) -> Result<(), ClassifiedError> {
+    empty_reply_exec(call, &save_schema_request(name))
+}
+
+pub fn create_table_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    columns: &[String],
+) -> Result<(), ClassifiedError> {
+    empty_reply_exec(
+        call,
+        &create_table_qualified_request(qualified, columns),
+    )
+}
+
+pub fn row_put_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    empty_reply_exec(call, &put_qualified_op(qualified, cells))
+}
+
+pub fn list_rows_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let req = list_rows_qualified_request(qualified);
+    match call(&req.op, &req.args) {
+        Ok(payload) => rows_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get_row_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let req = get_row_qualified_request(qualified, pairs);
+    match call(&req.op, &req.args) {
+        Ok(payload) => get_row_qualified_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn row_replace_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    empty_reply_exec(
+        call,
+        &replace_qualified_op(qualified, key_cols, cells),
+    )
+}
+
+fn count_reply_exec<F: CallFn>(
+    call: &mut F,
+    req: &Request,
+) -> Result<i64, ClassifiedError> {
+    match call(&req.op, &req.args) {
+        Ok(payload) => count_reply_of_payload(&payload),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn row_delete_keys_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Result<i64, ClassifiedError> {
+    count_reply_exec(call, &delete_keys_qualified_op(qualified, pairs))
+}
+
+pub fn row_delete_qualified_exec<F: CallFn>(
+    call: &mut F,
+    qualified: &str,
+    key_column: &str,
+    key: &Cell,
+) -> Result<i64, ClassifiedError> {
+    count_reply_exec(
+        call,
+        &delete_qualified_op(qualified, key_column, key),
+    )
+}
+
+// ---- fold_rows executors ----
+
+#[derive(Drop)]
+enum ReaderFoldAttempt<A: Drop> {
+    Answered(Result<A, ClassifiedError>),
+    Fallback,
+    Crashed,
+}
+
+fn reader_fold_attempt_exec<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    exec: &mut ExecSession,
+    file: &str,
+    table: &str,
+    init: A,
+    f: &mut F,
+    folded: &mut i64,
+) -> ReaderFoldAttempt<A> {
+    match ensure_reader_exec(exec, file) {
+        Err(_) => ReaderFoldAttempt::Fallback,
+        Ok(()) => {
+            let mut counting = |acc: A, row: Vec<Cell>| {
+                *folded += 1;
+                f(acc, row)
+            };
+            let result = match exec.reader.as_mut() {
+                Some(w) => wire_call_stream(
+                    &mut w.client,
+                    "row_list_stream",
+                    &[table.to_string()],
+                    init,
+                    &mut counting,
+                ),
+                None => return ReaderFoldAttempt::Fallback,
+            };
+            match result {
+                Err(e)
+                    if reader_fold_crash_restarts(
+                        matches!(e.kind, ErrorKind::IoError),
+                        *folded,
+                    ) =>
+                {
+                    stop_reader_exec(exec);
+                    ReaderFoldAttempt::Crashed
+                }
+                result => ReaderFoldAttempt::Answered(result),
+            }
+        }
+    }
+}
+
+// reader_fold_locked: None = daemon decides.
+pub fn reader_fold_exec<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    init: A,
+    f: &mut F,
+) -> Option<Result<A, ClassifiedError>>
+where
+    A: Clone,
+{
+    if !is_auto(sock) {
+        return None;
+    }
+    let file = file?;
+    let mut folded: i64 = 0;
+    match reader_fold_attempt_exec(
+        exec,
+        file,
+        table,
+        init.clone(),
+        f,
+        &mut folded,
+    ) {
+        ReaderFoldAttempt::Answered(Err(e))
+            if is_no_such_table_prefix(&e.message) =>
+        {
+            stop_reader_exec(exec);
+            if let Some(exe) = resolve_reader_exe_exec() {
+                let generation = file_generation_exec(file);
+                exec.session.reader_disabled =
+                    Some((file.to_string(), exe, generation));
+            }
+            record_route_exec(
+                exec,
+                file,
+                route_daemon_missing_table_fold(),
+            );
+            None
+        }
+        ReaderFoldAttempt::Answered(result) => Some(result),
+        ReaderFoldAttempt::Fallback => None,
+        ReaderFoldAttempt::Crashed => {
+            record_route_exec(exec, file, route_reader_lost_fold());
+            let mut folded2: i64 = 0;
+            match reader_fold_attempt_exec(
+                exec,
+                file,
+                table,
+                init,
+                f,
+                &mut folded2,
+            ) {
+                ReaderFoldAttempt::Answered(result) => Some(result),
+                ReaderFoldAttempt::Fallback => None,
+                ReaderFoldAttempt::Crashed => {
+                    record_route_exec(
+                        exec,
+                        file,
+                        route_daemon_crashed_twice_fold(),
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+// fold_rows: reader stream when routable, else
+// daemon stream; missing table creates and
+// re-streams once; unknown stream op folds the
+// list_rows list. A is Clone because a crashed /
+// missing-table first attempt re-runs from init
+// with zero rows folded (OCaml reuses the value).
+pub fn fold_rows_exec<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError>
+where
+    A: Clone,
+{
+    let stream = |exec: &mut ExecSession,
+                  init: A,
+                  f: &mut F|
+     -> Result<A, ClassifiedError> {
+        match reader_fold_exec(exec, file, sock, table, init.clone(), f)
+        {
+            Some(result) => result,
+            None => fold_stream_daemon_exec(
+                exec, file, sock, "row_list_stream", table, init, f,
+            ),
+        }
+    };
+    match stream(exec, init.clone(), f) {
+        Err(e) if is_no_such_table(&e, table) => {
+            let req = create_table_request(table, columns);
+            match call_locked_exec(exec, file, sock, &req.op, &req.args)
+            {
+                Ok(_) => stream(exec, init, f),
+                Err(e) => Err(e),
+            }
+        }
+        Err(e) if e.message == "unknown op: row_list_stream" => {
+            let mut call = |op: &str, args: &[String]| {
+                call_locked_exec(exec, file, sock, op, args)
+            };
+            match list_rows_exec(&mut call, table, columns) {
+                Ok(rows) => {
+                    let mut acc = init;
+                    for row in rows {
+                        acc = f(acc, row);
+                    }
+                    Ok(acc)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        result => result,
+    }
+}
+
+// Daemon stream fold through with_client's
+// cache/retry discipline: idle-close before any
+// row retries once (folded count proves safety).
+fn fold_stream_daemon_exec<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    stream_op: &str,
+    table: &str,
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError>
+where
+    A: Clone,
+{
+    let auto = is_auto(sock);
+    let resolved = if auto {
+        match auto_socket(file) {
+            Ok((_f, derived)) => derived,
+            Err(e) => return Err(e),
+        }
+    } else {
+        match explicit_socket_guard(sock) {
+            Ok(s) => s,
+            Err(e) => return Err(e),
+        }
+    };
+    let mut retried = false;
+    loop {
+        if !cache_hit(&exec.session, &resolved, file) {
+            drop_conn(exec);
+            let fresh = if auto {
+                ensure_auto_exec(exec, file).map(|(_s, c)| c)
+            } else {
+                connect_exec(&resolved, file)
+            };
+            match fresh {
+                Ok(c) => {
+                    cache_store(&mut exec.session, &resolved, file);
+                    if let Some(old) = exec.conn.replace(c) {
+                        close_client(old);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let mut folded: i64 = 0;
+        let result = match exec.conn.as_mut() {
+            Some(client) => {
+                let mut counting = |acc: A, row: Vec<Cell>| {
+                    folded += 1;
+                    f(acc, row)
+                };
+                wire_call_stream(
+                    client,
+                    stream_op,
+                    &[table.to_string()],
+                    init.clone(),
+                    &mut counting,
+                )
+            }
+            None => {
+                return Err(io_classified(
+                    "daemon closed connection".to_string(),
+                ))
+            }
+        };
+        match result {
+            Err(e)
+                if matches!(e.kind, ErrorKind::IoError)
+                    && e.message == IDLE_CLOSE_MESSAGE
+                    && !retried =>
+            {
+                drop_conn(exec);
+                retried = true;
+            }
+            Err(e) if matches!(e.kind, ErrorKind::IoError) => {
+                drop_conn(exec);
+                return Err(e);
+            }
+            Err(e) if matches!(e.kind, ErrorKind::OutOfMemoryError) => {
+                drop_conn(exec);
+                return Err(e);
+            }
+            result => return result,
+        }
+    }
+}
+
+pub fn fold_rows_qualified_exec<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    qualified: &str,
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError>
+where
+    A: Clone,
+{
+    match fold_stream_daemon_exec(
+        exec,
+        file,
+        sock,
+        "row_list_qualified_stream",
+        qualified,
+        init.clone(),
+        f,
+    ) {
+        Err(e)
+            if e.message
+                == "unknown op: row_list_qualified_stream" =>
+        {
+            let mut call = |op: &str, args: &[String]| {
+                call_locked_exec(exec, file, sock, op, args)
+            };
+            match list_rows_qualified_exec(&mut call, qualified) {
+                Ok(rows) => {
+                    let mut acc = init;
+                    for row in rows {
+                        acc = f(acc, row);
+                    }
+                    Ok(acc)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        result => result,
+    }
+}
+
+// ---- embedded twins (off mode) ----
+// Same semantics directly on an embedded db. The
+// lookup/fold twin is implemented in lookup.rt
+// over an in-memory store (the S1 engine plugs in
+// behind the same trait); the attach twin needs
+// S1 Duck_db + S6 Duck_sealed bodies (seam only).
+
+pub trait EmbeddedLookupTwin {
+    fn table_columns(&self, table: &str) -> Option<Vec<String>>;
+    fn create_table(
+        &mut self,
+        table: &str,
+        columns: &[String],
+    ) -> Result<(), ClassifiedError>;
+    fn exists_many(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<bool>, ClassifiedError>;
+    fn lookup_many(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<Option<String>>, ClassifiedError>;
+    fn list_key_hashes(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        offset: i64,
+        limit: i64,
+    ) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>;
+    fn fold_rows<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+        &self,
+        table: &str,
+        init: A,
+        f: &mut F,
+    ) -> Result<A, ClassifiedError>;
+    fn fold_rows_qualified<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+        &self,
+        qualified: &str,
+        init: A,
+        f: &mut F,
+    ) -> Result<A, ClassifiedError>;
+}
+
+pub fn ensure_table_embedded<E: EmbeddedLookupTwin>(
+    db: &mut E,
+    table: &str,
+    columns: &[String],
+) -> Result<(), ClassifiedError> {
+    if db.table_columns(table).is_some() {
+        Ok(())
+    } else {
+        db.create_table(table, columns)
+    }
+}
+
+pub fn exists_many_embedded<E: EmbeddedLookupTwin>(
+    db: &mut E,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    ensure_table_embedded(db, table, columns)?;
+    db.exists_many(table, key_cols, tuples)
+}
+
+pub fn lookup_many_embedded<E: EmbeddedLookupTwin>(
+    db: &mut E,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    ensure_table_embedded(db, table, columns)?;
+    db.lookup_many(table, key_cols, tuples)
+}
+
+pub fn list_key_hashes_embedded<E: EmbeddedLookupTwin>(
+    db: &mut E,
+    table: &str,
+    columns: &[String],
+    key_cols: &[String],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError> {
+    ensure_table_embedded(db, table, columns)?;
+    db.list_key_hashes(table, key_cols, offset, limit)
+}
+
+pub fn fold_rows_embedded<E: EmbeddedLookupTwin, A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    db: &mut E,
+    table: &str,
+    columns: &[String],
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError> {
+    ensure_table_embedded(db, table, columns)?;
+    db.fold_rows(table, init, f)
+}
+
+pub fn fold_rows_qualified_embedded<E: EmbeddedLookupTwin, A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+    db: &E,
+    qualified: &str,
+    init: A,
+    f: &mut F,
+) -> Result<A, ClassifiedError> {
+    db.fold_rows_qualified(qualified, init, f)
+}
+
+// Attach-family embedded twin seam (S1/S6 bodies).
+// attach is sealed-aware exactly as the daemon op:
+// factors from the operator environment / key file
+// at attach time (Duck_sealed.factors_of_env).
+pub trait EmbeddedAttachTwin {
+    fn attach(
+        &mut self,
+        name: &str,
+        path: &str,
+        read_only: bool,
+    ) -> Result<(), ClassifiedError>;
+    fn detach(
+        &mut self,
+        name: &str,
+    ) -> Result<(), ClassifiedError>;
+    fn attached(&self) -> Vec<(String, String, bool)>;
+    fn save_schema(
+        &mut self,
+        name: &str,
+    ) -> Result<(), ClassifiedError>;
+    fn save_all(
+        &mut self,
+        main_path: &str,
+    ) -> Result<(), ClassifiedError>;
+    fn create_table_qualified(
+        &mut self,
+        qualified: &str,
+        columns: &[String],
+    ) -> Result<(), ClassifiedError>;
+    fn row_put_qualified(
+        &mut self,
+        qualified: &str,
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError>;
+    fn list_rows_qualified(
+        &self,
+        qualified: &str,
+    ) -> Result<Vec<Vec<Cell>>, ClassifiedError>;
+    fn get_row_qualified(
+        &self,
+        qualified: &str,
+        pairs: &[(String, Cell)],
+    ) -> Result<Option<Vec<Cell>>, ClassifiedError>;
+    fn row_replace_qualified(
+        &mut self,
+        qualified: &str,
+        key_cols: &[String],
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError>;
+    fn row_delete_keys_qualified(
+        &mut self,
+        qualified: &str,
+        pairs: &[(String, Cell)],
+    ) -> Result<i64, ClassifiedError>;
+    fn row_delete_qualified(
+        &mut self,
+        qualified: &str,
+        key_column: &str,
+        key: &Cell,
+    ) -> Result<i64, ClassifiedError>;
+}
+
+pub fn attach_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    name: &str,
+    path: &str,
+    read_only: bool,
+) -> Result<(), ClassifiedError> {
+    db.attach(name, path, read_only)
+}
+
+pub fn detach_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    name: &str,
+) -> Result<(), ClassifiedError> {
+    db.detach(name)
+}
+
+pub fn attached_embedded<E: EmbeddedAttachTwin>(
+    db: &E,
+) -> Vec<(String, String, bool)> {
+    db.attached()
+}
+
+pub fn save_schema_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    name: &str,
+) -> Result<(), ClassifiedError> {
+    db.save_schema(name)
+}
+
+pub fn save_all_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    main_path: &str,
+) -> Result<(), ClassifiedError> {
+    db.save_all(main_path)
+}
+
+pub fn create_table_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    columns: &[String],
+) -> Result<(), ClassifiedError> {
+    db.create_table_qualified(qualified, columns)
+}
+
+pub fn row_put_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    db.row_put_qualified(qualified, cells)
+}
+
+pub fn list_rows_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &E,
+    qualified: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    db.list_rows_qualified(qualified)
+}
+
+pub fn get_row_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &E,
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    db.get_row_qualified(qualified, pairs)
+}
+
+pub fn row_replace_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    db.row_replace_qualified(qualified, key_cols, cells)
+}
+
+pub fn row_delete_keys_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Result<i64, ClassifiedError> {
+    db.row_delete_keys_qualified(qualified, pairs)
+}
+
+pub fn row_delete_qualified_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    key_column: &str,
+    key: &Cell,
+) -> Result<i64, ClassifiedError> {
+    db.row_delete_qualified(qualified, key_column, key)
 }

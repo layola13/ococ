@@ -12,9 +12,12 @@ RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-cp src/backend.rt src/store.rt "$TMP/"
+cp src/backend.rt src/store.rt src/db_format.rt src/db_engine.rt src/domain.rt "$TMP/"
 cat > "$TMP/main.rt" <<'EOF'
 mod backend;
+mod db_engine;
+mod db_format;
+mod domain;
 mod store;
 
 use backend::*;
@@ -542,6 +545,421 @@ pub fn main() {
         "daemon transaction identify refusal");
     t(error_to_string(&unknown_session_v2_column_error()) == "unknown session_v2 column",
         "unknown column refusal");
+
+
+    // ---- batch 3: backend execution ----
+    let mut db = backend::fresh_db_exec().unwrap();
+    t(db.tables.len() == 33, "init_tables_exec creates 33 tables");
+    t(db_engine::declared_indexes(&db).len() == 42, "init declares 42 domain indexes");
+    backend::init_tables_exec(&mut db).unwrap();
+    t(db.tables.len() == 33, "init_tables_exec idempotent in place");
+    t(backend::rows_exec(&db, "kv").unwrap().is_empty(), "kv starts empty");
+    t(backend::rows_exec(&db, "nope").unwrap_err().message == "no such table: nope",
+        "rows_exec missing table verbatim");
+    let kv_row = vec![backend::cell_text("k1"), backend::cell_text("v1"),
+        backend::cell_int(1), backend::cell_int(1)];
+    backend::put_row_exec(&mut db, "kv", &["key"], kv_row.clone()).unwrap();
+    t(backend::put_row_exec(&mut db, "kv", &["key"], kv_row.clone()).is_err(),
+        "put duplicate key UNIQUE refusal");
+    let mut kv_row2 = kv_row.clone();
+    kv_row2[1] = backend::cell_text("v2");
+    backend::replace_row_exec(&mut db, "kv", &["key"], kv_row2).unwrap();
+    let got = backend::get_row_exec(&mut db, "kv",
+        &[("key", backend::cell_text("k1"))]).unwrap().unwrap();
+    t(backend::row_text(&got, 1).as_deref() == Some("v2"), "replace then get");
+    // apply batch atomicity: second op duplicate rolls back first
+    let ops = vec![
+        backend::put_op("kv", &["key"], vec![backend::cell_text("k2"),
+            backend::cell_text("x"), backend::cell_int(1), backend::cell_int(1)]),
+        backend::put_op("kv", &["key"], kv_row.clone()),
+    ];
+    t(backend::apply_ops_exec(&mut db, &ops).is_err(), "apply batch refusal");
+    t(backend::get_row_exec(&mut db, "kv",
+        &[("key", backend::cell_text("k2"))]).unwrap().is_none(),
+        "apply batch rolled back atomically");
+    t(backend::delete_keys_exec(&mut db, "kv",
+        &[("key", backend::cell_text("k1"))]).unwrap() == 1, "delete_keys count");
+
+    // state / persist / transaction / with_duck execution
+    let (mut state, line) = backend::memory_state_exec("kv");
+    t(line.is_none() && !state.is_broken(), "memory state exec fresh");
+    let mut save_calls = 0u32;
+    let mut save = |_db: &mut db_engine::Db, _p: &str|
+        -> Result<Option<backend::StatKey>, backend::ClassifiedError> {
+        save_calls += 1;
+        Ok(None)
+    };
+    t(backend::persist_exec("kv", &mut state, &mut save) == PersistAction::Noop,
+        "persist memory noop");
+    state.plan.file = Some("/tmp/s5-exec.duck".to_string());
+    let mut body = |st: &mut backend::StateExec| {
+        backend::put_row_exec(&mut st.db, "kv", &["key"], vec![
+            backend::cell_text("tk"), backend::cell_text("tv"),
+            backend::cell_int(1), backend::cell_int(1)]).unwrap();
+        st.plan.txn_dirty = true;
+        backend::TxnBodyResult::Returned(7)
+    };
+    let v = backend::transaction_exec("kv", &mut state, &mut save, &mut body).unwrap();
+    t(v == 7, "txn commit returns body value");
+    let mut body2 = |st: &mut backend::StateExec| {
+        backend::put_row_exec(&mut st.db, "kv", &["key"], vec![
+            backend::cell_text("rk"), backend::cell_text("rv"),
+            backend::cell_int(1), backend::cell_int(1)]).unwrap();
+        backend::TxnBodyResult::<i64>::Raised("boom".to_string())
+    };
+    t(backend::transaction_exec("kv", &mut state, &mut save, &mut body2).is_err(),
+        "txn raised errors");
+    t(save_calls == 1, "txn commit persisted once, raised did not");
+    t(backend::get_row_exec(&mut state.db, "kv",
+        &[("key", backend::cell_text("rk"))]).unwrap().is_none(),
+        "txn raised rolls rows back");
+    let mut inner = |st: &mut backend::StateExec| {
+        let depth = st.plan.lock_depth;
+        backend::with_duck_exec("kv", st, 9, Ok(()), &mut |st2: &mut backend::StateExec| {
+            st2.plan.lock_depth
+        }) + depth * 10
+    };
+    let depths = backend::with_duck_exec("kv", &mut state, 9, Ok(()), &mut inner);
+    t(depths == 12 && state.plan.lock_owner.is_none(), "with_duck reentrant depth");
+    let refused = backend::with_duck_exec("kv", &mut state, 10,
+        Err(backend::lock_timeout_error("/x.lock", 5)),
+        &mut |st: &mut backend::StateExec| st.is_broken());
+    t(refused && !state.is_broken() && state.last_error().is_some(),
+        "lock refused: broken during f, restored after, last kept");
+
+    // registry: one state per file, memory per token
+    let mut registry = backend::BackendRegistry::new();
+    let mut loads = 0u32;
+    let mut loader = |file: Option<&str>| {
+        loads += 1;
+        match file {
+            Some(_) => backend::LoadExec::Loaded {
+                db: backend::fresh_db_exec().unwrap(), stat: None },
+            None => backend::LoadExec::Loaded {
+                db: backend::fresh_db_exec().unwrap(), stat: None },
+        }
+    };
+    let h1 = registry.state_of_exec("kv", "/x/opencode.db", 1, None, &mut loader);
+    let h2 = registry.state_of_exec("kv", "/x/opencode.db", 2, None, &mut loader);
+    let h3 = registry.state_of_exec("kv", ":memory:", 1, None, &mut loader);
+    let h4 = registry.state_of_exec("kv", ":memory:", 1, None, &mut loader);
+    t(h1 == h2 && h3 == h4 && h1 != h3 && loads == 2, "registry reuse file/token");
+
+    // lock loop + real lock-file shell (lockf seam injected)
+    let mut attempts = 0u32;
+    let mut try_lock = || {
+        attempts += 1;
+        if attempts < 3 { backend::LockTry::Busy } else { backend::LockTry::Acquired }
+    };
+    backend::take_lock_exec("/x.lock", Some(1000), &mut try_lock).unwrap();
+    t(attempts == 3, "take_lock retries busy then acquires");
+    let mut always_busy = || backend::LockTry::Busy;
+    let err = backend::take_lock_exec("/x.lock", Some(12), &mut always_busy).unwrap_err();
+    t(err.kind == ErrorKind::LockTimeout, "take_lock deadline is lock-timeout kind");
+    let tmpdir = std::env::temp_dir().join(format!("s5-store-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmpdir);
+    mkdir_p_exec(&tmpdir.join("a/b").to_string_lossy()).unwrap();
+    t(tmpdir.join("a/b").exists(), "mkdir_p_exec creates ancestors");
+    let duck_path = tmpdir.join("opencode.db.duck").to_string_lossy().into_owned();
+    let mut take = |_f: &std::fs::File| backend::LockTry::Acquired;
+    let mut inside = || 42;
+    let v = backend::with_file_lock_exec(&duck_path, Some(100), &mut take, &mut inside).unwrap();
+    t(v == 42 && std::path::Path::new(&format!("{}.lock", duck_path)).exists(),
+        "with_file_lock_exec real lock file + body");
+    t(backend::stat_key_exec(&duck_path).is_none()
+        && backend::stat_key_exec(&format!("{}.lock", duck_path)).is_some(),
+        "stat_key_exec present/absent");
+
+    // ---- batch 3: import execution ----
+    let kv_data = ImportTableData {
+        input: ImportTableInput {
+            table: "kv", present: true, virtual_module: None,
+            sqlite_columns: vec![("key".to_string(), "text".to_string()),
+                                 ("value".to_string(), "text".to_string())],
+            duck_columns: Some(vec!["key".to_string(), "value".to_string(),
+                                    "time_created".to_string(), "time_updated".to_string()]),
+            scan_error: None, row_count: 0, import_error: None,
+        },
+        rows: vec![
+            vec![ImportValue::Text("a".to_string()), ImportValue::Int(7)],
+            vec![ImportValue::Text("b".to_string()), ImportValue::Float(1.5)],
+        ],
+    };
+    let digest = (Some("d1".to_string()), None);
+    let mut import_save = |_db: &mut db_engine::Db, _p: &str| -> Result<(), String> { Ok(()) };
+    let (rows, imported) = import_legacy_exec(None, &[kv_data], &digest, &digest,
+        "/x/opencode.db", "/x/opencode.db.duck", &mut import_save).unwrap();
+    t(rows == 2 && imported.tables.len() == 33, "import exec rows + 33 tables");
+    let kv_rows = backend::rows_exec(&imported, "kv").unwrap();
+    t(backend::row_text(&kv_rows[0], 1).as_deref() == Some("7")
+        && kv_rows[0][2] == db_format::Cell::Null,
+        "import affinity text + missing column NULL");
+    let changed = (Some("d2".to_string()), None);
+    let kv_data2 = ImportTableData {
+        input: ImportTableInput {
+            table: "kv", present: true, virtual_module: None,
+            sqlite_columns: vec![("key".to_string(), "text".to_string())],
+            duck_columns: Some(vec!["key".to_string(), "value".to_string(),
+                                    "time_created".to_string(), "time_updated".to_string()]),
+            scan_error: None, row_count: 0, import_error: None,
+        },
+        rows: vec![vec![ImportValue::Text("a".to_string())]],
+    };
+    t(import_legacy_exec(None, &[kv_data2], &digest, &changed,
+        "/x/opencode.db", "/x.duck", &mut import_save).unwrap_err()
+        .contains("changed during read"), "import digest change aborts");
+
+    // ---- batch 3: open + family execution ----
+    let mut no_import = |_p: &str, _d: &str| -> Result<u64, String> {
+        Err("import must not run".to_string())
+    };
+    let mut store = open_store_exec(&OpenInputs {
+        path: ":memory:".to_string(), explicit_duck: false,
+        env_backend: None, daemon_raw: Some("off".to_string()),
+        duck_path_raw: None, duck_exists: false,
+        legacy_exists: false, legacy_size: 0,
+    }, 1, &mut no_import).unwrap();
+    t(store.switch == DaemonSwitch::Embedded && store.state.db.tables.len() == 33,
+        "open embedded memory store with schema");
+    t(store.exec("select 1").is_err() && store.query_one().is_err(),
+        "raw SQL stubs removed-backend");
+    store.set_media_blob(true, Some("/blobs".to_string()));
+    t(store.blob_dir_of() == Some("/blobs"), "media blob local state");
+
+    upsert_project_exec(&mut store, "p1", "/work", Some("git"), Some("Proj"), 100).unwrap();
+    upsert_project_exec(&mut store, "p1", "/elsewhere", None, Some("Renamed"), 200).unwrap();
+    let project = get_project_exec(&store, "p1").unwrap();
+    t(project.worktree == "/work" && project.vcs.is_none()
+        && project.name.as_deref() == Some("Proj"),
+        "project upsert conflict: vcs+updated only");
+    t(exists_exec(&mut store, "project", "p1").unwrap()
+        && !exists_exec(&mut store, "project", "nope").unwrap()
+        && exists_exec(&mut store, "kv", "k").is_err(), "exists probe shapes");
+
+    let session_cells = |id: &str, parent: Option<&str>, title: &str, updated: i64| {
+        let mut cells = vec![db_format::Cell::Null; 37];
+        cells[0] = backend::cell_text(id);
+        cells[1] = backend::cell_text("p1");
+        cells[3] = backend::cell_text_opt(parent);
+        cells[9] = backend::cell_text(title);
+        cells[27] = backend::cell_int(100);
+        cells[28] = backend::cell_int(updated);
+        cells
+    };
+    put_session_row_exec(&mut store, session_cells("s1", None, "Hello World", 100)).unwrap();
+    put_session_row_exec(&mut store, session_cells("s2", Some("s1"), "child", 300)).unwrap();
+    t(put_session_row_exec(&mut store, {
+        let mut c = session_cells("sx", None, "x", 1);
+        c[1] = backend::cell_text("missing-project");
+        c
+    }).is_err(), "session put FK project refusal");
+    t(touch_session_exec(&mut store, "s1", 500).unwrap()
+        && !touch_session_exec(&mut store, "nope", 500).unwrap(), "touch session");
+    let listed = list_session_rows_exec(&store, &ListSessionsFilter {
+        order_desc: true, parent: ParentFilter::Root, search: Some("hello".to_string()),
+        directory: None, project_id: None, archived: Some(false), limit: 50,
+    }).unwrap();
+    t(listed.len() == 1 && backend::row_text(&listed[0], 0).as_deref() == Some("s1"),
+        "list sessions root+search glob+archived filter");
+    t(glob_match("a*c", "abc") && glob_match("[ab]?", "b1") && !glob_match("a?c", "ac"),
+        "glob matcher shapes");
+    t(session_v2_update_columns_exec(&mut store, "s1",
+        &[("title", Some("New"))]).unwrap()
+        && session_v2_update_columns_exec(&mut store, "s1",
+            &[("bogus", Some("x"))]).is_err(), "update columns whitelist");
+    t(session_v2_location_rows_exec(&store).len() == 2, "location rows");
+
+    instruction_entry_put_exec(&mut store, "s1", "k", Some("v"), 1000).unwrap();
+    instruction_entry_put_exec(&mut store, "s1", "k", Some("v2"), 2000).unwrap();
+    let entries = instruction_entry_rows_exec(&store, "s1");
+    t(entries.len() == 1 && entries[0].value.as_deref() == Some("v2")
+        && entries[0].created == 1000 && entries[0].updated == 2000,
+        "instruction entry upsert keeps created");
+    t(instruction_entry_put_exec(&mut store, "ghost", "k", Some("v"), 1).is_err(),
+        "instruction entry FK session refusal");
+    instruction_entries_copy_exec(&mut store, "s1", "s2", 3000);
+    t(instruction_entry_rows_exec(&store, "s2").len() == 1, "instruction fork copy");
+    instruction_state_save_current_exec(&mut store, "s1", Some("cur"));
+    instruction_state_advance_exec(&mut store, "s1", 42);
+    let istate = instruction_state_get_exec(&mut store, "s1").unwrap();
+    t(istate.epoch_start == 42 && istate.through_seq == 42
+        && istate.initial.as_deref() == Some("cur"), "instruction state advance");
+    instruction_blob_put_exec(&mut store, "h1", Some("blobval"));
+    t(instruction_blob_get_exec(&mut store, "h1").as_deref() == Some("blobval"),
+        "instruction blob roundtrip");
+
+    t(append_message_row_exec(&mut store, "s1", "m1", "user", "{}", 100).unwrap() == 0
+        && append_message_row_exec(&mut store, "s1", "m2", "assistant", "{}", 101).unwrap() == 1,
+        "message append seq assignment");
+    t(append_message_row_exec(&mut store, "s1", "m1", "user", "{}", 102).is_err(),
+        "message duplicate id refusal");
+    t(message_rows_exec(&store, "s1", true, Some(1), None).len() == 1
+        && message_seq_exec(&mut store, "s1", "m2") == Some(1), "message list/seq");
+    t(update_message_row_exec(&mut store, "m1", "{\"x\":1}", 200).unwrap()
+        && delete_message_row_exec(&mut store, "m2").unwrap()
+        && get_message_row_exec(&mut store, "m2").is_none(), "message update/delete");
+    let saved_rows = message_rows_exec(&store, "s1", false, None, None);
+    save_session_rows_exec(&mut store, session_cells("s1", None, "Saved", 900),
+        saved_rows).unwrap();
+    t(store.saved_messages.len() == 1 && store.saved_stamps.len() == 1,
+        "save_session rows records cache+stamp");
+
+    let cred = credential_create_exec(&mut store, "c1", None, None, "integ", "secret1", 100).unwrap();
+    t(cred.active && cred.label == "default", "credential create activates default");
+    let cred2 = credential_create_exec(&mut store, "c2", Some("two"), Some(false),
+        "integ", "secret2", 200).unwrap();
+    t(!cred2.active
+        && credential_active_exec(&store, "integ").unwrap().unwrap().id == "c1",
+        "credential create inactive keeps current");
+    t(credential_create_exec(&mut store, "c1", None, None, "integ", "x", 300).is_err(),
+        "credential duplicate id refusal");
+    t(credential_activate_exec(&mut store, "c2").unwrap()
+        && credential_active_exec(&store, "integ").unwrap().unwrap().id == "c2",
+        "credential activate switches");
+    t(credential_update_exec(&mut store, "c2", Some("renamed"), None, 400).unwrap()
+        && credential_get_exec(&store, "c2").unwrap().unwrap().label == "renamed",
+        "credential update label");
+    t(credential_remove_exec(&mut store, "c2").unwrap()
+        && credential_active_exec(&store, "integ").unwrap().unwrap().id == "c1",
+        "credential remove active promotes replacement");
+    t(credential_all_exec(&store).unwrap().len() == 1
+        && credential_list_exec(&store, "integ").unwrap().len() == 1,
+        "credential all/list");
+
+    t(worktree_create_exec(&mut store, "p1", "/work/wt", None, false, 100).unwrap()
+        && !worktree_create_exec(&mut store, "p1", "/work/wt", None, false, 200).unwrap()
+        && worktree_create_exec(&mut store, "p1", "/work/wt", Some("git"), false, 300).unwrap()
+        && !worktree_create_exec(&mut store, "p1", "/work/wt", Some("other"), false, 400).unwrap(),
+        "worktree claim rule");
+    t(worktree_list_exec(&store, "p1").unwrap().len() == 1
+        && worktree_find_exec(&mut store, "p1", "/work/wt").unwrap().unwrap()
+            .strategy.as_deref() == Some("git"), "worktree list/find");
+    t(worktree_create_exec(&mut store, "p1", "relative", None, false, 1).is_err()
+        && worktree_remove_exec(&mut store, "p1", "/work/wt").unwrap(), "worktree absolute/remove");
+
+    let ev = event_append_owned_exec(&mut store, Some("owner1"), "agg", "created",
+        "{}", "evt_1", 100).unwrap();
+    t(ev.seq == 0 && event_latest_seq_exec(&mut store, "agg") == Some(0), "event append seq0");
+    t(event_append_owned_exec(&mut store, Some("other"), "agg", "x", "{}",
+        "evt_2", 101).is_err()
+        && event_latest_seq_exec(&mut store, "agg") == Some(0),
+        "event foreign owner refusal, no seq gap");
+    let ev2 = event_append_owned_exec(&mut store, None, "agg", "created",
+        "{}", "evt_2", 102).unwrap();
+    t(ev2.seq == 1 && event_log_read_exec(&store, "agg", 0, 512).len() == 1
+        && event_scan_type_exec(&store, "created").len() == 2, "event log/scan");
+
+    // transaction execution: rollback + daemon identify gate
+    let mut failing_body = |st: &mut StoreExec| {
+        append_message_row_exec(st, "s1", "m-txn", "user", "{}", 300).unwrap();
+        backend::TxnBodyResult::<()>::Raised("nope".to_string())
+    };
+    t(transaction_embedded_exec(&mut store, &mut failing_body).is_err()
+        && get_message_row_exec(&mut store, "m-txn").is_none(),
+        "store txn rollback on raised");
+    let mut identify_err = || Err(backend::classified(ErrorKind::Io, "unreachable".to_string()));
+    let mut never = || 1;
+    t(transaction_daemon_exec(&mut identify_err, &mut never).is_err(),
+        "daemon txn identify refusal, body not run");
+
+    remove_session_exec(&mut store, "s1").unwrap();
+    t(get_session_row_exec(&mut store, "s1").unwrap().is_none()
+        && get_session_row_exec(&mut store, "s2").unwrap().is_none()
+        && instruction_entry_rows_exec(&store, "s1").is_empty()
+        && store.released_sessions.len() == 2, "remove session cascade descendants");
+    t(matches!(remove_session_exec(&mut store, "s1"),
+        Err(StoreError::NotFound(_))), "remove missing session NotFound");
+
+    // ---- batch 3: daemon + reader lifecycle ----
+    let mut daemon = DaemonWorker::new(DaemonSwitch::Auto,
+        Some("/x/opencode.db.duck".to_string()));
+    let mut spawn = |_f: &str, _s: &str| -> Result<i64, String> { Ok(4242) };
+    let mut wait_ok = |_s: &str, _pid: i64| -> Result<(), String> { Ok(()) };
+    daemon.ensure(ProbeOutcome::Absent, &mut spawn, &mut wait_ok).unwrap();
+    t(daemon.state == DaemonState::Ready { pid: Some(4242) }
+        && daemon.spawned.len() == 1, "daemon auto spawn+wait+identify ready");
+    let mut explicit = DaemonWorker::new(
+        DaemonSwitch::ExplicitSocket("/s.sock".to_string()), None);
+    let mut spawn_never = |_f: &str, _s: &str| -> Result<i64, String> {
+        Err("must not spawn".to_string())
+    };
+    t(explicit.ensure(ProbeOutcome::Absent, &mut spawn_never, &mut wait_ok)
+        .unwrap_err().contains("no embedded fallback"),
+        "explicit socket absent: explicit error, no spawn/fallback");
+    let mut wrong = DaemonWorker::new(DaemonSwitch::Auto,
+        Some("/x/opencode.db.duck".to_string()));
+    t(wrong.ensure(ProbeOutcome::WrongDb("wrong db".to_string()),
+        &mut spawn_never, &mut wait_ok).unwrap_err().contains("no embedded fallback"),
+        "wrong-db daemon refused, never spawned over");
+    let mut memory_daemon = DaemonWorker::new(DaemonSwitch::Auto, None);
+    t(memory_daemon.ensure(ProbeOutcome::Absent, &mut spawn_never, &mut wait_ok)
+        .unwrap_err().contains("no embedded fallback"),
+        "auto daemon memory store refused");
+
+    let mut reader = ReaderWorker::new();
+    let inputs = RouteInputs {
+        switch: DaemonSwitch::Auto, file_backed: true, sealed: false,
+        reader_env_off: false, reader_exe_found: true,
+        warm_worker_current: false, reader_spawn_ok: true,
+    };
+    let mut reader_spawn = || -> Result<(i64, String), String> {
+        Ok((777, "duck-reader".to_string()))
+    };
+    t(reader.ensure(&inputs, "row_list", &["kv"], &mut reader_spawn) == Route::Reader
+        && reader.warm_current(), "reader cold spawn warm");
+    reader.note_write();
+    t(!reader.warm_current(), "reader generation moves on write");
+    t(reader.ensure(&inputs, "row_put", &["kv"], &mut reader_spawn) == Route::Daemon,
+        "reader never serves writes");
+    let mut reader_fail = || -> Result<(i64, String), String> {
+        Err("exec failed".to_string())
+    };
+    t(reader.ensure(&inputs, "row_list", &["kv"], &mut reader_fail) == Route::Daemon,
+        "reader spawn failure falls back to daemon");
+    let mut spawn_counted = 0u32;
+    let mut reader_count = || -> Result<(i64, String), String> {
+        spawn_counted += 1;
+        Ok((778, "duck-reader".to_string()))
+    };
+    t(reader.ensure(&inputs, "row_list", &["kv"], &mut reader_count) == Route::Daemon,
+        "reader spawn failure remembered per generation");
+    reader.note_write();
+    t(reader.ensure(&inputs, "row_list", &["kv"], &mut reader_count) == Route::Reader,
+        "reader respawns at next generation");
+    t(spawn_counted == 1, "reader spawn seam ran once");
+    t(reader.note_outcome(1, true, None, false) == ReaderOutcome::RestartOnce
+        && reader.restarts == 1, "reader crash restart once");
+    t(reader.note_outcome(1, false, Some("no such table: kv"), true)
+        == ReaderOutcome::FallbackDaemon
+        && reader.route_log.last().map(|s| s.as_str()) == Some(FOLD_MISSING_TABLE_REASON),
+        "reader fold missing-table fallback reason");
+
+    // routing / error differential continuation
+    for entry in STORE_OPS {
+        t(!entry.daemon_body.is_empty() && !entry.embedded_body.is_empty(),
+            "every op has daemon+embedded body");
+        let auto = dispatch_decision(entry.name, &DaemonSwitch::Auto);
+        let off = dispatch_decision(entry.name, &DaemonSwitch::Embedded);
+        match entry.kind {
+            OpKind::Removed => t(auto == Dispatch::RemovedBackend
+                && off == Dispatch::RemovedBackend, "removed op both switches"),
+            OpKind::Noop => t(auto == Dispatch::Noop && off == Dispatch::Noop,
+                "noop both switches"),
+            OpKind::LocalOnly => t(matches!(auto, Dispatch::LocalOnly { .. })
+                && matches!(off, Dispatch::LocalOnly { .. }), "local-only both switches"),
+            _ => t(matches!(auto, Dispatch::Daemon { .. })
+                && matches!(off, Dispatch::Embedded { .. }),
+                "family op daemon vs embedded, no third body"),
+        }
+    }
+    for kind in [ErrorKind::Corrupt, ErrorKind::LockTimeout,
+                 ErrorKind::Io, ErrorKind::Unsupported] {
+        let (err, log) = map_classified_error("event", ErrorFace::Write, false,
+            kind, "m", "append");
+        t(matches!(err, StoreError::Invalid(_)) && log.is_some(),
+            "storage write error Invalid + stderr");
+    }
+    let _ = std::fs::remove_dir_all(&tmpdir);
 
     println!("s5-store checks: {} ok", n);
     println!(

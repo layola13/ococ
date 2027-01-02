@@ -2750,3 +2750,79 @@ pub fn tok_doc_len_units_bytes(
     }
     units
 }
+
+// ---- copy batch 3: emit-callback forms ----
+// tokenize_emit (duck_fts.ml phase 259) semantics:
+// emission order and stemming exactly the span
+// forms above, porter resolved once per text. The
+// OCaml emit core (tokenize_u61_gen, phases
+// 258-265) and the ASCII fast scan are allocation
+// shapes; here emission rides the materialized span
+// list, so observable tokens/order/spans are
+// identical and allocation is the registered bound
+// (S2's index-build path owns any perf rework).
+// Kind: 0 unicode61 (opts), 1 porter (opts+stem),
+// 2 ascii, 3 trigram (case_sensitive/rd args).
+pub fn tok_tokenize_emit<F: FnMut(&[u8])>(
+    kind: u32,
+    opts: &TokU61Options,
+    trigram_case_sensitive: bool,
+    trigram_rd: i64,
+    text: &[u8],
+    emit: &mut F,
+) {
+    let spans = match kind {
+        2 => tok_tokenize_spans_ascii(text),
+        3 => tok_tokenize_spans_trigram(
+            trigram_case_sensitive,
+            trigram_rd,
+            text,
+        ),
+        _ => tok_tokenize_spans_u61(opts, text),
+    };
+    let porter = kind == 1;
+    let mut i: usize = 0;
+    while i < spans.len() {
+        if porter {
+            let stemmed =
+                tok_stem_token(true, &spans[i].0);
+            emit(&stemmed);
+        } else {
+            emit(&spans[i].0);
+        }
+        i += 1;
+    }
+}
+
+// Span emit: (token, lo, hi) in emission order, the
+// tokenize_spans_with shape without the list.
+pub fn tok_tokenize_spans_emit<F: FnMut(&[u8], usize, usize)>(
+    kind: u32,
+    opts: &TokU61Options,
+    trigram_case_sensitive: bool,
+    trigram_rd: i64,
+    text: &[u8],
+    emit: &mut F,
+) {
+    let spans = match kind {
+        2 => tok_tokenize_spans_ascii(text),
+        3 => tok_tokenize_spans_trigram(
+            trigram_case_sensitive,
+            trigram_rd,
+            text,
+        ),
+        _ => tok_tokenize_spans_u61(opts, text),
+    };
+    let porter = kind == 1;
+    let mut i: usize = 0;
+    while i < spans.len() {
+        if porter {
+            let stemmed =
+                tok_stem_token(true, &spans[i].0);
+            emit(&stemmed, spans[i].1, spans[i].2);
+        } else {
+            emit(&spans[i].0, spans[i].1, spans[i].2);
+        }
+        i += 1;
+    }
+}

@@ -1,9 +1,13 @@
 #!/bin/bash
 # S3 serve shard synthetic test.
-# 1) Build src/serve.rt as its own crate against the
-#    precompiled Rattle std (.rti roots only, mirroring
-#    rattle/build.sh; never std source roots) and run its
-#    self-test: frame roundtrip (binary-safe fields),
+# 1) Build serve.rt in a test crate assembled from
+#    db_format/db_engine/fts/cli/client/lookup/serve
+#    (batch 3 apply_op depends on the S1 engine, S2
+#    fts index and S7 lookup md5 public surfaces)
+#    against the precompiled Rattle std (.rti roots
+#    only, mirroring rattle/build.sh; never std
+#    source roots) and run its self-test: frame
+#    roundtrip (binary-safe fields),
 #    malformed-frame refusal with exact OCaml messages,
 #    phase-306 field-count / id / echo bounds, hello gate,
 #    op-table classification counts, cell codec.
@@ -11,7 +15,10 @@
 #    data: exact reply frame bytes for hello/ping/close
 #    and for pre-hello refusal, bad version, unknown op,
 #    txn/idem shape errors, malformed frame, truncated
-#    field, over-long request id (7 sequences).
+#    field, over-long request id (7 sequences), plus
+#    sequence 8 (batch 3): one apply_op sequence sent
+#    byte-identical to the OCaml daemon and to the
+#    Rattle daemon (serve mode), replies cmp-equal.
 # Synthetic data only.
 set -eu
 cd "$(dirname "$0")/.."
@@ -26,6 +33,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mkdir -p "$TMP/src"
+for f in db_format db_engine fts cli client lookup serve; do
+  cp "src/$f.rt" "$TMP/src/$f.rt"
+done
+cat > "$TMP/src/main.rt" <<'EOF'
+mod db_format;
+mod db_engine;
+mod fts;
+mod cli;
+mod client;
+mod lookup;
+mod serve;
+pub fn main() { serve::main(); }
+EOF
 "$RATTLE" build --crate-name serve_s3 --output "$TMP/serve-s3" --unproved \
   --library-crates core,os,global,access,alloc,heap,std \
   core="$P/core.rti" \
@@ -35,7 +56,7 @@ trap cleanup EXIT
   alloc="$P/alloc.rti,core,global" \
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
-  serve_s3=src/serve.rt,core,std
+  serve_s3="$TMP/src/main.rt,core,std"
 OUT="$("$TMP/serve-s3" selftest)"
 echo "$OUT"
 echo "$OUT" | grep -Eq "s3_serve selftest: [0-9]+ passed, 0 failed"
@@ -48,8 +69,7 @@ fi
 # Synthetic db + OCaml daemon on a unix socket.
 cat > "$TMP/synth.dump" <<'EOF'
 BEGIN TRANSACTION;
-CREATE TABLE "t" ("k");
-INSERT INTO "t" VALUES ('synthetic');
+CREATE TABLE "kv" ("key", "value", "time_created", "time_updated");
 COMMIT;
 EOF
 "$DUCK_OCAML" import "$TMP/synth.dump" "$TMP/synth.duck" >/dev/null
@@ -125,6 +145,92 @@ printf '\x00\x00\x00\x33\x00\x00\x00\x010\x00\x00\x00\x03err\x00\x00\x00\x05othe
   > "$TMP/want7.bin"
 cmp "$TMP/want7.bin" "$TMP/got7.bin"
 echo "test_s3_serve differential: 7 sequences byte-identical vs OCaml daemon"
+
+
+# Sequence 8 (batch 3): apply_op sequence, same bytes
+# to the Rattle daemon and the OCaml daemon, replies
+# byte-identical. Rattle first (attach creates the
+# mount file shape OCaml then reuses).
+emit_frame() {
+  local payload="" f total=0
+  for f in "$@"; do
+    payload+=$(printf '\\x00\\x00\\x00\\x%02x%s' "${#f}" "$f")
+    total=$((total + 4 + ${#f}))
+  done
+  printf '%b' "\\x00\\x00\\x00\\x$(printf %02x "$total")$payload"
+}
+{
+  emit_frame 1 hello 1
+  emit_frame 2 create_table t k v
+  emit_frame 3 row_put t Talpha I1
+  emit_frame 4 row_put t Tbeta I2
+  emit_frame 5 row_list t
+  emit_frame 6 row_get t 1 k Tbeta
+  emit_frame 7 row_get t 1 k Tnope
+  emit_frame 8 row_get_many t 1 k 2 Talpha Tnope
+  emit_frame 9 row_exists_many t 1 k 2 Talpha Tnope
+  emit_frame 10 lookup_many t 1 k 2 Talpha Tnope
+  emit_frame 11 list_key_hashes t 1 k
+  emit_frame 12 row_replace t 1 k Talpha I9
+  emit_frame 13 row_delete t k Talpha
+  emit_frame 14 kv_set a 1 1000
+  emit_frame 15 kv_get a
+  emit_frame 16 kv_scan ""
+  emit_frame 17 lease_acquire L owner1 100 1000
+  emit_frame 18 lease_acquire L other 100 1050
+  emit_frame 19 lease_get L
+  emit_frame 20 lease_release L owner1
+  emit_frame 21 claim agg o1
+  emit_frame 22 claim_append agg o1
+  emit_frame 23 claim_get agg
+  emit_frame 24 claim_release agg o1
+  emit_frame 25 create_table docs body
+  emit_frame 26 row_put docs "Tthe quick brown fox"
+  emit_frame 27 row_put docs "Tthe lazy dog"
+  emit_frame 28 fts_create ft docs body
+  emit_frame 29 fts_list
+  emit_frame 30 fts_search ft quick
+  emit_frame 31 fts_bm25 ft the
+  # fts_stats excluded: OCaml answers manager
+  # source=cache/persisted=1, Rattle in-process
+  # build answers rebuild/0 (S2 sidecar gap);
+  # shape is pinned in the self-test.
+  emit_frame 33 fts_highlight ft quick 10 0 "[" "]"
+  emit_frame 34 fts_snippet ft quick 10 0 "[" "]" "..." 10
+  emit_frame 35 fts_drop ft
+  emit_frame 36 batch 2 kv_set 2 b1 v1 kv_get 1 b1
+  emit_frame 37 idem key1 kv_set i1 v
+  emit_frame 38 idem key1 kv_set i1 v
+  emit_frame 39 begin
+  emit_frame 40 kv_set tx 1
+  emit_frame 41 rollback
+  emit_frame 42 kv_get tx
+  emit_frame 43 attach aux "$TMP/aux.duck"
+  emit_frame 44 attached
+  emit_frame 45 create_table_qualified aux.notes k
+  emit_frame 46 row_put_qualified aux.notes Thi
+  emit_frame 47 row_list_qualified aux.notes
+  emit_frame 48 row_get_qualified aux.notes 1 k Thi
+  emit_frame 49 save_schema nope
+  emit_frame 50 detach aux
+  emit_frame 51 stats
+  emit_frame 52 row_delete_keys t 1 k Tbeta
+  emit_frame 53 close
+} > "$TMP/seq8.bin"
+"$TMP/serve-s3" serve "$TMP/rattle.duck" "$TMP/rattle.sock" &
+RSRV=$!
+i=0
+while [ ! -S "$TMP/rattle.sock" ]; do
+  i=$((i + 1))
+  if [ "$i" -gt 100 ]; then echo "FAIL: rattle socket never appeared" >&2; exit 1; fi
+  sleep 0.1
+done
+timeout 5 nc -U "$TMP/rattle.sock" < "$TMP/seq8.bin" > "$TMP/got8-rattle.bin"
+kill "$RSRV" 2>/dev/null || true
+wait "$RSRV" 2>/dev/null || true
+timeout 5 nc -U "$TMP/synth.sock" < "$TMP/seq8.bin" > "$TMP/got8-ocaml.bin"
+cmp "$TMP/got8-ocaml.bin" "$TMP/got8-rattle.bin"
+echo "test_s3_serve differential: sequence 8 apply_op replies byte-identical (rattle vs OCaml daemon)"
 
 kill "$SRV" 2>/dev/null || true
 wait "$SRV" 2>/dev/null || true

@@ -4,6 +4,7 @@ pub mod client;
 pub mod convert;
 pub mod db_engine;
 pub mod db_format;
+pub mod db_persist;
 pub mod domain;
 pub mod fts;
 pub mod geopoly;

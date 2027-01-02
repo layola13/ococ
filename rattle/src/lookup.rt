@@ -19,14 +19,15 @@
 // Batch 2 adds validation-order/strategy/paging
 // plans and count-only summary shapes.
 //
-// Gaps: the db-backed scan (Duck_db.fold_rows_
-// classified streaming, phase 218) and the declared-
-// index probe path (Duck_db.lookup_by_classified)
-// need S1; the scan here is the same O(rows+tuples)
-// hash-by-tuple algorithm over rows the caller
-// materialised, so results match, memory profile
-// does not yet. Cell/ClassifiedError mirror
-// client.rt until S1 integration.
+// Batch 3 adds the streaming scan executor (row
+// source closure = Duck_db.fold_rows_classified
+// seam, phase 218), the declared-index probe
+// executor (probe closure = Duck_db.
+// lookup_by_classified seam), and MemEmbedded, an
+// in-memory EmbeddedLookupTwin so the client
+// embedded twins run end to end; the S1 engine
+// plugs in behind the same trait. MD5 moved to
+// client.rt (generation digest); md5_hex delegates.
 
 use crate::client::{Cell, ClassifiedError, ErrorKind, classified};
 use std::collections::HashMap;
@@ -252,98 +253,13 @@ impl CloneCell for Vec<Cell> {
     }
 }
 
-// ---- MD5 (RFC 1321), pure Rattle ----
-// OCaml uses stdlib Digest (C MD5); output must be
-// byte-identical: 32 lowercase hex chars.
-
-const MD5_S: [u32; 64] = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23,
-    4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15,
-    21, 6, 10, 15, 21,
-];
-
-const MD5_K: [u32; 64] = [
-    0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a,
-    0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
-    0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
-    0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-    0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8,
-    0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-    0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
-    0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-    0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
-    0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
-    0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
-];
+// ---- MD5 (Digest.to_hex) ----
+// Implemented in client.rt (batch 3: generation
+// digest shares it); this delegate keeps the
+// batch-1/2 surface.
 
 pub fn md5_hex(data: &[u8]) -> String {
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-    // Padding: 0x80, zeros to 56 mod 64, bit length LE.
-    let mut msg: Vec<u8> = data.to_vec();
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    let mut k = 0u32;
-    while k < 8 {
-        msg.push(((bit_len >> (8 * k)) & 0xff) as u8);
-        k += 1;
-    }
-    let mut chunk_start = 0usize;
-    while chunk_start < msg.len() {
-        let mut m: [u32; 16] = [0; 16];
-        let mut j = 0usize;
-        while j < 16 {
-            let p = chunk_start + 4 * j;
-            m[j] = (msg[p] as u32)
-                | ((msg[p + 1] as u32) << 8)
-                | ((msg[p + 2] as u32) << 16)
-                | ((msg[p + 3] as u32) << 24);
-            j += 1;
-        }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        let mut i = 0usize;
-        while i < 64 {
-            let (f, g) = if i < 16 {
-                ((b & c) | (!b & d), i)
-            } else if i < 32 {
-                ((d & b) | (!d & c), (5 * i + 1) % 16)
-            } else if i < 48 {
-                (b ^ c ^ d, (3 * i + 5) % 16)
-            } else {
-                (c ^ (b | !d), (7 * i) % 16)
-            };
-            let tmp = d;
-            d = c;
-            c = b;
-            let sum = a
-                .wrapping_add(f)
-                .wrapping_add(MD5_K[i])
-                .wrapping_add(m[g]);
-            b = b.wrapping_add(sum.rotate_left(MD5_S[i]));
-            a = tmp;
-            i += 1;
-        }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-        chunk_start += 64;
-    }
-    let mut out = String::new();
-    for word in [a0, b0, c0, d0] {
-        let mut k = 0u32;
-        while k < 4 {
-            out.push_str(&format!("{:02x}", (word >> (8 * k)) & 0xff));
-            k += 1;
-        }
-    }
-    out
+    crate::client::md5_hex(data)
 }
 
 // ---- batch 2: lookup plan + report shape ----
@@ -658,4 +574,311 @@ pub fn page_summary_line(plan: &PagePlan) -> String {
         "list_key_hashes total={} returned={} offset={} limit={}",
         plan.total, plan.returned, plan.offset, plan.limit
     )
+}
+
+// ============================================================
+// Batch 3: streaming / probe executors + embedded twin
+// ============================================================
+
+// Streaming find_many: rows arrive one at a time
+// from the fold seam (Duck_db.fold_rows_classified,
+// phase 218); only wanted tuples are retained, so
+// memory is O(tuples), never O(rows). Validation
+// order and first-match semantics are find_many's.
+pub fn find_many_streaming<F: FnMut() -> Option<Vec<Cell>> + Drop>(
+    table: &str,
+    columns: Option<&[String]>,
+    next_row: &mut F,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if key_cols.is_empty() {
+        return Err(other(
+            "batch lookup needs at least one key column".to_string(),
+        ));
+    }
+    if tuples.len() > MAX_TUPLES {
+        return Err(other(format!(
+            "batch lookup over tuple cap {}",
+            MAX_TUPLES
+        )));
+    }
+    if tuples.iter().any(|t| t.len() != key_cols.len()) {
+        return Err(other("batch lookup tuple arity mismatch".to_string()));
+    }
+    let key_idx = key_indexes(table, columns, key_cols)?;
+    let mut wanted: HashMap<Vec<u8>, ()> = HashMap::new();
+    for tuple in tuples.iter() {
+        wanted.insert(tuple_key(tuple), ());
+    }
+    let mut found: HashMap<Vec<u8>, Vec<Cell>> = HashMap::new();
+    while let Some(row) = next_row() {
+        let fields: Vec<String> = key_idx
+            .iter()
+            .map(|&i| match row.get(i) {
+                Some(cell) => cell_field(cell),
+                None => "\0missing".to_string(),
+            })
+            .collect();
+        let key = tuple_key_fields(&fields);
+        if wanted.contains_key(&key) && !found.contains_key(&key) {
+            found.insert(key, row.clone_cells());
+        }
+    }
+    let mut out: Vec<Option<Vec<Cell>>> = Vec::new();
+    for tuple in tuples.iter() {
+        out.push(found.get(&tuple_key(tuple)).map(|r| r.clone_cells()));
+    }
+    Ok(out)
+}
+
+pub fn exists_many_streaming<F: FnMut() -> Option<Vec<Cell>> + Drop>(
+    table: &str,
+    columns: Option<&[String]>,
+    next_row: &mut F,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    let found =
+        find_many_streaming(table, columns, next_row, key_cols, tuples)?;
+    Ok(found.iter().map(|r| r.is_some()).collect())
+}
+
+pub fn lookup_many_streaming<F: FnMut() -> Option<Vec<Cell>> + Drop>(
+    table: &str,
+    columns: Option<&[String]>,
+    next_row: &mut F,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    let found =
+        find_many_streaming(table, columns, next_row, key_cols, tuples)?;
+    Ok(found
+        .iter()
+        .map(|r| r.as_ref().map(|row| row_hash(row)))
+        .collect())
+}
+
+// Streaming list_key_hashes: O(rows) per page call
+// (it counts and slices), only the page is kept.
+pub fn list_key_hashes_streaming<F: FnMut() -> Option<Vec<Cell>> + Drop>(
+    table: &str,
+    columns: Option<&[String]>,
+    next_row: &mut F,
+    key_cols: &[String],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError> {
+    if key_cols.is_empty() {
+        return Err(other(
+            "list_key_hashes needs at least one key column".to_string(),
+        ));
+    }
+    if offset < 0 {
+        return Err(other("list_key_hashes offset must be >= 0".to_string()));
+    }
+    if limit < 1 || limit > MAX_PAGE {
+        return Err(other(format!(
+            "list_key_hashes limit must be within 1..{}",
+            MAX_PAGE
+        )));
+    }
+    let key_idx = key_indexes(table, columns, key_cols)?;
+    let mut total: i64 = 0;
+    let mut page: Vec<(Vec<Cell>, String)> = Vec::new();
+    while let Some(row) = next_row() {
+        if total >= offset && total < offset + limit {
+            let key_cells: Vec<Cell> = key_idx
+                .iter()
+                .map(|&j| match row.get(j) {
+                    Some(cell) => cell.clone_cell(),
+                    None => Cell::Null,
+                })
+                .collect();
+            page.push((key_cells, row_hash(&row)));
+        }
+        total += 1;
+    }
+    Ok((total, page))
+}
+
+// Declared-index probe path: the probe closure is
+// Duck_db.lookup_by_classified's seam -- it answers
+// the first row matching every key pair, or None.
+// Validation order is find_many's; tuples probe in
+// request order, duplicates preserved.
+pub fn find_many_probe<F: FnMut(&[Cell]) -> Option<Vec<Cell>> + Drop>(
+    table: &str,
+    columns: Option<&[String]>,
+    probe: &mut F,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if key_cols.is_empty() {
+        return Err(other(
+            "batch lookup needs at least one key column".to_string(),
+        ));
+    }
+    if tuples.len() > MAX_TUPLES {
+        return Err(other(format!(
+            "batch lookup over tuple cap {}",
+            MAX_TUPLES
+        )));
+    }
+    if tuples.iter().any(|t| t.len() != key_cols.len()) {
+        return Err(other("batch lookup tuple arity mismatch".to_string()));
+    }
+    let _key_idx = key_indexes(table, columns, key_cols)?;
+    let mut out: Vec<Option<Vec<Cell>>> = Vec::new();
+    for tuple in tuples.iter() {
+        out.push(probe(tuple));
+    }
+    Ok(out)
+}
+
+// ---- MemEmbedded: in-memory EmbeddedLookupTwin ----
+// Tables in creation order, rows in row order.
+// create_table on an existing table is the S1
+// shape to confirm at integration; here it is a
+// no-op success only via ensure_table_embedded's
+// existence check, direct re-create refuses with
+// the daemon's table-exists wording shape.
+
+#[derive(Drop)]
+pub struct MemTable {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Drop)]
+pub struct MemEmbedded {
+    pub tables: Vec<MemTable>,
+}
+
+pub fn new_mem_embedded() -> MemEmbedded {
+    MemEmbedded {
+        tables: Vec::new(),
+    }
+}
+
+impl MemEmbedded {
+    pub fn add_table(
+        &mut self,
+        name: &str,
+        columns: &[String],
+        rows: Vec<Vec<Cell>>,
+    ) {
+        self.tables.push(MemTable {
+            name: name.to_string(),
+            columns: columns.to_vec(),
+            rows,
+        });
+    }
+
+    fn table(&self, name: &str) -> Option<&MemTable> {
+        self.tables.iter().find(|t| t.name == name)
+    }
+}
+
+impl crate::client::EmbeddedLookupTwin for MemEmbedded {
+    fn table_columns(&self, table: &str) -> Option<Vec<String>> {
+        self.table(table).map(|t| t.columns.clone())
+    }
+
+    fn create_table(
+        &mut self,
+        table: &str,
+        columns: &[String],
+    ) -> Result<(), ClassifiedError> {
+        if self.table(table).is_some() {
+            return Err(other(format!("table exists: {}", table)));
+        }
+        self.tables.push(MemTable {
+            name: table.to_string(),
+            columns: columns.to_vec(),
+            rows: Vec::new(),
+        });
+        Ok(())
+    }
+
+    fn exists_many(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<bool>, ClassifiedError> {
+        let t = self.table(table);
+        exists_many(
+            table,
+            t.map(|t| t.columns.as_slice()),
+            t.map(|t| t.rows.as_slice()).unwrap_or(&[]),
+            key_cols,
+            tuples,
+        )
+    }
+
+    fn lookup_many(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<Option<String>>, ClassifiedError> {
+        let t = self.table(table);
+        lookup_many(
+            table,
+            t.map(|t| t.columns.as_slice()),
+            t.map(|t| t.rows.as_slice()).unwrap_or(&[]),
+            key_cols,
+            tuples,
+        )
+    }
+
+    fn list_key_hashes(
+        &self,
+        table: &str,
+        key_cols: &[String],
+        offset: i64,
+        limit: i64,
+    ) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError> {
+        let t = self.table(table);
+        list_key_hashes(
+            table,
+            t.map(|t| t.columns.as_slice()),
+            t.map(|t| t.rows.as_slice()).unwrap_or(&[]),
+            key_cols,
+            offset,
+            limit,
+        )
+    }
+
+    fn fold_rows<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+        &self,
+        table: &str,
+        init: A,
+        f: &mut F,
+    ) -> Result<A, ClassifiedError> {
+        match self.table(table) {
+            None => Err(other(format!("no such table: {}", table))),
+            Some(t) => {
+                let mut acc = init;
+                for row in t.rows.iter() {
+                    acc = f(acc, row.clone_cells());
+                }
+                Ok(acc)
+            }
+        }
+    }
+
+    fn fold_rows_qualified<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
+        &self,
+        qualified: &str,
+        init: A,
+        f: &mut F,
+    ) -> Result<A, ClassifiedError> {
+        // Qualified name resolves by exact table name
+        // in the memory twin; schema-qualified
+        // resolution is S1 attach semantics.
+        self.fold_rows(qualified, init, f)
+    }
 }

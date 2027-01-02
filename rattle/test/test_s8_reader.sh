@@ -1,5 +1,5 @@
 #!/bin/bash
-# S8 reader differential test (batch 2): synthetic fixtures
+# S8 reader differential test (batch 3): synthetic fixtures
 # only. (1) The OCaml duck generates the fixtures (import;
 # byte-crafted torn/invalid/corrupt variants derive from
 # that synthetic file), (2) the same command / serve
@@ -20,9 +20,20 @@ trap 'rm -rf "$TMP"' EXIT
 CHECKS=0
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Build reader.rt as its own crate against the precompiled
-# std (.rti roots only, same shape as rattle/build.sh; never
-# pass std source roots).
+# Build the reader as an assembled crate (db_format +
+# db_engine + domain + reader modules, batch-3 replay /
+# migration wiring) against the precompiled std (.rti
+# roots only, same shape as rattle/build.sh; never pass
+# std source roots).
+mkdir "$TMP/crate"
+cp src/db_format.rt src/db_engine.rt src/domain.rt src/reader.rt "$TMP/crate/"
+cat > "$TMP/crate/main.rt" <<'EOF'
+mod db_format;
+mod db_engine;
+mod domain;
+mod reader;
+pub fn main() { reader::main(); }
+EOF
 "$RATTLE" build --crate-name duck_reader --output "$TMP/duck-reader-rattle" \
   --unproved \
   --library-crates core,os,global,access,alloc,heap,std \
@@ -33,8 +44,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
   alloc="$P/alloc.rti,core,global" \
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
-  duck_reader=src/reader.rt,core,std 2>/dev/null \
-  || fail "rattle build of src/reader.rt"
+  duck_reader="$TMP/crate/main.rt,core,std" 2>/dev/null \
+  || fail "rattle build of assembled reader crate"
 R="$TMP/duck-reader-rattle"
 
 # Run one case on oracle and rattle; rc/stdout/stderr must
@@ -43,6 +54,22 @@ both() {
   desc="$1"; shift
   timeout 5 "$READER_OCAML" "$@" >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
   timeout 5 "$R" "$@" >"$TMP/r.out" 2>"$TMP/r.err"; rrc=$?
+  [ "$orc" = "$rrc" ] || fail "$desc: rc oracle=$orc rattle=$rrc"
+  cmp -s "$TMP/o.out" "$TMP/r.out" || fail "$desc: stdout differs"
+  cmp -s "$TMP/o.err" "$TMP/r.err" || fail "$desc: stderr differs"
+  CHECKS=$((CHECKS + 1))
+  echo "ok $CHECKS - $desc"
+}
+
+# Like both, but each side gets its own copy of the file:
+# migration fixtures are rewritten by the oracle load, so
+# sharing one path would let the rattle side read the
+# already-migrated file. Output must not embed the path.
+both_copy() {
+  desc="$1"; file="$2"; cmd="$3"; shift 3
+  cp "$file" "$TMP/o.duck"; cp "$file" "$TMP/r.duck"
+  timeout 5 "$READER_OCAML" "$cmd" "$TMP/o.duck" "$@" >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+  timeout 5 "$R" "$cmd" "$TMP/r.duck" "$@" >"$TMP/r.out" 2>"$TMP/r.err"; rrc=$?
   [ "$orc" = "$rrc" ] || fail "$desc: rc oracle=$orc rattle=$rrc"
   cmp -s "$TMP/o.out" "$TMP/r.out" || fail "$desc: stdout differs"
   cmp -s "$TMP/o.err" "$TMP/r.err" || fail "$desc: stderr differs"
@@ -63,6 +90,8 @@ CREATE TABLE "beta" ("k","v");
 INSERT INTO "beta" VALUES ('k0',0);
 INSERT INTO "beta" VALUES ('k1',10);
 INSERT INTO "beta" VALUES ('k2',20);
+CREATE INDEX "idx_alpha_name" ON "alpha"("name");
+CREATE INDEX "idx_beta_k" ON "beta"("k");
 COMMIT;
 EOF
 "$DUCK_OCAML" import "$TMP/synth.dump" "$TMP/synth.duck" >/dev/null \
@@ -222,6 +251,149 @@ i += 8
 segoff = struct.unpack('>Q', dp[i:i+8])[0]
 bad = bytearray(d); bad[segoff + 10] ^= 0xff
 w("corruptseg.duck", bytes(bad))
+ALPHA_COLS = 2
+# Batch-3 crafted fixtures appended to the byte-crafted
+# section: journal ops (I/D/R/C/K/B/E/A + bogus/unknown/
+# missing-delete), DUCKDB1/2/3 legacy files, schema-0
+# migration shapes, corrupt index/segment for the probe.
+# Payloads mirror duck_db.ml journal/snapshot encodings;
+# lane64 + MD5 (hashlib) checksum exactly as the oracle.
+import hashlib
+def _s(x):
+    x = x.encode(); return struct.pack('>I', len(x)) + x
+def _cell(c):
+    if c is None: return b'\x00'
+    if isinstance(c, int): return b'\x01' + struct.pack('>q', c)
+    return b'\x02' + _s(c)
+def _row(r): return b''.join(_cell(c) for c in r)
+def _opI(t, r): return b'I' + _s(t) + struct.pack('>I', len(r)) + _row(r)
+def _opD(t, r): return b'D' + _s(t) + struct.pack('>I', len(r)) + _row(r)
+def _opR(t, o, n):
+    return (b'R' + _s(t) + struct.pack('>I', len(o)) + _row(o)
+            + struct.pack('>I', len(n)) + _row(n))
+def _opC(t, cols):
+    return b'C' + _s(t) + struct.pack('>I', len(cols)) + b''.join(_s(c) for c in cols)
+def _opK(t, c): return b'K' + _s(t) + _s(c)
+def _opB(t, kc, entries):
+    out = b'B' + _s(t) + _s(kc) + struct.pack('>I', len(entries))
+    for k, r in entries:
+        out += _cell(k) + struct.pack('>I', len(r)) + _row(r)
+    return out
+def _opE(t, kc, keys):
+    out = b'E' + _s(t) + _s(kc) + struct.pack('>I', len(keys))
+    for k in keys: out += _cell(k)
+    return out
+def _mframe(p):
+    return struct.pack('>I', len(p)) + p + hashlib.md5(p).digest()
+# Journal fixtures derive from synth.duck (alpha id/name/
+# note + beta k/v in the harness, alpha id/name + beta k/v
+# in test_s8; ops below only touch beta + new gamma, plus
+# alpha inserts shaped by ALPHA_COLS env-like constant set
+# by each script before this block runs).
+_alpha_new = [9, 'n9', 'x'][:ALPHA_COLS]
+_alpha_old = [1, 'n1', 'x'][:ALPHA_COLS]
+_alpha_rep = [1, 'n1', 'y'][:ALPHA_COLS]
+w("jinsert.duck", d + frame(_opI('alpha', _alpha_new)))
+w("jreplace.duck", d + frame(_opR('alpha', _alpha_old, _alpha_rep))
+  + frame(_opD('beta', ['k0', 0])))
+w("jcreate.duck", d + frame(_opC('gamma', ['g']))
+  + frame(_opI('gamma', ['g0'])) + frame(_opI('gamma', ['g1'])))
+_batch = b'A' + struct.pack('>I', 2)
+for _op in (_opI('beta', ['k9', 90]), _opI('beta', ['k8', 80])):
+    _batch += struct.pack('>I', len(_op)) + _op
+w("jbatch.duck", d + frame(_batch))
+w("jkeyed.duck", d + frame(_opK('beta', 'k'))
+  + frame(_opB('beta', 'k', [('k1', ['k1', 11])]))
+  + frame(_opE('beta', 'k', ['k2'])))
+w("junknown.duck", d + frame(_opI('nope', [1])))
+w("jdelmiss.duck", d + frame(_opD('alpha', [99, 'zz', 'q'][:ALPHA_COLS])))
+w("jtorn.duck", d + frame(_opI('alpha', _alpha_new)) + b'\x00\x00')
+# Legacy DUCKDB1 (rows newest-first in file) / DUCKDB2.
+def _tables(tables, v1=False):
+    out = struct.pack('>I', len(tables))
+    for name, cols, rows in tables:
+        out += _s(name) + struct.pack('>I', len(cols))
+        out += b''.join(_s(c) for c in cols)
+        out += struct.pack('>I', len(rows))
+        for r in (reversed(rows) if v1 else rows):
+            out += _row(r)
+    return out
+_alpha2 = ('alpha', ['id', 'name'], [[0, 'n0'], [1, 'n1']])
+_body = b'DUCKDB1\n' + _tables([_alpha2], v1=True)
+w("v1.duck", _body + hashlib.md5(_body).digest())
+w("v1bad.duck", _body + b'\x00' * 16)
+_snap = b'S' + _tables([_alpha2])
+w("v2.duck", b'DUCKDB2\n' + _mframe(b'H' + struct.pack('>I', 1))
+  + _mframe(_snap) + _mframe(_opI('alpha', [2, 'n2'])))
+w("v2s0.duck", b'DUCKDB2\n' + _mframe(_snap)
+  + _mframe(_opI('alpha', [2, 'n2'])))
+w("v2torn.duck", b'DUCKDB2\n' + _mframe(b'H' + struct.pack('>I', 1))
+  + _mframe(_snap) + b'\x00\x00\x00')
+w("v2badfirst.duck", b'DUCKDB2\n' + _mframe(_opI('alpha', [2, 'n2'])))
+_kv = ('kv', ['value', 'key'], [['v0', 'k0']])
+w("v2kv.duck", b'DUCKDB2\n' + _mframe(b'S' + _tables([_kv, _alpha2])))
+_kvbad = ('kv', ['key', 'bogus'], [['k0', 'x']])
+w("v2kvbad.duck", b'DUCKDB2\n' + _mframe(b'S' + _tables([_kvbad])))
+# DUCKDB3 segmented snapshot, MD5 frame trailers.
+_seg = b'T' + struct.pack('>I', 2)
+for _r in ([0, 'n0'], [1, 'n1']):
+    _rb = _row(_r); _seg += struct.pack('>I', len(_rb)) + _rb
+def _directory(snapshot_end, seg_off):
+    out = b'G' + struct.pack('>Q', snapshot_end) + struct.pack('>I', 1)
+    out += _s('alpha') + struct.pack('>I', 2) + _s('id') + _s('name')
+    out += struct.pack('>I', 2) + struct.pack('>I', 1)
+    out += struct.pack('>Q', seg_off) + struct.pack('>I', len(_seg))
+    out += struct.pack('>I', 2) + struct.pack('>I', 0)
+    return out
+for _schema, _name, _journal in (
+        (1, "v3.duck", True), (1, "v3clean.duck", False),
+        (0, "v3s0.duck", False)):
+    _hdr = _mframe(b'H' + struct.pack('>I', _schema))
+    _dir_len = len(_directory(0, 0))
+    _seg_off = 8 + len(_hdr) + 4 + _dir_len + 16
+    _send = _seg_off + 4 + len(_seg) + 16
+    _data = (b'DUCKDB3\n' + _hdr
+             + _mframe(_directory(_send, _seg_off)) + _mframe(_seg))
+    if _journal:
+        _data += _mframe(_opI('alpha', [2, 'n2']))
+    w(_name, _data)
+# Corrupt index/segment variants for the probe: flip the
+# last payload byte of the alpha.name index segment and
+# of the beta segment (directory walk mirrors the format).
+_hlen = struct.unpack('>I', d[8:12])[0]
+_dp = 8 + 4 + _hlen + 8
+_dlen = struct.unpack('>I', d[_dp:_dp+4])[0]
+_p = d[_dp+4:_dp+4+_dlen]
+_i = 1 + 8
+_nt = struct.unpack('>I', _p[_i:_i+4])[0]; _i += 4
+def _gs(i):
+    n = struct.unpack('>I', _p[i:i+4])[0]
+    return _p[i+4:i+4+n].decode(), i + 4 + n
+_segs = {}; _idx = {}
+for _ in range(_nt):
+    _name, _i = _gs(_i)
+    _nc = struct.unpack('>I', _p[_i:_i+4])[0]; _i += 4
+    for _ in range(_nc):
+        _, _i = _gs(_i)
+    _i += 4
+    _ns = struct.unpack('>I', _p[_i:_i+4])[0]; _i += 4
+    for _ in range(_ns):
+        _off, _ln, _rows = struct.unpack('>QII', _p[_i:_i+16]); _i += 16
+        _cc = struct.unpack('>I', _p[_i:_i+4])[0]; _i += 4 + _cc * 8
+        _segs[_name] = (_off, _ln)
+_ni = struct.unpack('>I', _p[_i:_i+4])[0]; _i += 4
+for _ in range(_ni):
+    _t, _i = _gs(_i); _c, _i = _gs(_i)
+    _off, _ln = struct.unpack('>QI', _p[_i:_i+12]); _i += 12
+    _idx[(_t, _c)] = (_off, _ln)
+if ('alpha', 'name') in _idx:
+    _off, _ln = _idx[('alpha', 'name')]
+    _b = bytearray(d); _b[_off + 4 + _ln - 1] ^= 0xff
+    w("badidx.duck", bytes(_b))
+if 'beta' in _segs:
+    _off, _ln = _segs['beta']
+    _b = bytearray(d); _b[_off + 4 + _ln - 1] ^= 0xff
+    w("badseg2.duck", bytes(_b))
 PYEOF
 both "open torn tail dropped" open "$TMP/torn.duck"
 both "list torn tail dropped" list "$TMP/torn.duck" alpha
@@ -333,19 +505,85 @@ for exe in "$READER_OCAML" "$R"; do
 done
 CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - idle expiry rc0 socket unlinked (both)"
 
-# ---- documented batch-2 gaps (honest refusal) ----
-# Journal replay is S1: a checksummed pending frame loads
-# its directory but observable reads refuse unsupported.
-gap() {
-  desc="$1"; shift
-  timeout 10 "$R" "$@" >"$TMP/g.out" 2>"$TMP/g.err"; grc=$?
-  [ "$grc" = 1 ] || fail "$desc: gap rc=$grc"
-  grep -q "duck-reader: unsupported: read-only reader: .* not yet ported in S8 batch 2" \
-    "$TMP/g.err" || fail "$desc: gap message"
-  CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - gap: $desc"
-}
-gap "open pending journal" open "$TMP/pending.duck"
-gap "list pending journal" list "$TMP/pending.duck" alpha
-gap "get pending journal" get "$TMP/pending.duck" alpha name n1
+# ---- batch 3: journal replay parity ----
+both "open pending bogus journal corrupt" open "$TMP/pending.duck"
+both "list pending bogus journal corrupt" list "$TMP/pending.duck" alpha
+both "open journal insert" open "$TMP/jinsert.duck"
+both "list journal insert" list "$TMP/jinsert.duck" alpha
+both "get journal insert n9" get "$TMP/jinsert.duck" alpha name n9
+both "open journal replace+delete" open "$TMP/jreplace.duck"
+both "list journal replace" list "$TMP/jreplace.duck" alpha
+both "list journal delete beta" list "$TMP/jreplace.duck" beta
+both "open journal create table" open "$TMP/jcreate.duck"
+both "list journal created gamma" list "$TMP/jcreate.duck" gamma
+both "list journal batch beta" list "$TMP/jbatch.duck" beta
+both "list journal keyed beta" list "$TMP/jkeyed.duck" beta
+both "open journal unknown table" open "$TMP/junknown.duck"
+both "open journal delete missing" open "$TMP/jdelmiss.duck"
+both "list journal torn after insert" list "$TMP/jtorn.duck" alpha
+
+# ---- batch 3: index probe parity ----
+both "get indexed beta k1" get "$TMP/synth.duck" beta k k1
+both "get indexed miss" get "$TMP/synth.duck" alpha name nope
+both "get corrupt index block" get "$TMP/badidx.duck" alpha name n1
+both "open corrupt index lazy" open "$TMP/badidx.duck"
+both "list beside corrupt index" list "$TMP/badidx.duck" alpha
+both "get indexed beside corrupt beta segment" get "$TMP/badseg2.duck" alpha name n1
+both "get indexed corrupt beta segment" get "$TMP/badseg2.duck" beta k k1
+
+# ---- batch 3: DUCKDB1-3 legacy + migration judgement ----
+both_copy "open v1 migrated counts" "$TMP/v1.duck" open
+both_copy "list v1 alpha insertion order" "$TMP/v1.duck" list alpha
+both_copy "list v1 kv known table" "$TMP/v1.duck" list kv
+both "open v1 bad checksum" open "$TMP/v1bad.duck"
+both_copy "open v2 header+snapshot+journal" "$TMP/v2.duck" open
+both_copy "list v2 alpha replayed" "$TMP/v2.duck" list alpha
+both_copy "open v2 schema0 migrated" "$TMP/v2s0.duck" open
+both_copy "list v2 schema0 alpha" "$TMP/v2s0.duck" list alpha
+both "open v2 torn tail" open "$TMP/v2torn.duck"
+both "open v2 bad first record" open "$TMP/v2badfirst.duck"
+both_copy "open v2 kv reconcile" "$TMP/v2kv.duck" open
+both_copy "list v2 kv reconciled row" "$TMP/v2kv.duck" list kv
+both_copy "open v2 kv unknown column migration error" "$TMP/v2kvbad.duck" open
+both "open v3 journal replay" open "$TMP/v3.duck"
+both "list v3 alpha replayed" list "$TMP/v3.duck" alpha
+both "list v3 clean alpha" list "$TMP/v3clean.duck" alpha
+both_copy "open v3 schema0 migrated" "$TMP/v3s0.duck" open
+
+# ---- batch 3: signals (HUP/QUIT clean exit both) ----
+for sig in HUP QUIT; do
+  for exe in "$READER_OCAML" "$R"; do
+    OPENCODE_DUCK_READER_IDLE_MS=0 timeout 10 "$exe" \
+      serve "$TMP/synth.duck" "$TMP/sig.sock" >/dev/null 2>&1 &
+    pid=$!
+    for i in $(seq 1 200); do [ -e "$TMP/sig.sock" ] && break; sleep 0.01; done
+    kill -"$sig" "$pid"
+    wait "$pid"; [ $? = 0 ] || fail "signal $sig rc ($exe)"
+    [ ! -e "$TMP/sig.sock" ] || fail "signal $sig socket left ($exe)"
+  done
+  CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - SIG$sig clean exit rc0 socket unlinked (both)"
+done
+
+# ---- documented batch-3 gaps (side effects, not reads) ----
+# Migration persist: oracle rewrites schema-0 file + writes
+# .bak-v0; rattle reconciles in memory only, file untouched.
+cp "$TMP/v2s0.duck" "$TMP/o.duck"; cp "$TMP/v2s0.duck" "$TMP/r.duck"
+timeout 5 "$READER_OCAML" open "$TMP/o.duck" >/dev/null 2>&1 || fail "oracle migrate open"
+timeout 5 "$R" open "$TMP/r.duck" >/dev/null 2>&1 || fail "rattle migrate open"
+[ -e "$TMP/o.duck.bak-v0" ] || fail "oracle bak-v0 missing"
+cmp -s "$TMP/v2s0.duck" "$TMP/r.duck" || fail "rattle migration copy modified"
+[ ! -e "$TMP/r.duck.bak-v0" ] || fail "rattle bak-v0 appeared"
+CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - gap: migration persist (oracle rewrites+bak, rattle in-memory only)"
+# SIGXCPU: std Signal has no XCPU; oracle exits clean,
+# rattle dies by the signal and leaves the socket.
+OPENCODE_DUCK_READER_IDLE_MS=0 timeout 10 "$R" \
+  serve "$TMP/synth.duck" "$TMP/sig.sock" >/dev/null 2>&1 &
+pid=$!
+for i in $(seq 1 200); do [ -e "$TMP/sig.sock" ] && break; sleep 0.01; done
+kill -XCPU "$pid"; wait "$pid"; xrc=$?
+[ "$xrc" != 0 ] || fail "SIGXCPU gap: rattle exited clean"
+[ -e "$TMP/sig.sock" ] || fail "SIGXCPU gap: socket unlinked"
+rm -f "$TMP/sig.sock"
+CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - gap: SIGXCPU clean exit (std Signal lacks XCPU, rc=$xrc socket left)"
 
 echo "test_s8_reader: ok ($CHECKS checks)"

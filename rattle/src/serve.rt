@@ -80,24 +80,47 @@
 //     prewarm / build_wait / refresh choice, pending
 //     flush live-name filter + fallback, trim pool.
 //
+// Copy batch 3 adds execution bodies (below the
+// batch-2 decision layer): apply_op_db all 46 ops
+// over the S1 in-memory engine + S2 fts index +
+// S7 lookup md5, lease JSONC parser, claim family,
+// attach mounts (in-memory; existing-file load is
+// S1 persistence), dispatch txn/savepoint/batch/
+// idem, stream list frames, socket loop (bind/
+// chmod 0600/listen, thread per connection, hello
+// + frame deadlines via read timeouts, idle-close
+// proof frame, shutdown), and the serve lock:
+// OCaml lockf F_TLOCK == POSIX fcntl F_SETLK
+// F_WRLCK, taken via std raw linux fcntl_setlk
+// (same lock, excludes an OCaml daemon; flock
+// would not), plus the in-process registry and
+// phase-302 inode check. Differential: one 52-frame
+// apply_op sequence byte-identical vs the OCaml
+// daemon (fts_stats manager fields excluded, see
+// test script).
+//
 // Gaps (later batches, not redesigned here):
-//   - socket serve loop bodies: bind/accept, thread per
-//     connection, select/poll waits, SO_SNDTIMEO,
-//     lockf single-instance lock + registry,
-//     stale-socket unlink, shutdown process exit.
-//     std缺口只登记形态: no high-level select/poll
-//     (raw linux syscalls only), no lockf (raw flock,
-//     different semantics), no verified SO_SNDTIMEO
-//     readback; no FFI shape is chosen here.
-//   - dispatch/apply_op bodies (all 46 apply_op_db ops),
-//     batch execution (field-list and raw/spool forms,
-//     phases 221/224), transaction/savepoint execution,
-//     idem dedup store, attach/detach lifecycle, stream
-//     list reply writing (phase 219), snapshot
-//     generation reads, FTS helper process protocol.
-//   - group commit / checkpoint thread bodies,
-//     commit/save-before-ack IO, reload/poisoned
-//     recovery execution (phase 312).
+//   - persistence: load/reload, save-before-ack
+//     fsync, checkpoint/group-commit IO bodies,
+//     snapshot generation reads, poisoned recovery
+//     (S1 critical path). Acks here follow apply +
+//     guard rollback only; durability not claimed.
+//   - FTS manager/sidecar/helper delegation:
+//     search builds the index in-process per call;
+//     fts_stats source/persisted answer rebuild/0
+//     vs OCaml cache/1; snippet/highlight marks
+//     cover the ascii single-column shape, full
+//     window/marks machinery is S2's.
+//   - batch raw/spool forms (phases 221/224),
+//     attach of an existing file / sealed mounts,
+//     save_schema flush, signal handlers, SO_
+//     SNDTIMEO readback, parallel readers (server
+//     mutex serializes dispatch in this slice).
+//     std缺口: no high-level select/poll or lockf
+//     (raw linux syscalls used, noted above), no
+//     UnixStream peek (idle bound rides the header
+//     read; partial-header timeout drops without
+//     the proof frame).
 //   - the client half at the end of duck_serve.ml
 //     (call/connect helpers) belongs to S7 client.
 //
@@ -139,7 +162,7 @@ pub const BOUNDED_WIRE_MESSAGE_BYTES: usize = 8192;
 
 // ---- classified errors (duck_db.ml error_kind) ----
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq, Debug)]
 pub enum ErrorKind {
     Corrupt,
     IncompleteTail,
@@ -162,7 +185,7 @@ pub fn error_kind_label(kind: &ErrorKind) -> &'static str {
     }
 }
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq, Debug)]
 pub struct Classified {
     pub kind: ErrorKind,
     pub message: Vec<u8>,
@@ -2399,6 +2422,3916 @@ pub fn helper_op_argc_ok(op: &[u8], argc: usize) -> bool {
     }
 }
 
+
+// ---- copy batch 3: apply_op bodies + socket loop ----
+//
+// apply_op_db (duck_serve.ml:2328-2900) executed
+// against the S1 in-memory engine (crate::db_engine,
+// read-only reference; test crate assembles
+// db_format+db_engine+fts+lookup+serve). Writes only
+// mark [dirty]; save-before-ack IO is S1 persistence
+// (gap below), so the socket loop acks after apply
+// exactly when the OCaml commit would have fsynced
+// -- the durability half is NOT claimed here.
+// FTS search builds the S2 index in-process per call
+// (manager/sidecar/helper delegation is S2/S3 gap);
+// results/scores are the evaluate_index ones.
+// Attach mounts are in-memory Db values: attaching
+// an existing non-empty file refuses honestly
+// (load is S1 persistence), a fresh path mounts
+// empty exactly as OCaml attach of a new file.
+
+use crate::db_engine;
+use crate::db_format;
+use crate::fts;
+use crate::lookup;
+use std::io::{Read, Write};
+use std::os::unix::fs::{
+    FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+type EngCell = db_format::Cell;
+type Payload = Result<Vec<Vec<u8>>, Classified>;
+
+#[derive(Drop)]
+pub struct Mount {
+    pub name: Vec<u8>,
+    pub path: Vec<u8>,
+    pub read_only: bool,
+    pub db: db_engine::Db,
+}
+
+#[derive(Drop)]
+pub struct Server {
+    pub db: db_engine::Db,
+    pub db_path: Vec<u8>,
+    pub dirty: bool,
+    pub stat_commits: i64,
+    pub stat_gc_writes: i64,
+    pub stat_gc_max_batch: i64,
+    pub stat_checkpoints: i64,
+    pub stat_gc_apply_ms: i64,
+    pub stat_gc_commit_ms: i64,
+    pub stat_checkpoint_ms: i64,
+    pub mounts: Vec<Mount>,
+    pub fts_pending_refresh: Vec<Vec<u8>>,
+    pub fts_built_inprocess: Vec<Vec<u8>>,
+    pub fts_defer_refresh: bool,
+}
+
+impl Server {
+    pub fn new(db_path: &[u8]) -> Server {
+        Server {
+            db: db_engine::open_db(),
+            db_path: db_path.to_vec(),
+            dirty: false,
+            stat_commits: 0,
+            stat_gc_writes: 0,
+            stat_gc_max_batch: 0,
+            stat_checkpoints: 0,
+            stat_gc_apply_ms: 0,
+            stat_gc_commit_ms: 0,
+            stat_checkpoint_ms: 0,
+            mounts: Vec::new(),
+            fts_pending_refresh: Vec::new(),
+            fts_built_inprocess: Vec::new(),
+            fts_defer_refresh: false,
+        }
+    }
+}
+
+fn eng_err(e: db_engine::ClassifiedError) -> Classified {
+    let kind = match e.kind {
+        db_engine::ErrorKind::CorruptFile => ErrorKind::Corrupt,
+        db_engine::ErrorKind::IncompleteTail => {
+            ErrorKind::IncompleteTail
+        }
+        db_engine::ErrorKind::LockTimeout => ErrorKind::LockTimeout,
+        db_engine::ErrorKind::IoError => ErrorKind::Io,
+        db_engine::ErrorKind::UnsupportedFile => {
+            ErrorKind::Unsupported
+        }
+        db_engine::ErrorKind::OtherError => ErrorKind::Other,
+        db_engine::ErrorKind::OutOfMemoryError => {
+            ErrorKind::OutOfMemory
+        }
+    };
+    classified(kind, e.message.as_bytes())
+}
+
+fn to_eng(cell: &Cell) -> EngCell {
+    match cell {
+        Cell::Null => EngCell::Null,
+        Cell::Int(i) => EngCell::Int(*i),
+        Cell::Text(s) => EngCell::Text(s.clone()),
+    }
+}
+
+fn eng_cell_field(cell: &EngCell) -> Vec<u8> {
+    match cell {
+        EngCell::Null => b"N".to_vec(),
+        EngCell::Int(i) => format!("I{}", i).into_bytes(),
+        EngCell::Text(s) => concat2(b"T", s),
+    }
+}
+
+fn eng_cells_of_fields(
+    fields: &[Vec<u8>],
+) -> Result<Vec<EngCell>, Classified> {
+    let cells = cells_of_fields(fields)?;
+    let mut out: Vec<EngCell> = Vec::new();
+    let mut i: usize = 0;
+    while i < cells.len() {
+        out.push(to_eng(&cells[i]));
+        i += 1;
+    }
+    Ok(out)
+}
+
+fn row_fields(row: &[EngCell]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < row.len() {
+        out.push(eng_cell_field(&row[i]));
+        i += 1;
+    }
+    out
+}
+
+fn rows_payload(rows: &[Vec<EngCell>]) -> Vec<Vec<u8>> {
+    let ncols = if rows.is_empty() { 0 } else { rows[0].len() };
+    let mut out: Vec<Vec<u8>> = vec![
+        format!("{}", rows.len()).into_bytes(),
+        format!("{}", ncols).into_bytes(),
+    ];
+    let mut i: usize = 0;
+    while i < rows.len() {
+        out.extend(row_fields(&rows[i]));
+        i += 1;
+    }
+    out
+}
+
+fn now_ms() -> i64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_millis() as i64,
+        Err(_) => 0,
+    }
+}
+
+fn bool_payload(b: bool) -> Vec<Vec<u8>> {
+    vec![if b { b"1".to_vec() } else { b"0".to_vec() }]
+}
+
+fn count_payload(n: usize) -> Vec<Vec<u8>> {
+    vec![format!("{}", n).into_bytes()]
+}
+
+// ---- lease JSONC value (duck_serve.ml:1341-1700) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LeaseState {
+    Absent,
+    Invalid,
+    Lease(Vec<u8>, i64),
+}
+
+#[derive(Drop)]
+struct LeaseParser {
+    raw: Vec<u8>,
+    pos: usize,
+    owner: Option<Vec<u8>>,
+    owner_seen: bool,
+    until: Option<Vec<u8>>,
+    until_seen: bool,
+}
+
+#[derive(Drop, PartialEq, Eq)]
+enum LeaseValue {
+    Str(Vec<u8>),
+    Num(Vec<u8>),
+    Other,
+}
+
+impl LeaseParser {
+    fn peek_is(&self, c: u8) -> bool {
+        self.pos < self.raw.len() && self.raw[self.pos] == c
+    }
+    fn skip(&mut self) -> Result<(), ()> {
+        loop {
+            if self.pos == 0
+                && self.raw.len() >= 3
+                && self.raw[0] == 0xef
+                && self.raw[1] == 0xbb
+                && self.raw[2] == 0xbf
+            {
+                self.pos = 3;
+            } else if self.peek_is(b' ')
+                || self.peek_is(b'\t')
+                || self.peek_is(b'\n')
+                || self.peek_is(b'\r')
+            {
+                self.pos += 1;
+            } else if self.peek_is(b'/')
+                && self.pos + 1 < self.raw.len()
+                && self.raw[self.pos + 1] == b'/'
+            {
+                while self.pos < self.raw.len()
+                    && self.raw[self.pos] != b'\n'
+                {
+                    self.pos += 1;
+                }
+            } else if self.peek_is(b'/')
+                && self.pos + 1 < self.raw.len()
+                && self.raw[self.pos + 1] == b'*'
+            {
+                self.pos += 2;
+                loop {
+                    if self.pos + 1 >= self.raw.len() {
+                        return Err(());
+                    }
+                    if self.raw[self.pos] == b'*'
+                        && self.raw[self.pos + 1] == b'/'
+                    {
+                        self.pos += 2;
+                        break;
+                    }
+                    self.pos += 1;
+                }
+            } else {
+                return Ok(());
+            }
+        }
+    }
+    fn expect(&mut self, c: u8) -> Result<(), ()> {
+        if self.peek_is(c) {
+            self.pos += 1;
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+    fn hex4(&mut self) -> Result<u32, ()> {
+        if self.pos + 4 > self.raw.len() {
+            return Err(());
+        }
+        let mut value: u32 = 0;
+        let mut i: usize = 0;
+        while i < 4 {
+            let c = self.raw[self.pos + i];
+            let digit = match c {
+                b'0'..=b'9' => (c - b'0') as u32,
+                b'a'..=b'f' => (c - b'a') as u32 + 10,
+                b'A'..=b'F' => (c - b'A') as u32 + 10,
+                _ => return Err(()),
+            };
+            value = value * 16 + digit;
+            i += 1;
+        }
+        self.pos += 4;
+        Ok(value)
+    }
+    fn parse_string(&mut self) -> Result<Vec<u8>, ()> {
+        self.expect(b'"')?;
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            let start = self.pos;
+            while self.pos < self.raw.len() {
+                let c = self.raw[self.pos];
+                if c == b'"' || c == b'\\' || c < 0x20 {
+                    break;
+                }
+                self.pos += 1;
+            }
+            if self.pos > start {
+                buf.extend_from_slice(&self.raw[start..self.pos]);
+            }
+            if self.pos >= self.raw.len() {
+                return Err(());
+            }
+            match self.raw[self.pos] {
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(buf);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    if self.pos >= self.raw.len() {
+                        return Err(());
+                    }
+                    let esc = self.raw[self.pos];
+                    self.pos += 1;
+                    match esc {
+                        b'"' => buf.push(b'"'),
+                        b'\\' => buf.push(b'\\'),
+                        b'/' => buf.push(b'/'),
+                        b'b' => buf.push(0x08),
+                        b'f' => buf.push(0x0c),
+                        b'n' => buf.push(b'\n'),
+                        b'r' => buf.push(b'\r'),
+                        b't' => buf.push(b'\t'),
+                        b'u' => {
+                            let code = self.hex4()?;
+                            let cp: u32 = if (0xd800..=0xdbff)
+                                .contains(&code)
+                            {
+                                if self.pos + 1 < self.raw.len()
+                                    && self.raw[self.pos] == b'\\'
+                                    && self.raw[self.pos + 1] == b'u'
+                                {
+                                    self.pos += 2;
+                                    let low = self.hex4()?;
+                                    if (0xdc00..=0xdfff).contains(&low)
+                                    {
+                                        0x10000
+                                            + ((code - 0xd800) << 10)
+                                            + (low - 0xdc00)
+                                    } else {
+                                        0xfffd
+                                    }
+                                } else {
+                                    0xfffd
+                                }
+                            } else if (0xdc00..=0xdfff).contains(&code)
+                            {
+                                0xfffd
+                            } else {
+                                code
+                            };
+                            utf8_push(&mut buf, cp);
+                        }
+                        _ => return Err(()),
+                    }
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+    fn parse_number(&mut self) -> Result<Vec<u8>, ()> {
+        let start = self.pos;
+        if self.peek_is(b'-') {
+            self.pos += 1;
+        }
+        if self.pos >= self.raw.len() {
+            return Err(());
+        }
+        match self.raw[self.pos] {
+            b'0' => self.pos += 1,
+            b'1'..=b'9' => {
+                while self.pos < self.raw.len()
+                    && self.raw[self.pos].is_ascii_digit()
+                {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err(()),
+        }
+        if self.peek_is(b'.') {
+            self.pos += 1;
+            if self.pos >= self.raw.len()
+                || !self.raw[self.pos].is_ascii_digit()
+            {
+                return Err(());
+            }
+            while self.pos < self.raw.len()
+                && self.raw[self.pos].is_ascii_digit()
+            {
+                self.pos += 1;
+            }
+        }
+        if self.peek_is(b'e') || self.peek_is(b'E') {
+            self.pos += 1;
+            if self.peek_is(b'+') || self.peek_is(b'-') {
+                self.pos += 1;
+            }
+            if self.pos >= self.raw.len()
+                || !self.raw[self.pos].is_ascii_digit()
+            {
+                return Err(());
+            }
+            while self.pos < self.raw.len()
+                && self.raw[self.pos].is_ascii_digit()
+            {
+                self.pos += 1;
+            }
+        }
+        Ok(self.raw[start..self.pos].to_vec())
+    }
+    fn parse_literal(&mut self, word: &[u8]) -> Result<(), ()> {
+        if self.pos + word.len() <= self.raw.len()
+            && &self.raw[self.pos..self.pos + word.len()] == word
+        {
+            self.pos += word.len();
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+    fn value(
+        &mut self,
+        depth: usize,
+        top: bool,
+    ) -> Result<LeaseValue, ()> {
+        if depth > 512 {
+            return Err(());
+        }
+        self.skip()?;
+        if self.pos >= self.raw.len() {
+            return Err(());
+        }
+        match self.raw[self.pos] {
+            b'{' => self.object(depth, top),
+            b'[' => self.array(depth),
+            b'"' => Ok(LeaseValue::Str(self.parse_string()?)),
+            b't' => {
+                self.parse_literal(b"true")?;
+                Ok(LeaseValue::Other)
+            }
+            b'f' => {
+                self.parse_literal(b"false")?;
+                Ok(LeaseValue::Other)
+            }
+            b'n' => {
+                self.parse_literal(b"null")?;
+                Ok(LeaseValue::Other)
+            }
+            b'-' | b'0'..=b'9' => {
+                Ok(LeaseValue::Num(self.parse_number()?))
+            }
+            _ => Err(()),
+        }
+    }
+    fn array(&mut self, depth: usize) -> Result<LeaseValue, ()> {
+        self.expect(b'[')?;
+        self.skip()?;
+        if self.peek_is(b']') {
+            self.pos += 1;
+            return Ok(LeaseValue::Other);
+        }
+        loop {
+            self.value(depth + 1, false)?;
+            self.skip()?;
+            if self.pos >= self.raw.len() {
+                return Err(());
+            }
+            match self.raw[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip()?;
+                    if self.peek_is(b']') {
+                        self.pos += 1;
+                        return Ok(LeaseValue::Other);
+                    }
+                }
+                b']' => {
+                    self.pos += 1;
+                    return Ok(LeaseValue::Other);
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+    fn object(
+        &mut self,
+        depth: usize,
+        top: bool,
+    ) -> Result<LeaseValue, ()> {
+        self.expect(b'{')?;
+        self.skip()?;
+        if self.peek_is(b'}') {
+            self.pos += 1;
+            return Ok(LeaseValue::Other);
+        }
+        loop {
+            self.skip()?;
+            if !self.peek_is(b'"') {
+                return Err(());
+            }
+            let key = self.parse_string()?;
+            self.skip()?;
+            self.expect(b':')?;
+            let v = self.value(depth + 1, false)?;
+            if top && key == b"owner" {
+                self.owner_seen = true;
+                self.owner = match v {
+                    LeaseValue::Str(s) => Some(s),
+                    _ => None,
+                };
+            } else if top && key == b"until" {
+                self.until_seen = true;
+                self.until = match v {
+                    LeaseValue::Num(n) => Some(n),
+                    _ => None,
+                };
+            }
+            self.skip()?;
+            if self.pos >= self.raw.len() {
+                return Err(());
+            }
+            match self.raw[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip()?;
+                    if self.peek_is(b'}') {
+                        self.pos += 1;
+                        return Ok(LeaseValue::Other);
+                    }
+                }
+                b'}' => {
+                    self.pos += 1;
+                    return Ok(LeaseValue::Other);
+                }
+                _ => return Err(()),
+            }
+        }
+    }
+}
+
+fn utf8_push(buf: &mut Vec<u8>, code: u32) {
+    if code < 0x80 {
+        buf.push(code as u8);
+    } else if code < 0x800 {
+        buf.push((0xc0 | (code >> 6)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    } else if code < 0x10000 {
+        buf.push((0xe0 | (code >> 12)) as u8);
+        buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    } else {
+        buf.push((0xf0 | (code >> 18)) as u8);
+        buf.push((0x80 | ((code >> 12) & 0x3f)) as u8);
+        buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    }
+}
+
+pub fn lease_parse(raw: &[u8]) -> Option<(Vec<u8>, i64)> {
+    let mut p = LeaseParser {
+        raw: raw.to_vec(),
+        pos: 0,
+        owner: None,
+        owner_seen: false,
+        until: None,
+        until_seen: false,
+    };
+    if p.skip().is_err() {
+        return None;
+    }
+    let top_object = p.peek_is(b'{');
+    if p.value(0, top_object).is_err() || p.skip().is_err() {
+        return None;
+    }
+    if p.pos != p.raw.len() || !top_object {
+        return None;
+    }
+    match (p.owner, p.until) {
+        (Some(owner), Some(until)) => {
+            parse_ocaml_i64(&until).map(|u| (owner, u))
+        }
+        _ => None,
+    }
+}
+
+fn lease_state(
+    db: &db_engine::Db,
+    key: &[u8],
+) -> Result<LeaseState, Classified> {
+    match db_engine::kv_get_classified(db, key) {
+        Err(e) => Err(eng_err(e)),
+        Ok(None) => Ok(LeaseState::Absent),
+        Ok(Some(raw)) => match lease_parse(&raw) {
+            Some((owner, until)) => Ok(LeaseState::Lease(owner, until)),
+            None => Ok(LeaseState::Invalid),
+        },
+    }
+}
+
+fn lease_write(
+    srv: &mut Server,
+    key: &[u8],
+    owner: &[u8],
+    until: i64,
+) -> Payload {
+    // Byte-identical to the old Json.to_string shape.
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice(b"{\"owner\":\"");
+    let mut i: usize = 0;
+    while i < owner.len() {
+        match owner[i] {
+            b'"' => buf.extend_from_slice(b"\\\""),
+            b'\\' => buf.extend_from_slice(b"\\\\"),
+            b'\n' => buf.extend_from_slice(b"\\n"),
+            b'\r' => buf.extend_from_slice(b"\\r"),
+            b'\t' => buf.extend_from_slice(b"\\t"),
+            0x08 => buf.extend_from_slice(b"\\b"),
+            0x0c => buf.extend_from_slice(b"\\f"),
+            c if c < 0x20 => {
+                buf.extend_from_slice(
+                    format!("\\u{:04x}", c).as_bytes(),
+                );
+            }
+            c => buf.push(c),
+        }
+        i += 1;
+    }
+    buf.extend_from_slice(b"\",\"until\":");
+    buf.extend_from_slice(format!("{}", until).as_bytes());
+    buf.push(b'}');
+    srv.dirty = true;
+    match db_engine::kv_set_classified(
+        &mut srv.db,
+        now_ms(),
+        key,
+        &buf,
+    ) {
+        Ok(()) => Ok(bool_payload(true)),
+        Err(e) => Err(eng_err(e)),
+    }
+}
+
+fn lease_op(
+    srv: &mut Server,
+    renew: bool,
+    key: &[u8],
+    owner: &[u8],
+    ttl: i64,
+    now: i64,
+) -> Payload {
+    match lease_state(&srv.db, key)? {
+        LeaseState::Absent => {
+            if renew {
+                Ok(bool_payload(false))
+            } else {
+                lease_write(srv, key, owner, now.wrapping_add(ttl))
+            }
+        }
+        LeaseState::Invalid => Ok(bool_payload(false)),
+        LeaseState::Lease(current, until) => {
+            if current == owner || (!renew && until <= now) {
+                lease_write(srv, key, owner, now.wrapping_add(ttl))
+            } else {
+                Ok(bool_payload(false))
+            }
+        }
+    }
+}
+
+// ---- claim / event_sequence (duck_db.ml:6435-6560) ----
+
+pub const EVENT_SEQUENCE_TABLE: &[u8] = b"event_sequence";
+
+fn claim_init(srv: &mut Server) -> Result<(), Classified> {
+    if db_engine::table_columns(&srv.db, EVENT_SEQUENCE_TABLE)
+        .is_some()
+    {
+        return Ok(());
+    }
+    let columns = vec![
+        b"aggregate_id".to_vec(),
+        b"seq".to_vec(),
+        b"owner_id".to_vec(),
+    ];
+    match db_engine::create_table_classified(
+        &mut srv.db,
+        EVENT_SEQUENCE_TABLE,
+        columns,
+    ) {
+        Ok(()) => {
+            srv.dirty = true;
+            Ok(())
+        }
+        Err(e) => {
+            if db_engine::table_columns(
+                &srv.db,
+                EVENT_SEQUENCE_TABLE,
+            )
+            .is_some()
+            {
+                Ok(())
+            } else {
+                Err(other(e.message.as_bytes()))
+            }
+        }
+    }
+}
+
+fn event_get(
+    db: &db_engine::Db,
+    aggregate: &[u8],
+) -> Result<Option<(i64, Option<Vec<u8>>)>, Classified> {
+    let rows = db_engine::select_all_classified(
+        db,
+        EVENT_SEQUENCE_TABLE,
+    )
+    .map_err(eng_err)?;
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if rows[i].len() == 3 {
+            if let (EngCell::Text(k), EngCell::Int(seq)) =
+                (&rows[i][0], &rows[i][1])
+            {
+                if k == aggregate {
+                    let owner = match &rows[i][2] {
+                        EngCell::Text(s) => Some(s.clone()),
+                        _ => None,
+                    };
+                    return Ok(Some((*seq, owner)));
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+fn event_put(
+    srv: &mut Server,
+    aggregate: &[u8],
+    seq: i64,
+    owner: &Option<Vec<u8>>,
+) -> Result<(), Classified> {
+    if db_engine::table_columns(&srv.db, EVENT_SEQUENCE_TABLE)
+        .is_none()
+    {
+        return Err(other(b"no such table: event_sequence"));
+    }
+    let row = vec![
+        EngCell::Text(aggregate.to_vec()),
+        EngCell::Int(seq),
+        match owner {
+            Some(s) => EngCell::Text(s.clone()),
+            None => EngCell::Null,
+        },
+    ];
+    let agg = aggregate.to_vec();
+    let exists = event_get(&srv.db, aggregate)?.is_some()
+        || db_engine::select_all_classified(
+            &srv.db,
+            EVENT_SEQUENCE_TABLE,
+        )
+        .map_err(eng_err)?
+        .iter()
+        .any(|r| {
+            matches!(&r[0], EngCell::Text(k) if *k == agg)
+        });
+    if exists {
+        let new_row = row.clone();
+        db_engine::map_rows_journal_classified(
+            &mut srv.db,
+            EVENT_SEQUENCE_TABLE,
+            |r: &Vec<EngCell>| {
+                if matches!(&r[0], EngCell::Text(k) if *k == agg) {
+                    new_row.clone()
+                } else {
+                    r.clone()
+                }
+            },
+        )
+        .map_err(eng_err)?;
+        Ok(())
+    } else {
+        db_engine::insert_classified(
+            &mut srv.db,
+            EVENT_SEQUENCE_TABLE,
+            row,
+        )
+        .map_err(eng_err)
+    }
+}
+
+fn check_text_cells(
+    texts: &[&[u8]],
+) -> Result<(), Classified> {
+    let mut cells: Vec<EngCell> = Vec::new();
+    let mut i: usize = 0;
+    while i < texts.len() {
+        cells.push(EngCell::Text(texts[i].to_vec()));
+        i += 1;
+    }
+    db_engine::check_cells_classified(&cells).map_err(eng_err)
+}
+
+// ---- keyed reads (duck_serve.ml:1821-2157) ----
+
+fn keyed_columns(
+    db: &db_engine::Db,
+    table: &[u8],
+    key_cols: &[Vec<u8>],
+) -> Result<(usize, Vec<usize>), Classified> {
+    let columns = match db_engine::table_columns(db, table) {
+        None => {
+            return Err(other(&concat2(b"no such table: ", table)));
+        }
+        Some(c) => c,
+    };
+    let mut idx: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < key_cols.len() {
+        match db_engine::column_index(&columns, &key_cols[i]) {
+            None => {
+                return Err(other(&concat2(
+                    b"no such column: ",
+                    &key_cols[i],
+                )));
+            }
+            Some(ci) => idx.push(ci),
+        }
+        i += 1;
+    }
+    Ok((columns.len(), idx))
+}
+
+fn row_matches(
+    row: &[EngCell],
+    key_idx: &[usize],
+    cells: &[EngCell],
+) -> bool {
+    let mut i: usize = 0;
+    while i < key_idx.len() {
+        if key_idx[i] >= row.len() || row[key_idx[i]] != cells[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn keyed_first(
+    db: &mut db_engine::Db,
+    table: &[u8],
+    key_cols: &[Vec<u8>],
+    key_idx: &[usize],
+    cells: &[EngCell],
+) -> Result<Option<Vec<EngCell>>, Classified> {
+    if key_cols.is_empty() || cells.is_empty() {
+        return Err(other(
+            b"keyed read needs at least one key column",
+        ));
+    }
+    let rows = db_engine::lookup_by_classified(
+        db,
+        table,
+        &key_cols[0],
+        &cells[0],
+    )
+    .map_err(eng_err)?;
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if row_matches(&rows[i], key_idx, cells) {
+            return Ok(Some(rows[i].clone()));
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+fn pairs_of(
+    op: &[u8],
+    rest: &[Vec<u8>],
+) -> Result<Vec<(Vec<u8>, EngCell)>, Classified> {
+    let mut out: Vec<(Vec<u8>, EngCell)> = Vec::new();
+    let mut i: usize = 0;
+    while i < rest.len() {
+        if i + 1 >= rest.len() {
+            let mut msg = op.to_vec();
+            msg.extend_from_slice(b" needs col/cell pairs");
+            return Err(other(&msg));
+        }
+        let cell = to_eng(&cell_of_field(&rest[i + 1])?);
+        out.push((rest[i].clone(), cell));
+        i += 2;
+    }
+    Ok(out)
+}
+
+fn row_get_op(
+    db: &mut db_engine::Db,
+    table: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
+            return Err(other(&concat2(
+                b"bad row_get nkeys: ",
+                nkeys_s,
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || rest.len() as i64 != 2 * nkeys {
+        return Err(other(b"row_get needs nkeys col/cell pairs"));
+    }
+    let pairs = pairs_of(b"row_get", rest)?;
+    let key_cols: Vec<Vec<u8>> =
+        pairs.iter().map(|p| p.0.clone()).collect();
+    let cells: Vec<EngCell> =
+        pairs.iter().map(|p| p.1.clone()).collect();
+    let (ncols, key_idx) = keyed_columns(db, table, &key_cols)?;
+    match keyed_first(db, table, &key_cols, &key_idx, &cells)? {
+        None => Ok(bool_payload(false)),
+        Some(row) => {
+            let mut out = vec![
+                b"1".to_vec(),
+                format!("{}", ncols).into_bytes(),
+            ];
+            out.extend(row_fields(&row));
+            Ok(out)
+        }
+    }
+}
+
+fn take_fields(
+    fields: &[Vec<u8>],
+    n: usize,
+) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+    let n = n.min(fields.len());
+    (fields[..n].to_vec(), fields[n..].to_vec())
+}
+
+// Shared tuple-arg parse for row_get_many (no cap)
+// and exists/lookup (lookup cap); messages differ.
+fn tuple_args(
+    op: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+    capped: bool,
+) -> Result<(Vec<Vec<u8>>, Vec<Vec<EngCell>>), Classified> {
+    let bad_nkeys = |op: &[u8], s: &[u8]| {
+        let mut m = b"bad ".to_vec();
+        m.extend_from_slice(op);
+        m.extend_from_slice(b" nkeys: ");
+        m.extend_from_slice(s);
+        other(&m)
+    };
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => return Err(bad_nkeys(op, nkeys_s)),
+        Some(n) => n,
+    };
+    if nkeys < 1 || (rest.len() as i64) < nkeys + 1 {
+        let mut m = op.to_vec();
+        m.extend_from_slice(b" needs nkeys cols then ntuples");
+        return Err(other(&m));
+    }
+    let (key_cols, rest) = take_fields(rest, nkeys as usize);
+    if rest.is_empty() {
+        let mut m = op.to_vec();
+        m.extend_from_slice(b" needs ntuples");
+        return Err(other(&m));
+    }
+    let ntuples = match parse_ocaml_int(&rest[0]) {
+        None => {
+            let mut m = b"bad ".to_vec();
+            m.extend_from_slice(op);
+            m.extend_from_slice(b" ntuples: ");
+            m.extend_from_slice(&rest[0]);
+            return Err(other(&m));
+        }
+        Some(n) => n,
+    };
+    let cell_fields = &rest[1..];
+    let over_cap = capped && ntuples > lookup::MAX_TUPLES as i64;
+    if ntuples < 0
+        || over_cap
+        || cell_fields.len() as i64 != ntuples * nkeys
+    {
+        let mut m = op.to_vec();
+        if capped {
+            m.extend_from_slice(
+                b" tuple count mismatch or over cap",
+            );
+        } else {
+            m.extend_from_slice(b" tuple count mismatch");
+        }
+        return Err(other(&m));
+    }
+    let cells = eng_cells_of_fields(cell_fields)?;
+    let mut tuples: Vec<Vec<EngCell>> = Vec::new();
+    let mut i: usize = 0;
+    while i < cells.len() {
+        tuples.push(cells[i..i + nkeys as usize].to_vec());
+        i += nkeys as usize;
+    }
+    Ok((key_cols, tuples))
+}
+
+fn find_tuples(
+    db: &mut db_engine::Db,
+    table: &[u8],
+    key_cols: &[Vec<u8>],
+    tuples: &[Vec<EngCell>],
+) -> Result<(usize, Vec<Option<Vec<EngCell>>>), Classified> {
+    let (ncols, key_idx) = keyed_columns(db, table, key_cols)?;
+    let mut out: Vec<Option<Vec<EngCell>>> = Vec::new();
+    // No declared index on first key: one scan, first
+    // match wins (phase 218 shape); with index, probe.
+    if !key_cols.is_empty()
+        && db_engine::find_index(db, table, &key_cols[0]).is_none()
+    {
+        let rows = db_engine::select_all_classified(db, table)
+            .map_err(eng_err)?;
+        let mut t: usize = 0;
+        while t < tuples.len() {
+            let mut found: Option<Vec<EngCell>> = None;
+            let mut r: usize = 0;
+            while r < rows.len() {
+                if row_matches(&rows[r], &key_idx, &tuples[t]) {
+                    found = Some(rows[r].clone());
+                    break;
+                }
+                r += 1;
+            }
+            out.push(found);
+            t += 1;
+        }
+    } else {
+        let mut t: usize = 0;
+        while t < tuples.len() {
+            out.push(keyed_first(
+                db, table, key_cols, &key_idx, &tuples[t],
+            )?);
+            t += 1;
+        }
+    }
+    Ok((ncols, out))
+}
+
+// Duck_lookup.row_hash: MD5 hex of length-prefixed
+// cell fields (S7 lookup::md5_hex).
+fn row_hash(row: &[EngCell]) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < row.len() {
+        let field = eng_cell_field(&row[i]);
+        put_u32(&mut buf, field.len());
+        buf.extend_from_slice(&field);
+        i += 1;
+    }
+    lookup::md5_hex(&buf).into_bytes()
+}
+
+// ---- FTS registry + in-process index ----
+
+pub const FTS_REGISTRY: &[u8] = b"_duck_fts";
+pub const FTS_TOK_REGISTRY: &[u8] = b"_duck_fts_tok";
+
+fn fts_defs(
+    db: &db_engine::Db,
+) -> Result<Vec<(Vec<u8>, Vec<u8>, Vec<u8>)>, Classified> {
+    if db_engine::table_columns(db, FTS_REGISTRY).is_none() {
+        return Ok(Vec::new());
+    }
+    let rows = db_engine::select_all_classified(db, FTS_REGISTRY)
+        .map_err(eng_err)?;
+    let mut out: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if rows[i].len() == 3 {
+            if let (
+                EngCell::Text(n),
+                EngCell::Text(t),
+                EngCell::Text(c),
+            ) = (&rows[i][0], &rows[i][1], &rows[i][2])
+            {
+                out.push((n.clone(), t.clone(), c.clone()));
+            }
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+fn fts_tokenizer_of(
+    db: &db_engine::Db,
+    name: &[u8],
+) -> Result<fts::Tokenizer, Classified> {
+    if db_engine::table_columns(db, FTS_TOK_REGISTRY).is_none() {
+        return Ok(fts::legacy_unicode61());
+    }
+    let rows =
+        db_engine::select_all_classified(db, FTS_TOK_REGISTRY)
+            .map_err(eng_err)?;
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if rows[i].len() == 2 {
+            if let (EngCell::Text(n), EngCell::Text(spec)) =
+                (&rows[i][0], &rows[i][1])
+            {
+                if n == name {
+                    if spec == b"porter" {
+                        return Ok(fts::legacy_porter());
+                    }
+                    let spec_s =
+                        String::from_utf8_lossy(spec).into_owned();
+                    return fts::tokenizer_of_string(&spec_s)
+                        .map_err(|m| other(m.as_bytes()));
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(fts::legacy_unicode61())
+}
+
+fn fts_columns_of_string(
+    spec: &[u8],
+) -> Result<Vec<Vec<u8>>, Classified> {
+    let mut parts: Vec<Vec<u8>> = Vec::new();
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    loop {
+        if i == spec.len() || spec[i] == b',' {
+            parts.push(trim_ascii(&spec[start..i]).to_vec());
+            start = i + 1;
+            if i == spec.len() {
+                break;
+            }
+        }
+        i += 1;
+    }
+    let mut j: usize = 0;
+    while j < parts.len() {
+        if parts[j].is_empty() {
+            return Err(other(&concat2(
+                b"bad fts column list: ",
+                spec,
+            )));
+        }
+        let mut k: usize = j + 1;
+        while k < parts.len() {
+            if parts[k] == parts[j] {
+                return Err(other(&concat2(
+                    b"duplicate fts column in list: ",
+                    spec,
+                )));
+            }
+            k += 1;
+        }
+        j += 1;
+    }
+    Ok(parts)
+}
+
+fn fts_create_gen(
+    srv: &mut Server,
+    name: &[u8],
+    table: &[u8],
+    column: &[u8],
+    tokenizer_opt: Option<fts::Tokenizer>,
+) -> Result<bool, Classified> {
+    let columns = fts_columns_of_string(column)?;
+    let table_columns =
+        match db_engine::table_columns(&srv.db, table) {
+            None => {
+                return Err(other(&concat2(
+                    b"no such table: ",
+                    table,
+                )));
+            }
+            Some(c) => c,
+        };
+    let mut i: usize = 0;
+    while i < columns.len() {
+        if db_engine::column_index(&table_columns, &columns[i])
+            .is_none()
+        {
+            return Err(other(&concat2(
+                b"no such column: ",
+                &columns[i],
+            )));
+        }
+        i += 1;
+    }
+    let mut spec: Vec<u8> = Vec::new();
+    let mut j: usize = 0;
+    while j < columns.len() {
+        if j > 0 {
+            spec.push(b',');
+        }
+        spec.extend_from_slice(&columns[j]);
+        j += 1;
+    }
+    let all = fts_defs(&srv.db)?;
+    let mut k: usize = 0;
+    while k < all.len() {
+        if all[k].0 == name {
+            if all[k].1 == table && all[k].2 == spec {
+                return match tokenizer_opt {
+                    None => Ok(false),
+                    Some(tok) => {
+                        let existing =
+                            fts_tokenizer_of(&srv.db, name)?;
+                        if fts::registry_string_of_tokenizer(&tok)
+                            == fts::registry_string_of_tokenizer(
+                                &existing,
+                            )
+                            && fts::string_of_tokenizer(&tok)
+                                == fts::string_of_tokenizer(
+                                    &existing,
+                                )
+                        {
+                            Ok(false)
+                        } else {
+                            Err(other(&concat2(
+                                b"fts index exists with different definition: ",
+                                name,
+                            )))
+                        }
+                    }
+                };
+            }
+            return Err(other(&concat2(
+                b"fts index exists with different definition: ",
+                name,
+            )));
+        }
+        k += 1;
+    }
+    if db_engine::table_columns(&srv.db, FTS_REGISTRY).is_none() {
+        db_engine::create_table_classified(
+            &mut srv.db,
+            FTS_REGISTRY,
+            vec![
+                b"name".to_vec(),
+                b"src_table".to_vec(),
+                b"src_column".to_vec(),
+            ],
+        )
+        .map_err(eng_err)?;
+    }
+    db_engine::insert_classified(
+        &mut srv.db,
+        FTS_REGISTRY,
+        vec![
+            EngCell::Text(name.to_vec()),
+            EngCell::Text(table.to_vec()),
+            EngCell::Text(spec),
+        ],
+    )
+    .map_err(eng_err)?;
+    let tokenizer = match tokenizer_opt {
+        Some(t) => t,
+        None => fts::Tokenizer::Unicode61,
+    };
+    if db_engine::table_columns(&srv.db, FTS_TOK_REGISTRY)
+        .is_none()
+    {
+        db_engine::create_table_classified(
+            &mut srv.db,
+            FTS_TOK_REGISTRY,
+            vec![b"name".to_vec(), b"tokenizer".to_vec()],
+        )
+        .map_err(eng_err)?;
+    }
+    db_engine::insert_classified(
+        &mut srv.db,
+        FTS_TOK_REGISTRY,
+        vec![
+            EngCell::Text(name.to_vec()),
+            EngCell::Text(
+                fts::registry_string_of_tokenizer(&tokenizer)
+                    .into_bytes(),
+            ),
+        ],
+    )
+    .map_err(eng_err)?;
+    Ok(true)
+}
+
+fn fts_create_apply(
+    srv: &mut Server,
+    args: &[Vec<u8>],
+    refresh: bool,
+) -> Result<(bool, Vec<u8>), Classified> {
+    let (changed, name) = match args.len() {
+        3 => (
+            fts_create_gen(
+                srv, &args[0], &args[1], &args[2], None,
+            )?,
+            args[0].clone(),
+        ),
+        4 => {
+            let spec =
+                String::from_utf8_lossy(&args[3]).into_owned();
+            let tok = fts::tokenizer_of_string(&spec)
+                .map_err(|m| other(m.as_bytes()))?;
+            (
+                fts_create_gen(
+                    srv,
+                    &args[0],
+                    &args[1],
+                    &args[2],
+                    Some(tok),
+                )?,
+                args[0].clone(),
+            )
+        }
+        _ => return Err(other(b"bad fts_create arguments")),
+    };
+    if changed {
+        srv.dirty = true;
+    }
+    if refresh {
+        // ensure_index equivalent: build once so a
+        // broken source refuses at create time.
+        fts_build_index(&srv.db, &name)?;
+    }
+    Ok((changed, name))
+}
+
+// Build the S2 index from live source rows (the
+// manager's ensure/sync result, without sidecar).
+fn fts_build_index(
+    db: &db_engine::Db,
+    name: &[u8],
+) -> Result<(fts::Index, Vec<Vec<u8>>, Vec<Vec<EngCell>>), Classified>
+{
+    let all = fts_defs(db)?;
+    let mut found: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut i: usize = 0;
+    while i < all.len() {
+        if all[i].0 == name {
+            found = Some((all[i].1.clone(), all[i].2.clone()));
+        }
+        i += 1;
+    }
+    let (table, spec) = match found {
+        None => {
+            return Err(other(&concat2(
+                b"unknown fts index: ",
+                name,
+            )));
+        }
+        Some(v) => v,
+    };
+    let tokenizer = fts_tokenizer_of(db, name)?;
+    let columns = fts_columns_of_string(&spec)?;
+    let table_columns = match db_engine::table_columns(db, &table)
+    {
+        None => {
+            return Err(other(&concat2(b"no such table: ", &table)));
+        }
+        Some(c) => c,
+    };
+    let mut col_idx: Vec<usize> = Vec::new();
+    let mut j: usize = 0;
+    while j < columns.len() {
+        match db_engine::column_index(&table_columns, &columns[j])
+        {
+            None => {
+                return Err(other(&concat2(
+                    b"no such column: ",
+                    &columns[j],
+                )));
+            }
+            Some(ci) => col_idx.push(ci),
+        }
+        j += 1;
+    }
+    let rows = db_engine::select_all_classified(db, &table)
+        .map_err(eng_err)?;
+    let col_names: Vec<String> = columns
+        .iter()
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
+    let mut idx = fts::empty_index(
+        &String::from_utf8_lossy(name),
+        &String::from_utf8_lossy(&table),
+        col_names,
+        tokenizer,
+    );
+    let mut r: usize = 0;
+    while r < rows.len() {
+        let mut texts: Vec<String> = Vec::new();
+        let mut c: usize = 0;
+        while c < col_idx.len() {
+            let text = if col_idx[c] < rows[r].len() {
+                match &rows[r][col_idx[c]] {
+                    EngCell::Text(s) => {
+                        String::from_utf8_lossy(s).into_owned()
+                    }
+                    EngCell::Int(n) => format!("{}", n),
+                    EngCell::Null => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            texts.push(text);
+            c += 1;
+        }
+        fts::add_doc(&mut idx, "", r as u32, &texts);
+        r += 1;
+    }
+    // A fresh build adds every doc (OCaml rebuild
+    // last_added); source/persisted stay honest
+    // rebuild/0 until the S2 sidecar lands.
+    idx.last_added = idx.n_docs;
+    Ok((idx, table_columns, rows))
+}
+
+fn fts_weights_of_string(
+    spec: &[u8],
+) -> Result<Vec<f64>, Classified> {
+    if spec.is_empty() {
+        return Ok(Vec::new());
+    }
+    let text = String::from_utf8_lossy(spec).into_owned();
+    let mut out: Vec<f64> = Vec::new();
+    for part in text.split(',') {
+        match part.parse::<f64>() {
+            Ok(w) if w.is_finite() => out.push(w),
+            _ => {
+                return Err(other(&concat2(
+                    b"bad fts weights: ",
+                    spec,
+                )));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn fts_score_field(score: f64) -> Vec<u8> {
+    // OCaml Printf "%.10g".
+    format_g10(score).into_bytes()
+}
+
+fn format_g10(x: f64) -> String {
+    if x == 0.0 {
+        return "0".to_string();
+    }
+    let exp = x.abs().log10().floor() as i32;
+    if exp < -4 || exp >= 10 {
+        let mant = x / 10f64.powi(exp);
+        let mut s = format!("{:.9}", mant);
+        while s.contains('.') && s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+        format!("{}e{}{:02}", s, if exp < 0 { "-" } else { "+" }, exp.abs())
+    } else {
+        let decimals = (9 - exp).max(0) as usize;
+        let mut s = format!("{:.*}", decimals, x);
+        while s.contains('.') && s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+        s
+    }
+}
+
+fn fts_payload(
+    srv: &Server,
+    name: &[u8],
+    query: &[u8],
+    limit: i64,
+    signed: bool,
+    weights: &[f64],
+) -> Payload {
+    let (idx, table_columns, rows) =
+        fts_build_index(&srv.db, name)?;
+    let col_names: Vec<String> = table_columns
+        .iter()
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
+    let query_s = String::from_utf8_lossy(query).into_owned();
+    let hits = fts::search_weighted(
+        &idx,
+        &col_names,
+        &query_s,
+        limit,
+        &weights.to_vec(),
+    )
+    .map_err(|m| other(m.as_bytes()))?;
+    let mut out: Vec<Vec<u8>> = vec![
+        format!("{}", hits.len()).into_bytes(),
+        format!("{}", table_columns.len()).into_bytes(),
+    ];
+    let mut i: usize = 0;
+    while i < hits.len() {
+        let score = if signed {
+            hits[i].score
+        } else {
+            -hits[i].score
+        };
+        out.push(fts_score_field(score));
+        out.extend(row_fields(&rows[hits[i].ord as usize]));
+        i += 1;
+    }
+    Ok(out)
+}
+
+// Snippet/highlight: marks from query leaves over
+// ascii token spans (tokenize_spans_ascii). The
+// full marks/window machinery is S2's gap; this
+// covers the single-column ascii shape and the
+// OCaml bounds (col range, tokens clamp 1..64).
+fn fts_text_payload(
+    srv: &Server,
+    name: &[u8],
+    query: &[u8],
+    limit: i64,
+    col: i64,
+    open_mark: &[u8],
+    close_mark: &[u8],
+    ellipsis: Option<&[u8]>,
+    tokens: i64,
+) -> Payload {
+    let (idx, table_columns, rows) =
+        fts_build_index(&srv.db, name)?;
+    let ncols = idx.columns.len() as i64;
+    if ellipsis.is_some() && col >= ncols {
+        return Err(other(b"column index out of range"));
+    }
+    let tokens = tokens.clamp(1, 64);
+    let col_names: Vec<String> = table_columns
+        .iter()
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
+    let query_s = String::from_utf8_lossy(query).into_owned();
+    let hits = fts::search_weighted(
+        &idx,
+        &col_names,
+        &query_s,
+        limit,
+        &Vec::new(),
+    )
+    .map_err(|m| other(m.as_bytes()))?;
+    // Query leaf terms (tokenized, folded).
+    let terms = fts::tokenize_with(&idx.tokenizer, &query_s);
+    let mut out: Vec<Vec<u8>> = vec![
+        format!("{}", hits.len()).into_bytes(),
+        format!("{}", table_columns.len()).into_bytes(),
+    ];
+    let mut i: usize = 0;
+    while i < hits.len() {
+        out.push(fts_score_field(hits[i].score));
+        let row = &rows[hits[i].ord as usize];
+        out.extend(row_fields(row));
+        let text = if col < 0 || col >= ncols {
+            Vec::new()
+        } else {
+            // Indexed column text: find its table index.
+            let col_name = idx.columns[col as usize].clone();
+            let mut cell_text: Vec<u8> = Vec::new();
+            let mut c: usize = 0;
+            while c < table_columns.len() {
+                if String::from_utf8_lossy(&table_columns[c])
+                    == col_name
+                    && c < row.len()
+                {
+                    if let EngCell::Text(s) = &row[c] {
+                        cell_text = s.clone();
+                    }
+                }
+                c += 1;
+            }
+            mark_text(
+                &cell_text,
+                &terms,
+                open_mark,
+                close_mark,
+                ellipsis,
+                tokens,
+            )
+        };
+        out.push(text);
+        i += 1;
+    }
+    Ok(out)
+}
+
+fn mark_text(
+    text: &[u8],
+    terms: &[String],
+    open_mark: &[u8],
+    close_mark: &[u8],
+    ellipsis: Option<&[u8]>,
+    tokens: i64,
+) -> Vec<u8> {
+    let text_s = String::from_utf8_lossy(text).into_owned();
+    let spans = fts::tokenize_spans_ascii(&text_s);
+    // Window: first marked token anchors, OCaml
+    // snippet_window picks max distinct/bonus; the
+    // short-text shape (ntok <= tokens) is whole.
+    let (lo_tok, hi_tok) = match ellipsis {
+        None => (0, spans.len()),
+        Some(_) => {
+            if (spans.len() as i64) <= tokens {
+                (0, spans.len())
+            } else {
+                let mut first_mark: usize = 0;
+                let mut i: usize = 0;
+                while i < spans.len() {
+                    if terms.contains(&spans[i].0.to_lowercase()) {
+                        first_mark = i;
+                        break;
+                    }
+                    i += 1;
+                }
+                let start = first_mark
+                    .min(spans.len() - tokens as usize);
+                (start, start + tokens as usize)
+            }
+        }
+    };
+    let byte_lo = if lo_tok < spans.len() {
+        spans[lo_tok].1
+    } else {
+        text.len()
+    };
+    let byte_hi = if hi_tok > 0 && hi_tok <= spans.len() {
+        spans[hi_tok - 1].2
+    } else {
+        text.len()
+    };
+    let mut out: Vec<u8> = Vec::new();
+    if let Some(e) = ellipsis {
+        if lo_tok > 0 {
+            out.extend_from_slice(e);
+        }
+    }
+    let mut cursor = if ellipsis.is_some() { byte_lo } else { 0 };
+    let end = if ellipsis.is_some() {
+        byte_hi
+    } else {
+        text.len()
+    };
+    let mut i = lo_tok;
+    while i < hi_tok {
+        let (tok, lo, hi) = &spans[i];
+        if terms.contains(&tok.to_lowercase()) {
+            out.extend_from_slice(&text[cursor..*lo]);
+            out.extend_from_slice(open_mark);
+            out.extend_from_slice(&text[*lo..*hi]);
+            out.extend_from_slice(close_mark);
+            cursor = *hi;
+        }
+        i += 1;
+    }
+    out.extend_from_slice(&text[cursor..end]);
+    if let Some(e) = ellipsis {
+        if hi_tok < spans.len() {
+            out.extend_from_slice(e);
+        }
+    }
+    out
+}
+
+// ---- attach / qualified (duck_db.ml:28801-29600) ----
+
+fn canon_path(path: &[u8]) -> Vec<u8> {
+    let s = String::from_utf8_lossy(path).into_owned();
+    if let Ok(real) = std::fs::canonicalize(&s) {
+        return real.to_string_lossy().into_owned().into_bytes();
+    }
+    let (dir, base) = match s.rfind('/') {
+        Some(i) => (s[..i].to_string(), s[i + 1..].to_string()),
+        None => (".".to_string(), s.clone()),
+    };
+    let dir = if dir.is_empty() { "/".to_string() } else { dir };
+    match std::fs::canonicalize(&dir) {
+        Ok(real) => {
+            let mut out =
+                real.to_string_lossy().into_owned().into_bytes();
+            if !out.ends_with(b"/") {
+                out.push(b'/');
+            }
+            out.extend_from_slice(base.as_bytes());
+            out
+        }
+        Err(_) => path.to_vec(),
+    }
+}
+
+fn lower_ascii_bytes(s: &[u8]) -> Vec<u8> {
+    s.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+fn attach_op(
+    srv: &mut Server,
+    name: &[u8],
+    path: &[u8],
+    read_only: bool,
+) -> Payload {
+    // apply_op_attach: served main file comparison.
+    if canon_path(&srv.db_path) == canon_path(path) {
+        return Err(other(&concat2(
+            b"database file already attached: ",
+            path,
+        )));
+    }
+    let lower = lower_ascii_bytes(name);
+    if name.is_empty() || name.contains(&b'.') {
+        return Err(other(&concat2(b"invalid schema name: ", name)));
+    }
+    let mut i: usize = 0;
+    let mut name_taken = lower == b"main" || lower == b"temp";
+    let mut path_taken = false;
+    while i < srv.mounts.len() {
+        if lower_ascii_bytes(&srv.mounts[i].name) == lower {
+            name_taken = true;
+        }
+        if canon_path(&srv.mounts[i].path) == canon_path(path) {
+            path_taken = true;
+        }
+        i += 1;
+    }
+    if name_taken {
+        let mut m = b"database ".to_vec();
+        m.extend_from_slice(name);
+        m.extend_from_slice(b" is already in use");
+        return Err(other(&m));
+    }
+    if srv.mounts.len() >= 10 {
+        return Err(other(b"too many attached databases"));
+    }
+    if path_taken {
+        return Err(other(&concat2(
+            b"database file already attached: ",
+            path,
+        )));
+    }
+    let path_s = String::from_utf8_lossy(path).into_owned();
+    match std::fs::metadata(&path_s) {
+        Ok(m) if m.is_dir() => {
+            let mut msg = b"attach: ".to_vec();
+            msg.extend_from_slice(path);
+            msg.extend_from_slice(b" is a directory");
+            return Err(classified(ErrorKind::Io, &msg));
+        }
+        Ok(m) if m.len() > 0 => {
+            // Loading an existing file is S1
+            // persistence; refuse, never mount empty
+            // over real data.
+            return Err(classified(
+                ErrorKind::Unsupported,
+                b"attach of an existing file: load not in this slice",
+            ));
+        }
+        Ok(_) => {}
+        Err(_) => {
+            if read_only {
+                return Err(other(&concat2(
+                    b"attach: no such file: ",
+                    path,
+                )));
+            }
+        }
+    }
+    srv.mounts.push(Mount {
+        name: name.to_vec(),
+        path: path.to_vec(),
+        read_only,
+        db: db_engine::open_db(),
+    });
+    Ok(Vec::new())
+}
+
+fn detach_op(srv: &mut Server, name: &[u8]) -> Payload {
+    let lower = lower_ascii_bytes(name);
+    if lower == b"main" || lower == b"temp" {
+        let mut m = b"cannot detach database ".to_vec();
+        m.extend_from_slice(name);
+        return Err(other(&m));
+    }
+    let mut i: usize = 0;
+    while i < srv.mounts.len() {
+        if lower_ascii_bytes(&srv.mounts[i].name) == lower {
+            srv.mounts.remove(i);
+            return Ok(Vec::new());
+        }
+        i += 1;
+    }
+    Err(other(&concat2(b"no such database: ", name)))
+}
+
+// Resolve qualified -> (mount index or -1, read_only,
+// table). resolve_qualified verbatim.
+fn resolve_qualified(
+    srv: &Server,
+    qualified: &[u8],
+) -> Result<(i64, bool, Vec<u8>), Classified> {
+    let mut dot: Option<usize> = None;
+    let mut i: usize = 0;
+    while i < qualified.len() {
+        if qualified[i] == b'.' {
+            dot = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    match dot {
+        None => Ok((-1, false, qualified.to_vec())),
+        Some(i) => {
+            let schema = &qualified[..i];
+            let table = &qualified[i + 1..];
+            if schema.is_empty() || table.is_empty() {
+                return Err(other(&concat2(
+                    b"no such table: ",
+                    qualified,
+                )));
+            }
+            if lower_ascii_bytes(schema) == b"main" {
+                return Ok((-1, false, table.to_vec()));
+            }
+            let lower = lower_ascii_bytes(schema);
+            let mut j: usize = 0;
+            while j < srv.mounts.len() {
+                if lower_ascii_bytes(&srv.mounts[j].name) == lower
+                {
+                    return Ok((
+                        j as i64,
+                        srv.mounts[j].read_only,
+                        table.to_vec(),
+                    ));
+                }
+                j += 1;
+            }
+            Err(other(&concat2(b"no such schema: ", schema)))
+        }
+    }
+}
+
+fn target_db<'a>(
+    srv: &'a mut Server,
+    mount: i64,
+) -> &'a mut db_engine::Db {
+    if mount < 0 {
+        &mut srv.db
+    } else {
+        &mut srv.mounts[mount as usize].db
+    }
+}
+
+fn qualified_write_target(
+    srv: &Server,
+    qualified: &[u8],
+) -> Result<(i64, Vec<u8>), Classified> {
+    let (mount, read_only, table) =
+        resolve_qualified(srv, qualified)?;
+    if read_only {
+        return Err(other(
+            b"attempt to write a readonly database",
+        ));
+    }
+    Ok((mount, table))
+}
+
+// ---- apply_op_db dispatch (duck_serve.ml:2328) ----
+
+pub fn apply_op(
+    srv: &mut Server,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Payload {
+    // note_fts_use: pending -> built-in-process.
+    if matches!(
+        op,
+        b"fts_search"
+            | b"fts_bm25"
+            | b"fts_snippet"
+            | b"fts_highlight"
+            | b"fts_stats"
+    ) && !args.is_empty()
+    {
+        let name = args[0].clone();
+        if srv.fts_pending_refresh.contains(&name) {
+            srv.fts_pending_refresh.retain(|n| *n != name);
+            if !srv.fts_built_inprocess.contains(&name) {
+                srv.fts_built_inprocess.push(name);
+            }
+        }
+    }
+    match op {
+        b"ping" if args.is_empty() => Ok(vec![b"pong".to_vec()]),
+        b"commit_stats" if args.is_empty() => Ok(vec![
+            format!("{}", srv.stat_commits).into_bytes(),
+            format!("{}", srv.stat_gc_writes).into_bytes(),
+            format!("{}", srv.stat_gc_max_batch).into_bytes(),
+            format!("{}", srv.stat_checkpoints).into_bytes(),
+            format!("{}", srv.stat_gc_apply_ms).into_bytes(),
+            format!("{}", srv.stat_gc_commit_ms).into_bytes(),
+            format!("{}", srv.stat_checkpoint_ms).into_bytes(),
+        ]),
+        b"identify" if args.is_empty() => {
+            Ok(vec![srv.db_path.clone()])
+        }
+        b"kv_scan" if args.len() == 1 => {
+            let rows = db_engine::kv_scan_prefix_classified(
+                &srv.db, &args[0],
+            )
+            .map_err(eng_err)?;
+            let mut out =
+                vec![format!("{}", rows.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < rows.len() {
+                out.push(rows[i].0.clone());
+                out.push(rows[i].1.clone());
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"kv_get" if args.len() == 1 => {
+            match db_engine::kv_get_classified(&srv.db, &args[0])
+                .map_err(eng_err)?
+            {
+                Some(v) => Ok(vec![b"1".to_vec(), v]),
+                None => Ok(bool_payload(false)),
+            }
+        }
+        b"kv_set" if args.len() == 2 => {
+            srv.dirty = true;
+            db_engine::kv_set_classified(
+                &mut srv.db,
+                now_ms(),
+                &args[0],
+                &args[1],
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"kv_set" if args.len() == 3 => {
+            let now = match parse_ocaml_i64(&args[2]) {
+                None => {
+                    return Err(other(&concat2(
+                        b"bad now_ms: ",
+                        &args[2],
+                    )));
+                }
+                Some(n) => n,
+            };
+            srv.dirty = true;
+            db_engine::kv_set_classified(
+                &mut srv.db, now, &args[0], &args[1],
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"kv_delete" if args.len() == 1 => {
+            srv.dirty = true;
+            let n = db_engine::kv_delete_classified(
+                &mut srv.db,
+                &args[0],
+            )
+            .map_err(eng_err)?;
+            Ok(count_payload(n))
+        }
+        b"create_table" if !args.is_empty() => {
+            srv.dirty = true;
+            db_engine::create_table_classified(
+                &mut srv.db,
+                &args[0],
+                args[1..].to_vec(),
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"row_put" if !args.is_empty() => {
+            let cells = eng_cells_of_fields(&args[1..])?;
+            srv.dirty = true;
+            db_engine::insert_classified(
+                &mut srv.db,
+                &args[0],
+                cells,
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"row_list" if args.len() == 1 => {
+            let rows = db_engine::select_all_classified(
+                &srv.db, &args[0],
+            )
+            .map_err(eng_err)?;
+            Ok(rows_payload(&rows))
+        }
+        b"row_get" if args.len() >= 2 => {
+            row_get_op(&mut srv.db, &args[0], &args[1], &args[2..])
+        }
+        b"row_get_many" if args.len() >= 2 => {
+            let (key_cols, tuples) = tuple_args(
+                b"row_get_many",
+                &args[1],
+                &args[2..],
+                false,
+            )?;
+            let (ncols, found) = find_tuples(
+                &mut srv.db,
+                &args[0],
+                &key_cols,
+                &tuples,
+            )?;
+            let mut out = vec![
+                format!("{}", tuples.len()).into_bytes(),
+                format!("{}", ncols).into_bytes(),
+            ];
+            let mut i: usize = 0;
+            while i < found.len() {
+                match &found[i] {
+                    None => out.push(b"0".to_vec()),
+                    Some(row) => {
+                        out.push(b"1".to_vec());
+                        out.extend(row_fields(row));
+                    }
+                }
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"row_exists_many" if args.len() >= 2 => {
+            let (key_cols, tuples) = tuple_args(
+                b"row_exists_many",
+                &args[1],
+                &args[2..],
+                true,
+            )?;
+            let (_, found) = find_tuples(
+                &mut srv.db,
+                &args[0],
+                &key_cols,
+                &tuples,
+            )?;
+            let mut out =
+                vec![format!("{}", found.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < found.len() {
+                out.push(
+                    if found[i].is_some() {
+                        b"1".to_vec()
+                    } else {
+                        b"0".to_vec()
+                    },
+                );
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"lookup_many" if args.len() >= 2 => {
+            let (key_cols, tuples) = tuple_args(
+                b"lookup_many",
+                &args[1],
+                &args[2..],
+                true,
+            )?;
+            let (_, found) = find_tuples(
+                &mut srv.db,
+                &args[0],
+                &key_cols,
+                &tuples,
+            )?;
+            let mut out =
+                vec![format!("{}", found.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < found.len() {
+                match &found[i] {
+                    None => out.push(b"0".to_vec()),
+                    Some(row) => {
+                        out.push(b"1".to_vec());
+                        out.push(row_hash(row));
+                    }
+                }
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"list_key_hashes" if args.len() >= 2 => {
+            list_key_hashes_op(srv, &args[0], &args[1], &args[2..])
+        }
+        b"row_delete" if args.len() == 3 => {
+            let key = to_eng(&cell_of_field(&args[2])?);
+            srv.dirty = true;
+            let n = db_engine::delete_by_key_classified(
+                &mut srv.db,
+                &args[0],
+                &args[1],
+                key,
+            )
+            .map_err(eng_err)?;
+            Ok(count_payload(n))
+        }
+        b"row_replace" if args.len() >= 2 => {
+            row_replace_op(srv, &args[0], &args[1], &args[2..])
+        }
+        b"row_delete_keys" if args.len() >= 2 => {
+            row_delete_keys_op(srv, &args[0], &args[1], &args[2..])
+        }
+        b"lease_acquire" | b"lease_renew" if args.len() == 4 => {
+            match (
+                parse_ocaml_i64(&args[2]),
+                parse_ocaml_i64(&args[3]),
+            ) {
+                (Some(ttl), Some(now)) => lease_op(
+                    srv,
+                    op == b"lease_renew",
+                    &args[0],
+                    &args[1],
+                    ttl,
+                    now,
+                ),
+                _ => Err(other(b"bad lease ttl/now")),
+            }
+        }
+        b"lease_acquire" | b"lease_renew" if args.len() == 3 => {
+            match parse_ocaml_i64(&args[2]) {
+                Some(ttl) => lease_op(
+                    srv,
+                    op == b"lease_renew",
+                    &args[0],
+                    &args[1],
+                    ttl,
+                    now_ms(),
+                ),
+                None => Err(other(b"bad lease ttl")),
+            }
+        }
+        b"lease_release" if args.len() == 2 => {
+            match lease_state(&srv.db, &args[0])? {
+                LeaseState::Lease(current, _)
+                    if current == args[1] =>
+                {
+                    srv.dirty = true;
+                    let n = db_engine::kv_delete_classified(
+                        &mut srv.db,
+                        &args[0],
+                    )
+                    .map_err(eng_err)?;
+                    Ok(bool_payload(n > 0))
+                }
+                _ => Ok(bool_payload(false)),
+            }
+        }
+        b"lease_get" if args.len() == 1 => {
+            match lease_state(&srv.db, &args[0])? {
+                LeaseState::Lease(owner, until) => Ok(vec![
+                    b"1".to_vec(),
+                    owner,
+                    format!("{}", until).into_bytes(),
+                ]),
+                _ => Ok(bool_payload(false)),
+            }
+        }
+        b"claim" if args.len() == 2 => {
+            claim_init(srv)?;
+            srv.dirty = true;
+            check_text_cells(&[&args[0], &args[1]])?;
+            match event_get(&srv.db, &args[0])? {
+                None => {
+                    event_put(
+                        srv,
+                        &args[0],
+                        -1,
+                        &Some(args[1].clone()),
+                    )?;
+                    Ok(bool_payload(true))
+                }
+                Some((seq, None)) => {
+                    event_put(
+                        srv,
+                        &args[0],
+                        seq,
+                        &Some(args[1].clone()),
+                    )?;
+                    Ok(bool_payload(true))
+                }
+                Some((_, Some(current))) => {
+                    Ok(bool_payload(current == args[1]))
+                }
+            }
+        }
+        b"claim_release" if args.len() == 2 => {
+            if db_engine::table_columns(
+                &srv.db,
+                EVENT_SEQUENCE_TABLE,
+            )
+            .is_none()
+            {
+                return Ok(bool_payload(false));
+            }
+            srv.dirty = true;
+            match event_get(&srv.db, &args[0])? {
+                Some((seq, Some(current)))
+                    if current == args[1] =>
+                {
+                    event_put(srv, &args[0], seq, &None)?;
+                    Ok(bool_payload(true))
+                }
+                _ => Ok(bool_payload(false)),
+            }
+        }
+        b"claim_append" if args.len() == 1 || args.len() == 2 => {
+            claim_init(srv)?;
+            srv.dirty = true;
+            let owner: Option<Vec<u8>> = if args.len() == 2 {
+                Some(args[1].clone())
+            } else {
+                None
+            };
+            if let Some(o) = &owner {
+                check_text_cells(&[&args[0], o])?;
+            } else {
+                check_text_cells(&[&args[0]])?;
+            }
+            match event_get(&srv.db, &args[0])? {
+                None => {
+                    event_put(srv, &args[0], 0, &owner)?;
+                    Ok(vec![b"0".to_vec()])
+                }
+                Some((_, Some(current)))
+                    if owner.is_some()
+                        && owner.as_ref() != Some(&current) =>
+                {
+                    Err(other(&concat2(
+                        b"event_sequence owned by ",
+                        &current,
+                    )))
+                }
+                Some((seq, current)) => {
+                    let next = seq + 1;
+                    let owner2 = if owner.is_some() {
+                        owner
+                    } else {
+                        current
+                    };
+                    event_put(srv, &args[0], next, &owner2)?;
+                    Ok(vec![format!("{}", next).into_bytes()])
+                }
+            }
+        }
+        b"claim_get" if args.len() == 1 => {
+            if db_engine::table_columns(
+                &srv.db,
+                EVENT_SEQUENCE_TABLE,
+            )
+            .is_none()
+            {
+                return Ok(bool_payload(false));
+            }
+            match event_get(&srv.db, &args[0])? {
+                None => Ok(bool_payload(false)),
+                Some((seq, owner)) => Ok(vec![
+                    b"1".to_vec(),
+                    format!("{}", seq).into_bytes(),
+                    match owner {
+                        Some(o) => concat2(b"T", &o),
+                        None => b"N".to_vec(),
+                    },
+                ]),
+            }
+        }
+        b"fts_create" if args.len() == 3 || args.len() == 4 => {
+            if srv.fts_defer_refresh {
+                let (_, name) =
+                    fts_create_apply(srv, args, false)?;
+                if !srv.fts_pending_refresh.contains(&name) {
+                    srv.fts_pending_refresh.push(name);
+                }
+                Ok(Vec::new())
+            } else {
+                fts_create_apply(srv, args, true)?;
+                let name = args[0].clone();
+                if !srv.fts_built_inprocess.contains(&name) {
+                    srv.fts_built_inprocess.push(name);
+                }
+                Ok(Vec::new())
+            }
+        }
+        b"fts_drop" if args.len() == 1 => {
+            let name = args[0].clone();
+            let n = if db_engine::table_columns(
+                &srv.db,
+                FTS_REGISTRY,
+            )
+            .is_none()
+            {
+                0
+            } else {
+                let nm = name.clone();
+                db_engine::delete_where_classified(
+                    &mut srv.db,
+                    FTS_REGISTRY,
+                    |r: &Vec<EngCell>| {
+                        matches!(&r[0], EngCell::Text(n) if *n == nm)
+                    },
+                )
+                .map_err(eng_err)?
+            };
+            if db_engine::table_columns(
+                &srv.db,
+                FTS_TOK_REGISTRY,
+            )
+            .is_some()
+            {
+                let nm = name.clone();
+                db_engine::delete_where_classified(
+                    &mut srv.db,
+                    FTS_TOK_REGISTRY,
+                    |r: &Vec<EngCell>| {
+                        matches!(&r[0], EngCell::Text(n) if *n == nm)
+                    },
+                )
+                .map_err(eng_err)?;
+            }
+            if n > 0 {
+                srv.dirty = true;
+            }
+            srv.fts_pending_refresh.retain(|p| *p != name);
+            Ok(count_payload(n))
+        }
+        b"fts_list" if args.is_empty() => {
+            let defs = fts_defs(&srv.db)?;
+            let mut out =
+                vec![format!("{}", defs.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < defs.len() {
+                out.push(defs[i].0.clone());
+                out.push(defs[i].1.clone());
+                out.push(defs[i].2.clone());
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"fts_search" | b"fts_bm25"
+            if args.len() >= 2 && args.len() <= 4 =>
+        {
+            let signed = op == b"fts_bm25";
+            let limit = if args.len() >= 3 {
+                match parse_ocaml_int(&args[2]) {
+                    None => {
+                        return Err(other(&concat2(
+                            b"bad fts limit: ",
+                            &args[2],
+                        )));
+                    }
+                    Some(n) => n,
+                }
+            } else {
+                1000
+            };
+            let weights = if args.len() == 4 {
+                fts_weights_of_string(&args[3])?
+            } else {
+                Vec::new()
+            };
+            fts_payload(
+                srv, &args[0], &args[1], limit, signed, &weights,
+            )
+        }
+        b"fts_snippet" if args.len() == 8 => {
+            match (
+                parse_ocaml_int(&args[2]),
+                parse_ocaml_int(&args[3]),
+                parse_ocaml_int(&args[7]),
+            ) {
+                (Some(limit), Some(col), Some(tokens)) => {
+                    fts_text_payload(
+                        srv,
+                        &args[0],
+                        &args[1],
+                        limit,
+                        col,
+                        &args[4],
+                        &args[5],
+                        Some(&args[6]),
+                        tokens,
+                    )
+                }
+                _ => Err(other(b"bad fts snippet arguments")),
+            }
+        }
+        b"fts_highlight" if args.len() == 6 => {
+            match (
+                parse_ocaml_int(&args[2]),
+                parse_ocaml_int(&args[3]),
+            ) {
+                (Some(limit), Some(col)) => fts_text_payload(
+                    srv,
+                    &args[0],
+                    &args[1],
+                    limit,
+                    col,
+                    &args[4],
+                    &args[5],
+                    None,
+                    0,
+                ),
+                _ => Err(other(b"bad fts highlight arguments")),
+            }
+        }
+        b"fts_stats" if args.len() == 1 => {
+            let (idx, _, _) = fts_build_index(&srv.db, &args[0])?;
+            Ok(vec![
+                format!("{}", idx.n_docs).into_bytes(),
+                format!("{}", idx.postings.len()).into_bytes(),
+                format!("{}", idx.last_added).into_bytes(),
+                format!("{}", idx.last_removed).into_bytes(),
+                // source/persisted: manager sidecar
+                // state (S2 gap); in-process build is
+                // a rebuild, not persisted.
+                b"rebuild".to_vec(),
+                b"0".to_vec(),
+                fts::string_of_tokenizer(&idx.tokenizer)
+                    .into_bytes(),
+            ])
+        }
+        b"attach" if args.len() == 2 => {
+            attach_op(srv, &args[0], &args[1], false)
+        }
+        b"attach" if args.len() == 3 => match args[2].as_slice() {
+            b"ro" => attach_op(srv, &args[0], &args[1], true),
+            b"rw" => attach_op(srv, &args[0], &args[1], false),
+            _ => Err(other(&concat2(
+                b"bad attach mode (ro|rw): ",
+                &args[2],
+            ))),
+        },
+        b"detach" if args.len() == 1 => detach_op(srv, &args[0]),
+        b"attached" if args.is_empty() => {
+            let mut out =
+                vec![format!("{}", srv.mounts.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < srv.mounts.len() {
+                out.push(srv.mounts[i].name.clone());
+                out.push(srv.mounts[i].path.clone());
+                out.push(
+                    if srv.mounts[i].read_only {
+                        b"1".to_vec()
+                    } else {
+                        b"0".to_vec()
+                    },
+                );
+                i += 1;
+            }
+            Ok(out)
+        }
+        b"save_schema" if args.len() == 1 => {
+            srv.dirty = true;
+            save_schema_op(srv, &args[0])
+        }
+        b"create_table_qualified" if !args.is_empty() => {
+            let (mount, table) =
+                qualified_write_target(srv, &args[0])?;
+            srv.dirty = true;
+            db_engine::create_table_classified(
+                target_db(srv, mount),
+                &table,
+                args[1..].to_vec(),
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"row_put_qualified" if !args.is_empty() => {
+            let cells = eng_cells_of_fields(&args[1..])?;
+            let (mount, table) =
+                qualified_write_target(srv, &args[0])?;
+            srv.dirty = true;
+            db_engine::insert_classified(
+                target_db(srv, mount),
+                &table,
+                cells,
+            )
+            .map_err(eng_err)?;
+            Ok(Vec::new())
+        }
+        b"row_list_qualified" if args.len() == 1 => {
+            let (mount, _, table) =
+                resolve_qualified(srv, &args[0])?;
+            let rows = db_engine::select_all_classified(
+                target_db(srv, mount),
+                &table,
+            )
+            .map_err(eng_err)?;
+            Ok(rows_payload(&rows))
+        }
+        b"row_get_qualified" if args.len() >= 2 => {
+            row_get_qualified_op(srv, &args[0], &args[1], &args[2..])
+        }
+        b"row_replace_qualified" if args.len() >= 2 => {
+            row_replace_qualified_op(
+                srv, &args[0], &args[1], &args[2..],
+            )
+        }
+        b"row_delete_keys_qualified" if args.len() >= 2 => {
+            row_delete_keys_qualified_op(
+                srv, &args[0], &args[1], &args[2..],
+            )
+        }
+        b"row_delete_qualified" if args.len() == 3 => {
+            let key = to_eng(&cell_of_field(&args[2])?);
+            let (mount, table) =
+                qualified_write_target(srv, &args[0])?;
+            srv.dirty = true;
+            let n = db_engine::delete_by_key_classified(
+                target_db(srv, mount),
+                &table,
+                &args[1],
+                key,
+            )
+            .map_err(eng_err)?;
+            Ok(count_payload(n))
+        }
+        b"stats" if args.is_empty() => {
+            let tables = db_engine::table_names(&srv.db);
+            let mut out =
+                vec![format!("{}", tables.len()).into_bytes()];
+            let mut i: usize = 0;
+            while i < tables.len() {
+                out.push(tables[i].clone());
+                out.push(
+                    format!(
+                        "{}",
+                        db_engine::table_row_count(
+                            &srv.db, &tables[i]
+                        )
+                    )
+                    .into_bytes(),
+                );
+                i += 1;
+            }
+            Ok(out)
+        }
+        _ => Err(unknown_op_or_wrong_arguments(op)),
+    }
+}
+
+fn save_schema_op(srv: &Server, name: &[u8]) -> Payload {
+    if lower_ascii_bytes(name) == b"main" {
+        // Persistence is S1's slice; main has a path
+        // here, so this is the honest gap refusal,
+        // not OCaml's no-file message.
+        return Err(classified(
+            ErrorKind::Unsupported,
+            b"save_schema: persistence not in this slice",
+        ));
+    }
+    let lower = lower_ascii_bytes(name);
+    let mut i: usize = 0;
+    while i < srv.mounts.len() {
+        if lower_ascii_bytes(&srv.mounts[i].name) == lower {
+            if srv.mounts[i].read_only {
+                return Err(other(
+                    b"attempt to write a readonly database",
+                ));
+            }
+            return Err(classified(
+                ErrorKind::Unsupported,
+                b"save_schema: persistence not in this slice",
+            ));
+        }
+        i += 1;
+    }
+    Err(other(&concat2(b"no such database: ", name)))
+}
+
+fn list_key_hashes_op(
+    srv: &mut Server,
+    table: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
+            return Err(other(&concat2(
+                b"bad list_key_hashes nkeys: ",
+                nkeys_s,
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || (rest.len() as i64) < nkeys {
+        return Err(other(b"list_key_hashes needs nkeys cols"));
+    }
+    let (key_cols, rest) = take_fields(rest, nkeys as usize);
+    let (offset, limit) = match rest.len() {
+        0 => (0, lookup::MAX_PAGE),
+        2 => match (
+            parse_ocaml_int(&rest[0]),
+            parse_ocaml_int(&rest[1]),
+        ) {
+            (Some(o), Some(l)) => (o, l),
+            _ => {
+                return Err(other(
+                    b"bad list_key_hashes offset/limit",
+                ));
+            }
+        },
+        _ => {
+            return Err(other(
+                b"list_key_hashes page needs offset and limit",
+            ));
+        }
+    };
+    if offset < 0 {
+        return Err(other(b"list_key_hashes offset must be >= 0"));
+    }
+    if limit < 1 || limit > lookup::MAX_PAGE {
+        return Err(other(
+            format!(
+                "list_key_hashes limit must be within 1..{}",
+                lookup::MAX_PAGE
+            )
+            .as_bytes(),
+        ));
+    }
+    let (_, key_idx) = keyed_columns(&srv.db, table, &key_cols)?;
+    let rows = db_engine::select_all_classified(&srv.db, table)
+        .map_err(eng_err)?;
+    let total = rows.len();
+    let mut out = vec![
+        format!("{}", total).into_bytes(),
+        b"0".to_vec(), // returned, patched below
+        format!("{}", nkeys).into_bytes(),
+    ];
+    let mut returned: usize = 0;
+    let mut i: i64 = 0;
+    while (i as usize) < total {
+        if i >= offset && i < offset + limit {
+            let row = &rows[i as usize];
+            let mut k: usize = 0;
+            while k < key_idx.len() {
+                let cell = if key_idx[k] < row.len() {
+                    row[key_idx[k]].clone()
+                } else {
+                    EngCell::Null
+                };
+                out.push(eng_cell_field(&cell));
+                k += 1;
+            }
+            out.push(row_hash(row));
+            returned += 1;
+        }
+        i += 1;
+    }
+    out[1] = format!("{}", returned).into_bytes();
+    Ok(out)
+}
+
+fn row_replace_op(
+    srv: &mut Server,
+    table: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let columns = db_engine::table_columns(&srv.db, table);
+    let nkeys = parse_ocaml_int(nkeys_s);
+    let (columns, nkeys) = match (columns, nkeys) {
+        (None, _) => {
+            return Err(other(&concat2(b"no such table: ", table)));
+        }
+        (Some(_), None) => {
+            return Err(other(&concat2(
+                b"bad row_replace nkeys: ",
+                nkeys_s,
+            )));
+        }
+        (Some(c), Some(n)) => (c, n),
+    };
+    if nkeys < 1 || (rest.len() as i64) < nkeys {
+        return Err(other(
+            b"row_replace needs at least one key column",
+        ));
+    }
+    let (key_cols, cell_fields) =
+        take_fields(rest, nkeys as usize);
+    let mut key_idx: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < key_cols.len() {
+        match db_engine::column_index(&columns, &key_cols[i]) {
+            None => {
+                return Err(other(&concat2(
+                    b"no such column: ",
+                    &key_cols[i],
+                )));
+            }
+            Some(ci) => key_idx.push(ci),
+        }
+        i += 1;
+    }
+    if cell_fields.len() != columns.len() {
+        return Err(other(b"column count mismatch"));
+    }
+    let cells = eng_cells_of_fields(&cell_fields)?;
+    srv.dirty = true;
+    let cells2 = cells.clone();
+    db_engine::p15_put_classified(
+        &mut srv.db,
+        table,
+        cells,
+        |row: &Vec<EngCell>| {
+            row_matches(row, &key_idx, &cells2_key_cells(
+                &key_idx, &cells2,
+            ))
+        },
+    )
+    .map_err(eng_err)?;
+    Ok(Vec::new())
+}
+
+fn cells2_key_cells(
+    key_idx: &[usize],
+    cells: &[EngCell],
+) -> Vec<EngCell> {
+    // row_matches indexes cells by key position, so
+    // hand it the key cells in key order.
+    let mut out: Vec<EngCell> = Vec::new();
+    let mut i: usize = 0;
+    while i < key_idx.len() {
+        out.push(cells[key_idx[i]].clone());
+        i += 1;
+    }
+    out
+}
+
+fn row_delete_keys_op(
+    srv: &mut Server,
+    table: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let columns = db_engine::table_columns(&srv.db, table);
+    let nkeys = parse_ocaml_int(nkeys_s);
+    let (columns, nkeys) = match (columns, nkeys) {
+        (None, _) => {
+            return Err(other(&concat2(b"no such table: ", table)));
+        }
+        (Some(_), None) => {
+            return Err(other(&concat2(
+                b"bad row_delete_keys nkeys: ",
+                nkeys_s,
+            )));
+        }
+        (Some(c), Some(n)) => (c, n),
+    };
+    if nkeys < 1 || rest.len() as i64 != 2 * nkeys {
+        return Err(other(
+            b"row_delete_keys needs nkeys col/cell pairs",
+        ));
+    }
+    let pairs = pairs_of(b"row_delete_keys", rest)?;
+    let mut key_idx: Vec<usize> = Vec::new();
+    let mut cells: Vec<EngCell> = Vec::new();
+    let mut i: usize = 0;
+    while i < pairs.len() {
+        match db_engine::column_index(&columns, &pairs[i].0) {
+            None => {
+                return Err(other(&concat2(
+                    b"no such column: ",
+                    &pairs[i].0,
+                )));
+            }
+            Some(ci) => key_idx.push(ci),
+        }
+        cells.push(pairs[i].1.clone());
+        i += 1;
+    }
+    srv.dirty = true;
+    let n = db_engine::delete_where_classified(
+        &mut srv.db,
+        table,
+        |row: &Vec<EngCell>| row_matches(row, &key_idx, &cells),
+    )
+    .map_err(eng_err)?;
+    Ok(count_payload(n))
+}
+
+fn row_get_qualified_op(
+    srv: &mut Server,
+    qualified: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
+            return Err(other(&concat2(
+                b"bad row_get_qualified nkeys: ",
+                nkeys_s,
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || rest.len() as i64 != 2 * nkeys {
+        return Err(other(
+            b"row_get_qualified needs nkeys col/cell pairs",
+        ));
+    }
+    let pairs = pairs_of(b"row_get_qualified", rest)?;
+    let (mount, _, table) = resolve_qualified(srv, qualified)?;
+    // Engine qualified get is main-table shaped;
+    // schema resolution above already picked owner.
+    let found = db_engine::get_row_qualified_classified(
+        target_db(srv, mount),
+        &table,
+        &pairs,
+    )
+    .map_err(eng_err)?;
+    match found {
+        None => Ok(bool_payload(false)),
+        Some(row) => {
+            let mut out = vec![
+                b"1".to_vec(),
+                format!("{}", row.len()).into_bytes(),
+            ];
+            out.extend(row_fields(&row));
+            Ok(out)
+        }
+    }
+}
+
+fn row_replace_qualified_op(
+    srv: &mut Server,
+    qualified: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
+            return Err(other(&concat2(
+                b"bad row_replace_qualified nkeys: ",
+                nkeys_s,
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || (rest.len() as i64) < nkeys {
+        return Err(other(
+            b"row_replace_qualified needs at least one key column",
+        ));
+    }
+    let (key_cols, cell_fields) =
+        take_fields(rest, nkeys as usize);
+    let cells = eng_cells_of_fields(&cell_fields)?;
+    let (mount, table) = qualified_write_target(srv, qualified)?;
+    srv.dirty = true;
+    db_engine::replace_qualified_classified(
+        target_db(srv, mount),
+        &table,
+        &key_cols,
+        cells,
+    )
+    .map_err(eng_err)?;
+    Ok(Vec::new())
+}
+
+fn row_delete_keys_qualified_op(
+    srv: &mut Server,
+    qualified: &[u8],
+    nkeys_s: &[u8],
+    rest: &[Vec<u8>],
+) -> Payload {
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
+            return Err(other(&concat2(
+                b"bad row_delete_keys_qualified nkeys: ",
+                nkeys_s,
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || rest.len() as i64 != 2 * nkeys {
+        return Err(other(
+            b"row_delete_keys_qualified needs nkeys col/cell pairs",
+        ));
+    }
+    let pairs = pairs_of(b"row_delete_keys_qualified", rest)?;
+    let (mount, table) = qualified_write_target(srv, qualified)?;
+    srv.dirty = true;
+    let n = db_engine::delete_keys_qualified_classified(
+        target_db(srv, mount),
+        &table,
+        &pairs,
+    )
+    .map_err(eng_err)?;
+    Ok(count_payload(n))
+}
+
+// ---- dispatch frame bodies (txn/batch/idem) ----
+
+#[derive(Drop)]
+pub struct ConnSession {
+    pub gate: Session,
+    pub txn: Option<Vec<u8>>,
+    pub counter: i64,
+}
+
+impl ConnSession {
+    pub fn new(allow_shutdown: bool) -> ConnSession {
+        ConnSession {
+            gate: Session::new(allow_shutdown),
+            txn: None,
+            counter: 0,
+        }
+    }
+    fn fresh_name(&mut self, tag: &[u8]) -> Vec<u8> {
+        self.counter += 1;
+        let mut out = vec![0u8];
+        out.extend_from_slice(b"duck-");
+        out.extend_from_slice(tag);
+        out.push(b'-');
+        out.extend_from_slice(
+            format!("{}", self.counter).as_bytes(),
+        );
+        out
+    }
+}
+
+fn apply_batch(
+    srv: &mut Server,
+    sess: &mut ConnSession,
+    in_txn: bool,
+    args: &[Vec<u8>],
+) -> Payload {
+    if args.is_empty() {
+        return Err(other(b"empty batch frame"));
+    }
+    let parse_int = |s: &[u8]| -> Result<i64, Classified> {
+        match parse_ocaml_int(s) {
+            Some(n) if n >= 0 => Ok(n),
+            _ => Err(other(&concat2(
+                b"bad batch count: ",
+                &bounded_echo(s),
+            ))),
+        }
+    };
+    let n = parse_int(&args[0])?;
+    // Pass 1: structure, count, batchability order.
+    let mut count: i64 = 0;
+    let mut bad = false;
+    let mut i: usize = 1;
+    while i < args.len() {
+        if i + 1 >= args.len() {
+            return Err(other(b"truncated batch frame"));
+        }
+        let argc = parse_int(&args[i + 1])?;
+        if i + 2 + argc as usize > args.len() {
+            return Err(other(b"truncated batch frame"));
+        }
+        if !is_batchable(&args[i]) {
+            bad = true;
+        }
+        count += 1;
+        i += 2 + argc as usize;
+    }
+    if count != n {
+        return Err(other(b"batch count mismatch"));
+    }
+    if bad {
+        return Err(other(
+            b"batch sub-op not allowed (lifecycle/batch)",
+        ));
+    }
+    // Guard savepoint in txn; outside, snapshot for
+    // reload-equivalent rollback on failure.
+    let pending_before = srv.fts_pending_refresh.clone();
+    let dirty_before = srv.dirty;
+    let guard = if in_txn {
+        let name = sess.fresh_name(b"batch");
+        let _ = db_engine::savepoint_classified(&mut srv.db, &name);
+        Some(name)
+    } else {
+        None
+    };
+    let snapshot = if in_txn {
+        None
+    } else {
+        Some(db_engine::capture_savepoint(&srv.db))
+    };
+    srv.fts_defer_refresh = true;
+    let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut result: Result<(), Classified> = Ok(());
+    let mut j: usize = 1;
+    while j < args.len() {
+        let argc = parse_int(&args[j + 1]).unwrap_or(0) as usize;
+        let sub_args = args[j + 2..j + 2 + argc].to_vec();
+        match apply_op(srv, &args[j], &sub_args) {
+            Ok(p) => payloads.push(p),
+            Err(e) => {
+                result = Err(e);
+                break;
+            }
+        }
+        j += 2 + argc;
+    }
+    srv.fts_defer_refresh = in_txn;
+    match result {
+        Err(e) => {
+            if let Some(name) = guard {
+                let _ = db_engine::rollback_to_classified(
+                    &mut srv.db, &name,
+                );
+                let _ = db_engine::release_classified(
+                    &mut srv.db, &name,
+                );
+                srv.dirty = dirty_before;
+                srv.fts_pending_refresh = pending_before;
+            } else if let Some(sp) = snapshot {
+                db_engine::restore_savepoint(&mut srv.db, &sp);
+                srv.dirty = dirty_before;
+                srv.fts_pending_refresh = Vec::new();
+            }
+            Err(e)
+        }
+        Ok(()) => {
+            if let Some(name) = guard {
+                let _ = db_engine::release_classified(
+                    &mut srv.db, &name,
+                );
+            }
+            if !in_txn {
+                srv.fts_pending_refresh = Vec::new();
+                srv.stat_commits += 1;
+            }
+            let mut body =
+                vec![format!("{}", n).into_bytes()];
+            let mut k: usize = 0;
+            while k < payloads.len() {
+                body.push(
+                    format!("{}", payloads[k].len()).into_bytes(),
+                );
+                body.extend(payloads[k].clone());
+                k += 1;
+            }
+            Ok(body)
+        }
+    }
+}
+
+fn apply_idem(
+    srv: &mut Server,
+    sess: &mut ConnSession,
+    in_txn: bool,
+    key: &[u8],
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Payload {
+    if let Some(e) = idem_shape_error(key, op) {
+        return Err(e);
+    }
+    let mut req_fields = vec![op.to_vec()];
+    req_fields.extend(args.to_vec());
+    let req = encode_fields(&req_fields);
+    if db_engine::table_columns(&srv.db, b"_duck_idem").is_some() {
+        let rows = db_engine::select_all_classified(
+            &srv.db,
+            b"_duck_idem",
+        )
+        .map_err(eng_err)?;
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if rows[i].len() == 3 {
+                if let (
+                    EngCell::Text(k),
+                    EngCell::Text(r),
+                    EngCell::Text(resp),
+                ) = (&rows[i][0], &rows[i][1], &rows[i][2])
+                {
+                    if k == key {
+                        if *r == req {
+                            return decode_payload(resp);
+                        }
+                        return Err(idem_reused_error(key));
+                    }
+                }
+            }
+            i += 1;
+        }
+    }
+    let payload = if op == b"batch" {
+        apply_batch(srv, sess, in_txn, args)?
+    } else {
+        apply_op(srv, op, args)?
+    };
+    if db_engine::table_columns(&srv.db, b"_duck_idem").is_none() {
+        db_engine::create_table_classified(
+            &mut srv.db,
+            b"_duck_idem",
+            vec![
+                b"key".to_vec(),
+                b"request".to_vec(),
+                b"response".to_vec(),
+            ],
+        )
+        .map_err(eng_err)?;
+    }
+    srv.dirty = true;
+    db_engine::insert_classified(
+        &mut srv.db,
+        b"_duck_idem",
+        vec![
+            EngCell::Text(key.to_vec()),
+            EngCell::Text(req),
+            EngCell::Text(encode_fields(&payload)),
+        ],
+    )
+    .map_err(eng_err)?;
+    Ok(payload)
+}
+
+// One gate-passed frame -> payload or classified
+// error. Write ops outside a txn run under a guard
+// savepoint (with_guard) and count one commit
+// (save-before-ack IO is the S1 gap; ack order and
+// rollback-on-error are kept).
+pub fn dispatch_frame(
+    srv: &mut Server,
+    sess: &mut ConnSession,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Payload {
+    let in_txn = sess.txn.is_some();
+    if let Some(e) = dispatch_shape_error(op, args, in_txn) {
+        // savepoint-family shape errors still need
+        // the live-stack check below for known names.
+        if !(matches!(op, b"rollback_to" | b"release")
+            && in_txn)
+        {
+            return Err(e);
+        }
+    }
+    match op {
+        b"begin" => {
+            if in_txn {
+                return Err(other(
+                    b"cannot start a transaction within a transaction",
+                ));
+            }
+            let name = sess.fresh_name(b"txn");
+            db_engine::savepoint_classified(&mut srv.db, &name)
+                .map_err(eng_err)?;
+            sess.txn = Some(name);
+            srv.fts_defer_refresh = true;
+            Ok(Vec::new())
+        }
+        b"commit" if args.is_empty() => {
+            let name = match sess.txn.take() {
+                None => {
+                    return Err(other(
+                        b"cannot commit - no transaction is active",
+                    ));
+                }
+                Some(n) => n,
+            };
+            let result = db_engine::release_classified(
+                &mut srv.db, &name,
+            )
+            .map_err(eng_err);
+            srv.fts_defer_refresh = false;
+            srv.fts_pending_refresh = Vec::new();
+            result?;
+            if srv.dirty {
+                srv.stat_commits += 1;
+                srv.dirty = false;
+            }
+            Ok(Vec::new())
+        }
+        b"rollback" if args.is_empty() => {
+            let name = match sess.txn.take() {
+                None => {
+                    return Err(other(
+                        b"cannot rollback - no transaction is active",
+                    ));
+                }
+                Some(n) => n,
+            };
+            let _ = db_engine::rollback_to_classified(
+                &mut srv.db, &name,
+            );
+            let _ =
+                db_engine::release_classified(&mut srv.db, &name);
+            srv.dirty = false;
+            srv.fts_defer_refresh = false;
+            srv.fts_built_inprocess = Vec::new();
+            srv.fts_pending_refresh = Vec::new();
+            Ok(Vec::new())
+        }
+        b"savepoint" if args.len() == 1 => {
+            if args[0].is_empty() {
+                return Err(other(
+                    b"savepoint name must not be empty",
+                ));
+            }
+            db_engine::savepoint_classified(
+                &mut srv.db, &args[0],
+            )
+            .map_err(eng_err)?;
+            if !in_txn {
+                // OCaml: savepoint outside txn starts
+                // one, named by the savepoint itself.
+                sess.txn = Some(args[0].clone());
+                srv.fts_defer_refresh = true;
+            }
+            Ok(Vec::new())
+        }
+        b"rollback_to" if args.len() == 1 => {
+            if !in_txn {
+                return Err(other(&concat2(
+                    b"no such savepoint: ",
+                    &args[0],
+                )));
+            }
+            db_engine::rollback_to_classified(
+                &mut srv.db, &args[0],
+            )
+            .map_err(|_| {
+                other(&concat2(b"no such savepoint: ", &args[0]))
+            })?;
+            Ok(Vec::new())
+        }
+        b"release" if args.len() == 1 => {
+            if !in_txn {
+                return Err(other(&concat2(
+                    b"no such savepoint: ",
+                    &args[0],
+                )));
+            }
+            db_engine::release_classified(&mut srv.db, &args[0])
+                .map_err(|_| {
+                    other(&concat2(
+                        b"no such savepoint: ",
+                        &args[0],
+                    ))
+                })?;
+            if !db_engine::in_transaction(&srv.db) {
+                sess.txn = None;
+                srv.fts_defer_refresh = false;
+                srv.fts_pending_refresh = Vec::new();
+                if srv.dirty {
+                    srv.stat_commits += 1;
+                    srv.dirty = false;
+                }
+            }
+            Ok(Vec::new())
+        }
+        b"batch" => apply_batch(srv, sess, in_txn, args),
+        b"idem" if args.len() >= 2 => apply_idem(
+            srv,
+            sess,
+            in_txn,
+            &args[0],
+            &args[1],
+            &args[2..],
+        ),
+        b"idem" if in_txn => Err(other(b"idem needs key and op")),
+        _ if in_txn => apply_op(srv, op, args),
+        _ if is_write_op(op) || is_group_write_op(op) => {
+            let snapshot =
+                db_engine::capture_savepoint(&srv.db);
+            let dirty_before = srv.dirty;
+            match apply_op(srv, op, args) {
+                Ok(p) => {
+                    if srv.dirty {
+                        srv.stat_commits += 1;
+                        srv.dirty = false;
+                    }
+                    Ok(p)
+                }
+                Err(e) => {
+                    db_engine::restore_savepoint(
+                        &mut srv.db, &snapshot,
+                    );
+                    srv.dirty = dirty_before;
+                    Err(e)
+                }
+            }
+        }
+        _ => apply_op(srv, op, args),
+    }
+}
+
+// Streaming list frames: [id chunk nrows ncols
+// cells...]* then [id ok total ncols], chunked at
+// 512 rows / 256KiB (phase 219).
+pub fn stream_list_frames(
+    srv: &mut Server,
+    id: &[u8],
+    qualified: bool,
+    name: &[u8],
+) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
+    let rows = if qualified {
+        let (mount, _, table) = resolve_qualified(srv, name)?;
+        db_engine::select_all_classified(
+            target_db(srv, mount),
+            &table,
+        )
+        .map_err(eng_err)?
+    } else {
+        db_engine::select_all_classified(&srv.db, name)
+            .map_err(eng_err)?
+    };
+    let ncols = if rows.is_empty() {
+        // OCaml stream_ncols reads the table shape.
+        let cols = if qualified {
+            let (mount, _, table) =
+                resolve_qualified(srv, name)?;
+            db_engine::table_columns(target_db(srv, mount), &table)
+        } else {
+            db_engine::table_columns(&srv.db, name)
+        };
+        cols.map(|c| c.len()).unwrap_or(0)
+    } else {
+        rows[0].len()
+    };
+    let mut frames: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut i: usize = 0;
+    while i < rows.len() {
+        let mut chunk: Vec<Vec<u8>> = vec![
+            id.to_vec(),
+            b"chunk".to_vec(),
+            b"0".to_vec(),
+            format!("{}", ncols).into_bytes(),
+        ];
+        let mut bytes: usize = 0;
+        let mut n: usize = 0;
+        while i < rows.len()
+            && n < STREAM_CHUNK_ROWS
+            && bytes < STREAM_CHUNK_BYTES
+        {
+            let fields = row_fields(&rows[i]);
+            let mut j: usize = 0;
+            while j < fields.len() {
+                bytes += fields[j].len() + 4;
+                j += 1;
+            }
+            chunk.extend(fields);
+            n += 1;
+            i += 1;
+        }
+        chunk[2] = format!("{}", n).into_bytes();
+        frames.push(chunk);
+    }
+    frames.push(vec![
+        id.to_vec(),
+        b"ok".to_vec(),
+        format!("{}", rows.len()).into_bytes(),
+        format!("{}", ncols).into_bytes(),
+    ]);
+    Ok(frames)
+}
+
+// ---- serve lock (duck_serve.ml:5519-5654) ----
+//
+// OCaml Unix.lockf F_TLOCK is POSIX fcntl F_SETLK
+// F_WRLCK over the whole file. std has no lockf;
+// the raw linux fcntl_setlk syscall is the same
+// lock (not flock: different semantics, would not
+// exclude an OCaml daemon). struct flock on
+// x86_64 is 32 bytes: i16 type, i16 whence,
+// pad, i64 start, i64 len, i32 pid, pad.
+
+pub const F_SETLK: u32 = 6;
+pub const F_WRLCK: i16 = 1;
+pub const F_UNLCK: i16 = 2;
+
+fn flock_bytes(lock_type: i16) -> [u8; 32] {
+    let mut buf = [0u8; 32];
+    buf[0..2].copy_from_slice(&lock_type.to_le_bytes());
+    buf
+}
+
+pub fn lockf_try(fd: u32) -> bool {
+    let buf = flock_bytes(F_WRLCK);
+    std::os::linux::fcntl_setlk(fd, F_SETLK, Some(&buf[..])) == 0
+}
+
+pub fn lockf_unlock(fd: u32) {
+    let buf = flock_bytes(F_UNLCK);
+    let _ =
+        std::os::linux::fcntl_setlk(fd, F_SETLK, Some(&buf[..]));
+}
+
+fn file_kind_name(is_socket: bool, is_fifo: bool, is_dir: bool) -> &'static [u8] {
+    if is_socket {
+        b"socket"
+    } else if is_fifo {
+        b"fifo"
+    } else if is_dir {
+        b"directory"
+    } else {
+        b"other"
+    }
+}
+
+#[derive(Drop)]
+pub struct ServeLock {
+    pub file: std::fs::File,
+    pub db_path: Vec<u8>,
+}
+
+static LOCK_REGISTRY: std::sync::OnceLock<
+    std::sync::Mutex<Vec<Vec<u8>>>,
+> = std::sync::OnceLock::new();
+
+fn registry() -> &'static std::sync::Mutex<Vec<Vec<u8>>> {
+    LOCK_REGISTRY.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+#[derive(Drop)]
+enum TryAcquire {
+    Acquired(ServeLock),
+    Busy,
+    Refused(Classified),
+}
+
+fn registry_remove(db_path: &[u8]) {
+    // Rattle Mutex::lock returns the guard directly
+    // (no poison Result).
+    let mut held = registry().lock();
+    held.retain(|p| p != db_path);
+}
+
+fn try_acquire(db_path: &[u8]) -> TryAcquire {
+    {
+        let mut held = registry().lock();
+        if held.contains(&db_path.to_vec()) {
+            return TryAcquire::Busy;
+        }
+        held.push(db_path.to_vec());
+    }
+    let mut lock_path = db_path.to_vec();
+    lock_path.extend_from_slice(b".serve.lock");
+    let lock_s = String::from_utf8_lossy(&lock_path).into_owned();
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .open(&lock_s)
+    {
+        Ok(f) => f,
+        Err(_) => {
+            registry_remove(db_path);
+            return TryAcquire::Busy;
+        }
+    };
+    let meta = match file.metadata() {
+        Ok(m) => m,
+        Err(_) => {
+            registry_remove(db_path);
+            return TryAcquire::Busy;
+        }
+    };
+    if !meta.is_file() {
+        let kind = file_kind_name(
+            meta.file_type().is_socket(),
+            meta.file_type().is_fifo(),
+            meta.is_dir(),
+        );
+        let mut msg = b"not a regular file: ".to_vec();
+        msg.extend_from_slice(&lock_path);
+        msg.extend_from_slice(b" (");
+        msg.extend_from_slice(kind);
+        msg.extend_from_slice(b"); refusing");
+        registry_remove(db_path);
+        return TryAcquire::Refused(classified(ErrorKind::Io, &msg));
+    }
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd() as u32;
+    if !lockf_try(fd) {
+        registry_remove(db_path);
+        return TryAcquire::Busy;
+    }
+    // Path must still name the held inode (phase 302).
+    let path_names_held = match std::fs::metadata(&lock_s) {
+        Ok(st) => st.ino() == meta.ino() && st.dev() == meta.dev(),
+        Err(_) => false,
+    };
+    if !path_names_held {
+        lockf_unlock(fd);
+        registry_remove(db_path);
+        return TryAcquire::Busy;
+    }
+    TryAcquire::Acquired(ServeLock {
+        file,
+        db_path: db_path.to_vec(),
+    })
+}
+
+pub fn acquire_serve_lock(
+    db_path: &[u8],
+    busy_timeout_ms: i64,
+) -> Result<ServeLock, Classified> {
+    let deadline = Instant::now()
+        + Duration::from_millis(busy_timeout_ms.max(0) as u64);
+    loop {
+        match try_acquire(db_path) {
+            TryAcquire::Acquired(lock) => return Ok(lock),
+            TryAcquire::Refused(e) => return Err(e),
+            TryAcquire::Busy => {
+                if Instant::now() >= deadline {
+                    return Err(classified(
+                        ErrorKind::LockTimeout,
+                        b"database is locked",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+}
+
+pub fn release_serve_lock(lock: ServeLock) {
+    use std::os::unix::io::AsRawFd;
+    lockf_unlock(lock.file.as_raw_fd() as u32);
+    registry_remove(&lock.db_path);
+    drop(lock.file);
+}
+
+// serve_lock_intact: path still names held inode.
+pub fn serve_lock_intact(lock: &ServeLock) -> bool {
+    let mut lock_path = lock.db_path.clone();
+    lock_path.extend_from_slice(b".serve.lock");
+    let lock_s = String::from_utf8_lossy(&lock_path).into_owned();
+    match (std::fs::metadata(&lock_s), lock.file.metadata()) {
+        (Ok(st), Ok(held)) => {
+            st.ino() == held.ino() && st.dev() == held.dev()
+        }
+        _ => false,
+    }
+}
+
+// ---- socket loop (handle_client + serve) ----
+
+pub fn unlink_stale_socket(
+    socket_path: &[u8],
+) -> Result<(), Classified> {
+    let s = String::from_utf8_lossy(socket_path).into_owned();
+    match std::fs::symlink_metadata(&s) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(())
+        }
+        Err(e) => Err(classified(
+            ErrorKind::Io,
+            format!("{}", e).as_bytes(),
+        )),
+        Ok(m) => {
+            if m.file_type().is_socket() {
+                std::fs::remove_file(&s).map_err(|e| {
+                    classified(
+                        ErrorKind::Io,
+                        format!("{}", e).as_bytes(),
+                    )
+                })
+            } else {
+                let kind = file_kind_name(
+                    false,
+                    m.file_type().is_fifo(),
+                    m.is_dir(),
+                );
+                let mut msg =
+                    b"socket path is not a socket: ".to_vec();
+                msg.extend_from_slice(socket_path);
+                msg.extend_from_slice(b" (");
+                msg.extend_from_slice(kind);
+                msg.extend_from_slice(
+                    b"); refusing                    to unlink",
+                );
+                Err(classified(ErrorKind::Io, &msg))
+            }
+        }
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ConnEnd {
+    Closed,
+    Shutdown,
+}
+
+// Read exactly buf.len(); false = EOF/truncated.
+fn read_exact_conn(
+    stream: &mut UnixStream,
+    buf: &mut [u8],
+    deadline: Option<Instant>,
+) -> bool {
+    let mut got: usize = 0;
+    while got < buf.len() {
+        if let Some(d) = deadline {
+            let now = Instant::now();
+            if now >= d {
+                return false;
+            }
+            let _ = stream.set_read_timeout(Some(d - now));
+        }
+        match stream.read(&mut buf[got..]) {
+            Ok(0) => return false,
+            Ok(n) => got += n,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                continue;
+            }
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+fn write_reply(stream: &mut UnixStream, fields: &[Vec<u8>]) -> bool {
+    stream.write_all(&encode_frame(fields)).is_ok()
+}
+
+// One connection: hello gate, frame deadline
+// (conn timeout; hello bound min(conn, idle)),
+// dispatch under the server mutex (the rwlock /
+// group-commit concurrency shape is batch-2
+// decision + this serialization; parallel readers
+// are a later batch), idle-close proof frame
+// between frames when idle bound set and no txn.
+pub fn handle_client(
+    srv: &std::sync::Mutex<Server>,
+    stream: &mut UnixStream,
+    allow_shutdown: bool,
+    conn_ms: i64,
+    idle_ms: Option<i64>,
+) -> ConnEnd {
+    let mut sess = ConnSession::new(allow_shutdown);
+    if conn_ms > 0 {
+        let _ = stream.set_write_timeout(Some(
+            Duration::from_millis(conn_ms as u64),
+        ));
+    }
+    let hello_bound = hello_bound_ms(conn_ms, idle_ms);
+    let mut first_frame = true;
+    loop {
+        // Idle-close wait between frames: std has no
+        // peek, so the idle bound rides the header
+        // read; a timeout with zero header bytes is
+        // the proof-frame case, a partial header is
+        // a plain drop (OCaml select shape differs
+        // only there).
+        let idle_wait = if sess.gate.greeted
+            && sess.txn.is_none()
+        {
+            idle_ms
+        } else {
+            None
+        };
+        let deadline = if first_frame && hello_bound > 0 {
+            Some(
+                Instant::now()
+                    + Duration::from_millis(hello_bound as u64),
+            )
+        } else if conn_ms > 0 {
+            // Armed at first byte in OCaml; arming at
+            // frame start is the same bound for a
+            // client that sends nothing (idle-close
+            // above already waited when configured).
+            None
+        } else {
+            None
+        };
+        let mut hdr = [0u8; 4];
+        let hdr_deadline = match (deadline, idle_wait) {
+            (Some(d), _) => Some(d),
+            (None, Some(idle)) => Some(
+                Instant::now()
+                    + Duration::from_millis(idle as u64),
+            ),
+            (None, None) => None,
+        };
+        if !read_exact_conn(stream, &mut hdr, hdr_deadline) {
+            if idle_wait.is_some() && sess.gate.greeted {
+                let _ =
+                    write_reply(stream, &idle_close_reply());
+            }
+            return ConnEnd::Closed;
+        }
+        first_frame = false;
+        let payload_len = u32_at(&hdr, 0);
+        if payload_len > MAX_FRAME_BYTES {
+            // read_frame error: err frame id "0",
+            // then half-close + drain (phase 306
+            // disposition); payload unread.
+            let _ = write_reply(
+                stream,
+                &err_reply(b"0", &other(b"frame over size bound")),
+            );
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            return ConnEnd::Closed;
+        }
+        let frame_deadline = if conn_ms > 0 {
+            Some(
+                Instant::now()
+                    + Duration::from_millis(conn_ms as u64),
+            )
+        } else {
+            None
+        };
+        let mut payload = vec![0u8; payload_len];
+        if !read_exact_conn(stream, &mut payload, frame_deadline)
+        {
+            return ConnEnd::Closed;
+        }
+        let fields = match decode_request_payload(&payload) {
+            Ok(f) => f,
+            Err(e) => {
+                let id = id_of_payload(&payload);
+                let _ =
+                    write_reply(stream, &err_reply(&id, &e));
+                let _ =
+                    stream.shutdown(std::net::Shutdown::Write);
+                return ConnEnd::Closed;
+            }
+        };
+        let decision = gate_request(&mut sess.gate, &fields);
+        if !decision.dispatch {
+            if !write_reply(stream, &decision.reply) {
+                return ConnEnd::Closed;
+            }
+            if decision.shutdown {
+                return ConnEnd::Shutdown;
+            }
+            if !decision.keep {
+                return ConnEnd::Closed;
+            }
+            continue;
+        }
+        let id = fields[0].clone();
+        let op = fields[1].clone();
+        let args = fields[2..].to_vec();
+        // Streaming list branch (exact shape only).
+        if let Some((stream_op, qualified)) =
+            list_op_shape(&op, args.len())
+        {
+            if stream_op {
+                let mut guard = srv.lock();
+                match stream_list_frames(
+                    &mut guard,
+                    &id,
+                    qualified,
+                    &args[0],
+                ) {
+                    Ok(frames) => {
+                        let mut i: usize = 0;
+                        while i < frames.len() {
+                            if !write_reply(stream, &frames[i]) {
+                                return ConnEnd::Closed;
+                            }
+                            i += 1;
+                        }
+                    }
+                    Err(e) => {
+                        if !write_reply(
+                            stream,
+                            &err_reply(&id, &e),
+                        ) {
+                            return ConnEnd::Closed;
+                        }
+                    }
+                }
+                continue;
+            }
+        }
+        let result = {
+            let mut guard = srv.lock();
+            dispatch_frame(&mut guard, &mut sess, &op, &args)
+        };
+        let reply = match result {
+            Ok(payload) => ok_reply(&id, &payload),
+            Err(e) => err_reply(&id, &e),
+        };
+        if !write_reply(stream, &reply) {
+            return ConnEnd::Closed;
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct ServeConfig {
+    pub db_path: Vec<u8>,
+    pub socket_path: Vec<u8>,
+    pub busy_timeout_ms: i64,
+    pub max_clients: i64,
+    pub max_concurrent: i64,
+    pub allow_shutdown: bool,
+    pub conn_ms: i64,
+    pub idle_ms: Option<i64>,
+}
+
+// serve(): socket-length guard, lock, stale-socket
+// unlink, bind + chmod 0600 + listen 128, thread
+// per connection up to max_concurrent, accept cap
+// max_clients, shutdown op / idle exit ends loop.
+// Reload/sealed/signal handlers are S1/S6 gaps.
+pub fn serve_loop(
+    srv: Server,
+    cfg: &ServeConfig,
+) -> Result<(), Classified> {
+    if cfg.socket_path.len() > 100 {
+        let mut msg =
+            b"daemon socket path too long for a unix socket: "
+                .to_vec();
+        msg.extend_from_slice(&cfg.socket_path);
+        return Err(other(&msg));
+    }
+    let lock =
+        acquire_serve_lock(&cfg.db_path, cfg.busy_timeout_ms)?;
+    let result = serve_loop_locked(srv, cfg);
+    release_serve_lock(lock);
+    result
+}
+
+fn serve_loop_locked(
+    srv: Server,
+    cfg: &ServeConfig,
+) -> Result<(), Classified> {
+    unlink_stale_socket(&cfg.socket_path)?;
+    let socket_s =
+        String::from_utf8_lossy(&cfg.socket_path).into_owned();
+    let listener = UnixListener::bind(&socket_s).map_err(|e| {
+        classified(ErrorKind::Io, format!("{}", e).as_bytes())
+    })?;
+    let _ = std::fs::set_permissions(
+        &socket_s,
+        std::fs::Permissions::from_mode(0o600),
+    );
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(srv));
+    let cap = cfg.max_concurrent.max(1);
+    let active = std::sync::Arc::new(std::sync::Mutex::new(0i64));
+    let stop = std::sync::Arc::new(std::sync::Mutex::new(false));
+    let mut accepted: i64 = 0;
+    let mut last_activity = Instant::now();
+    let _ = listener.set_nonblocking(true);
+    while !*stop.lock() {
+        let active_now = *active.lock();
+        if accepted >= cfg.max_clients && active_now == 0 {
+            break;
+        }
+        if let Some(idle) = cfg.idle_ms {
+            if active_now == 0
+                && accepted > 0
+                && last_activity.elapsed()
+                    >= Duration::from_millis(idle as u64)
+            {
+                break;
+            }
+        }
+        if accepted < cfg.max_clients && active_now < cap {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    accepted += 1;
+                    last_activity = Instant::now();
+                    {
+                        let mut a = active.lock();
+                        *a += 1;
+                    }
+                    let shared2 = shared.clone();
+                    let active2 = active.clone();
+                    let stop2 = stop.clone();
+                    let allow = cfg.allow_shutdown;
+                    let conn_ms = cfg.conn_ms;
+                    let idle_ms = cfg.idle_ms;
+                    let handle = std::thread::spawn(move || {
+                        let end = handle_client(
+                            &shared2,
+                            &mut stream,
+                            allow,
+                            conn_ms,
+                            idle_ms,
+                        );
+                        if end == ConnEnd::Shutdown {
+                            let mut st = stop2.lock();
+                            *st = true;
+                        }
+                        let mut a = active2.lock();
+                        *a -= 1;
+                        end
+                    });
+                    drop(handle);
+                }
+                Err(e)
+                    if e.kind()
+                        == std::io::ErrorKind::WouldBlock =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e)
+                    if e.kind()
+                        == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    let _ = unlink_stale_socket(&cfg.socket_path);
+                    return Err(classified(
+                        ErrorKind::Io,
+                        format!("daemon accept failed: {}", e)
+                            .as_bytes(),
+                    ));
+                }
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let _ = unlink_stale_socket(&cfg.socket_path);
+    Ok(())
+}
+
 // ---- synthetic self-test harness (shard-local main) ----
 
 #[derive(Drop)]
@@ -3338,6 +7271,343 @@ fn selftest() -> usize {
             && helper_op_argc_ok(b"fts_build_wait", 1)
             && !helper_op_argc_ok(b"fts_search", 1));
 
+    // ---- batch 3: apply_op bodies ----
+    {
+        let mut srv = Server::new(b"synth.duck");
+        let mut sess = ConnSession::new(false);
+        let run = |srv: &mut Server,
+                   sess: &mut ConnSession,
+                   op: &[u8],
+                   args: &[&[u8]]|
+         -> Payload {
+            dispatch_frame(srv, sess, op, &fields(args))
+        };
+        c.check("b3 ping", run(&mut srv, &mut sess, b"ping", &[])
+            == Ok(fields(&[b"pong"])));
+        c.check("b3 identify",
+            run(&mut srv, &mut sess, b"identify", &[])
+                == Ok(fields(&[b"synth.duck"])));
+        c.check("b3 create+put",
+            run(&mut srv, &mut sess, b"create_table",
+                &[b"t", b"k", b"v"]).is_ok()
+            && run(&mut srv, &mut sess, b"row_put",
+                &[b"t", b"Talpha", b"I1"]).is_ok()
+            && run(&mut srv, &mut sess, b"row_put",
+                &[b"t", b"Tbeta", b"I2"]).is_ok());
+        c.check("b3 row_list",
+            run(&mut srv, &mut sess, b"row_list", &[b"t"])
+                == Ok(fields(&[b"2", b"2", b"Talpha", b"I1",
+                               b"Tbeta", b"I2"])));
+        c.check("b3 row_get hit/miss",
+            run(&mut srv, &mut sess, b"row_get",
+                &[b"t", b"1", b"k", b"Tbeta"])
+                == Ok(fields(&[b"1", b"2", b"Tbeta", b"I2"]))
+            && run(&mut srv, &mut sess, b"row_get",
+                &[b"t", b"1", b"k", b"Tnope"])
+                == Ok(fields(&[b"0"])));
+        c.check("b3 row_get_many",
+            run(&mut srv, &mut sess, b"row_get_many",
+                &[b"t", b"1", b"k", b"2", b"Talpha", b"Tnope"])
+                == Ok(fields(&[b"2", b"2", b"1", b"Talpha",
+                               b"I1", b"0"])));
+        c.check("b3 exists_many",
+            run(&mut srv, &mut sess, b"row_exists_many",
+                &[b"t", b"1", b"k", b"2", b"Talpha", b"Tnope"])
+                == Ok(fields(&[b"2", b"1", b"0"])));
+        let hash = run(&mut srv, &mut sess, b"lookup_many",
+            &[b"t", b"1", b"k", b"1", b"Talpha"]);
+        c.check("b3 lookup_many hash shape",
+            matches!(&hash, Ok(p) if p.len() == 3
+                && p[0] == b"1" && p[1] == b"1"
+                && p[2].len() == 32));
+        c.check("b3 list_key_hashes",
+            matches!(run(&mut srv, &mut sess, b"list_key_hashes",
+                &[b"t", b"1", b"k"]),
+                Ok(p) if p.len() == 7 && p[0] == b"2"
+                    && p[1] == b"2" && p[2] == b"1"));
+        c.check("b3 row_replace insert+replace",
+            run(&mut srv, &mut sess, b"row_replace",
+                &[b"t", b"1", b"k", b"Talpha", b"I9"]).is_ok()
+            && run(&mut srv, &mut sess, b"row_get",
+                &[b"t", b"1", b"k", b"Talpha"])
+                == Ok(fields(&[b"1", b"2", b"Talpha", b"I9"])));
+        c.check("b3 row_delete_keys",
+            run(&mut srv, &mut sess, b"row_delete_keys",
+                &[b"t", b"1", b"k", b"Tbeta"])
+                == Ok(fields(&[b"1"])));
+        // row_delete is the keyed form: no declared
+        // index on t.k refuses (OCaml same).
+        c.check("b3 row_delete keyed refusal",
+            run(&mut srv, &mut sess, b"row_delete",
+                &[b"t", b"k", b"Talpha"]).is_err()
+            && run(&mut srv, &mut sess, b"row_delete_keys",
+                &[b"t", b"1", b"k", b"Talpha"])
+                == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"row_list", &[b"t"])
+                == Ok(fields(&[b"0", b"0"])));
+        // kv needs the kv table (OCaml daemon init
+        // creates it on load; here explicitly).
+        let _ = db_engine::kv_init(&mut srv.db);
+        c.check("b3 kv set/get/scan/delete",
+            run(&mut srv, &mut sess, b"kv_set",
+                &[b"a", b"1", b"1000"]).is_ok()
+            && run(&mut srv, &mut sess, b"kv_get", &[b"a"])
+                == Ok(fields(&[b"1", b"1"]))
+            && run(&mut srv, &mut sess, b"kv_scan", &[b""])
+                == Ok(fields(&[b"1", b"a", b"1"]))
+            && run(&mut srv, &mut sess, b"kv_delete", &[b"a"])
+                == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"kv_get", &[b"a"])
+                == Ok(fields(&[b"0"])));
+        c.check("b3 lease acquire/renew/release",
+            run(&mut srv, &mut sess, b"lease_acquire",
+                &[b"L", b"owner1", b"100", b"1000"])
+                == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"lease_acquire",
+                &[b"L", b"other", b"100", b"1050"])
+                == Ok(fields(&[b"0"]))
+            && run(&mut srv, &mut sess, b"lease_get", &[b"L"])
+                == Ok(fields(&[b"1", b"owner1", b"1100"]))
+            && run(&mut srv, &mut sess, b"lease_renew",
+                &[b"L", b"owner1", b"100", b"1080"])
+                == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"lease_release",
+                &[b"L", b"other"]) == Ok(fields(&[b"0"]))
+            && run(&mut srv, &mut sess, b"lease_release",
+                &[b"L", b"owner1"]) == Ok(fields(&[b"1"])));
+        c.check("b3 lease_parse jsonc",
+            lease_parse(b"\xef\xbb\xbf// c\n{\"owner\":\"a\\u0041\","
+                ) .is_none()
+            && lease_parse(
+                b"{\"until\":5,\"owner\":\"x\",}")
+                == Some((b"x".to_vec(), 5))
+            && lease_parse(b"[1,2]").is_none()
+            && lease_parse(b"{\"owner\":1,\"until\":5}")
+                .is_none());
+        c.check("b3 claim family",
+            run(&mut srv, &mut sess, b"claim",
+                &[b"agg", b"o1"]) == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"claim",
+                &[b"agg", b"o2"]) == Ok(fields(&[b"0"]))
+            && run(&mut srv, &mut sess, b"claim_append",
+                &[b"agg", b"o1"]) == Ok(fields(&[b"0"]))
+            && run(&mut srv, &mut sess, b"claim_append",
+                &[b"agg", b"o2"]).is_err()
+            && run(&mut srv, &mut sess, b"claim_get", &[b"agg"])
+                == Ok(fields(&[b"1", b"0", b"To1"]))
+            && run(&mut srv, &mut sess, b"claim_release",
+                &[b"agg", b"o1"]) == Ok(fields(&[b"1"])));
+        // FTS over a fresh table.
+        let _ = run(&mut srv, &mut sess, b"create_table",
+            &[b"docs", b"body"]);
+        let _ = run(&mut srv, &mut sess, b"row_put",
+            &[b"docs", b"Tthe quick brown fox"]);
+        let _ = run(&mut srv, &mut sess, b"row_put",
+            &[b"docs", b"Tthe lazy dog"]);
+        c.check("b3 fts_create/list",
+            run(&mut srv, &mut sess, b"fts_create",
+                &[b"ft", b"docs", b"body"]).is_ok()
+            && run(&mut srv, &mut sess, b"fts_list", &[])
+                == Ok(fields(&[b"1", b"ft", b"docs", b"body"])));
+        let search = run(&mut srv, &mut sess, b"fts_search",
+            &[b"ft", b"quick"]);
+        c.check("b3 fts_search hit",
+            matches!(&search, Ok(p) if p.len() == 4
+                && p[0] == b"1" && p[1] == b"1"
+                && p[3] == b"Tthe quick brown fox"));
+        c.check("b3 fts_stats shape",
+            matches!(run(&mut srv, &mut sess, b"fts_stats",
+                &[b"ft"]),
+                Ok(p) if p.len() == 7 && p[0] == b"2"));
+        c.check("b3 fts_highlight",
+            matches!(run(&mut srv, &mut sess, b"fts_highlight",
+                &[b"ft", b"quick", b"10", b"0", b"[", b"]"]),
+                Ok(p) if p.len() == 5
+                    && p[4] == b"the [quick] brown fox"));
+        c.check("b3 fts_drop",
+            run(&mut srv, &mut sess, b"fts_drop", &[b"ft"])
+                == Ok(fields(&[b"1"]))
+            && run(&mut srv, &mut sess, b"fts_search",
+                &[b"ft", b"quick"]).is_err());
+        // Attach/qualified in-memory mount.
+        let mount_path = format!(
+            "/tmp/s3-mount-{}.duck",
+            std::process::id()
+        );
+        let _ = std::fs::remove_file(&mount_path);
+        c.check("b3 attach+qualified",
+            run(&mut srv, &mut sess, b"attach",
+                &[b"aux", mount_path.as_bytes()]).is_ok()
+            && run(&mut srv, &mut sess, b"attached", &[])
+                == Ok(vec![b"1".to_vec(), b"aux".to_vec(),
+                           mount_path.clone().into_bytes(),
+                           b"0".to_vec()])
+            && run(&mut srv, &mut sess,
+                b"create_table_qualified",
+                &[b"aux.notes", b"k"]).is_ok()
+            && run(&mut srv, &mut sess, b"row_put_qualified",
+                &[b"aux.notes", b"Thi"]).is_ok()
+            && run(&mut srv, &mut sess, b"row_list_qualified",
+                &[b"aux.notes"])
+                == Ok(fields(&[b"1", b"1", b"Thi"]))
+            && run(&mut srv, &mut sess, b"row_get_qualified",
+                &[b"aux.notes", b"1", b"k", b"Thi"])
+                == Ok(fields(&[b"1", b"1", b"Thi"]))
+            && run(&mut srv, &mut sess, b"detach", &[b"aux"])
+                .is_ok()
+            && run(&mut srv, &mut sess, b"row_list_qualified",
+                &[b"aux.notes"]).is_err());
+        // Txn + batch + idem.
+        c.check("b3 txn rollback",
+            run(&mut srv, &mut sess, b"begin", &[]).is_ok()
+            && run(&mut srv, &mut sess, b"kv_set",
+                &[b"tx", b"1"]).is_ok()
+            && run(&mut srv, &mut sess, b"rollback", &[]).is_ok()
+            && run(&mut srv, &mut sess, b"kv_get", &[b"tx"])
+                == Ok(fields(&[b"0"])));
+        c.check("b3 batch",
+            run(&mut srv, &mut sess, b"batch",
+                &[b"2", b"kv_set", b"2", b"b1", b"v1",
+                  b"kv_get", b"1", b"b1"])
+                == Ok(fields(&[b"2", b"0", b"2", b"1", b"v1"])));
+        c.check("b3 batch errors",
+            err_message(&run(&mut srv, &mut sess, b"batch",
+                &[b"1", b"attach", b"2", b"x", b"y"]))
+                == b"batch sub-op not allowed (lifecycle/batch)"
+            && err_message(&run(&mut srv, &mut sess, b"batch",
+                &[b"2", b"ping", b"0"]))
+                == b"batch count mismatch");
+        c.check("b3 idem replay",
+            run(&mut srv, &mut sess, b"idem",
+                &[b"key1", b"kv_set", b"i1", b"v"]).is_ok()
+            && run(&mut srv, &mut sess, b"idem",
+                &[b"key1", b"kv_set", b"i1", b"v"]).is_ok()
+            && run(&mut srv, &mut sess, b"idem",
+                &[b"key1", b"kv_set", b"i1", b"other"])
+                .is_err());
+        c.check("b3 stats/commit_stats shapes",
+            matches!(run(&mut srv, &mut sess, b"stats", &[]),
+                Ok(p) if !p.is_empty())
+            && matches!(run(&mut srv, &mut sess,
+                b"commit_stats", &[]),
+                Ok(p) if p.len() == 7));
+        c.check("b3 unknown shape",
+            err_message(&run(&mut srv, &mut sess, b"kv_get", &[]))
+                == b"unknown op or wrong arguments: kv_get");
+        // Stream frames.
+        let frames = stream_list_frames(
+            &mut srv, b"7", false, b"docs",
+        );
+        c.check("b3 stream frames",
+            matches!(&frames, Ok(f) if f.len() == 2
+                && f[0][1] == b"chunk" && f[0][2] == b"2"
+                && f[1][1] == b"ok" && f[1][2] == b"2"));
+    }
+    // lockf: second acquire (same process registry
+    // and POSIX lock) refuses; release frees it.
+    {
+        let base = format!("/tmp/s3-lock-{}.duck",
+            std::process::id());
+        let first = acquire_serve_lock(base.as_bytes(), 0);
+        c.check("b3 lock acquire", first.is_ok());
+        if let Ok(lock) = first {
+            c.check("b3 lock intact", serve_lock_intact(&lock));
+            c.check("b3 lock second busy",
+                acquire_serve_lock(base.as_bytes(), 0).is_err());
+            release_serve_lock(lock);
+            let again = acquire_serve_lock(base.as_bytes(), 0);
+            c.check("b3 lock reacquire", again.is_ok());
+            if let Ok(lock2) = again {
+                release_serve_lock(lock2);
+            }
+        }
+        let _ = std::fs::remove_file(
+            format!("{}.serve.lock", base),
+        );
+    }
+    // Socket loop over a real unix socket.
+    {
+        let sock = format!("/tmp/s3-sock-{}.sock",
+            std::process::id());
+        let dbp = format!("/tmp/s3-sock-{}.duck",
+            std::process::id());
+        let cfg = ServeConfig {
+            db_path: dbp.clone().into_bytes(),
+            socket_path: sock.clone().into_bytes(),
+            busy_timeout_ms: 0,
+            max_clients: 1,
+            max_concurrent: 4,
+            allow_shutdown: false,
+            conn_ms: 5000,
+            idle_ms: None,
+        };
+        let mut srv = Server::new(dbp.as_bytes());
+        let _ = db_engine::kv_init(&mut srv.db);
+        let handle = std::thread::spawn(move || {
+            serve_loop(srv, &cfg)
+        });
+        let mut stream: Option<UnixStream> = None;
+        let mut tries: usize = 0;
+        while tries < 200 {
+            match UnixStream::connect(&sock) {
+                Ok(s) => {
+                    stream = Some(s);
+                    break;
+                }
+                Err(_) => {
+                    std::thread::sleep(
+                        Duration::from_millis(5),
+                    );
+                    tries += 1;
+                }
+            }
+        }
+        c.check("b3 socket connect", stream.is_some());
+        if let Some(mut s) = stream {
+            let req = encode_frame(&fields(
+                &[b"1", b"hello", b"1"],
+            ));
+            let req2 = encode_frame(&fields(
+                &[b"2", b"kv_set", b"k", b"v"],
+            ));
+            let req3 = encode_frame(&fields(
+                &[b"3", b"kv_get", b"k"],
+            ));
+            let req4 = encode_frame(&fields(
+                &[b"4", b"close"],
+            ));
+            let _ = s.write_all(&req);
+            let _ = s.write_all(&req2);
+            let _ = s.write_all(&req3);
+            let _ = s.write_all(&req4);
+            let mut got: Vec<u8> = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match s.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => got.extend_from_slice(&buf[..n]),
+                    Err(_) => break,
+                }
+            }
+            let mut want: Vec<u8> = Vec::new();
+            want.extend(encode_frame(&fields(
+                &[b"1", b"ok", b"duck-daemon/1", b"proto=1"],
+            )));
+            want.extend(encode_frame(&fields(&[b"2", b"ok"])));
+            want.extend(encode_frame(&fields(
+                &[b"3", b"ok", b"1", b"v"],
+            )));
+            want.extend(encode_frame(&fields(&[b"4", b"ok"])));
+            c.check("b3 socket frames byte-exact", got == want);
+        }
+        let joined = handle.join();
+        c.check("b3 socket loop ends at cap",
+            matches!(joined, Ok(())));
+        let _ = std::fs::remove_file(
+            format!("{}.serve.lock", dbp),
+        );
+    }
+
     println!(
         "s3_serve selftest: {} passed, {} failed",
         c.pass, c.fail
@@ -3357,8 +7627,45 @@ pub fn main() {
         if selftest() > 0 {
             std::process::exit(1);
         }
+    } else if args[1] == "serve" && args.len() == 4 {
+        // Synthetic differential daemon: in-memory
+        // engine + kv table, socket loop. Persistence
+        // (load/save) is S1's slice, not claimed.
+        let mut srv = Server::new(args[2].as_bytes());
+        let _ = db_engine::kv_init(&mut srv.db);
+        let cfg = ServeConfig {
+            db_path: args[2].clone().into_bytes(),
+            socket_path: args[3].clone().into_bytes(),
+            busy_timeout_ms: 5000,
+            max_clients: i64::MAX,
+            max_concurrent: DEFAULT_MAX_CONCURRENT,
+            allow_shutdown: true,
+            conn_ms: conn_timeout_ms(
+                std::env::var("OPENCODE_DUCK_CONN_TIMEOUT_MS")
+                    .ok()
+                    .as_deref()
+                    .map(|s| s.as_bytes()),
+            ),
+            idle_ms: daemon_idle_ms(
+                std::env::var("OPENCODE_DUCK_DAEMON_IDLE_MS")
+                    .ok()
+                    .as_deref()
+                    .map(|s| s.as_bytes()),
+            ),
+        };
+        match serve_loop(srv, &cfg) {
+            Ok(()) => {}
+            Err(e) => {
+                eprintln!(
+                    "serve: {}: {}",
+                    error_kind_label(&e.kind),
+                    String::from_utf8_lossy(&e.message)
+                );
+                std::process::exit(1);
+            }
+        }
     } else {
-        eprintln!("usage: serve [selftest]");
+        eprintln!("usage: serve [selftest|serve DB SOCK]");
         std::process::exit(1);
     }
 }
