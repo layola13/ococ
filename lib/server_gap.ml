@@ -3811,7 +3811,11 @@ let download_headers ~path ~mime =
   in
   [
     ("content-type", content_type);
-    ("content-disposition", content_disposition (Filename.basename path));
+    ( "content-disposition",
+      (* download({mime}) with no path: disposition("") is bare
+         "attachment"; Filename.basename "" would give ".". *)
+      content_disposition (if path = "" then "" else Filename.basename path)
+    );
     ( "content-security-policy",
       "default-src 'none'; img-src 'self'; media-src 'self'; sandbox" );
     ("referrer-policy", "no-referrer");
