@@ -185,6 +185,13 @@ def main():
             {"requestId": "bench-dup-1", "text": "@乙 干活"})
         assert status == 200, first
         assert first["data"]["message"]["id"] == "bench-dup-1", first
+        # deliveries seeded queued per recipient, original shape
+        seeded = first["data"]["message"]["deliveries"]
+        assert len(seeded) == 1, seeded
+        assert seeded[0]["memberId"] == member_id, seeded
+        assert seeded[0]["status"] == "queued", seeded
+        assert seeded[0]["turnId"] is None, seeded
+        assert seeded[0]["error"] is None, seeded
         status, replay = api(
             "POST", "/api/codex/command-center/group/messages",
             {"requestId": "bench-dup-1", "text": "@乙 干活"})
@@ -200,6 +207,15 @@ def main():
         assert sum(1 for m in messages
                    if m["senderType"] == "member"
                    and "mock-codex" in m["text"]) == 1, messages
+        # delivery settled completed with the external thread id
+        dup = next(m for m in messages if m["id"] == "bench-dup-1")
+        assert dup["status"] == "completed", dup
+        assert len(dup["deliveries"]) == 1, dup
+        delivery = dup["deliveries"][0]
+        assert delivery["memberId"] == member_id, delivery
+        assert delivery["status"] == "completed", delivery
+        assert delivery["turnId"], delivery
+        assert delivery["error"] is None, delivery
         # group: uninstalled agy member errors explicitly
         status, _ = api("POST", "/api/codex/command-center/group/members",
                         {"threadId": "ext-agy-1", "name": "丙",
@@ -210,6 +226,20 @@ def main():
         assert status == 200
         group = poll("/api/codex/command-center/group", "not installed")
         assert "not installed" in group, group[:1000]
+        # uninstalled delivery settled failed with error text
+        deadline = time.time() + 10
+        while True:
+            _, snapshot = api("GET", "/api/codex/command-center/group")
+            failed = [m for m in snapshot["data"]["messages"]
+                      if m["deliveries"]
+                      and m["deliveries"][0]["status"] == "failed"]
+            if failed or time.time() > deadline:
+                break
+            time.sleep(0.3)
+        assert failed, snapshot["data"]["messages"]
+        assert failed[-1]["status"] == "failed", failed[-1]
+        assert "not installed" in (
+            failed[-1]["deliveries"][0]["error"] or ""), failed[-1]
         print("CMDCENTER OK (serve live, mock CLI, no chromium)")
         return 0
     finally:

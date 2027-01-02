@@ -2313,7 +2313,13 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   排除发送者，投递文本去掉 @all；无 senderMemberId
   的协调者按单用户管理员放行）；requestId 幂等
   （作 message id 截 128，重放返回既有消息不新建
-  不重复投递）。
+  不重复投递）；deliveries 真记录（每收件人一条
+  `{memberId,status,turnId,error}`，创建 queued、派工
+  running、成员回复落时间线 completed+turnId、派工/
+  投递失败 failed+error，持久化于 group store，消息
+  status 聚合：有 pending 为 running、全 failed 为
+  failed、其余 completed；成员回复消息本身无
+  deliveries）。
 - 验证：`test_cxu_web_api`（git status→stage→commit→
   history、explorer 读/写落盘、board 写读、group 成员/
   消息、toggle 回读、assistant 路由/空消息 400、mock

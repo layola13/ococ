@@ -2195,16 +2195,28 @@ let () =
       ()
   in
   assert_true "group add external member" (status = 200);
-  let status, _ =
+  let status, body =
     http "POST" "/api/codex/command-center/group/messages"
       ~body:{|{"text":"@乙 干活"}|} ()
   in
   assert_true "group external message accepted" (status = 200);
+  (* deliveries: creation seeds one queued entry per
+     recipient in the original shape *)
+  assert_true "group message deliveries seeded queued"
+    (contains body {|"deliveries":[{|}
+    && contains body {|"memberId":|}
+    && contains body {|"status":"queued"|}
+    && contains body {|"turnId":null|}
+    && contains body {|"error":null|});
   let rec poll_group attempts =
     let _, body =
       http "GET" "/api/codex/command-center/group" ()
     in
-    if contains body "mock-codex" then body
+    if
+      contains body "mock-codex"
+      && not (contains body {|"status":"running"|})
+      && not (contains body {|"status":"queued"|})
+    then body
     else if attempts <= 0 then
       failwith ("group external reply missing: " ^ body)
     else begin
@@ -2212,7 +2224,11 @@ let () =
       poll_group (attempts - 1)
     end
   in
-  ignore (poll_group 50);
+  let body = poll_group 50 in
+  assert_true "group delivery completed with turnId"
+    (contains body {|"deliveries":[{|}
+    && contains body {|"status":"completed"|}
+    && contains body {|"turnId":"ext-codex|});
   (* group member on an uninstalled CLI: explicit in
      timeline, not silent *)
   let status, _ =
@@ -2234,7 +2250,12 @@ let () =
     let _, body =
       http "GET" "/api/codex/command-center/group" ()
     in
-    if contains body "not installed" then body
+    if
+      contains body "not installed"
+      && contains body {|"status":"failed"|}
+      && not (contains body {|"status":"running"|})
+      && not (contains body {|"status":"queued"|})
+    then body
     else if attempts <= 0 then
       failwith ("group uninstalled error missing: " ^ body)
     else begin
@@ -2242,7 +2263,12 @@ let () =
       poll_group_error (attempts - 1)
     end
   in
-  ignore (poll_group_error 50);
+  let body = poll_group_error 50 in
+  assert_true "group delivery failed with error text"
+    (contains body {|"deliveries":[{|}
+    && contains body {|"status":"failed"|}
+    && contains body {|"error":"|}
+    && contains body "not installed");
   (* setting-assistant actions dispatch to external CLIs *)
   let action text =
     Json.to_string

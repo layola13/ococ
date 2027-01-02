@@ -2148,7 +2148,37 @@ let group_members () =
    existing message with created=false so the caller must
    not deliver again. Member replies pass no id and mint
    as before. *)
-let group_append_message_idempotent ?id ~sender_type
+(* Original deliveries shape: one entry per recipient
+   member, status queued -> running -> completed/failed,
+   turnId the delivery thread once known, error the
+   failure text. The message status aggregates: running
+   while any delivery is pending, failed only when every
+   delivery failed (so the retry affordance means the
+   whole message failed), completed otherwise. Member
+   replies carry no deliveries; landing a reply completes
+   the originating delivery via group_update_delivery. *)
+let group_delivery_json member_id =
+  obj
+    [ ("memberId", s member_id); ("status", s "queued");
+      ("turnId", Json.Null); ("error", Json.Null) ]
+
+let group_message_status deliveries =
+  let statuses =
+    List.filter_map (str_field "status") deliveries
+  in
+  if
+    List.exists
+      (fun status -> status = "queued" || status = "running")
+      statuses
+  then "running"
+  else if
+    statuses <> []
+    && List.for_all (fun status -> status = "failed") statuses
+  then "failed"
+  else "completed"
+
+let group_append_message_idempotent ?id
+    ?(delivery_member_ids = []) ~sender_type
     ~sender_member_id ~sender_name ~thread_id ~text () =
   let requested_id =
     match id with
@@ -2195,8 +2225,16 @@ let group_append_message_idempotent ?id ~sender_type
                   | Some id -> s id
                   | None -> Json.Null );
                 ("turnId", Json.Null); ("itemId", Json.Null);
-                ("text", s text); ("status", s "completed");
-                ("deliveries", Json.Array []);
+                ("text", s text);
+                ( "status",
+                  s
+                    (group_message_status
+                       (List.map group_delivery_json
+                          delivery_member_ids)) );
+                ( "deliveries",
+                  Json.Array
+                    (List.map group_delivery_json
+                       delivery_member_ids) );
                 ("createdAt", num (now_ms ()));
                 ("updatedAt", num (now_ms ())) ]
           in
@@ -2210,3 +2248,55 @@ let group_append_message ~sender_type ~sender_member_id
   fst
     (group_append_message_idempotent ~sender_type
        ~sender_member_id ~sender_name ~thread_id ~text ())
+
+(* Advance one recipient delivery (queued -> running ->
+   completed/failed), persisting turnId/error and the
+   aggregated message status. Returns false when the
+   message or member entry is gone (member removed
+   mid-delivery), never fabricates an entry. *)
+let group_update_delivery ~message_id ~member_id ~status
+    ~turn_id ~error =
+  update_store group_name (fun store ->
+      let found = ref false in
+      let messages =
+        arr_field "messages" store
+        |> List.map (fun message ->
+               if str_field "id" message <> Some message_id
+               then message
+               else
+                 let deliveries =
+                   arr_field "deliveries" message
+                   |> List.map (fun delivery ->
+                          if
+                            str_field "memberId" delivery
+                            <> Some member_id
+                          then delivery
+                          else begin
+                            found := true;
+                            delivery
+                            |> set_field "status" (s status)
+                            |> set_field "turnId"
+                                 (match turn_id with
+                                  | Some id when id <> "" ->
+                                      s id
+                                  | _ -> Json.Null)
+                            |> set_field "error"
+                                 (match error with
+                                  | Some text
+                                    when String.trim text <> ""
+                                    ->
+                                      s text
+                                  | _ -> Json.Null)
+                          end)
+                 in
+                 if not !found then message
+                 else
+                   message
+                   |> set_field "deliveries"
+                        (Json.Array deliveries)
+                   |> set_field "status"
+                        (s (group_message_status deliveries))
+                   |> set_field "updatedAt" (num (now_ms ())))
+      in
+      ( set_field "messages" (Json.Array messages) store,
+        !found ))

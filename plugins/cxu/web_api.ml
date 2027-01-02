@@ -8387,33 +8387,39 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
               if name = "" then "指挥中心" else name
           | None -> "指挥中心"
         in
+        (* delivery targets first: explicit broadcast/steer
+           or no mention reaches every member, @name targets
+           the mentioned members; the sender never receives
+           their own message. Targets seed the message's
+           deliveries (queued per recipient). *)
+        let targets =
+          (if
+             explicit_broadcast || explicit_steer
+             || mentioned = []
+           then members
+           else mentioned)
+          |> List.filter (fun member ->
+                 match sender_member_id with
+                 | Some id -> str_field "id" member <> Some id
+                 | None -> true)
+        in
         (* requestId idempotency: replay returns the
-           existing message without delivering again *)
+           existing message (with its deliveries) without
+           delivering again *)
         let message, created =
           Web_panel.group_append_message_idempotent
             ?id:(str_field "requestId" json)
+            ~delivery_member_ids:
+              (List.filter_map (str_field "id") targets)
             ~sender_type:"coordinator"
             ~sender_member_id ~sender_name ~thread_id:None
             ~text ()
         in
         if created then begin
           notify_group_changed ();
-          (* delivery: explicit broadcast/steer or no
-             mention reaches every member, @name targets
-             the mentioned members; the sender never
-             receives their own message; steer rides the
-             same steer delivery the composer uses *)
           let outgoing_text = group_strip_at_all text in
-          let targets =
-            (if
-               explicit_broadcast || explicit_steer
-               || mentioned = []
-             then members
-             else mentioned)
-            |> List.filter (fun member ->
-                   match sender_member_id with
-                   | Some id -> str_field "id" member <> Some id
-                   | None -> true)
+          let message_id =
+            str_field_default "id" "" message
           in
           List.iter
             (fun member ->
@@ -8426,8 +8432,26 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
               let member_name =
                 str_field_default "name" "成员" member
               in
-              let reply_to_group ~thread_id text =
-                if String.trim text <> "" then begin
+              let member_id =
+                str_field_default "id" "" member
+              in
+              let set_delivery ~status ~thread_id ~error =
+                ignore
+                  (Web_panel.group_update_delivery
+                     ~message_id ~member_id ~status
+                     ~turn_id:
+                       (if thread_id = "" then None
+                        else Some thread_id)
+                     ~error);
+                notify_group_changed ()
+              in
+              (* member reply lands in the timeline and
+                 settles this recipient's delivery:
+                 completed on a real reply, failed with the
+                 error text on dispatch/delivery failure *)
+              let reply_to_group ~status ~error ~thread_id
+                  text =
+                if String.trim text <> "" then
                   ignore
                     (Web_panel.group_append_message
                        ~sender_type:"member"
@@ -8437,14 +8461,13 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
                          (if thread_id = "" then None
                           else Some thread_id)
                        ~text);
-                  (* delivery-state change: member reply
-                     landed in the timeline *)
-                  notify_group_changed ()
-                end
+                set_delivery ~status ~thread_id ~error
               in
               ignore
                 (Thread.create
                    (fun () ->
+                     set_delivery ~status:"running" ~thread_id
+                       ~error:None;
                      if Web_panel.is_external_cli backend then
                        (* external member: real headless CLI run
                           (cxu-relay launcher when relay on);
@@ -8470,18 +8493,37 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
                            ~kind:"group" ()
                        with
                        | Error message ->
-                           reply_to_group ~thread_id
+                           reply_to_group ~status:"failed"
+                             ~error:(Some message) ~thread_id
                              (Printf.sprintf "[%s 派工失败] %s"
                                 backend message)
                        | Ok (ext_thread_id, _dispatch_id) ->
-                           let _done, reply =
+                           let done_, reply =
                              Web_panel.wait_external ext_thread_id
                                1800
                            in
-                           reply_to_group ~thread_id:ext_thread_id
-                             reply
+                           if done_ then
+                             reply_to_group ~status:"completed"
+                               ~error:None
+                               ~thread_id:ext_thread_id reply
+                           else
+                             reply_to_group ~status:"failed"
+                               ~error:
+                                 (Some
+                                    (if String.trim reply = ""
+                                     then
+                                       backend
+                                       ^ " run did not complete"
+                                     else reply))
+                               ~thread_id:ext_thread_id reply
                      else if thread_id = "" then
-                       reply_to_group ~thread_id
+                       reply_to_group ~status:"failed"
+                         ~error:
+                           (Some
+                              (Printf.sprintf
+                                 "成员 %s 没有 threadId"
+                                 member_name))
+                         ~thread_id
                          (Printf.sprintf
                             "[投递失败] 成员 %s 没有 threadId"
                             member_name)
@@ -8499,13 +8541,23 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
                            ()
                        with
                        | Error message ->
-                           reply_to_group ~thread_id
+                           reply_to_group ~status:"failed"
+                             ~error:(Some message) ~thread_id
                              ("[投递失败] " ^ message)
                        | Ok _ ->
-                           let _done, reply =
+                           let done_, reply =
                              wait_thread dispatch thread_id 1800
                            in
-                           reply_to_group ~thread_id reply)
+                           if done_ then
+                             reply_to_group ~status:"completed"
+                               ~error:None ~thread_id reply
+                           else
+                             reply_to_group ~status:"failed"
+                               ~error:
+                                 (Some
+                                    "thread did not complete \
+                                     within 1800s")
+                               ~thread_id reply)
                    ()))
             targets
         end;
