@@ -986,11 +986,16 @@ let delete_row notification_id =
    defaults. Codemode rows report through CodeModeJob.notice
    (codemode/job.ts): running is cancelled "Interrupted by
    server restart.", terminal replays output ?? error ??
-   state. This boot has no codemode snapshot resume, so a
-   running row takes the original failJob path (notice +
-   delete on admit) instead of resuming; a job already
-   running in this process is left alone, as in
-   recoverCodeModeJob. Subagent rows: an invalid child/parent
+   state. A running codemode row first goes through
+   recoverCodeModeJob's resume attempt: when the host can
+   wait on the saved snapshot again (full_codemode on,
+   session and execute call found, snapshot usable) the job
+   resumes under its ID and row, and no notice is replayed
+   here -- its settled result arrives as the normal
+   background notice. Only a refused resume takes the
+   failJob path (discard the saved run, notice + delete on
+   admit); a job already running in this process is left
+   alone. Subagent rows: an invalid child/parent
    pair deletes silently, a terminal row replays its report
    (subagent-completion.ts deliver defaults), and a running
    row is handed back for rehydration as a held job -- never
@@ -1177,6 +1182,14 @@ type generic_sweep_ops = {
   (* Running subagent: rehydrate as a held job under its
      existing notification id; the row stays. *)
   rehydrate_subagent : generic_record -> unit;
+  (* Running codemode: resume the saved snapshot as the job
+     that was running it (recoverCodeModeJob); [true] when
+     this boot took the run over, so the row stays and no
+     interruption notice is replayed. [false] refuses the
+     resume (flag off, session/call gone, no usable
+     snapshot; the host discards the saved run) and the row
+     takes the failJob notice path. *)
+  resume_codemode : generic_record -> bool;
 }
 
 let sweep_generic ~(db : Sqlite_store.t option) ops =
@@ -1204,6 +1217,13 @@ let sweep_generic ~(db : Sqlite_store.t option) ops =
       else if
         record.g_status = Running && ops.live_running record
       then ()
+      else if
+        record.g_kind = "codemode" && record.g_status = Running
+        && ops.resume_codemode record
+      then
+        (* Resumed: the job owns its row again; the settled
+           notice deletes it, as in CodeModeJob.resume. *)
+        ()
       else deliver_and_ack ())
     (pending_generic db)
 

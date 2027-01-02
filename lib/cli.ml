@@ -9021,15 +9021,37 @@ let sweep_shell_recovery ctx =
                    `Delivered));
     }
 
+(* Codemode snapshot resume for the restart sweep
+   (recoverCodeModeJob): [true] when this boot took the saved
+   run over. Lite10 adaptation (q92 port): lite10 trims the
+   codemode host wiring -- ensure_codemode below only resolves
+   the mode/wait flags, there is no codemode_hosts registry or
+   session handler to wait on a saved snapshot with -- so this
+   hook is never filled here and every running codemode row
+   takes the refused-resume path (discard the saved run, then
+   the failJob notice), exactly mainline's flag-off/session-
+   gone branch. The snapshot machinery itself
+   (Codemode_exec.resume_job/discard_snapshot, the sweep ops)
+   is ported in full and covered by test_par791; only the
+   in-process host resume is non-portable to lite10. *)
+let codemode_resume_hook :
+    (context -> Session.t -> notification_id:string -> string -> bool)
+    option
+    ref =
+  ref None
+
 (* Restart sweep for image/codemode/subagent rows (restart.ts
    recoverToolJob / recoverCodeModeJob / recoverSubagent):
    terminal rows replay their notice resume:false and delete
-   on admit, a running image/codemode row reports cancelled,
-   an invalid subagent row deletes silently, and a running
-   subagent row rehydrates as a held registry job (its row
-   stays; child execution resume is not swept here). A
-   running codemode interruption wakes an idle owner when
-   full_codemode is on (failJob), other notices do not. *)
+   on admit, a running image row reports cancelled, a
+   running codemode row resumes from its snapshot when this
+   boot can wait on it again and otherwise reports cancelled
+   (failJob), an invalid subagent row deletes silently, and
+   a running subagent row rehydrates as a held registry job
+   (its row stays; child execution resume is not swept
+   here). A running codemode interruption wakes an idle
+   owner when full_codemode is on (failJob), other notices
+   do not. *)
 let sweep_generic_recovery ctx =
   let db = Option.map Store_wiring.db ctx.wired in
   Job_recovery.attach db;
@@ -9202,6 +9224,30 @@ let sweep_generic_recovery ctx =
                     claimed = false;
                     row_done = false;
                   }));
+      resume_codemode =
+        (fun record ->
+          let open Job_recovery in
+          (* recoverCodeModeJob: resume only with full_codemode
+             on, a live session, and its execute call still
+             findable; anything else discards the saved run
+             and takes the failJob notice path. *)
+          let resumed =
+            if not (flag_of ctx "full_codemode") then false
+            else
+              match Session_store.get ctx.store record.g_session_id with
+              | None -> false
+              | Some session -> (
+                  match !codemode_resume_hook with
+                  | None -> false
+                  | Some resume ->
+                      resume ctx session
+                        ~notification_id:record.g_notification_id
+                        record.g_id)
+          in
+          if not resumed then
+            Codemode_exec.discard_snapshot
+              ~session_id:record.g_session_id ~job_id:record.g_id;
+          resumed);
     }
 
 (* The step message currently settling tools, for codemode-inner
