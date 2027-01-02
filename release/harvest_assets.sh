@@ -126,7 +126,7 @@ classify() {
     # Plugin packages keep their name; version must match.
     # Seven plugins x the four platforms with a plugin leg
     # (android termux has none yet).
-    for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
+    for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web repomap; do
         for plat in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
             case "$name" in
                 "$p-plugin-$VERSION-$plat.tgz")

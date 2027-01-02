@@ -199,6 +199,7 @@ _patch="${VERSION##*.}"
 case "$_patch" in ''|*[!0-9]*) _patch=0 ;; esac
 [ "$_patch" -ge 209 ] && PLUGIN_NAMES="$PLUGIN_NAMES openairouter"
 [ "$_patch" -ge 213 ] && PLUGIN_NAMES="$PLUGIN_NAMES cxu-web"
+[ "$_patch" -ge 267 ] && PLUGIN_NAMES="$PLUGIN_NAMES repomap"
 PLUGIN_PLATFORMS="linux-x64"
 if [ "$MODE" = "five-platform" ] && [ "$WITH_PLUGINS" -eq 1 ] \
     && [ "$_patch" -ge 259 ]; then

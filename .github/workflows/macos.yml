@@ -209,7 +209,7 @@ jobs:
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p plugin-packages
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web repomap; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION" "${{ matrix.plugins }}")
             cp "plugins/$p/$p-plugin-$VERSION-${{ matrix.plugins }}.tgz" plugin-packages/
           done

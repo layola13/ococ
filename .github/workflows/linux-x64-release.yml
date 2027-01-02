@@ -74,7 +74,7 @@ jobs:
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web; do
+          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web repomap; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION")
             cp "plugins/$p/$p-plugin-$VERSION-linux-x64.tgz" release-assets/
           done
