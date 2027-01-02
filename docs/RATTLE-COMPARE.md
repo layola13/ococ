@@ -1033,3 +1033,102 @@ pure + PBKDF2 format floor; one-shot compile
 All 15 test scripts + diff_harness
 (equal=121 gap=1) + e2e OCaml differential
 green (coordinator run).
+
+## Perf batch 11 (2027-01-02, 8 shards, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~0.6-0.9 (1m);
+shard A/B ratios are paired interleaved
+medians under concurrent load. Extended
+sqlite对照 as batch7-10 (cjk/cjkpure semantic
+superset, different token volume).
+
+| item | batch10 | batch11 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 55.6 | **47.4** | 62.3 |
+| ext cjk build | 133.4 | 130.3 | 62.9 (2.08, superset) |
+| ext cjkpure build | 119.3 | **109.3** | 49.5 (2.18, superset) |
+| ext trigram build | 274.1 | **242.0** | 259.5 (0.93) |
+| ext porter build | 75.0 | **66.3** | 82.4 (0.81) |
+| ext caps build | 67.1 | **55.7** | 56.1 (1.01) |
+| ext large_vocab/long_doc/rare | 87.4/61.6/65.8 | 78.7/**53.3**/**54.5** | 94.2/48.9/56.1 |
+| reload hello / fold est | 0.31 / 5.92 | 0.30 / **5.76** | 0.3 open+point |
+| update steady200/steady2 | 14.6/10.9 (load) | **8.6/8.1** | 2.5 in-proc |
+| delete x200 + restore | 26.4 | 26.1 | 1.8 in-proc |
+| concurrent 8x50 kv ack | 33.1 | **31.2** | 84 |
+| seal+unseal 3.65MB | 107.5 | 107.2 | n/a |
+| Pss fts/search/idle3s | 18.3/19.1/16.1MiB | 18.3/19.2/16.2MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 3.73s median | ~4.2s (load, +2 kernels) | OCaml 87.1s |
+| product size | 4,591,936B | 4,616,592B static-pie | OCaml duck+reader ~11MB |
+
+What landed: fts.rt per-token cuts (lazy
+BuildGroups, memo sink fusion + L1 probe,
+stamp sizing on miss path, 3x entry growth;
+shard paired CPU caps 0.895 / long_doc
+0.885 / rare 0.870 / cjk 0.966; C scan+sink
+for fast ASCII measured worse and reverted).
+Serve FTS row loop borrowed (digest framing
+from engine rows, borrowed indexed text,
+open-addressing occurrence counter, shrink
+skip when demote provably lands, saved-blob
+small-cache keep; paired build -3.5%
+default / -4-5% cjk, rollback
+`OPENCODE_DUCK_FTS_SERVE_FAST=off`).
+Create+write same-generation row-loss hole
+fixed at root: snapshot settle no longer
+evicts resident rows into lazy shells except
+on the checkpoint-evict shape
+(`evict_after_snapshot` one-shot flag);
+fresh first write / txn commit / compaction
+shapes all read back in-daemon now, OCaml
+oracle identical, differential pins added.
+Inflate C kernel (`duck_inflate.c`, 10-bit
+Huffman tables, acceptance subset of pure
+body with pure fallback on any refusal,
+`DUCK_RATTLE_C=0` rollback; inflate-only
+paired ratio 0.372, seal+unseal on/off
+0.466-0.474 including all kernels; seal
+pure-Rattle hotspots now all C). Client
+direct production entries (`apply_ops_cells`,
+DirectTransport generic forwarding surface,
+UTF-8 eligibility gate retired, rollback
+`OPENCODE_DUCK_CLIENT_DIRECT=off` with two
+documented bounds; batch CPU paired 0.375,
+update 0.966; main/cli forwarding impl for
+the external composite remains integration
+layer, no in-binary caller). Daemon idle
+decomposition: held idle is allocator kept
+segments on live connection threads, not
+live data; packed-eviction mechanism +
+shared idle codec landed in domain/reader,
+connection-thread idle-slice release_kept
+wired in serve (rollback
+`OPENCODE_DUCK_CONN_IDLE_RELEASE=off`) and
+fts demote clears preencoded -- coordinator
+bench idle3s still 16.2MiB, no drop claimed;
+segment ownership across apply/accept/conn
+threads is the remaining shape. Compile:
+default threads (nproc+1)/2 (product bytes
+unchanged on frozen HEAD), clang/lld/-O1
+opt-in switches measured as ruling items
+(clang suggested flippable: -0.32 CPU and
+faster kernels; not flipped here). Reload
+fold C lane64 dual-verify kernel (warm
+-0.31ms, end-to-end 1-3% unresolved under
+load; C parse kernel priced negative and
+not landed; allocation floor proven
+representation-bound). Test crates including
+db_persist moved to build_foreign.sh.
+
+Still behind, not softened: cjk/cjkpure build
+2.1-2.2x sqlite (superset volume); caps ~1.01x,
+long_doc 1.09x; update/delete vs sqlite
+in-process (IPC + ack-fsync design cost);
+reload fold ~5.8ms representation floor;
+daemon idle Pss ~16MiB vs OCaml ~4MiB+helper;
+one-shot compile ~4.2s structural with C
+pipeline. No full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml differential
+green (coordinator run).

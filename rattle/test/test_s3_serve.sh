@@ -245,6 +245,13 @@ echo "test_s3_serve differential: sequence 8 apply_op replies byte-identical (ra
 # divergence, pinned in the self-test).
 {
   emit_frame 1 hello 1
+  # Batch 11 S3: create+write in one batch frame
+  # as the first commit generation on a fresh
+  # file (snapshot branch) -- the rows must read
+  # back from the same daemon, not only after
+  # restart (snapshot settle used to shell them).
+  emit_frame 9 batch 3 create_table 3 bt k v row_put 3 bt Ta I1 row_put 3 bt Tb I2
+  emit_frame 10 row_list bt
   emit_frame 2 create_table docs body
   emit_frame 3 row_put docs "Tthe quick brown fox"
   emit_frame 4 row_put docs "Tthe lazy dog"
@@ -277,6 +284,7 @@ cat "$TMP/seq9a.bin" "$TMP/seq9big.bin" "$TMP/seq9c.bin" > "$TMP/seq9.bin"
   emit_frame 2 kv_get k1
   emit_frame 3 fts_search ft quick
   emit_frame 4 stats
+  emit_frame 6 row_list bt
   emit_frame 5 close
 } > "$TMP/seq9-restart.bin"
 

@@ -2946,6 +2946,25 @@ unsafe extern "C" {
         scratch: *mut u32,
         scratch_len: usize,
     ) -> i32;
+    // Batch 11 S4: zlib inflate
+    // (rattle/c/duck_inflate.c), table-driven
+    // canonical Huffman decode. Acceptance is a
+    // subset of sealed_zlib_uncompress_pure below
+    // (same header/block/table/range/adler
+    // checks); same rollback contract:
+    // DUCK_RATTLE_C=0 or any nonzero return uses
+    // the pure-Rattle body, which re-decides
+    // refusals. Output bytes are identical either
+    // way, so envelope bytes do not change. No
+    // scratch: tables live on the C stack, no
+    // static state. See sealed_zlib_uncompress.
+    fn duck_c_zlib_inflate(
+        input: *const u8,
+        input_len: usize,
+        out: *mut u8,
+        out_cap: usize,
+        out_len: *mut usize,
+    ) -> i32;
 }
 
 fn sealed_c_enabled() -> bool {
@@ -4652,7 +4671,48 @@ fn sealed_inflate_block(
 }
 
 // zlib_uncompress stub shape: exact orig_len or None.
+//
+// Batch 11 S4: C kernel first when enabled
+// (rattle/c/duck_inflate.c). DUCK_RATTLE_C=0 or
+// any nonzero return falls back to the pure body
+// below in the same binary, which re-decides
+// refusals; output bytes are identical either
+// way. The exact-size buffer is only allocated
+// in the record-bounded range the pure body
+// itself reserves; a bogus huge orig_len goes
+// straight to the pure body's gradual growth.
 pub fn sealed_zlib_uncompress(
+    data: &[u8],
+    orig_len: usize,
+) -> Option<Vec<u8>> {
+    if sealed_c_enabled() && orig_len <= 268435456 {
+        let mut out: Vec<u8> = vec![0; orig_len];
+        let mut out_len: usize = 0;
+        // SAFETY: data is valid for data.len()
+        // (empty slices may dangle; the kernel
+        // refuses in_len < 6 without dereferencing
+        // past the span), out is a live
+        // orig_len-byte buffer, out_len is a live
+        // usize. The kernel writes at most
+        // orig_len bytes to out and stores the
+        // length in out_len only on success.
+        let rc = unsafe {
+            duck_c_zlib_inflate(
+                data.as_ptr(),
+                data.len(),
+                out.as_mut_ptr(),
+                orig_len,
+                &mut out_len,
+            )
+        };
+        if rc == 0 && out_len == orig_len {
+            return Some(out);
+        }
+    }
+    sealed_zlib_uncompress_pure(data, orig_len)
+}
+
+fn sealed_zlib_uncompress_pure(
     data: &[u8],
     orig_len: usize,
 ) -> Option<Vec<u8>> {

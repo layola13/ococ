@@ -47,8 +47,11 @@
 //     journal-tail inserts retained as 20-byte refs
 //     (offset/length/FNV checksum, fetched and
 //     verified on demand), materialize folding the
-//     overlay with the row-count check, evict back to
-//     lazy after a snapshot save;
+//     overlay with the row-count check; a plain
+//     snapshot save keeps resident rows resident
+//     (OCaml save_snapshot), only the explicit
+//     checkpoint shapes (compact / ack_checkpoint,
+//     OCaml evict_tables) evict back to lazy;
 //   - save/load file IO: DUCKDB7 snapshot write to a
 //     unique temp beside the target (0600), header /
 //     directory slot / segment / index frames,
@@ -735,6 +738,58 @@ pub fn chunk_bytes_for_format(format: u32) -> usize {
     } else {
         SEG_CHUNK_BYTES
     }
+}
+
+// ---- batch 11 S8: C reload-fold kernel ----
+// rattle/c/duck_fold.c takes the fold's fused
+// frame+chunk lane64 verification (the pure
+// lane64_frame_chunks / lane64_fold below stay as
+// the fallback: DUCK_RATTLE_C=0, or
+// DUCK_RATTLE_FOLD_C=off for this kernel alone).
+// The rest of the fold was priced and left pure:
+// a C compact-parse-to-descriptors kernel measured
+// slower than the interleaved pure decode
+// (descriptor write+read traffic eats the parse
+// walk), and the 60k-allocation representation
+// floor cannot move from C -- probed 2027-01-02:
+// the Rattle heap is not glibc malloc (a C
+// malloc'd buffer dropped as a Vec segfaults, and
+// free() on a Rattle allocation is an invalid
+// pointer; splitting one big Rattle allocation
+// into per-cell Vecs segfaults on drop too), so
+// neither C construction nor allocation splitting
+// is available inside this representation.
+unsafe extern "C" {
+    fn duck_c_lane64_dual(
+        data: *const u8,
+        len: usize,
+        chunk_bytes: usize,
+        stored: *const u8,
+        stored_len: usize,
+        out_frame_hash: *mut u64,
+        out_chunk_ok: *mut i32,
+    ) -> i32;
+}
+
+fn fold_c_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        // DUCK_RATTLE_FOLD_C=off disables this
+        // kernel alone (paired A/B pricing);
+        // DUCK_RATTLE_C=0 is the shared rollback.
+        for name in ["DUCK_RATTLE_C", "DUCK_RATTLE_FOLD_C"] {
+            if let Ok(v) = std::env::var(name) {
+                let lv = v.to_lowercase();
+                if lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no"
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    })
 }
 
 // parse_segment: 'S' compact / 'T' plain, exact row
@@ -2194,6 +2249,21 @@ pub struct PersistDb {
     // held. The ack order is unchanged: frame
     // write, fsync, then return.
     pub append_cache: Option<AppendCache>,
+    // One-shot eviction request for the next
+    // snapshot settle, set only by the explicit
+    // checkpoint shapes (compact_classified,
+    // ack_checkpoint_classified -- the OCaml
+    // evict_tables step, phase 219/225) and
+    // consumed by save_snapshot_classified. A
+    // plain snapshot save keeps resident rows
+    // resident (OCaml save_snapshot records the
+    // base layout and leaves rows in place):
+    // evicting here turned a create+write commit
+    // generation's acked rows into empty shells
+    // for every carrier that swaps its live
+    // engine db through this pdb (serve flush,
+    // backend save), while the file was correct.
+    pub evict_after_snapshot: bool,
 }
 
 #[derive(Drop)]
@@ -2253,6 +2323,7 @@ pub fn open_persist_db() -> PersistDb {
         base_digest_tail: None,
         txn_participant: false,
         append_cache: None,
+        evict_after_snapshot: false,
     }
 }
 
@@ -2810,11 +2881,40 @@ fn read_base_frame_into(
             i += 1;
         }
         if !chunk_table.is_empty() && chunk_bytes > 0 && chunk_bytes % 32 == 0 {
-            let (frame_hash, chunk_ok) = lane64_frame_chunks(
-                &buf[4..4 + payload_len],
-                chunk_bytes,
-                chunk_table,
-            );
+            // Batch 11 S8: C fused dual lane64 when
+            // enabled; refusal runs the pure pass.
+            // Values and verdict are the pure pass's.
+            let mut c_hash: u64 = 0;
+            let mut c_chunk_ok: i32 = 0;
+            let c_rc = if fold_c_enabled() {
+                // SAFETY: buf holds the whole frame
+                // (read above), chunk_table is a live
+                // slice, and the out pointers are
+                // live locals; the kernel reads only
+                // the payload and table ranges.
+                unsafe {
+                    duck_c_lane64_dual(
+                        buf.as_ptr().add(4),
+                        payload_len,
+                        chunk_bytes,
+                        chunk_table.as_ptr(),
+                        chunk_table.len(),
+                        &mut c_hash,
+                        &mut c_chunk_ok,
+                    )
+                }
+            } else {
+                -1
+            };
+            let (frame_hash, chunk_ok) = if c_rc == 0 {
+                (c_hash, c_chunk_ok != 0)
+            } else {
+                lane64_frame_chunks(
+                    &buf[4..4 + payload_len],
+                    chunk_bytes,
+                    chunk_table,
+                )
+            };
             if frame_hash != stored {
                 return Err(corrupt_db("frame checksum mismatch"));
             }
@@ -2823,8 +2923,35 @@ fn read_base_frame_into(
                     "segment chunk checksum mismatch",
                 ));
             }
-        } else if lane64_fold(buf, 4, payload_len) != stored {
-            return Err(corrupt_db("frame checksum mismatch"));
+        } else {
+            let mut c_hash: u64 = 0;
+            let mut c_chunk_ok: i32 = 0;
+            let c_rc = if fold_c_enabled() {
+                // SAFETY: as the fused call above;
+                // chunk_bytes 0 selects the single
+                // whole-payload lane64, stored unread.
+                unsafe {
+                    duck_c_lane64_dual(
+                        buf.as_ptr().add(4),
+                        payload_len,
+                        0,
+                        std::ptr::null(),
+                        0,
+                        &mut c_hash,
+                        &mut c_chunk_ok,
+                    )
+                }
+            } else {
+                -1
+            };
+            let frame_hash = if c_rc == 0 {
+                c_hash
+            } else {
+                lane64_fold(buf, 4, payload_len)
+            };
+            if frame_hash != stored {
+                return Err(corrupt_db("frame checksum mismatch"));
+            }
         }
     } else if md5(&buf[4..4 + payload_len]).as_slice()
         != &buf[4 + payload_len..4 + payload_len + 16]
@@ -4140,9 +4267,15 @@ pub fn save_snapshot_classified(
     // rename over it, so a symlinked db path keeps
     // its link; path stays the binding name.
     let write_path = resolve_symlink_path(path)?;
+    // Consume the one-shot eviction request (see
+    // PersistDb.evict_after_snapshot): only the
+    // explicit checkpoint shapes set it; a plain
+    // save keeps resident rows resident.
+    let evict = pdb.evict_after_snapshot;
+    pdb.evict_after_snapshot = false;
     // Preserving/reuse layout first (phase 136/142);
     // Ok(None) is the canonical fallback below.
-    if save_snapshot_preserving(pdb, path, &write_path)?.is_some() {
+    if save_snapshot_preserving(pdb, path, &write_path, evict)?.is_some() {
         return Ok(());
     }
     // Materialize every lazy table (canonical plan).
@@ -4368,11 +4501,18 @@ pub fn save_snapshot_classified(
         segment_streamed_bytes: segment_streamed,
         index_streamed_bytes: index_streamed,
     });
-    // Evict resident rows to lazy over the new
-    // segments, as a fresh load would leave them.
+    // Residency settle: every table was
+    // materialized for the canonical plan, so a
+    // plain save keeps those rows resident and
+    // drops the lazy descriptors (resident table
+    // = no lazy entry, the invariant carriers
+    // rely on). Only an explicit checkpoint
+    // eviction converts them back to lazy shells
+    // over the new segments, as a fresh load
+    // would leave them.
     pdb.lazy = Vec::new();
     let mut ti: usize = 0;
-    while ti < plan.tables.len() {
+    while evict && ti < plan.tables.len() {
         let tp = &plan.tables[ti];
         let mut segments: Vec<SnapSegment> = Vec::new();
         let mut s: usize = 0;
@@ -4907,11 +5047,21 @@ pub fn compact_classified(
     if stale_base(pdb, path) {
         return Err(stale_base_error(pdb, path));
     }
-    if appendable_base(pdb, path) {
+    // Compaction is a checkpoint shape: fold the
+    // journal into the snapshot and evict
+    // resident rows back to lazy (OCaml
+    // checkpoint_evict_classified), unlike a
+    // plain save. Reset after the call so a
+    // refusal before the settle cannot leak the
+    // request into a later plain save.
+    pdb.evict_after_snapshot = true;
+    let result = if appendable_base(pdb, path) {
         save_snapshot_classified(pdb, path)
     } else {
         save_classified(pdb, path)
-    }
+    };
+    pdb.evict_after_snapshot = false;
+    result
 }
 
 pub fn compact(pdb: &mut PersistDb, path: &str) -> Result<(), String> {
@@ -10942,6 +11092,7 @@ pub fn save_snapshot_preserving(
     pdb: &mut PersistDb,
     path: &str,
     write_path: &str,
+    evict: bool,
 ) -> Result<Option<()>, ClassifiedError> {
     let (_old_dir_len, old_dir_end, base) = match reuse_context(pdb, path)
     {
@@ -11637,33 +11788,45 @@ pub fn save_snapshot_preserving(
         segment_streamed_bytes: segment_streamed,
         index_streamed_bytes: index_streamed,
     });
+    // Residency settle, as the canonical path:
+    // full-reuse tables were lazy shells before
+    // the save and stay lazy over their reused
+    // segments; every other table was
+    // materialized for the plan and a plain save
+    // keeps its rows resident with no lazy
+    // entry. Only an explicit checkpoint
+    // eviction shells the resident tables too.
     pdb.lazy = Vec::new();
     let mut ti: usize = 0;
     while ti < plans.len() {
         let tp = &plans[ti];
-        let mut segments: Vec<SnapSegment> = Vec::new();
-        let mut s: usize = 0;
-        while s < tp.segments.len() {
-            segments.push(SnapSegment {
-                offset: tp.seg_offsets[s],
-                payload_len: tp.segments[s].2,
-                rows: tp.segments[s].1,
-                chunk_table: tp.chunk_tables[s].clone(),
+        if evict || tp.decision == ReuseDecision::FullReuse {
+            let mut segments: Vec<SnapSegment> = Vec::new();
+            let mut s: usize = 0;
+            while s < tp.segments.len() {
+                segments.push(SnapSegment {
+                    offset: tp.seg_offsets[s],
+                    payload_len: tp.segments[s].2,
+                    rows: tp.segments[s].1,
+                    chunk_table: tp.chunk_tables[s].clone(),
+                });
+                s += 1;
+            }
+            pdb.lazy.push(LazyTable {
+                name: tp.name.clone(),
+                columns: tp.columns.clone(),
+                format: 7,
+                segments,
+                row_count: tp.row_count,
+                ov_replaced: Vec::new(),
+                ov_inserted: Vec::new(),
+                snap_stale: false,
             });
-            s += 1;
-        }
-        pdb.lazy.push(LazyTable {
-            name: tp.name.clone(),
-            columns: tp.columns.clone(),
-            format: 7,
-            segments,
-            row_count: tp.row_count,
-            ov_replaced: Vec::new(),
-            ov_inserted: Vec::new(),
-            snap_stale: false,
-        });
-        if let Some(eti) = find_table(&pdb.db, &tp.name) {
-            pdb.db.tables[eti].rows = Vec::new();
+            if evict {
+                if let Some(eti) = find_table(&pdb.db, &tp.name) {
+                    pdb.db.tables[eti].rows = Vec::new();
+                }
+            }
         }
         ti += 1;
     }
@@ -11738,7 +11901,13 @@ pub fn ack_checkpoint_classified(
                 path
             )));
         }
-        save_snapshot_classified(pdb, path)?;
+        // Phase 225 shape: snapshot + evict in
+        // one fsync (OCaml
+        // save_checkpoint_evict_classified).
+        pdb.evict_after_snapshot = true;
+        let result = save_snapshot_classified(pdb, path);
+        pdb.evict_after_snapshot = false;
+        result?;
         Ok(true)
     } else {
         // Fall through with the stat already taken

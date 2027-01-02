@@ -1219,6 +1219,328 @@ pub struct EvictedTable {
     pub rows: Vec<Vec<Cell>>,
 }
 
+// ---- batch 11 S5: idle-packed eviction spill ----
+//
+// Daemon idle decomposition (20k bench shape, HEAD
+// 851aff6): fresh 3.1MiB Pss, idle3s held-open
+// 16.5MiB, table-eviction off 16.6MiB -- the batch-8
+// in-place row drop frees the rows but the freed
+// small allocations stay in the still-open
+// connection thread's allocator segments, so held
+// idle barely moves; disconnect + watchdog reclaims
+// to ~9-10MiB after an FTS build, ~3.4MiB after a
+// plain row_get. The live shape left is small; the
+// held remainder is allocator residency, returned
+// only by the owning thread's release_kept or its
+// exit (serve wiring, see the S5 report).
+//
+// What this module owns is the spill shape for an
+// eviction that must keep the only copy in memory
+// (never re-read the file: the reader snapshot
+// constraint, and any caller whose base identity
+// proof would not survive a reload): rows serialize
+// to a compact byte stream and losslessly LZ-pack
+// with the reader's batch-10 codec, now shared here
+// (reader depends on domain, domain standalone must
+// not depend on reader). A 20k-row id/body/n table
+// (~6.8MiB resident estimate) packs to a few
+// hundred KiB; restore is decompress + deserialize,
+// no file IO, no fold. Pack declines (table stays
+// resident, Err) when the stream is small or does
+// not compress by at least 5%, verified by
+// decompress-compare before rows are dropped, so a
+// codec bug declines instead of losing rows.
+//
+// Token stream: tag 0 = literal run (uvarint len,
+// then the bytes), tag 1 = match (uvarint offset
+// back from the current output position, uvarint
+// len >= 4). Greedy single-candidate hash table
+// over 4-byte sequences; no window limit (offsets
+// are varints), so repeated table bodies pack to a
+// few percent. Residency only: bytes restore
+// exactly, replies and stats are unchanged.
+pub const IDLE_PACK_MIN_BYTES: usize = 65_536;
+
+pub fn idle_put_uvarint(out: &mut Vec<u8>, mut v: usize) {
+    loop {
+        let b = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+pub fn idle_get_uvarint(
+    data: &[u8],
+    pos: &mut usize,
+) -> Option<usize> {
+    let mut acc: usize = 0;
+    let mut shift: u32 = 0;
+    loop {
+        if *pos >= data.len() || shift >= 64 {
+            return None;
+        }
+        let b = data[*pos];
+        *pos += 1;
+        acc |= ((b & 0x7f) as usize) << shift;
+        if b & 0x80 == 0 {
+            return Some(acc);
+        }
+        shift += 7;
+    }
+}
+
+pub fn idle_lz_compress(data: &[u8]) -> Vec<u8> {
+    let n = data.len();
+    let mut out: Vec<u8> = Vec::with_capacity(n / 4 + 64);
+    // Hash table of latest position per 4-byte sequence,
+    // -1 = none. 32768 entries = 128 KiB transient.
+    let mut table: Vec<i32> = vec![-1i32; 32_768];
+    let hash_at = |pos: usize| -> usize {
+        let v = (data[pos] as u32)
+            | ((data[pos + 1] as u32) << 8)
+            | ((data[pos + 2] as u32) << 16)
+            | ((data[pos + 3] as u32) << 24);
+        ((v.wrapping_mul(0x9e37_79b1)) >> 17) as usize & 32_767
+    };
+    let mut lit_start: usize = 0;
+    let mut pos: usize = 0;
+    while pos + 4 <= n {
+        let h = hash_at(pos);
+        let cand = table[h];
+        table[h] = pos as i32;
+        if cand >= 0 {
+            let c = cand as usize;
+            if c < pos
+                && data[c] == data[pos]
+                && data[c + 1] == data[pos + 1]
+                && data[c + 2] == data[pos + 2]
+                && data[c + 3] == data[pos + 3]
+            {
+                let mut len: usize = 4;
+                while pos + len < n
+                    && data[c + len] == data[pos + len]
+                {
+                    len += 1;
+                }
+                if lit_start < pos {
+                    out.push(0);
+                    idle_put_uvarint(&mut out, pos - lit_start);
+                    out.extend_from_slice(&data[lit_start..pos]);
+                }
+                out.push(1);
+                idle_put_uvarint(&mut out, pos - c);
+                idle_put_uvarint(&mut out, len);
+                // Seed the table inside the match so the
+                // next repeat finds a near candidate.
+                let mut seed = pos + 1;
+                while seed + 4 <= pos + len && seed + 4 <= n {
+                    table[hash_at(seed)] = seed as i32;
+                    seed += 4;
+                }
+                pos += len;
+                lit_start = pos;
+                continue;
+            }
+        }
+        pos += 1;
+    }
+    if lit_start < n {
+        out.push(0);
+        idle_put_uvarint(&mut out, n - lit_start);
+        out.extend_from_slice(&data[lit_start..n]);
+    }
+    out
+}
+
+pub fn idle_lz_decompress(
+    packed: &[u8],
+    raw_len: usize,
+) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::with_capacity(raw_len);
+    let mut pos: usize = 0;
+    while out.len() < raw_len {
+        if pos >= packed.len() {
+            return None;
+        }
+        let tag = packed[pos];
+        pos += 1;
+        if tag == 0 {
+            let len = idle_get_uvarint(packed, &mut pos)?;
+            if len == 0
+                || pos + len > packed.len()
+                || out.len() + len > raw_len
+            {
+                return None;
+            }
+            out.extend_from_slice(&packed[pos..pos + len]);
+            pos += len;
+        } else if tag == 1 {
+            let off = idle_get_uvarint(packed, &mut pos)?;
+            let len = idle_get_uvarint(packed, &mut pos)?;
+            if off == 0
+                || off > out.len()
+                || len < 4
+                || out.len() + len > raw_len
+            {
+                return None;
+            }
+            let mut done: usize = 0;
+            while done < len {
+                let src = out.len() - off;
+                let avail = out.len() - src;
+                let take = if avail < len - done {
+                    avail
+                } else {
+                    len - done
+                };
+                let dst = out.len();
+                out.resize(dst + take, 0);
+                out.copy_within(src..src + take, dst);
+                done += take;
+            }
+        } else {
+            return None;
+        }
+    }
+    if pos != packed.len() {
+        return None;
+    }
+    Some(out)
+}
+
+// Pack a byte stream for idle residency: None when
+// small (< IDLE_PACK_MIN_BYTES) or the pack does
+// not shrink by at least 5% or fails the
+// decompress-compare verify. Some((packed, raw_len))
+// restores byte-exactly through idle_unpack_bytes.
+// Generic over the caller's serialization (domain
+// rows below; serve's byte cells serialize through
+// db_format and pack through here).
+pub fn idle_pack_bytes(
+    data: &[u8],
+) -> Option<(Vec<u8>, usize)> {
+    if data.len() < IDLE_PACK_MIN_BYTES {
+        return None;
+    }
+    let packed = idle_lz_compress(data);
+    if packed.len() * 20 >= data.len() * 19 {
+        return None;
+    }
+    match idle_lz_decompress(&packed, data.len()) {
+        Some(raw) if raw == data => {}
+        _ => return None,
+    }
+    Some((packed, data.len()))
+}
+
+pub fn idle_unpack_bytes(
+    packed: &[u8],
+    raw_len: usize,
+) -> Option<Vec<u8>> {
+    idle_lz_decompress(packed, raw_len)
+}
+
+// Rows moved out of an evicted shell in packed form
+// (see evict_table_packed). The caller owns the
+// spill and hands it back through
+// restore_packed_table before any op on the table,
+// the evict_table contract; unlike EvictedTable the
+// spill is a few percent of the resident rows, so
+// holding it across an idle stretch is affordable
+// where re-reading the base file is not allowed.
+#[derive(Drop)]
+pub struct PackedEvictedTable {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub row_count: usize,
+    pub packed: Vec<u8>,
+    pub raw_len: usize,
+}
+
+// Compact row stream: uvarint row count, then per
+// row uvarint cell count and per cell a tag byte
+// (0 Null, 1 Int zigzag uvarint, 2 Text uvarint
+// len + bytes). Lossless for every Cell shape,
+// including empty text and i64 extremes.
+fn serialize_rows(rows: &Vec<Vec<Cell>>) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    idle_put_uvarint(&mut out, rows.len());
+    let mut ri: usize = 0;
+    while ri < rows.len() {
+        let row = &rows[ri];
+        idle_put_uvarint(&mut out, row.len());
+        let mut ci: usize = 0;
+        while ci < row.len() {
+            match &row[ci] {
+                Cell::Null => out.push(0),
+                Cell::Int(v) => {
+                    out.push(1);
+                    let zz = ((*v << 1) ^ (*v >> 63)) as u64;
+                    idle_put_uvarint(&mut out, zz as usize);
+                }
+                Cell::Text(t) => {
+                    out.push(2);
+                    idle_put_uvarint(&mut out, t.len());
+                    out.extend_from_slice(t.as_bytes());
+                }
+            }
+            ci += 1;
+        }
+        ri += 1;
+    }
+    out
+}
+
+fn deserialize_rows(data: &[u8]) -> Option<Vec<Vec<Cell>>> {
+    let mut pos: usize = 0;
+    let n_rows = idle_get_uvarint(data, &mut pos)?;
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let mut ri: usize = 0;
+    while ri < n_rows {
+        let n_cells = idle_get_uvarint(data, &mut pos)?;
+        let mut row: Vec<Cell> = Vec::with_capacity(n_cells);
+        let mut ci: usize = 0;
+        while ci < n_cells {
+            if pos >= data.len() {
+                return None;
+            }
+            let tag = data[pos];
+            pos += 1;
+            if tag == 0 {
+                row.push(Cell::Null);
+            } else if tag == 1 {
+                let zz = idle_get_uvarint(data, &mut pos)? as u64;
+                let v = ((zz >> 1) as i64) ^ -((zz & 1) as i64);
+                row.push(Cell::Int(v));
+            } else if tag == 2 {
+                let len = idle_get_uvarint(data, &mut pos)?;
+                if pos + len > data.len() {
+                    return None;
+                }
+                let s = String::from_utf8(
+                    data[pos..pos + len].to_vec(),
+                )
+                .ok()?;
+                pos += len;
+                row.push(Cell::Text(s));
+            } else {
+                return None;
+            }
+            ci += 1;
+        }
+        rows.push(row);
+        ri += 1;
+    }
+    if pos != data.len() {
+        return None;
+    }
+    Some(rows)
+}
+
 // Batch 8 S6: per-table residency estimate (see
 // residency_report). Byte fields are capacity-based.
 #[derive(Drop, Clone, PartialEq)]
@@ -1934,6 +2256,126 @@ impl MemDb {
         }
         self.tables[ti].rows = rows;
         let name = evicted.name.clone();
+        let mut i: usize = 0;
+        while i < self.evicted_tables.len() {
+            if self.evicted_tables[i] == name {
+                self.evicted_tables.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+
+    // Packed form of evict_table (batch 11 S5): same
+    // refusal gates, but the spill is the serialized
+    // rows LZ-packed in memory instead of the live
+    // row Vecs, for callers that must hold the only
+    // copy across idle without re-reading a file.
+    // Declines with Err and leaves the table resident
+    // when the stream is small or incompressible
+    // (idle_pack_bytes gates); the caller then keeps
+    // the rows or falls back to evict_table. Caches
+    // duplicating the rows drop exactly as in
+    // evict_table. Pair the landed eviction with the
+    // allocator release on the thread that owned the
+    // rows: freeing alone keeps the pages resident in
+    // that thread's segments.
+    pub fn evict_table_packed(
+        &mut self,
+        name: &str,
+    ) -> Result<PackedEvictedTable, String> {
+        if let Some(why) = self.evict_refusal(name) {
+            return Err(why);
+        }
+        let ti = self.table_index(name).unwrap();
+        let raw = serialize_rows(&self.tables[ti].rows);
+        let (packed, raw_len) = match idle_pack_bytes(&raw) {
+            Some(p) => p,
+            None => {
+                return Err(String::from(
+                    "evict pack declined: small or incompressible",
+                ));
+            }
+        };
+        let row_count = self.tables[ti].rows.len();
+        let columns = self.tables[ti].columns.clone();
+        self.tables[ti].rows = Vec::new();
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].table == name {
+                self.hidden_indexes.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if name == "session_message" {
+            self.sm_index = None;
+        }
+        self.evicted_tables.push(String::from(name));
+        Ok(PackedEvictedTable {
+            name: String::from(name),
+            columns,
+            row_count,
+            packed,
+            raw_len,
+        })
+    }
+
+    // Re-materialize an evicted shell from a packed
+    // spill: decompress + deserialize, no file IO.
+    // Same shell checks as restore_evicted_table; a
+    // corrupt spill errors and is consumed, the shell
+    // stays evicted (retry needs a fresh spill, the
+    // pack-time verify makes this unreachable for
+    // spills this process produced).
+    pub fn restore_packed_table(
+        &mut self,
+        spill: PackedEvictedTable,
+    ) -> Result<(), String> {
+        let ti = match self.table_index(&spill.name) {
+            None => return Err(no_such_table(&spill.name)),
+            Some(ti) => ti,
+        };
+        if !self.table_evicted(&spill.name) {
+            let mut m =
+                String::from("table not evicted: ");
+            m.push_str(&spill.name);
+            return Err(m);
+        }
+        if self.tables[ti].columns != spill.columns {
+            return Err(String::from(
+                "evicted columns mismatch",
+            ));
+        }
+        if !self.tables[ti].rows.is_empty() {
+            return Err(String::from(
+                "evicted shell not empty",
+            ));
+        }
+        let raw = match idle_unpack_bytes(
+            &spill.packed,
+            spill.raw_len,
+        ) {
+            Some(raw) => raw,
+            None => {
+                return Err(String::from(
+                    "packed spill corrupt",
+                ));
+            }
+        };
+        let rows = match deserialize_rows(&raw) {
+            Some(rows) if rows.len() == spill.row_count => {
+                rows
+            }
+            _ => {
+                return Err(String::from(
+                    "packed spill corrupt",
+                ));
+            }
+        };
+        self.tables[ti].rows = rows;
+        let name = spill.name.clone();
         let mut i: usize = 0;
         while i < self.evicted_tables.len() {
             if self.evicted_tables[i] == name {
@@ -15681,6 +16123,117 @@ pub fn main() {
             "idle_compact cache_before={} cache_after={} rows={} dup={}/{} hit={} del_after={}",
             cache_before, cache_after, rows_kept,
             before_get, after_get, after_miss, del_after
+        );
+    }
+    // Batch 11 S5 packed eviction: pending journal
+    // refuses, small table declines and stays
+    // resident, a 4000-row body table packs to a
+    // small spill, shell guards fire, restore brings
+    // rows back identical (incl. Null / i64 extremes
+    // / empty text), put/get work after restore.
+    {
+        let mut pdb2 = MemDb::new();
+        let cols = vec![
+            String::from("id"),
+            String::from("body"),
+            String::from("n"),
+        ];
+        let _ = pdb2.create_table("big", &cols);
+        let words = [
+            "database", "cache", "query", "index",
+            "table", "row", "search", "engine",
+            "storage", "journal",
+        ];
+        let mut i: usize = 0;
+        while i < 4000 {
+            let mut body = String::new();
+            let mut j: usize = 0;
+            while j < 24 {
+                if j > 0 {
+                    body.push_str(" ");
+                }
+                body.push_str(words[(i + j) % 10]);
+                j += 1;
+            }
+            body.push_str(&format!(" row{}", i));
+            let _ = pdb2.insert_row(
+                "big",
+                &vec![
+                    Cell::Text(format!("id{}", i)),
+                    Cell::Text(body),
+                    Cell::Int(i as i64),
+                ],
+            );
+            i += 1;
+        }
+        let _ = pdb2.insert_row(
+            "big",
+            &vec![Cell::Null, Cell::Text(String::new()), Cell::Int(i64::MIN)],
+        );
+        let _ = pdb2.insert_row(
+            "big",
+            &vec![
+                Cell::Text(String::from("last")),
+                Cell::Null,
+                Cell::Int(i64::MAX),
+            ],
+        );
+        let pending_refused =
+            pdb2.evict_table_packed("big").is_err();
+        pdb2.clear_journal();
+        let before = pdb2.residency_report()[0].total_bytes;
+        let spill = pdb2.evict_table_packed("big").unwrap();
+        let packed_len = spill.packed.len();
+        let raw_len = spill.raw_len;
+        let shell_bytes =
+            pdb2.residency_report()[0].total_bytes;
+        let guard = pdb2
+            .insert_row(
+                "big",
+                &vec![
+                    Cell::Text(String::from("x")),
+                    Cell::Text(String::from("y")),
+                    Cell::Int(1),
+                ],
+            )
+            .is_err();
+        let restored =
+            pdb2.restore_packed_table(spill).is_ok();
+        let rows_ok = pdb2.row_count("big") == 4002
+            && pdb2.exists_by_key(
+                "big",
+                0,
+                &Cell::Text(String::from("id3999")),
+            );
+        let extreme_ok = match pdb2.get_by_key(
+            "big",
+            0,
+            &Cell::Text(String::from("last")),
+        ) {
+            Some(r) => {
+                r[1] == Cell::Null && r[2] == Cell::Int(i64::MAX)
+            }
+            None => false,
+        };
+        // Small table: pack declines, rows stay.
+        let _ = pdb2.create_table(
+            "tiny",
+            &vec![String::from("id")],
+        );
+        let _ = pdb2.insert_row(
+            "tiny",
+            &vec![Cell::Text(String::from("a"))],
+        );
+        pdb2.clear_journal();
+        let declined =
+            pdb2.evict_table_packed("tiny").is_err()
+                && pdb2.row_count("tiny") == 1
+                && !pdb2.table_evicted("tiny");
+        println!(
+            "packed_evict pending_refused={} before={} raw={} packed={} shell={} guard={} restored={} rows_ok={} extreme_ok={} declined={}",
+            pending_refused, before, raw_len, packed_len,
+            shell_bytes, guard, restored, rows_ok,
+            extreme_ok, declined
         );
     }
     println!("domain self-test done");

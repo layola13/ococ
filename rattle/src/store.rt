@@ -2280,6 +2280,11 @@ fn apply_ops_sequential(
     Ok(count)
 }
 
+// Legacy daemon apply closure seam: retained as the
+// rollback-shaped entry for callers that supply
+// their own apply closure. Production daemon
+// composites use daemon_apply_bulk_exec /
+// daemon_apply_direct_exec below (batch 11 S6).
 pub fn daemon_apply_exec<T: FnMut(&[backend::ApplyOp]) -> Result<usize, backend::ClassifiedError> + Drop>(
     ops: &[backend::ApplyOp],
     transport: &mut T,
@@ -2288,21 +2293,41 @@ pub fn daemon_apply_exec<T: FnMut(&[backend::ApplyOp]) -> Result<usize, backend:
 }
 
 // Daemon apply with the client direct executors wired
-// in (perf batch 8): a single put/replace/delete-keys
-// op rides client apply_put_exec / apply_replace_exec
-// / apply_delete_keys_count_exec (supplied as a
+// in (perf batch 8, production switch batch 11 S6):
+// a single put/replace/delete-keys op rides the
+// client direct frame (supplied as a
 // backend::DirectApplyTransport by the integration
-// layer, which owns the client ExecSession; store
-// does not depend on client, see
-// backend::apply_ops_direct_exec), multi-op and
-// non-UTF-8 shapes keep the batch transport. Same
-// count and classified-error shapes as
-// daemon_apply_exec.
+// layer, which owns the client ExecSession and
+// forwards to client DirectTransport's generic
+// methods / apply_ops_cells with op tagging only;
+// store does not depend on client, see
+// backend::apply_ops_direct_exec), multi-op rides
+// the batch slot's atomic direct batch frame.
+// Non-UTF-8 text cells ride direct too; the only
+// legacy route is the client rollback env
+// (OPENCODE_DUCK_CLIENT_DIRECT=off). Same count and
+// classified-error shapes as daemon_apply_exec.
 pub fn daemon_apply_direct_exec<T: backend::DirectApplyTransport>(
     ops: &[backend::ApplyOp],
     transport: &mut T,
 ) -> Result<usize, backend::ClassifiedError> {
     backend::apply_ops_direct_exec(ops, transport)
+}
+
+// Production daemon apply entry (batch 11 S6): the
+// bulk dispatch composites call. Mode is explicit:
+// Batch (atomic, one frame, one daemon fsync before
+// the ack) is the composite default; Pipeline
+// (windowed single-op frames, each ack after its
+// own fsync, not atomic) is for independent-op
+// sweeps. Empty ops Ok(0) with no daemon contact;
+// one op the plain direct frame either mode.
+pub fn daemon_apply_bulk_exec<T: backend::BulkApplyTransport>(
+    ops: &[backend::ApplyOp],
+    transport: &mut T,
+    mode: backend::BulkMode,
+) -> Result<usize, backend::ClassifiedError> {
+    backend::apply_ops_bulk_exec(ops, transport, mode)
 }
 
 // exists: project/workspace/session_v2 probe duck (row_get

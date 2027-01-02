@@ -5273,157 +5273,24 @@ fn hidden_probe(
 // repeated table bodies pack to a few percent. This is
 // residency only: bytes restore exactly, replies and
 // stats are unchanged, and the file is never re-read.
-const IDLE_PACK_MIN_BYTES: usize = 65_536;
-
-fn idle_put_uvarint(out: &mut Vec<u8>, mut v: usize) {
-    loop {
-        let b = (v & 0x7f) as u8;
-        v >>= 7;
-        if v == 0 {
-            out.push(b);
-            return;
-        }
-        out.push(b | 0x80);
-    }
-}
-
-fn idle_get_uvarint(
-    data: &[u8],
-    pos: &mut usize,
-) -> Option<usize> {
-    let mut acc: usize = 0;
-    let mut shift: u32 = 0;
-    loop {
-        if *pos >= data.len() || shift >= 64 {
-            return None;
-        }
-        let b = data[*pos];
-        *pos += 1;
-        acc |= ((b & 0x7f) as usize) << shift;
-        if b & 0x80 == 0 {
-            return Some(acc);
-        }
-        shift += 7;
-    }
-}
+// Batch 11 S5: the codec moved to domain.rt
+// (domain::idle_lz_*), shared with the packed
+// eviction spill; reader already depends on domain
+// and domain standalone must not depend on reader.
+// Token format and gates are unchanged, so packed
+// snapshots restore exactly as before.
+const IDLE_PACK_MIN_BYTES: usize =
+    domain::IDLE_PACK_MIN_BYTES;
 
 fn idle_lz_compress(data: &[u8]) -> Vec<u8> {
-    let n = data.len();
-    let mut out: Vec<u8> = Vec::with_capacity(n / 4 + 64);
-    // Hash table of latest position per 4-byte sequence,
-    // -1 = none. 32768 entries = 128 KiB transient.
-    let mut table: Vec<i32> = vec![-1i32; 32_768];
-    let hash_at = |pos: usize| -> usize {
-        let v = (data[pos] as u32)
-            | ((data[pos + 1] as u32) << 8)
-            | ((data[pos + 2] as u32) << 16)
-            | ((data[pos + 3] as u32) << 24);
-        ((v.wrapping_mul(0x9e37_79b1)) >> 17) as usize & 32_767
-    };
-    let mut lit_start: usize = 0;
-    let mut pos: usize = 0;
-    while pos + 4 <= n {
-        let h = hash_at(pos);
-        let cand = table[h];
-        table[h] = pos as i32;
-        if cand >= 0 {
-            let c = cand as usize;
-            if c < pos
-                && data[c] == data[pos]
-                && data[c + 1] == data[pos + 1]
-                && data[c + 2] == data[pos + 2]
-                && data[c + 3] == data[pos + 3]
-            {
-                let mut len: usize = 4;
-                while pos + len < n
-                    && data[c + len] == data[pos + len]
-                {
-                    len += 1;
-                }
-                if lit_start < pos {
-                    out.push(0);
-                    idle_put_uvarint(&mut out, pos - lit_start);
-                    out.extend_from_slice(&data[lit_start..pos]);
-                }
-                out.push(1);
-                idle_put_uvarint(&mut out, pos - c);
-                idle_put_uvarint(&mut out, len);
-                // Seed the table inside the match so the
-                // next repeat finds a near candidate.
-                let mut seed = pos + 1;
-                while seed + 4 <= pos + len && seed + 4 <= n {
-                    table[hash_at(seed)] = seed as i32;
-                    seed += 4;
-                }
-                pos += len;
-                lit_start = pos;
-                continue;
-            }
-        }
-        pos += 1;
-    }
-    if lit_start < n {
-        out.push(0);
-        idle_put_uvarint(&mut out, n - lit_start);
-        out.extend_from_slice(&data[lit_start..n]);
-    }
-    out
+    domain::idle_lz_compress(data)
 }
 
 fn idle_lz_decompress(
     packed: &[u8],
     raw_len: usize,
 ) -> Option<Vec<u8>> {
-    let mut out: Vec<u8> = Vec::with_capacity(raw_len);
-    let mut pos: usize = 0;
-    while out.len() < raw_len {
-        if pos >= packed.len() {
-            return None;
-        }
-        let tag = packed[pos];
-        pos += 1;
-        if tag == 0 {
-            let len = idle_get_uvarint(packed, &mut pos)?;
-            if len == 0
-                || pos + len > packed.len()
-                || out.len() + len > raw_len
-            {
-                return None;
-            }
-            out.extend_from_slice(&packed[pos..pos + len]);
-            pos += len;
-        } else if tag == 1 {
-            let off = idle_get_uvarint(packed, &mut pos)?;
-            let len = idle_get_uvarint(packed, &mut pos)?;
-            if off == 0
-                || off > out.len()
-                || len < 4
-                || out.len() + len > raw_len
-            {
-                return None;
-            }
-            let mut done: usize = 0;
-            while done < len {
-                let src = out.len() - off;
-                let avail = out.len() - src;
-                let take = if avail < len - done {
-                    avail
-                } else {
-                    len - done
-                };
-                let dst = out.len();
-                out.resize(dst + take, 0);
-                out.copy_within(src..src + take, dst);
-                done += take;
-            }
-        } else {
-            return None;
-        }
-    }
-    if pos != packed.len() {
-        return None;
-    }
-    Some(out)
+    domain::idle_lz_decompress(packed, raw_len)
 }
 
 // Pack snap.data if it is large and compresses by at

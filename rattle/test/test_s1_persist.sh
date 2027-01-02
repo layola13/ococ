@@ -688,7 +688,39 @@ fn main() {
     let rattle_path = format!("{}/rattle.duck", dir);
     save_snapshot_classified(&mut pdb, &rattle_path).unwrap();
     c.check(pdb.db.journal.is_empty(), "snapshot clears journal");
-    c.check(!table_materialized(&pdb, b"alpha"), "evicted lazy after save");
+    // Plain snapshot save keeps resident rows
+    // resident (OCaml save_snapshot); only the
+    // explicit checkpoint shapes evict to lazy.
+    // Evicting here dropped create+write commit
+    // generations to empty shells for carriers
+    // swapping a live engine db through the pdb.
+    c.check(table_materialized(&pdb, b"alpha"), "resident after save");
+    c.check(
+        select_all(&pdb.db, b"alpha").unwrap().len() == 3,
+        "engine rows survive save",
+    );
+    // Create+write in one commit generation on a
+    // fresh file (snapshot branch): rows readable
+    // from the engine immediately after the save,
+    // and compact (checkpoint shape) evicts.
+    let gen_db_path = format!("{}/rattle_gen.duck", dir);
+    let mut gen_db = open_persist_db();
+    p_create_table_classified(&mut gen_db, b"gen_db", cols2()).unwrap();
+    p_insert(&mut gen_db, b"gen_db", row2(1, b"g1")).unwrap();
+    p_insert(&mut gen_db, b"gen_db", row2(2, b"g2")).unwrap();
+    save_classified(&mut gen_db, &gen_db_path).unwrap();
+    c.check(
+        select_all(&gen_db.db, b"gen_db").unwrap()
+            == vec![row2(1, b"g1"), row2(2, b"g2")],
+        "create+write generation rows resident",
+    );
+    compact_classified(&mut gen_db, &gen_db_path).unwrap();
+    c.check(!table_materialized(&gen_db, b"gen_db"), "compact evicts lazy");
+    c.check(
+        p_select_all(&mut gen_db, b"gen_db").unwrap()
+            == vec![row2(1, b"g1"), row2(2, b"g2")],
+        "compact evicted rows fold back",
+    );
     let mut loaded = load(&rattle_path).unwrap();
     c.check(!table_materialized(&loaded, b"alpha"), "lazy at load");
     c.check(p_table_row_count(&loaded, b"alpha") == 3, "lazy row count");
@@ -2104,16 +2136,7 @@ fn main() {
     }
 }
 EOF
-"$RATTLE" build --crate-name s1_persist_test --output "$TMP/s1_persist_test" --unproved \
-  --library-crates core,os,global,access,alloc,heap,std \
-  core="$P/core.rti" \
-  os="$P/os.rti,core" \
-  global="$P/global.rti,core" \
-  access="$P/access.rti,core,os" \
-  alloc="$P/alloc.rti,core,global" \
-  heap="$P/heap.rti,core,access,os" \
-  std="$P/std.rti,core,access,alloc,global,heap,os" \
-  s1_persist_test="$TMP/main.rt,core,std" 2>/dev/null
+bash test/build_foreign.sh s1_persist_test "$TMP/main.rt" "$TMP/s1_persist_test" 2>/dev/null
 mkdir -p "$TMP/work"
 OUT="$("$TMP/s1_persist_test" selftest "$TMP/work")"
 echo "$OUT"

@@ -4166,6 +4166,333 @@ fn fts_release_kept() {
     std::alloc::release_kept();
 }
 
+// Batch 11 S2: the FTS create total is about
+// half outside the sink (batch 10): the serve
+// row loop cloned every cell of every row into
+// owned fts::Cells (a Vec plus a String per
+// text cell, indexed or not) only to digest
+// them and hand the indexed texts to
+// add_doc_row_keyed, counted occurrences in a
+// SipHash HashMap, then shrink_index walked
+// every posting entry/position reallocating
+// slack that the tail persist+demote drops
+// with the whole index moments later. The
+// fast shape below borrows the live row in
+// place: digest framing is assembled straight
+// from the engine cells (byte-identical to
+// row_key_digest over the lossy cells when
+// every text cell is valid UTF-8, which is
+// exactly when lossy conversion is the
+// identity), occurrence counting is the same
+// open-addressing digest counter fts uses
+// internally, and add_doc_refs receives the
+// indexed texts borrowed from the row (the
+// add_doc_row_keyed answers, minus the row
+// retention a rows-lazy index never does).
+// A row with any invalid-UTF-8 text cell
+// keeps the exact lossy-cells path for that
+// row, sharing the one occurrence counter, so
+// duplicate keys across the two shapes still
+// suffix in row order. Rollback:
+// OPENCODE_DUCK_FTS_SERVE_FAST=off restores
+// the cloned-cells loop, the HashMap counter,
+// the full shrink and the saved-cache clear.
+fn fts_serve_fast() -> bool {
+    !fts::env_is_off("OPENCODE_DUCK_FTS_SERVE_FAST")
+}
+
+// Occurrence counter over row digests: open
+// addressing on the digest's own bytes (the
+// fts DigestSeen shape; load under 1/2 by
+// construction from the row count), instead
+// of a general HashMap re-hashing the 16-byte
+// key per row. Answers are the HashMap entry
+// counter's exact ones.
+#[derive(Drop)]
+struct FtsDigestSeen {
+    slots: Vec<([u8; 16], i64, bool)>,
+    mask: usize,
+}
+
+impl FtsDigestSeen {
+    fn new(rows: usize) -> FtsDigestSeen {
+        // Load stays under 2/3 (20k rows: 32768
+        // slots, not 65536): half the zeroing and
+        // cache footprint of the 1/2 shape, with
+        // linear probing still short on a uniform
+        // 128-bit digest.
+        let mut cap: usize = 16;
+        while cap < rows.saturating_add(rows / 2) {
+            cap <<= 1;
+        }
+        FtsDigestSeen {
+            slots: vec![([0; 16], 0, false); cap],
+            mask: cap - 1,
+        }
+    }
+
+    fn next_occ(&mut self, digest: &[u8; 16]) -> i64 {
+        let lo = u64::from_le_bytes(
+            digest[0..8].try_into().unwrap_or([0; 8]),
+        );
+        let hi = u64::from_le_bytes(
+            digest[8..16].try_into().unwrap_or([0; 8]),
+        );
+        let mut h = (lo ^ hi)
+            .wrapping_mul(0x9e3779b97f4a7c15);
+        h ^= h >> 29;
+        let mut at = (h as usize) & self.mask;
+        loop {
+            let slot = &mut self.slots[at];
+            if !slot.2 {
+                slot.0 = *digest;
+                slot.1 = 1;
+                slot.2 = true;
+                return 0;
+            }
+            if slot.0 == *digest {
+                let occ = slot.1;
+                slot.1 += 1;
+                return occ;
+            }
+            at = (at + 1) & self.mask;
+        }
+    }
+}
+
+// Decimal into a stack buffer (the digits
+// format!("{}", v) produces), for the digest
+// framing below. Returns bytes written.
+fn fts_dec_u64(buf: &mut [u8; 20], mut v: u64) -> usize {
+    let mut rev = [0u8; 20];
+    let mut n: usize = 0;
+    loop {
+        rev[n] = b'0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    let mut i: usize = 0;
+    while i < n {
+        buf[i] = rev[n - 1 - i];
+        i += 1;
+    }
+    n
+}
+
+fn fts_dec_i64(buf: &mut [u8; 20], v: i64) -> usize {
+    if v >= 0 {
+        return fts_dec_u64(buf, v as u64);
+    }
+    buf[0] = b'-';
+    let mag = (v as i128).unsigned_abs() as u64;
+    let mut rest = [0u8; 20];
+    let n = fts_dec_u64(&mut rest, mag);
+    buf[1..1 + n].copy_from_slice(&rest[..n]);
+    n + 1
+}
+
+// row_key_digest over the lossy cells,
+// computed from the engine row directly:
+// Null "N;", Int "I<decimal>;", Text
+// "T<len>:<bytes>;" with the raw bytes, which
+// are the lossy bytes exactly when the cell
+// is valid UTF-8. None when any text cell is
+// invalid UTF-8 (the caller then runs the
+// lossy-cells path for that row). Framing
+// that fits a stack buffer hashes one-shot,
+// larger rows stream through Lane128; both
+// are row_key_digest's own two shapes over
+// the same framing bytes.
+fn fts_eng_row_digest(row: &[EngCell]) -> Option<[u8; 16]> {
+    let mut buf = [0u8; 1024];
+    let mut n: usize = 0;
+    let mut fits = true;
+    for cell in row {
+        match cell {
+            EngCell::Null => {
+                if n + 2 > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'N';
+                buf[n + 1] = b';';
+                n += 2;
+            }
+            EngCell::Int(v) => {
+                let mut dec = [0u8; 20];
+                let d = fts_dec_i64(&mut dec, *v);
+                if n + d + 2 > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'I';
+                buf[n + 1..n + 1 + d]
+                    .copy_from_slice(&dec[..d]);
+                buf[n + 1 + d] = b';';
+                n += d + 2;
+            }
+            EngCell::Text(t) => {
+                if std::str::from_utf8(t).is_err() {
+                    return None;
+                }
+                let mut dec = [0u8; 20];
+                let d = fts_dec_u64(&mut dec, t.len() as u64);
+                if n + d + 3 + t.len() > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'T';
+                buf[n + 1..n + 1 + d]
+                    .copy_from_slice(&dec[..d]);
+                buf[n + 1 + d] = b':';
+                buf[n + d + 2..n + d + 2 + t.len()]
+                    .copy_from_slice(t);
+                buf[n + d + 2 + t.len()] = b';';
+                n += d + 3 + t.len();
+            }
+        }
+    }
+    if fits {
+        return Some(fts::lane128_sub(&buf, 0, n));
+    }
+    let mut lane = fts::Lane128::new();
+    for cell in row {
+        match cell {
+            EngCell::Null => lane.update(b"N;"),
+            EngCell::Int(v) => {
+                let mut head = [0u8; 24];
+                head[0] = b'I';
+                let mut dec = [0u8; 20];
+                let d = fts_dec_i64(&mut dec, *v);
+                head[1..1 + d].copy_from_slice(&dec[..d]);
+                head[1 + d] = b';';
+                lane.update(&head[..d + 2]);
+            }
+            EngCell::Text(t) => {
+                if std::str::from_utf8(t).is_err() {
+                    return None;
+                }
+                let mut head = [0u8; 24];
+                head[0] = b'T';
+                let mut dec = [0u8; 20];
+                let d = fts_dec_u64(&mut dec, t.len() as u64);
+                head[1..1 + d].copy_from_slice(&dec[..d]);
+                head[1 + d] = b':';
+                lane.update(&head[..d + 2]);
+                lane.update(t);
+                lane.update(b";");
+            }
+        }
+    }
+    Some(lane.finish())
+}
+
+// add_doc_row_keyed over a borrowed engine
+// row whose text cells are all valid UTF-8
+// (the digest gate above proved it): indexed
+// texts borrow in place, only Int cells
+// materialize their decimal form, Null and
+// missing borrow the empty string --
+// cell_text's exact answers. The caller
+// gates on rows_lazy, so the row retention
+// add_doc_row_keyed would do for a non-lazy
+// index is not owed here.
+fn fts_add_eng_row(
+    idx: &mut fts::Index,
+    key: fts::DocKey,
+    ord: u32,
+    row: &[EngCell],
+    col_idxs: &[usize],
+) {
+    if col_idxs.len() == 1 {
+        match row.get(col_idxs[0]) {
+            Some(EngCell::Text(t)) => {
+                let text =
+                    std::str::from_utf8(t).unwrap_or("");
+                fts::add_doc_refs(idx, key, ord, &[text]);
+            }
+            Some(EngCell::Int(v)) => {
+                let owned = format!("{}", v);
+                fts::add_doc_refs(
+                    idx,
+                    key,
+                    ord,
+                    &[owned.as_str()],
+                );
+            }
+            _ => {
+                fts::add_doc_refs(idx, key, ord, &[""]);
+            }
+        }
+        return;
+    }
+    let mut owned: Vec<String> = Vec::new();
+    for c in col_idxs {
+        if let Some(EngCell::Int(v)) = row.get(*c) {
+            owned.push(format!("{}", v));
+        }
+    }
+    let mut texts: Vec<&str> =
+        Vec::with_capacity(col_idxs.len());
+    let mut next_owned: usize = 0;
+    for c in col_idxs {
+        match row.get(*c) {
+            Some(EngCell::Text(t)) => {
+                texts.push(
+                    std::str::from_utf8(t).unwrap_or(""),
+                );
+            }
+            Some(EngCell::Int(_)) => {
+                texts.push(owned[next_owned].as_str());
+                next_owned += 1;
+            }
+            _ => texts.push(""),
+        }
+    }
+    fts::add_doc_refs(idx, key, ord, &texts);
+}
+
+// The build-scratch half of shrink_index,
+// without its capacity-trim walk over every
+// doc/posting entry/position: disarm the
+// memo/sink grouping and return its scratch
+// (a later incremental add on the resident
+// index takes the group path, exactly as
+// after shrink), but leave Vec capacities
+// alone. Capacity is not observable in any
+// answer or in the sidecar bytes; the trim
+// only returns growth slack, which is waste
+// when the tail persist+demote is about to
+// drop the whole index. If that demote then
+// does not land (persist or packed-create
+// failure), the index stays resident with
+// its slack until the next sync's shrink or
+// an idle demote -- residency only, no
+// semantic difference.
+fn fts_disarm_build_scratch(idx: &mut fts::Index) {
+    idx.build_fast = false;
+    idx.build_memo = Vec::new();
+    idx.build_stamp = Vec::new();
+    idx.build_pos = Vec::new();
+    idx.build_pos_cap = Vec::new();
+    idx.build_touched = Vec::new();
+    idx.build_seq = 1;
+    idx.sink_memo = Vec::new();
+    idx.sink_l1 = Vec::new();
+    idx.sink_stamp = Vec::new();
+    idx.sink_touched = Vec::new();
+    idx.sink_touched_len = 0;
+    idx.sink_spill = Vec::new();
+    idx.sink_spill_len = 0;
+    idx.sink_misses = Vec::new();
+    idx.sink_pending = Vec::new();
+    idx.sink_seq = 1;
+    idx.stem_cache = Vec::new();
+}
+
 // Streaming fresh build for one index: the
 // scoped-mirror build's peak is live table +
 // mirror copy of the source rows + materialized
@@ -4285,9 +4612,29 @@ fn fts_refresh_one(
     // cache, not build input; drop them so they
     // do not stack under the build (the tail
     // persist reloads the sidecar it rewrites).
+    // A small saved cache stays instead: it was
+    // just loaded for the resident check above,
+    // and keeping it makes the tail persist's
+    // load_sidecar a no-op instead of a second
+    // whole-sidecar read+checksum to recover
+    // the same other-index blobs it rewrites;
+    // the final manager state is the same
+    // either way (persist leaves the other
+    // blobs saved, demote clears them). The
+    // size bound caps how much residency the
+    // build stacks on.
     if !srv.fts_mgr.saved.is_empty() {
-        srv.fts_mgr.saved.clear();
-        srv.fts_mgr.sidecar_loaded = false;
+        let saved_bytes: usize = srv
+            .fts_mgr
+            .saved
+            .values()
+            .map(|blob| blob.len)
+            .sum();
+        if !fts_serve_fast() || saved_bytes > 4 * 1024 * 1024
+        {
+            srv.fts_mgr.saved.clear();
+            srv.fts_mgr.sidecar_loaded = false;
+        }
     }
     let n_rows = srv.db.tables[table_idx].rows.len();
     let mut idx = fts::empty_index(
@@ -4304,11 +4651,54 @@ fn fts_refresh_one(
     if n_rows > 1024 {
         idx.docs.reserve(n_rows);
     }
+    // Borrowed row loop (batch 11 S2, above):
+    // only the rows-lazy shape may skip the
+    // row retention add_doc_row_keyed does.
+    let serve_fast = fts_serve_fast() && idx.rows_lazy;
+    let mut seen_fast = if serve_fast {
+        Some(FtsDigestSeen::new(n_rows))
+    } else {
+        None
+    };
     let mut seen: std::collections::HashMap<[u8; 16], i64> =
-        std::collections::HashMap::with_capacity(n_rows);
+        std::collections::HashMap::with_capacity(
+            if serve_fast { 0 } else { n_rows },
+        );
+    // Doc keys in row order for the fingerprint,
+    // collected as rows stream (fresh dids are
+    // dense in ordinal order, so this is the
+    // slot-order list the tail used to rebuild
+    // by rescanning every doc).
+    let mut keys: Vec<fts::DocKey> = Vec::with_capacity(
+        if serve_fast { n_rows } else { 0 },
+    );
     let mut ord: usize = 0;
     while ord < n_rows {
         let row = &srv.db.tables[table_idx].rows[ord];
+        if serve_fast {
+            if let Some(digest) = fts_eng_row_digest(row) {
+                let occ = seen_fast
+                    .as_mut()
+                    .unwrap()
+                    .next_occ(&digest);
+                let key =
+                    fts::DocKey::Digest(digest, occ as u64);
+                keys.push(key.clone());
+                fts_add_eng_row(
+                    &mut idx,
+                    key,
+                    ord as u32,
+                    row,
+                    &col_idxs,
+                );
+                ord += 1;
+                continue;
+            }
+            // Invalid-UTF-8 text in this row: the
+            // exact lossy-cells path below, still
+            // counting occurrences in the one
+            // shared counter.
+        }
         let mut cells: Vec<fts::Cell> =
             Vec::with_capacity(row.len());
         for cell in row {
@@ -4321,10 +4711,18 @@ fn fts_refresh_one(
             });
         }
         let digest = fts::row_key_digest(&cells);
-        let next = seen.entry(digest).or_insert(0);
-        let occ = *next;
-        *next += 1;
+        let occ = if serve_fast {
+            seen_fast.as_mut().unwrap().next_occ(&digest)
+        } else {
+            let next = seen.entry(digest).or_insert(0);
+            let occ = *next;
+            *next += 1;
+            occ
+        };
         let key = fts::DocKey::Digest(digest, occ as u64);
+        if serve_fast {
+            keys.push(key.clone());
+        }
         fts::add_doc_row_keyed(
             &mut idx,
             &key,
@@ -4335,19 +4733,19 @@ fn fts_refresh_one(
         ord += 1;
     }
     drop(seen);
+    drop(seen_fast);
     if n_rows > 0 {
         idx.last_added = n_rows as i64;
         idx.last_removed = 0;
     }
-    // Fingerprint over the doc keys in row order
-    // (fresh dids are dense in ordinal order, so
-    // slot order is row order), collected after
-    // the occurrence map is gone.
-    let mut keys: Vec<fts::DocKey> =
-        Vec::with_capacity(n_rows);
-    for slot in &idx.docs {
-        if let Some(doc) = slot {
-            keys.push(doc.key.clone());
+    if !serve_fast {
+        // Fingerprint keys collected after the
+        // occurrence map is gone, as before.
+        keys = Vec::with_capacity(n_rows);
+        for slot in &idx.docs {
+            if let Some(doc) = slot {
+                keys.push(doc.key.clone());
+            }
         }
     }
     idx.fingerprint = fts::fingerprint_of_keys(
@@ -4357,19 +4755,57 @@ fn fts_refresh_one(
         &keys,
     );
     drop(keys);
-    if n_rows >= 1024 {
-        fts::shrink_index(&mut idx);
-    }
     idx.trust_stat =
         fts::trust_stat_for(&srv.fts_mgr, &light);
+    if n_rows >= 1024 {
+        // When every create-time demote gate
+        // already provably passes (the
+        // fts_demote_after_refresh eligibility
+        // shape, judged on the tail's terms:
+        // defer_persist is cleared before the
+        // tail persist, this index's pending is
+        // 0 and its trust stat just landed), the
+        // tail persist encodes from lengths, not
+        // capacities, and demote then drops the
+        // whole index -- shrink_index's trim
+        // walk would only reallocate slack for
+        // an index about to be freed. Disarm the
+        // build scratch and skip the trim; any
+        // gate not provably passing keeps the
+        // full shrink exactly.
+        let demote_likely = serve_fast
+            && idx.trust_stat.is_some()
+            && !fts::env_is_off("OPENCODE_DUCK_FTS_DEMOTE")
+            && fts::packed_enabled()
+            && !srv.fts_mgr.suppress_persist
+            && srv.fts_mgr.indexes.values().all(|other| {
+                other.pending_persist == 0
+                    && other.trust_stat.is_some()
+            });
+        if demote_likely {
+            fts_disarm_build_scratch(&mut idx);
+        } else {
+            fts::shrink_index(&mut idx);
+        }
+    }
     if idx.rows_lazy
         && n_rows > 0
         && idx.n_docs > 1024
         && idx.last_added > idx.n_docs / 2
     {
-        for slot in idx.docs.iter_mut() {
-            if let Some(doc) = slot {
-                doc.clear_terms();
+        // On the fresh rows-lazy build every
+        // doc's extra is already None (terms are
+        // never retained), so the clear_terms
+        // scan is a provable no-op there; the
+        // mirror-sync shape this tail mirrors
+        // can carry pre-existing docs with
+        // terms, which is why the scan stays
+        // for the non-fast path.
+        if !serve_fast {
+            for slot in idx.docs.iter_mut() {
+                if let Some(doc) = slot {
+                    doc.clear_terms();
+                }
             }
         }
         idx.terms_deferred = true;
@@ -10998,19 +11434,45 @@ impl ConnBuf {
                 self.buf.resize(want, 0);
             }
         }
+        // Batch 11: between frames (nothing
+        // buffered) slice the wait at 250ms so this
+        // connection thread can release_kept its
+        // own heap segments once per idle stretch
+        // -- eviction drops rows on other threads,
+        // but kept segments only return from the
+        // owning thread or its exit (held idle was
+        // ~16MiB of allocator segments, not live
+        // data). Overall deadline semantics are
+        // unchanged: slicing only wakes to release
+        // and re-wait; a partial frame keeps the
+        // unsliced deadline shape.
+        let idle_slice = self.avail() == 0
+            && !fts::env_is_off("OPENCODE_DUCK_CONN_IDLE_RELEASE");
+        let wait_start = Instant::now();
+        let mut released = false;
         loop {
+            let now = Instant::now();
             if let Some(d) = deadline {
-                let now = Instant::now();
                 if now >= d {
                     return false;
                 }
-                // Ceil to whole ms: the armed value
-                // for a fresh conn bound is conn_ms
-                // itself, so steady frames skip the
-                // setsockopt entirely.
-                let remain_us =
-                    d.duration_since(now).as_micros() as i64;
-                let ms = ((remain_us + 999) / 1000).max(1);
+            }
+            if idle_slice || deadline.is_some() {
+                let mut ms: i64 = 250;
+                if let Some(d) = deadline {
+                    // Ceil to whole ms: the armed
+                    // value for a fresh conn bound
+                    // is conn_ms itself, so steady
+                    // frames skip the setsockopt.
+                    let remain_us = d
+                        .duration_since(now)
+                        .as_micros()
+                        as i64;
+                    ms = ((remain_us + 999) / 1000).max(1);
+                    if idle_slice && ms > 250 {
+                        ms = 250;
+                    }
+                }
                 if ms != self.armed_ms {
                     let _ = stream.set_read_timeout(Some(
                         Duration::from_millis(ms as u64),
@@ -11028,6 +11490,22 @@ impl ConnBuf {
                     if e.kind()
                         == std::io::ErrorKind::Interrupted =>
                 {
+                    continue;
+                }
+                Err(e)
+                    if idle_slice
+                        && (e.kind()
+                            == std::io::ErrorKind::WouldBlock
+                            || e.kind()
+                                == std::io::ErrorKind::TimedOut) =>
+                {
+                    if !released
+                        && wait_start.elapsed()
+                            >= Duration::from_millis(250)
+                    {
+                        std::alloc::release_kept();
+                        released = true;
+                    }
                     continue;
                 }
                 Err(_) => return false,

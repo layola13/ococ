@@ -72,6 +72,22 @@
 #   --idle-reps N (default 3, no warmup: idle waits
 #     dominate; rep0 is printed raw like the rest).
 # --hardened/--ab cannot combine with --disk.
+# --fold-ab=self|<binary2> (batch11 S8, opt-in):
+# paired reload hello/fold A/B on pristine copies
+# of the clean-import corpus, ABBA order per pair,
+# warmup2 pairs + --reps pairs. =self: A is BIN
+# with DUCK_RATTLE_C=0, B is BIN with the C fold
+# kernels on (same-binary kernel on/off). =<path>:
+# A is BIN, B is that binary, neither env-forced
+# (HEAD-vs-new). Segments per run: spawn-to-socket,
+# connect+hello, first row_put (one-time fold),
+# second row_put; fold_est = first - second (an
+# estimate, as --hardened reload). Paired B/A
+# ratios for hello/first/fold_est plus per-side
+# stats; a row_get content check after the puts
+# guards fold equivalence on every run. Alone it
+# skips the default bench; cannot combine with
+# --disk/--extended/--hardened/--decomp.
 # --decomp (batch10 S8, opt-in): caps/long_doc/rare
 # build decomposition. One-dimension variants of the
 # three 1.19-1.20x shapes (drop the unique row<i>
@@ -88,7 +104,7 @@ BIN=sys.argv[1]
 _FLAGS=("--disk","--extended","--extended-only","--hardened",
         "--decomp")
 _VALUE_FLAGS=("--ab","--ab-shape","--reps","--idle-secs",
-              "--idle-reps","--only")
+              "--idle-reps","--only","--fold-ab")
 _opts={};_rest=[];_argv=list(sys.argv[2:]);_i=0
 while _i<len(_argv):
     _a=_argv[_i]
@@ -113,6 +129,7 @@ ONLY=_opts.get("only","all")
 HARDENED=("--hardened" in _rest or AB_BIN is not None
           or "only" in _opts)
 DECOMP="--decomp" in _rest
+FOLD_AB=_opts.get("fold_ab")
 if ONLY not in ("all","variance","reload","idle","ab"):
     print("--only must be variance|reload|idle|ab",
           file=sys.stderr);sys.exit(2)
@@ -139,6 +156,10 @@ if DISK and HARDENED:
           file=sys.stderr);sys.exit(2)
 if DISK and DECOMP:
     print("--disk cannot combine with --decomp",
+          file=sys.stderr);sys.exit(2)
+if FOLD_AB and (DISK or DECOMP or EXTENDED or HARDENED):
+    print("--fold-ab cannot combine with --disk/"
+          "--extended/--hardened/--decomp",
           file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
@@ -1374,10 +1395,144 @@ def decomp_main():
         shutil.rmtree(d,ignore_errors=True)
     print("loadavg_end",
           [round(x,2) for x in os.getloadavg()])
+# ---- fold A/B section (opt-in: --fold-ab) ----
+# Batch11 S8 paired reload hello/fold. See header.
+def fold_ab_once(d,pristine,binary,env):
+    duck=f"{d}/work.duck";sock=f"{d}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    proc,log,c,spawn_ms,hello_ms,t0=spawn_timed(
+        d,duck,sock,binary=binary,env=env)
+    try:
+        # Daemon CPU (summed thread schedstat, the
+        # decomp section's measure) around each put:
+        # wall fold numbers go bimodal under the
+        # shared-box CPU quota, CPU does not.
+        cpu0=_daemon_cpu_ms(proc.pid)
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid0",
+                 "Tupdated body 0 database cache","I0")
+        first_ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        cpu1=_daemon_cpu_ms(proc.pid)
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid1",
+                 "Tupdated body 1 database cache","I1")
+        second_ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        cpu2=_daemon_cpu_ms(proc.pid)
+        # fold equivalence guard, untimed: an
+        # untouched row reads back byte-exact.
+        r=c.call("row_get","t","1","id","Tid2")
+        want=("T"+" ".join(WORDS[(2+j)%10]
+                for j in range(24))+" row2").encode()
+        assert r[1]==b"ok" and want in r,(r,want)
+        total_ms=(time.perf_counter()-t0)*1000
+    finally:
+        stop_daemon(proc,log)
+    return dict(spawn_ms=spawn_ms,hello_ms=hello_ms,
+                first_put_ms=first_ms,
+                second_put_ms=second_ms,
+                fold_est_ms=first_ms-second_ms,
+                first_cpu_ms=cpu1-cpu0,
+                fold_cpu_est_ms=(cpu1-cpu0)-(cpu2-cpu1),
+                total_ms=total_ms)
+def fold_ab_main():
+    if FOLD_AB=="self":
+        sides=(("A",BIN,{"DUCK_RATTLE_FOLD_C":"off"}),
+               ("B",BIN,{}))
+        print("fold-ab self: A=BIN "
+              "DUCK_RATTLE_FOLD_C=off B=BIN C fold "
+              "kernel on")
+    else:
+        sides=(("A",BIN,None),("B",FOLD_AB,None))
+        print(f"fold-ab binaries: A={BIN} B={FOLD_AB}")
+    print("fold-ab: warmup2 +",REPS,
+          "pairs, ABBA order, pristine clean-import "
+          "corpus per run")
+    print("loadavg_start",
+          [round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"fold-ab")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        corpus(f"{d}/s.db")
+        subprocess.run([BIN,"import-sqlite",f"{d}/s.db",
+                        f"{d}/clean.duck"],
+            check=True,capture_output=True)
+        pristine=f"{d}/clean.duck"
+        print("fold-ab pristine bytes=",
+              os.path.getsize(pristine),"sha=",
+              sha256_file(pristine)[:16])
+        pairs=[]
+        for rep in range(2+REPS):
+            order=sides if rep%2==0 else sides[::-1]
+            got={}
+            for tag,binary,env in order:
+                got[tag]=fold_ab_once(
+                    d,pristine,binary,env)
+            pairs.append(got)
+            print("fold-ab rep",rep,
+                  "warmup" if rep<2 else "",
+                  "A hello/first/fold",
+                  round(got["A"]["hello_ms"],2),
+                  round(got["A"]["first_put_ms"],2),
+                  round(got["A"]["fold_est_ms"],2),
+                  "A foldcpu",
+                  round(got["A"]["fold_cpu_est_ms"],2),
+                  "B hello/first/fold",
+                  round(got["B"]["hello_ms"],2),
+                  round(got["B"]["first_put_ms"],2),
+                  round(got["B"]["fold_est_ms"],2),
+                  "B foldcpu",
+                  round(got["B"]["fold_cpu_est_ms"],2),
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        meas=pairs[2:]
+        for tag in ("A","B"):
+            for seg in ("spawn_ms","hello_ms",
+                        "first_put_ms","second_put_ms",
+                        "fold_est_ms","first_cpu_ms",
+                        "fold_cpu_est_ms","total_ms"):
+                print_vstats(f"fold-ab {tag} {seg}",
+                             [p[tag][seg] for p in meas])
+        for seg in ("hello_ms","first_put_ms",
+                    "fold_est_ms","first_cpu_ms",
+                    "fold_cpu_est_ms"):
+            ratios=[p["B"][seg]/p["A"][seg]
+                    for p in meas if p["A"][seg]>0]
+            st=print_vstats(
+                f"fold-ab paired B/A {seg} ratio",
+                ratios,unit="")
+            geo=math.exp(statistics.fmean(
+                [math.log(r) for r in ratios]))
+            trim=(sorted(ratios)[1:-1]
+                  if len(ratios)>=5 else ratios)
+            tgeo=math.exp(statistics.fmean(
+                [math.log(r) for r in trim]))
+            wins=sum(1 for r in ratios if r<1.0)
+            print(f"fold-ab {seg}: median_ratio="
+                  f"{st['median']:.4f} geomean_ratio="
+                  f"{geo:.4f} trimmed_geomean_ratio="
+                  f"{tgeo:.4f} B_faster_pairs="
+                  f"{wins}/{len(ratios)}")
+        print("fold-ab reading: fold_est/fold_cpu_est "
+              "are first-second put (estimates); CPU "
+              "(daemon schedstat) is the contention-"
+              "resistant pair metric, wall goes bimodal "
+              "under CPU quota; hello must stay ~1.0 "
+              "(kernels are not on the hello path) -- "
+              "a hello shift means load, not the fold. "
+              "No verdict printed by design.")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",
+          [round(x,2) for x in os.getloadavg()])
+
 if DISK:
     disk_main();sys.exit(0)
 if not EXTENDED_ONLY and not (HARDENED and not EXTENDED) \
-        and not (DECOMP and not EXTENDED):
+        and not (DECOMP and not EXTENDED) and not FOLD_AB:
     res=[run_once(f"r{i}") for i in range(7)]
     for k in res[0]:
         if isinstance(res[0][k],(int,float)):
@@ -1400,4 +1555,6 @@ if HARDENED:
     hardened_main()
 if DECOMP:
     decomp_main()
+if FOLD_AB:
+    fold_ab_main()
 shutil.rmtree(BASE,ignore_errors=True)

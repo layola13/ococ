@@ -125,6 +125,81 @@
 # a shared-CPU box; resident incremental and
 # the opt-in cache remain the fast paths.
 #
+# Batch 11 S7: re-measured on frozen HEAD
+# 851aff6 in a snapshot tree (live src was
+# being edited by sibling shards; load 0.6-3.6,
+# interleaved rounds, warmup 1 + 4-5, CPU is
+# the stable currency). Landed, byte-identical
+# product (sha cfd4822c... before and after):
+#   * Default bodies/object --threads is now
+#     (nproc+1)/2 (4 vCPU -> 2, was nproc-1=3).
+#     th2 vs th3 full build: wall median
+#     3.67 vs 3.83, CPU 5.22 vs 5.47; per step
+#     bodies th2 1.48 CPU/1.06 wall vs th3
+#     1.66/1.15, object th2 1.26/0.90 vs th3
+#     1.39/0.96. bodies/object parallelize
+#     only ~1.3x, so the third thread mostly
+#     burns steal/contended CPU on this box.
+#     DUCK_RATTLE_THREADS still overrides
+#     exactly; resident leaf unchanged (14ms
+#     comment-only trigger, th2 resident 15ms,
+#     so resident keeps compiler default).
+# Ruling items, measured and NOT auto-selected
+# (each changes product sha); all three are
+# now explicit opt-ins below so a ruling is a
+# default flip, not new plumbing:
+#   * DUCK_RATTLE_CC=clang: full build wall
+#     3.54 vs 3.79, CPU 4.91 vs 5.23 (th2,
+#     interleaved), product -288B, sha
+#     91b1dcfd...; kernel runtime harness
+#     (synthetic): PBKDF2 120k x20 CPU
+#     0.52 vs gcc 0.72 (-27%), AES-GCM same,
+#     deflate -10%. Compile+runtime both win;
+#     the cost is a second toolchain in the
+#     acceptance path (c/README.md pins cc).
+#   * DUCK_RATTLE_COPT=-O1 (gcc): cc CPU
+#     1.83 -> 1.28 serial sum (-0.55; hot
+#     1.06->0.88, deflate 0.47->0.26, scan
+#     0.15->0.09, sink 0.20->0.12) but
+#     deflate runtime 2.4x slower in harness
+#     (0.147 vs 0.062 CPU, 50x1MiB); PBKDF2/
+#     AES runtime unchanged. A per-file table
+#     (deflate -O2, rest -O1) would save
+#     ~0.32 CPU; scan/sink -O1 runtime
+#     unmeasured. Not landed as default.
+#   * DUCK_RATTLE_LD=lld: image link CPU
+#     0.08 -> 0.04, product -1360B, sha
+#     d728b162...; lld not always installed.
+#   * imports with only duck.rts: 0.04 vs
+#     0.09 CPU/wall, imports.o byte-identical
+#     today, but link does not verify the
+#     image provides foreign symbols (batch10
+#     probe), so a future std foreign fn would
+#     break silently. A sound variant (duck-
+#     only imports, full imports verified in
+#     parallel with the image link, redo image
+#     on mismatch) saves ~0.04 wall at +0.04
+#     CPU -- a loss in CPU currency on this
+#     shared box, so not landed; priced here
+#     for the ruling.
+# Also re-probed, no gain: unity TU compile
+# (gcc -O2 1.86 CPU vs 1.83 separate, serial
+# wall worse), bodies iface subset std+core
+# (CPU worse, bodies bytes differ), object
+# RTG subset (fails), link RTS subset (fails),
+# link --threads 4 (wall -0.02, CPU +0.04),
+# LC_ALL=C / --search-depth 64 / --fuel 256 /
+# --no-debug-assertions (byte-identical,
+# CPU-neutral), parallel cache-hit hashing
+# (hit stays ~0.05s, fork-bound).
+# Structural floor after this batch: serial
+# chain bodies ~1.05 + object ~0.90 + imports
+# 0.09 + image 0.08 + link 0.12 wall at load
+# ~1 (CPU ~2.9), cc 1.83 CPU in its shadow;
+# one-shot ~3.7 wall / ~5.2 CPU th2 median
+# under sibling-shard load. No step left that
+# is both byte-identical and CPU-negative.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -137,12 +212,10 @@
 # OUT too). When stderr is a pipe, resident
 # diagnostics may arrive after the `failed` line.
 # Parallelism: bodies/object take --threads
-# (default nproc-1, min 1, leaving a core for
-# the parallel cc compiles -- batch10 S6 above;
+# (default (nproc+1)/2 -- batch11 S7 above;
 # `build` defaults to nproc, bodies/object to
 # 1). Set DUCK_RATTLE_THREADS=N to override
-# exactly (S6 batch3: --threads 2 at load 4-8
-# measured ~12% less compile CPU, byte-identical).
+# exactly; product bytes do not depend on it.
 #
 # Two opt-in levers, both default OFF so plain
 # ./build.sh is a full compile (acceptance /
@@ -165,6 +238,12 @@
 #     specialization/inlining: ~26% less compile
 #     CPU but a ~2.2x bigger binary of unmeasured
 #     runtime speed -- never ship or accept it.
+#   * Ruling-item opt-ins (batch11 S7 above;
+#     each changes product sha, none is the
+#     default): DUCK_RATTLE_CC=clang,
+#     DUCK_RATTLE_COPT=-O1 (kernel opt level;
+#     deflate runtime 2.4x slower at -O1),
+#     DUCK_RATTLE_LD=lld (image linker).
 set -eu
 cd "$(dirname "$0")"
 MODE=""
@@ -182,13 +261,32 @@ esac
 RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 CC="${DUCK_RATTLE_CC:-cc}"
+# Ruling-item opt-ins (batch11 S7 header):
+# kernel opt level and image linker. Defaults
+# are the pinned -O2 / cc's default linker;
+# anything else changes product sha.
+COPT="${DUCK_RATTLE_COPT:--O2}"
+case "$COPT" in
+  -O0|-O1|-O2|-O3|-Os|-Og) ;;
+  *) echo "build.sh: DUCK_RATTLE_COPT must be -O0/-O1/-O2/-O3/-Os/-Og" >&2; exit 2 ;;
+esac
+LD_FLAG=()
+if [ -n "${DUCK_RATTLE_LD:-}" ]; then
+  case "$DUCK_RATTLE_LD" in
+    *[!a-zA-Z0-9._-]*) echo "build.sh: bad DUCK_RATTLE_LD" >&2; exit 2 ;;
+  esac
+  LD_FLAG=(-fuse-ld="$DUCK_RATTLE_LD")
+fi
 OUT="${1:-duck-rattle}"
 if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
   THREADS=(--threads "$DUCK_RATTLE_THREADS")
 else
   _np="$(nproc 2>/dev/null || echo 2)"
   case "$_np" in *[!0-9]*|"") _np=2 ;; esac
-  [ "$_np" -gt 1 ] && _np=$((_np - 1)) || _np=1
+  # (nproc+1)/2: batch11 S7 header. The third
+  # thread on a 4-vCPU box cost CPU and wall.
+  _np=$(((_np + 1) / 2))
+  [ "$_np" -ge 1 ] || _np=1
   THREADS=(--threads "$_np")
 fi
 # cc compiles yield to the serial rattle chain
@@ -227,7 +325,7 @@ CC_VERSION=""
 cobj_key() {
   local hdrs=()
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  { printf '%s\n-O2 -pipe -fPIC\n' "$CC_VERSION"
+  { printf '%s %s\n%s -pipe -fPIC\n' "$CC" "$CC_VERSION" "$COPT"
     sha256sum "$1" "${hdrs[@]}"
   } | sha256sum | cut -d' ' -f1
 }
@@ -270,7 +368,7 @@ build_once() {
     if cobj_fetch "$s" "$obj"; then
       pids+=(""); logs+=("")
     else
-      "${CC_NICE[@]}" "$CC" -O2 -pipe -fPIC -c "$s" -o "$obj" \
+      "${CC_NICE[@]}" "$CC" "$COPT" -pipe -fPIC -c "$s" -o "$obj" \
           >"$tmp/cc-$(basename "$s" .c).log" 2>&1 &
       pids+=("$!"); logs+=("$tmp/cc-$(basename "$s" .c).log")
     fi
@@ -305,7 +403,7 @@ build_once() {
   done
   [ "$rc" = 0 ] && rc="$crc"
   if [ "$rc" = 0 ]; then
-    "$CC" -static-pie "$tmp/imports.o" "${objs[@]}" \
+    "$CC" "${LD_FLAG[@]}" -static-pie "$tmp/imports.o" "${objs[@]}" \
         -o "$tmp/image" || rc=$?
   fi
   if [ "$rc" = 0 ]; then
@@ -533,10 +631,10 @@ SRC_HASH="$(find src c \( -name '*.rt' -o -name '*.c' -o -name '*.h' \) \
             -type f -print0 | sort -z \
             | xargs -0 sha256sum -- "$(basename "$0")" | sha256sum)"
 SRC_HASH="${SRC_HASH%% *}"
-KEY="$(printf '%s\n%s\nthreads=%s fuel=%s cc=%s\n' "$SRC_HASH" \
+KEY="$(printf '%s\n%s\nthreads=%s fuel=%s cc=%s %s copt=%s ld=%s\n' "$SRC_HASH" \
         "$(memo_hash "$RATTLE" "${STD_FILES[@]}")" \
         "${DUCK_RATTLE_THREADS:-default}" "${DUCK_RATTLE_FUEL:-default}" \
-        "$CC_VERSION" \
+        "$CC" "$CC_VERSION" "$COPT" "${DUCK_RATTLE_LD:-default}" \
         | sha256sum)"
 KEY="${KEY%% *}"
 BIN="$CACHE_DIR/$KEY.bin"

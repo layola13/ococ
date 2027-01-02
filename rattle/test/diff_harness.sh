@@ -674,16 +674,7 @@ pub fn main() {
 }
 TWEOF
 build_twin() {
-  "$RATTLE" build --crate-name duck_twin --output "$TMP/duck-twin" --unproved \
-    --library-crates core,os,global,access,alloc,heap,std \
-    core="$P/core.rti" \
-    os="$P/os.rti,core" \
-    global="$P/global.rti,core" \
-    access="$P/access.rti,core,os" \
-    alloc="$P/alloc.rti,core,global" \
-    heap="$P/heap.rti,core,access,os" \
-    std="$P/std.rti,core,access,alloc,global,heap,os" \
-    duck_twin="$TMP/twin/main.rt,core,std" 2>/dev/null
+  bash test/build_foreign.sh duck_twin "$TMP/twin/main.rt" "$TMP/duck-twin" 2>/dev/null
 }
 build_twin || fail "rattle build of twin crate"
 cp "$TMP/s0.duck" "$TMP/twin-s0.duck"; rm -f "$TMP/twin-s0.duck.bak-v0"

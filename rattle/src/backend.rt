@@ -1482,44 +1482,60 @@ pub fn apply_ops_exec(
     }
 }
 
-// ---- direct single-op apply dispatch (perf batch 8) ----
+// ---- direct single-op apply dispatch (perf batch 8,
+// production switch batch 11 S6) ----
 // The daemon apply caller side of client.rt's direct
-// put/replace/delete executors (apply_put_exec /
-// apply_replace_exec / apply_delete_keys_count_exec,
-// batch 7). backend/store deliberately do not depend
-// on client (client calls back into cli; the crate
-// graph in rattle/CRATE-SPLIT.md keeps backend+store
-// below cli+client), so the executors arrive as a
+// put/replace/delete executors. backend/store
+// deliberately do not depend on client (client calls
+// back into cli; the crate graph in
+// rattle/CRATE-SPLIT.md keeps backend+store below
+// cli+client), so the executors arrive as a
 // DirectApplyTransport from the integration layer,
-// which owns the ExecSession/file/sock and converts
-// cells
-// (db_format Text(Vec<u8>) -> client Text(String)) and
-// errors (client kinds collapse onto backend kinds as
-// map_engine_kind does: incomplete-tail -> Corrupt,
-// out-of-memory -> Io, the rest by name, message
-// verbatim).
+// which owns the ExecSession/file/sock. Since batch
+// 10's supply layer and batch 11's production entry
+// (client apply_ops_cells / DirectTransport generic
+// methods) the forwarding needs no cell conversion:
+// one client DirectCell impl for the backend cell
+// type (Text(bytes) view) and op tagging only; the
+// integration layer still maps errors (client kinds
+// collapse onto backend kinds as map_engine_kind
+// does: incomplete-tail -> Corrupt, out-of-memory
+// -> Io, the rest by name, message verbatim) and
+// clamps negative acked counts to 0 in the usize
+// shapes. Rollback is single-sourced in client:
+// OPENCODE_DUCK_CLIENT_DIRECT=off routes the
+// DirectTransport generic methods back to the legacy
+// Request path; this dispatch is unconditional.
 //
 // Dispatch rules, semantics unchanged:
 // - empty ops: Ok(0), no executor runs (apply_ops_exec
 //   and the client short-circuit agree).
-// - exactly one op whose text cells are all valid
-//   UTF-8: the matching direct executor. Wire frame,
-//   group-commit ack and classified errors are the
-//   direct executor's, byte-identical to the
-//   Request/apply path it replaces. Put's key_cols
-//   stay off the wire, as in client put_op (the daemon
-//   row_put shape carries table+cells only; key_cols
-//   are the embedded UNIQUE check's input). Count is
-//   apply_ops_exec's: put/replace 1, delete_keys the
-//   acked count (a negative acked count, parseable but
-//   never produced by the daemon, clamps to 0 in the
-//   usize count shape).
-// - anything else (multi-op, or a non-UTF-8 text
-//   cell): the batch transport verbatim. Multi-op
+// - exactly one op: the matching direct executor,
+//   non-UTF-8 text cells included (the byte view
+//   carries them losslessly; batch 8's UTF-8
+//   eligibility gate is retired as a routing rule).
+//   Wire frame, group-commit ack and classified
+//   errors are the direct executor's, byte-identical
+//   to the Request/apply path it replaces. Put's
+//   key_cols stay off the wire, as in client put_op
+//   (the daemon row_put shape carries table+cells
+//   only; key_cols are the embedded UNIQUE check's
+//   input). Count is apply_ops_exec's: put/replace
+//   1, delete_keys the acked count (a negative acked
+//   count, parseable but never produced by the
+//   daemon, clamps to 0 in the usize count shape).
+// - multi-op: the batch transport slot, whose
+//   production supply is the atomic direct batch
+//   frame (client apply_ops_cells Batch mode; legacy
+//   Requests under the rollback env). Multi-op
 //   atomicity is the batch's and is never split into
-//   sequential direct calls; a non-UTF-8 cell cannot
-//   ride client Text(String) without lossy rewriting
-//   of the frame bytes, so it keeps the legacy path.
+//   sequential direct calls. Callers holding a
+//   BulkApplyTransport use apply_ops_bulk_exec
+//   instead and pick Batch/Pipeline explicitly.
+// Legacy representability only (batch 11): true when
+// every text cell is valid UTF-8 and could ride the
+// legacy client Text(String) Request path. No longer
+// a dispatch gate -- direct frames carry raw bytes.
 fn cells_direct_ok(cells: &[Cell]) -> bool {
     cells.iter().all(|cell| match cell {
         Cell::Text(bytes) => std::str::from_utf8(bytes).is_ok(),
@@ -1575,7 +1591,7 @@ pub fn apply_ops_direct_exec<T: DirectApplyTransport>(
     if ops.is_empty() {
         return Ok(0);
     }
-    if ops.len() == 1 && direct_apply_eligible(&ops[0]) {
+    if ops.len() == 1 {
         return match &ops[0] {
             ApplyOp::Put { table, cells, .. } => {
                 transport.put(table, cells).map(|()| 1usize)
@@ -1601,14 +1617,16 @@ pub fn apply_ops_direct_exec<T: DirectApplyTransport>(
     transport.batch(ops)
 }
 
-// ---- bulk apply dispatch (perf batch 9) ----
+// ---- bulk apply dispatch (perf batch 9,
+// production switch batch 11 S6) ----
 // Multi-op counterpart of the direct dispatch
 // above, for the IPC batch/pipeline shapes in
-// client.rt (apply_batch_direct_exec /
-// apply_pipeline_exec; design + measured
-// composition there). The integration layer
-// implements BulkApplyTransport over one client
-// ExecSession, converting cells and errors as
+// client.rt (design + measured composition there).
+// The integration layer implements
+// BulkApplyTransport over one client ExecSession,
+// forwarding to DirectTransport's generic methods
+// (batch_direct_cells / pipeline_cells) with op
+// tagging only, and maps errors/counts as
 // DirectApplyTransport already requires.
 //
 // Mode is the caller's explicit choice, never
@@ -1629,21 +1647,19 @@ pub fn apply_ops_direct_exec<T: DirectApplyTransport>(
 //
 // Dispatch rules, semantics unchanged:
 // - empty ops: Ok(0), no executor runs.
-// - exactly one eligible op: the direct executor,
-//   either mode (pipeline of one is the plain
-//   frame; batch of one likewise).
-// - many ops, all direct-eligible (UTF-8 text
-//   cells): Batch -> batch_direct, Pipeline ->
-//   pipeline. Pipeline count is the sum of acked
+// - exactly one op: the direct executor, either
+//   mode (pipeline of one is the plain frame; batch
+//   of one likewise), non-UTF-8 cells included.
+// - many ops: Batch -> batch_direct, Pipeline ->
+//   pipeline, non-UTF-8 cells included (batch 9's
+//   legacy-batch fallback for non-UTF-8 is retired;
+//   the byte view carries the frame losslessly, and
+//   the client rollback env is the only legacy
+//   route). Pipeline count is the sum of acked
 //   counts; the first per-op error surfaces (later
 //   acked ops stay applied -- that is the mode's
 //   stated semantics, and why Batch is the
 //   default-shaped choice for composites).
-// - any non-UTF-8 text cell: the legacy batch
-//   transport verbatim, either mode (client
-//   Text(String) cannot carry the frame bytes
-//   losslessly; atomicity is preserved by the
-//   batch frame, pipeline simply does not apply).
 #[derive(Drop, Clone, Copy)]
 pub enum BulkMode {
     Batch,
@@ -1679,11 +1695,8 @@ pub fn apply_ops_bulk_exec<T: BulkApplyTransport>(
     if ops.is_empty() {
         return Ok(0);
     }
-    if ops.len() == 1 && direct_apply_eligible(&ops[0]) {
+    if ops.len() == 1 {
         return apply_ops_direct_exec(ops, transport);
-    }
-    if !bulk_direct_eligible(ops) {
-        return transport.batch(ops);
     }
     match mode {
         BulkMode::Batch => transport.batch_direct(ops),

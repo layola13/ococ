@@ -3774,7 +3774,11 @@ pub enum DirectCellView<'a> {
     Text(&'a [u8]),
 }
 
-pub trait DirectCell {
+// Drop supertrait (batch 11 S6): the production
+// entry owns a tagged op array over C, which needs
+// C: Drop; every cell shape (client Cell, ByteCell,
+// backend db_format Cell) already derives it.
+pub trait DirectCell: Drop {
     fn direct_view(&self) -> DirectCellView<'_>;
 }
 
@@ -7674,11 +7678,27 @@ impl<'a> DirectTransport<'a> {
     // Generic-cell supply: backend rows ride with
     // no conversion and no tagging array (one
     // DirectCell impl in the integration layer).
+    // Batch 11 S6: these methods are the production
+    // forwarding surface, so they carry the
+    // OPENCODE_DUCK_CLIENT_DIRECT=off rollback to
+    // the legacy Request path (see apply_ops_cells
+    // section header for the bounds).
     pub fn put_direct<C: DirectCell>(
         &mut self,
         table: &str,
         cells: &[C],
     ) -> Result<(), ClassifiedError> {
+        if !client_direct_enabled() {
+            let op = DirectApplyOpG::Put { table, cells };
+            if let Some(result) = legacy_single_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                &op,
+            ) {
+                return result.map(|_| ());
+            }
+        }
         apply_put_direct(&mut *self.exec, self.file, self.sock, table, cells)
     }
 
@@ -7688,6 +7708,21 @@ impl<'a> DirectTransport<'a> {
         key_cols: &[String],
         cells: &[C],
     ) -> Result<(), ClassifiedError> {
+        if !client_direct_enabled() {
+            let op = DirectApplyOpG::Replace {
+                table,
+                key_cols,
+                cells,
+            };
+            if let Some(result) = legacy_single_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                &op,
+            ) {
+                return result.map(|_| ());
+            }
+        }
         apply_replace_direct(
             &mut *self.exec,
             self.file,
@@ -7703,6 +7738,32 @@ impl<'a> DirectTransport<'a> {
         table: &str,
         pairs: &[(K, C)],
     ) -> Result<i64, ClassifiedError> {
+        if !client_direct_enabled() {
+            let mut owned: Vec<(String, Cell)> =
+                Vec::with_capacity(pairs.len());
+            let mut representable = true;
+            for (col, cell) in pairs.iter() {
+                match legacy_cell(cell) {
+                    Some(c) => owned
+                        .push((col.key_str().to_string(), c)),
+                    None => representable = false,
+                }
+            }
+            if representable {
+                let op = DirectApplyOpG::DeleteKeys {
+                    table,
+                    pairs: &owned,
+                };
+                if let Some(result) = legacy_single_g(
+                    &mut *self.exec,
+                    self.file,
+                    self.sock,
+                    &op,
+                ) {
+                    return result;
+                }
+            }
+        }
         apply_delete_keys_count_direct(
             &mut *self.exec,
             self.file,
@@ -7716,6 +7777,16 @@ impl<'a> DirectTransport<'a> {
         &mut self,
         ops: &[DirectApplyOpG<C>],
     ) -> Result<i64, ClassifiedError> {
+        if !client_direct_enabled() && !ops.is_empty() {
+            if let Some(result) = legacy_apply_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                ops,
+            ) {
+                return result;
+            }
+        }
         apply_batch_direct_cells(
             &mut *self.exec,
             self.file,
@@ -7728,7 +7799,54 @@ impl<'a> DirectTransport<'a> {
         &mut self,
         ops: &[DirectApplyOpG<C>],
     ) -> Result<PipelineOutcome, ClassifiedError> {
+        if !client_direct_enabled() && !ops.is_empty() {
+            // Rollback bound: atomic batch frame,
+            // per-op counts from its ack (header).
+            let legacy = if ops.len() == 1 {
+                legacy_single_g(
+                    &mut *self.exec,
+                    self.file,
+                    self.sock,
+                    &ops[0],
+                )
+                .map(|r| r.map(|n| vec![n]))
+            } else {
+                legacy_batch_counts_g(
+                    &mut *self.exec,
+                    self.file,
+                    self.sock,
+                    ops,
+                )
+            };
+            if let Some(result) = legacy {
+                let counts = result?;
+                return Ok(PipelineOutcome {
+                    results: counts
+                        .into_iter()
+                        .map(|n| Ok(n))
+                        .collect(),
+                    ack_lost_from: None,
+                    conn_dropped: false,
+                });
+            }
+        }
         apply_pipeline_cells(&mut *self.exec, self.file, self.sock, ops)
+    }
+
+    // Production entry over backend-shaped ops;
+    // see apply_ops_cells.
+    pub fn apply_ops_cells<C: DirectCell>(
+        &mut self,
+        ops: &[ApplyOpCells<C>],
+        mode: BulkMode,
+    ) -> Result<i64, ClassifiedError> {
+        apply_ops_cells(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+            mode,
+        )
     }
 
     pub fn apply_cells<C: DirectCell>(
@@ -7795,6 +7913,287 @@ impl<'a> DirectTransport<'a> {
     }
 }
 
+
+
+// ---- production apply entry (perf batch 11 S6) ----
+// Batch 10 left the supply layer above unwired:
+// backend/store dispatch (apply_ops_direct_exec /
+// apply_ops_bulk_exec, store daemon_apply_*) had no
+// production-shaped client entry to forward to, and
+// their UTF-8 eligibility gate kept non-UTF-8 text
+// cells on the legacy Request path. This section is
+// the switch. ApplyOpCells mirrors backend::ApplyOp
+// field for field (Put key_cols included, off the
+// wire as in client put_op), generic over the
+// caller's own DirectCell type, so the integration
+// forwarding is op tagging only -- no cell
+// conversion, no tagging array per row, no UTF-8
+// gate. apply_ops_cells dispatches exactly as
+// backend does: empty ops Ok(0) with no daemon
+// contact, one op the plain direct frame, many ops
+// the caller's BulkMode (Batch atomic, one frame,
+// one daemon fsync before the ack; Pipeline
+// windowed single-op frames, each ack after its own
+// fsync, in order, not atomic). Count is
+// apply_ops_exec's: put/replace 1 each plus
+// delete_keys acked counts. Frame bytes are the
+// batch 7/9/10 direct frames, byte-identical to the
+// legacy Requests; ack-after-fsync is the daemon's
+// and is untouched here.
+//
+// Rollback: OPENCODE_DUCK_CLIENT_DIRECT=off (read
+// once per process, the fts build-memo shape; set it
+// in the process env before start) routes the
+// production entry and the DirectTransport generic
+// methods below back to the legacy Request path --
+// client Cell conversion, put_op/replace_op/
+// delete_keys_op Requests, call_exec/batch fields,
+// String payload decode -- with identical frames,
+// counts and classified errors. Two stated bounds:
+// a non-UTF-8 text cell cannot ride legacy
+// Text(String) losslessly, so such ops stay direct
+// even under rollback (frame bytes preserved rather
+// than rewritten); and Pipeline under rollback
+// rides the atomic batch frame (stronger atomicity,
+// per-op counts synthesized from the batch ack, a
+// batch error surfaces as the outer Err). The
+// primitive Cell/ByteCell executors and free
+// apply_*_direct functions stay ungated supply;
+// forwarding through DirectTransport is what gets
+// the rollback.
+pub const CLIENT_DIRECT_ENV: &str =
+    "OPENCODE_DUCK_CLIENT_DIRECT";
+
+pub fn client_direct_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| !env_is_off_exec(CLIENT_DIRECT_ENV))
+}
+
+#[derive(Drop)]
+pub enum ApplyOpCells<'a, C> {
+    Put {
+        table: &'a str,
+        key_cols: &'a [String],
+        cells: &'a [C],
+    },
+    Replace {
+        table: &'a str,
+        key_cols: &'a [String],
+        cells: &'a [C],
+    },
+    DeleteKeys {
+        table: &'a str,
+        pairs: &'a [(String, C)],
+    },
+}
+
+fn tag_apply_op<'a, C>(
+    op: &ApplyOpCells<'a, C>,
+) -> DirectApplyOpG<'a, C> {
+    match op {
+        ApplyOpCells::Put { table, cells, .. } => {
+            DirectApplyOpG::Put { table, cells }
+        }
+        ApplyOpCells::Replace {
+            table,
+            key_cols,
+            cells,
+        } => DirectApplyOpG::Replace {
+            table,
+            key_cols,
+            cells,
+        },
+        ApplyOpCells::DeleteKeys { table, pairs } => {
+            DirectApplyOpG::DeleteKeys { table, pairs }
+        }
+    }
+}
+
+// Legacy conversion: None when a text cell is not
+// valid UTF-8 (the legacy shape cannot carry it).
+fn legacy_cell<C: DirectCell>(cell: &C) -> Option<Cell> {
+    match cell.direct_view() {
+        DirectCellView::Null => Some(Cell::Null),
+        DirectCellView::Int(i) => Some(Cell::Int(i)),
+        DirectCellView::Text(b) => {
+            std::str::from_utf8(b).ok().map(|s| {
+                Cell::Text(s.to_string())
+            })
+        }
+    }
+}
+
+fn legacy_cells<C: DirectCell>(
+    cells: &[C],
+) -> Option<Vec<Cell>> {
+    let mut out: Vec<Cell> = Vec::with_capacity(cells.len());
+    for cell in cells.iter() {
+        out.push(legacy_cell(cell)?);
+    }
+    Some(out)
+}
+
+fn legacy_request_g<C: DirectCell>(
+    op: &DirectApplyOpG<C>,
+) -> Option<Request> {
+    match op {
+        DirectApplyOpG::Put { table, cells } => {
+            Some(put_op(table, &legacy_cells(cells)?))
+        }
+        DirectApplyOpG::Replace {
+            table,
+            key_cols,
+            cells,
+        } => Some(replace_op(
+            table,
+            key_cols,
+            &legacy_cells(cells)?,
+        )),
+        DirectApplyOpG::DeleteKeys { table, pairs } => {
+            let mut owned: Vec<(String, Cell)> =
+                Vec::with_capacity(pairs.len());
+            for (col, cell) in pairs.iter() {
+                owned.push((col.clone(), legacy_cell(cell)?));
+            }
+            Some(delete_keys_op(table, &owned))
+        }
+    }
+}
+
+fn legacy_is_delete<C>(op: &DirectApplyOpG<C>) -> bool {
+    matches!(op, DirectApplyOpG::DeleteKeys { .. })
+}
+
+// Legacy plain-frame single op: count shape mirrors
+// the direct executors (put/replace 1, payload
+// unread; delete_keys the acked count, malformed
+// count ack included). None = non-UTF-8, caller
+// stays direct.
+fn legacy_single_g<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &DirectApplyOpG<C>,
+) -> Option<Result<i64, ClassifiedError>> {
+    let req = legacy_request_g(op)?;
+    let result = call_exec(exec, file, sock, &req.op, &req.args);
+    Some(match result {
+        Ok(payload) => {
+            if legacy_is_delete(op) {
+                match count_of_payload(&payload) {
+                    Some(n) => Ok(n),
+                    None => Err(malformed("delete")),
+                }
+            } else {
+                Ok(1)
+            }
+        }
+        Err(e) => Err(e),
+    })
+}
+
+// Legacy batch frame with per-op counts: sub shape
+// validation mirrors read_reply_batch_count
+// (put/replace empty sub, delete_keys [count],
+// exact sub count), over the String payload.
+fn legacy_batch_counts_g<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpG<C>],
+) -> Option<Result<Vec<i64>, ClassifiedError>> {
+    let mut reqs: Vec<Request> = Vec::with_capacity(ops.len());
+    for op in ops.iter() {
+        reqs.push(legacy_request_g(op)?);
+    }
+    let fields = batch_fields(&reqs);
+    let result = call_exec(exec, file, sock, "batch", &fields);
+    Some(match result {
+        Ok(payload) => {
+            match batch_of_payload_owned(payload, ops.len()) {
+                Ok(subs) if subs.len() == ops.len() => {
+                    let mut counts: Vec<i64> =
+                        Vec::with_capacity(ops.len());
+                    let mut ok = true;
+                    for (sub, op) in
+                        subs.iter().zip(ops.iter())
+                    {
+                        match (sub.len(), legacy_is_delete(op)) {
+                            (0, false) => counts.push(1),
+                            (1, true) => {
+                                match parse_int64(&sub[0]) {
+                                    Some(n) => counts.push(n),
+                                    None => ok = false,
+                                }
+                            }
+                            _ => ok = false,
+                        }
+                    }
+                    if ok {
+                        Ok(counts)
+                    } else {
+                        Err(malformed("batch"))
+                    }
+                }
+                _ => Err(malformed("batch")),
+            }
+        }
+        Err(e) => Err(e),
+    })
+}
+
+// Legacy dispatch, same shapes as direct: one op
+// plain frame, many ops one batch frame.
+fn legacy_apply_g<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpG<C>],
+) -> Option<Result<i64, ClassifiedError>> {
+    if ops.len() == 1 {
+        return legacy_single_g(exec, file, sock, &ops[0]);
+    }
+    match legacy_batch_counts_g(exec, file, sock, ops) {
+        Some(Ok(counts)) => {
+            Some(Ok(counts.iter().sum()))
+        }
+        Some(Err(e)) => Some(Err(e)),
+        None => None,
+    }
+}
+
+// The production daemon-apply entry (see section
+// header): backend-shaped ops over the caller's own
+// cells, direct frames by default, legacy Requests
+// under OPENCODE_DUCK_CLIENT_DIRECT=off.
+pub fn apply_ops_cells<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[ApplyOpCells<C>],
+    mode: BulkMode,
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    let mut tagged: Vec<DirectApplyOpG<C>> =
+        Vec::with_capacity(ops.len());
+    for op in ops.iter() {
+        tagged.push(tag_apply_op(op));
+    }
+    if !client_direct_enabled() {
+        if let Some(result) =
+            legacy_apply_g(exec, file, sock, &tagged)
+        {
+            return result;
+        }
+        // Non-UTF-8 text: legacy cannot carry the
+        // frame bytes; stay direct (header bound).
+    }
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.apply_cells(&tagged, mode)
+}
 
 // fk parent pre-check: single-key read on the
 // parent's first column.

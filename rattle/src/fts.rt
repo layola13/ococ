@@ -3265,7 +3265,15 @@ fn insert_group(
         .postings
         .get_mut_hashed(tok.as_bytes(), hash, key)
     {
-        Some(entries) => entries.push(posting),
+        Some(entries) => {
+            // triple on growth, as the flushes
+            // do (batch 11 S1); capacity only
+            if entries.len() == entries.capacity() {
+                let grow = entries.len().max(4) * 2;
+                entries.reserve(grow);
+            }
+            entries.push(posting);
+        }
         None => {
             if idx.lazy.is_some() {
                 let owned = String::from_utf8(
@@ -3314,7 +3322,7 @@ fn build_slot_of(
     owned: Option<String>,
 ) -> usize {
     let _ = key;
-    match owned {
+    let slot = match owned {
         // no owned term in hand: one probe
         // finds or creates (slot_of_fresh)
         None => idx.postings.slot_of_fresh(bytes, hash),
@@ -3323,16 +3331,31 @@ fn build_slot_of(
                 .postings
                 .find_slot_hashed(bytes, hash)
             {
-                return slot;
+                slot
+            } else {
+                idx.postings.insert_fresh_hashed(
+                    token,
+                    hash,
+                    Vec::with_capacity(4),
+                );
+                idx.postings.len() - 1
             }
-            idx.postings.insert_fresh_hashed(
-                token,
-                hash,
-                Vec::with_capacity(4),
-            );
-            idx.postings.len() - 1
         }
+    };
+    // Size the per-slot stamp/pos/cap arrays for
+    // this slot here, on the miss path (batch 11
+    // S1): every slot a memo/L1 entry can name
+    // was created or found through this fn, so
+    // the per-token hit path indexes the arrays
+    // with no grow check. remove_doc/shrink/
+    // serve clear the arrays together with the
+    // memo and L1, so no entry outlives them.
+    while idx.build_stamp.len() <= slot {
+        idx.build_stamp.push(0);
+        idx.build_pos.push(Positions::Empty);
+        idx.build_pos_cap.push(0);
     }
+    slot
 }
 
 // Memo table size (batch 9 S3): 4096 slots
@@ -3347,71 +3370,177 @@ fn build_slot_of(
 // ~10 hot lines resident either way.
 const BUILD_MEMO_SLOTS: usize = 16384;
 
-fn build_memo_slot(
+// Batch 11 S1: the memo hit + stamp accumulate
+// fused into one call. The split form paid, per
+// token occurrence, two calls, the memo length
+// check, build_stamp_push's grow-while length
+// checks on three Vecs and a Positions match
+// twice (the Four probe, then push's own). Here
+// the stamp/pos/cap arrays are sized in
+// build_slot_of on the miss path, and the
+// pending positions transition in one
+// match. Grouping, slot order, positions and
+// bytes are the split form's exactly; the memo
+// table, its hash and eviction are unchanged.
+fn sink_memo_push(
     idx: &mut Index,
     bytes: &[u8],
     key: u64,
-) -> usize {
-    if idx.build_memo.len() != BUILD_MEMO_SLOTS {
-        idx.build_memo =
-            vec![(0, 0, 0); BUILD_MEMO_SLOTS];
-    }
-    let at = ((key ^ (key >> 32))
-        .wrapping_mul(0x9e3779b97f4a7c15)
-        >> (64 - BUILD_MEMO_SLOTS.trailing_zeros()))
-        as usize
-        & (BUILD_MEMO_SLOTS - 1);
-    let (ekey, elen, eslot) = idx.build_memo[at];
-    if ekey == key
-        && elen as usize == bytes.len()
-        && eslot != 0
-    {
-        return (eslot - 1) as usize;
-    }
-    let hash = hash_key_len(key, bytes.len());
-    let slot = build_slot_of(idx, bytes, key, hash, None);
-    idx.build_memo[at] =
-        (key, bytes.len() as u32, (slot + 1) as u32);
-    slot
-}
-
-fn build_stamp_push(
-    idx: &mut Index,
-    slot: usize,
     pos: u32,
 ) {
-    while idx.build_stamp.len() <= slot {
-        idx.build_stamp.push(0);
-        idx.build_pos.push(Positions::Empty);
-        idx.build_pos_cap.push(0);
+    if idx.build_memo.len() != BUILD_MEMO_SLOTS
+        || idx.sink_l1.len() != 2 * SINK_L1_SLOTS
+    {
+        sink_memo_init(idx);
     }
+    let mixed = (key ^ (key >> 32))
+        .wrapping_mul(0x9e3779b97f4a7c15);
+    // L1 first (batch 11 S1): the C sink's
+    // 1024-entry direct-mapped table, same
+    // (key, len | slot+1 << 32) entry format,
+    // shared with it -- an entry either sink
+    // wrote names the same real postings slot
+    // for the same key+length (exact identity
+    // up to eight bytes), remove_doc/shrink/
+    // serve clear it with the memo, and the C
+    // sink only fills it for real slots (never
+    // tentative), so sharing needs no new
+    // invalidation. The hot vocabulary stays
+    // in 16KiB instead of probing the 256KiB
+    // memo per token; the memo remains the
+    // wide-vocabulary backstop and eviction
+    // behaviour there is unchanged.
+    let l1_at = ((mixed
+        >> (64 - SINK_L1_SLOTS.trailing_zeros()))
+        as usize)
+        & (SINK_L1_SLOTS - 1);
+    let l1_key = idx.sink_l1[2 * l1_at];
+    let l1_field = idx.sink_l1[2 * l1_at + 1];
+    let slot = if l1_key == key
+        && (l1_field & 0xffffffff) as usize
+            == bytes.len()
+        && (l1_field >> 32) != 0
+        && (l1_field >> 32) < 0x80000000
+    {
+        ((l1_field >> 32) as usize) - 1
+    } else {
+        sink_memo_miss(idx, bytes, key, mixed, l1_at)
+    };
     if idx.build_stamp[slot] != idx.build_seq {
         idx.build_stamp[slot] = idx.build_seq;
         idx.build_touched.push(slot as u32);
         idx.build_pos[slot] = Positions::One(pos);
-    } else if let Positions::Four(q) =
-        &idx.build_pos[slot]
-    {
-        let q = *q;
-        // Four->Many transition: pre-size to
-        // the last column's count for this
-        // slot (build_pos_cap) instead of
-        // Positions::push's vec-of-five that
-        // doubles ~4 times on a long_doc
-        // column, every doc. Contents and
-        // order are push's exact ones; only
-        // capacity differs (not observable).
-        let want = (idx.build_pos_cap[slot] as usize)
-            .max(8);
-        let mut v: Vec<u32> =
-            Vec::with_capacity(want);
-        v.extend_from_slice(&q);
-        v.push(pos);
-        idx.build_pos[slot] =
-            Positions::Many(Box::new(v));
-    } else {
-        idx.build_pos[slot].push(pos);
+        return;
     }
+    match &mut idx.build_pos[slot] {
+        Positions::One(a) => {
+            let a = *a;
+            idx.build_pos[slot] =
+                Positions::Two([a, pos]);
+        }
+        Positions::Two(pair) => {
+            let (a, b) = (pair[0], pair[1]);
+            idx.build_pos[slot] =
+                Positions::Three([a, b, pos]);
+        }
+        Positions::Three(t) => {
+            let (a, b, c) = (t[0], t[1], t[2]);
+            idx.build_pos[slot] =
+                Positions::Four([a, b, c, pos]);
+        }
+        Positions::Four(q) => {
+            let q = *q;
+            // pre-size to the last column's count
+            // for this slot (build_pos_cap), as
+            // build_stamp_push did: a long_doc
+            // term otherwise regrows its Many Vec
+            // from five by doubling every doc
+            let want =
+                (idx.build_pos_cap[slot] as usize)
+                    .max(8);
+            let mut v: Vec<u32> =
+                Vec::with_capacity(want);
+            v.extend_from_slice(&q);
+            v.push(pos);
+            idx.build_pos[slot] =
+                Positions::Many(Box::new(v));
+        }
+        Positions::Many(v) => v.push(pos),
+        // stamp said touched, so Empty cannot
+        // occur; keep the old push's answer
+        Positions::Empty => {
+            idx.build_pos[slot] = Positions::One(pos);
+        }
+    }
+}
+
+fn sink_memo_init(idx: &mut Index) {
+    if idx.build_memo.len() != BUILD_MEMO_SLOTS {
+        idx.build_memo =
+            vec![(0, 0, 0); BUILD_MEMO_SLOTS];
+    }
+    if idx.sink_l1.len() != 2 * SINK_L1_SLOTS {
+        idx.sink_l1 = vec![0; 2 * SINK_L1_SLOTS];
+    }
+}
+
+// Cold arm of sink_memo_push: L1 miss. The memo
+// probe, slot creation and both table fills
+// live here so the hot fn stays small; a memo
+// hit refills the L1 entry it missed on.
+fn sink_memo_miss(
+    idx: &mut Index,
+    bytes: &[u8],
+    key: u64,
+    mixed: u64,
+    l1_at: usize,
+) -> usize {
+    let at = ((mixed
+        >> (64 - BUILD_MEMO_SLOTS.trailing_zeros()))
+        as usize)
+        & (BUILD_MEMO_SLOTS - 1);
+    let (ekey, elen, eslot) = idx.build_memo[at];
+    let slot = if ekey == key
+        && elen as usize == bytes.len()
+        && eslot != 0
+    {
+        (eslot - 1) as usize
+    } else {
+        let hash = hash_key_len(key, bytes.len());
+        let slot =
+            build_slot_of(idx, bytes, key, hash, None);
+        idx.build_memo[at] = (
+            key,
+            bytes.len() as u32,
+            (slot + 1) as u32,
+        );
+        slot
+    };
+    idx.sink_l1[2 * l1_at] = key;
+    idx.sink_l1[2 * l1_at + 1] = (bytes.len() as u64)
+        | (((slot + 1) as u64) << 32);
+    slot
+}
+
+// The per-column groups, constructed only when
+// a token actually needs them (batch 11 S1):
+// on the fast memo/C-sink arms every short
+// token sinks without touching the groups, so
+// BuildGroups::new's stack arrays (~1.4KiB of
+// terms/poss/ids init) were paid per doc per
+// column and thrown away -- 20k docs of pure
+// stack writes on the caps/rare shapes, whose
+// tokens are all <= 8 bytes. A >8-byte token,
+// a non-fast column or the general tokenizer
+// constructs them on first use, in the same
+// first-seen order as before.
+fn groups_mut<'a, 'b>(
+    groups: &'b mut Option<BuildGroups<'a>>,
+) -> &'b mut BuildGroups<'a> {
+    if groups.is_none() {
+        *groups = Some(BuildGroups::new());
+    }
+    groups.as_mut().unwrap()
 }
 
 // One token into the column grouping: the
@@ -3423,21 +3552,19 @@ fn build_stamp_push(
 fn sink_push_tok<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     tok: BuildTok<'a>,
     key: u64,
     pos: u32,
 ) {
     let len = tok.as_bytes().len();
     if fast && len <= 8 {
-        let slot =
-            build_memo_slot(idx, tok.as_bytes(), key);
-        build_stamp_push(idx, slot, pos);
+        sink_memo_push(idx, tok.as_bytes(), key, pos);
         return;
     }
     match tok {
         BuildTok::Borrowed(slice) => {
-            let new_group = groups.push_keyed(
+            let new_group = groups_mut(groups).push_keyed(
                 BuildTok::Borrowed(slice),
                 pos,
                 key,
@@ -3467,7 +3594,7 @@ fn sink_push_tok<'a>(
                     None,
                 );
             }
-            let _ = groups.push_keyed(
+            let _ = groups_mut(groups).push_keyed(
                 BuildTok::Owned(owned),
                 pos,
                 key,
@@ -3479,7 +3606,7 @@ fn sink_push_tok<'a>(
 fn sink_push_bytes<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     bytes: &[u8],
     pos: u32,
 ) {
@@ -3498,15 +3625,14 @@ fn sink_push_bytes<'a>(
 fn sink_push_bytes_keyed<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     bytes: &[u8],
     key: u64,
     hash: u64,
     pos: u32,
 ) {
     if fast && bytes.len() <= 8 {
-        let slot = build_memo_slot(idx, bytes, key);
-        build_stamp_push(idx, slot, pos);
+        sink_memo_push(idx, bytes, key, pos);
         return;
     }
     let hash = if hash != 0 {
@@ -3514,7 +3640,7 @@ fn sink_push_bytes_keyed<'a>(
     } else {
         postings_hash_packed(key, bytes)
     };
-    if groups.push_bytes_hashed(bytes, pos, key, hash)
+    if groups_mut(groups).push_bytes_hashed(bytes, pos, key, hash)
         && fast
     {
         let _ = build_slot_of(idx, bytes, key, hash, None);
@@ -3542,10 +3668,20 @@ fn flush_build_touched(
     if idx.build_touched.is_empty() {
         return;
     }
-    let touched =
-        std::mem::take(&mut idx.build_touched);
-    for slot in &touched {
-        let slot = *slot as usize;
+    // Batch 11 S1: iterate the touched list in
+    // place (the mem::take + put-back + clear
+    // paid three Vec header moves per column
+    // for a list nothing else can touch here),
+    // and triple a full entries Vec instead of
+    // push's doubling -- the C flush already
+    // does (flush_sink_touched): hot terms on
+    // the caps/rare shapes paid ~15 growth
+    // realloc copies each per build. Capacity
+    // is unobservable; shrink_index returns it.
+    let mut ti: usize = 0;
+    while ti < idx.build_touched.len() {
+        let slot = idx.build_touched[ti] as usize;
+        ti += 1;
         let positions = std::mem::replace(
             &mut idx.build_pos[slot],
             Positions::Empty,
@@ -3554,15 +3690,18 @@ fn flush_build_touched(
             idx.build_pos_cap[slot] =
                 positions.len() as u32;
         }
-        idx.postings.slots_mut()[slot].1.push(
-            Posting {
-                did,
-                col: col as u32,
-                positions,
-            },
-        );
+        let entries =
+            &mut idx.postings.slots_mut()[slot].1;
+        if entries.len() == entries.capacity() {
+            let grow = entries.len().max(4) * 2;
+            entries.reserve(grow);
+        }
+        entries.push(Posting {
+            did,
+            col: col as u32,
+            positions,
+        });
     }
-    idx.build_touched = touched;
     idx.build_touched.clear();
     if idx.build_seq == u32::MAX {
         for stamp in idx.build_stamp.iter_mut() {
@@ -4409,7 +4548,7 @@ fn has_non_ascii(bytes: &[u8]) -> bool {
 fn emit_build<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     tok: BuildTok<'a>,
     pos: &mut u32,
     class: TokenLenClass,
@@ -4430,7 +4569,11 @@ fn emit_build<'a>(
         TokenLenClass::CjkBi => {}
     }
     let key = pack8(tok.as_bytes());
-    sink_push_tok(idx, fast, groups, tok, key, *pos);
+    if fast && tok.as_bytes().len() <= 8 {
+        sink_memo_push(idx, tok.as_bytes(), key, *pos);
+    } else {
+        sink_push_tok(idx, fast, groups, tok, key, *pos);
+    }
     *pos += 1;
 }
 
@@ -4458,7 +4601,7 @@ fn key_at(text: &[u8], lo: usize, len: usize) -> u64 {
 fn emit_build_keyed<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     tok: BuildTok<'a>,
     key: u64,
     pos: &mut u32,
@@ -4479,14 +4622,18 @@ fn emit_build_keyed<'a>(
         }
         TokenLenClass::CjkBi => {}
     }
-    sink_push_tok(idx, fast, groups, tok, key, *pos);
+    if fast && tok.as_bytes().len() <= 8 {
+        sink_memo_push(idx, tok.as_bytes(), key, *pos);
+    } else {
+        sink_push_tok(idx, fast, groups, tok, key, *pos);
+    }
     *pos += 1;
 }
 
 fn emit_build_bytes<'a>(
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     bytes: &[u8],
     pos: &mut u32,
     class: TokenLenClass,
@@ -4506,7 +4653,11 @@ fn emit_build_bytes<'a>(
         }
         TokenLenClass::CjkBi => {}
     }
-    sink_push_bytes(idx, fast, groups, bytes, *pos);
+    if fast && bytes.len() <= 8 {
+        sink_memo_push(idx, bytes, pack8(bytes), *pos);
+    } else {
+        sink_push_bytes(idx, fast, groups, bytes, *pos);
+    }
     *pos += 1;
 }
 
@@ -4615,7 +4766,7 @@ fn flush_run_stream<'a>(
     rd: i64,
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     pos: &mut u32,
     len_units: &mut i64,
     cjk_seg: &mut i64,
@@ -4723,7 +4874,7 @@ fn flush_word_stream<'a>(
     stem_scratch: &mut Vec<u8>,
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     pos: &mut u32,
     len_units: &mut i64,
     cjk_seg: &mut i64,
@@ -4810,7 +4961,7 @@ fn stream_u61_plain<'a>(
     rd: i64,
     porter: bool,
     text: &'a str,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     pos: &mut u32,
     len_units: &mut i64,
     cjk_seg: &mut i64,
@@ -5079,7 +5230,7 @@ fn stream_ascii<'a>(
     text: &'a str,
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     pos: &mut u32,
     len_units: &mut i64,
     cjk_seg: &mut i64,
@@ -5141,7 +5292,7 @@ fn stream_trigram<'a>(
     text: &'a str,
     idx: &mut Index,
     fast: bool,
-    groups: &mut BuildGroups<'a>,
+    groups: &mut Option<BuildGroups<'a>>,
     pos: &mut u32,
     len_units: &mut i64,
     cjk_seg: &mut i64,
@@ -5373,13 +5524,21 @@ pub fn add_doc_refs(
     let mut len_units: i64 = 0;
     let mut cjk_seg: i64 = 0;
     for (col, text) in column_texts.iter().enumerate() {
-        let mut groups = BuildGroups::new();
+        let mut groups: Option<BuildGroups> = None;
         let mut fast_done = false;
         // plain unicode61/porter over non-ASCII
         // text streams (borrowed tokens); the
         // ASCII fast scan below keeps pure-
         // ASCII columns, whose SWAR run scan
-        // beats per-character decode
+        // beats per-character decode (batch 11
+        // S1 measured routing fast ASCII columns
+        // through the C scan+sink instead: daemon
+        // CPU B/A 1.02-1.22 on caps/long_doc/
+        // rare -- per-doc scan/sink call and
+        // record traffic cost more than the SWAR
+        // scan + memo sink they replaced at
+        // 25-512 tokens/doc, so the dispatch
+        // stays)
         let stream_plain = match plain_u61 {
             Some((porter, rd))
                 if has_non_ascii(text.as_bytes()) =>
@@ -5758,15 +5917,28 @@ pub fn add_doc_refs(
                 if porter_pushed {
                     // pushed in the porter arm
                 } else if fold_tok && fold_hashed {
-                    sink_push_bytes_keyed(
-                        idx,
-                        fast,
-                        &mut groups,
-                        &fold_buf[..fold_len],
-                        scratch_key,
-                        scratch_hash,
-                        pos,
-                    );
+                    // fast short token straight to
+                    // the memo sink (batch 11 S1):
+                    // sink_push_bytes_keyed's checks
+                    // are already decided here
+                    if fast {
+                        sink_memo_push(
+                            idx,
+                            &fold_buf[..fold_len],
+                            scratch_key,
+                            pos,
+                        );
+                    } else {
+                        sink_push_bytes_keyed(
+                            idx,
+                            fast,
+                            &mut groups,
+                            &fold_buf[..fold_len],
+                            scratch_key,
+                            scratch_hash,
+                            pos,
+                        );
+                    }
                 } else if fold_tok {
                     sink_push_bytes(
                         idx,
@@ -5822,10 +5994,21 @@ pub fn add_doc_refs(
                     } else {
                         pack8(tok.as_bytes())
                     };
-                    sink_push_tok(
-                        idx, fast, &mut groups, tok, key,
-                        pos,
-                    );
+                    if fast
+                        && tok.as_bytes().len() <= 8
+                    {
+                        sink_memo_push(
+                            idx,
+                            tok.as_bytes(),
+                            key,
+                            pos,
+                        );
+                    } else {
+                        sink_push_tok(
+                            idx, fast, &mut groups, tok,
+                            key, pos,
+                        );
+                    }
                 } else {
                     let key = pack8(tok.as_bytes());
                     sink_push_tok(
@@ -5849,7 +6032,9 @@ pub fn add_doc_refs(
                     len_units += 4 * pos as i64;
                 }
             } else {
-                groups.clear();
+                if let Some(g) = &mut groups {
+                    g.clear();
+                }
             }
         }
         if !fast_done && ascii_tok {
@@ -5907,7 +6092,7 @@ pub fn add_doc_refs(
                 } else {
                     len_units += 4;
                 }
-                groups.push(
+                groups_mut(&mut groups).push(
                     BuildTok::Owned(tok),
                     pos as u32,
                 );
@@ -5917,6 +6102,7 @@ pub fn add_doc_refs(
             flush_build_touched(idx, did, col);
         }
         if keep_terms {
+            if let Some(groups) = &groups {
             // distinct terms in first-seen order:
             // the groups' order per column is the
             // token scan's first-seen order
@@ -5939,7 +6125,9 @@ pub fn add_doc_refs(
                     terms.push(tok.to_string());
                 }
             }
+            }
         }
+        if let Some(mut groups) = groups {
         let mut gi: usize = 0;
         while gi < groups.n {
             let slot = groups.order[gi] as usize;
@@ -5965,6 +6153,7 @@ pub fn add_doc_refs(
                 idx, did, col, tok, positions, hash,
                 key,
             );
+        }
         }
     }
     if cjk_seg > 0 {
@@ -15330,6 +15519,10 @@ pub fn demote_locked(
     }
     mgr.indexes.clear();
     mgr.saved.clear();
+    // Batch 11: preencoded sidecar bytes are
+    // redundant once persisted+demoted; keeping
+    // them pinned ~2.3MB in the idle floor.
+    mgr.preencoded.clear();
     mgr.sidecar_loaded = false;
     true
 }
@@ -15342,6 +15535,7 @@ pub fn demote_idle(mgr: &mut Manager, lazy_ok: bool) -> bool {
         demote_locked(mgr, false)
     } else if lazy_ok && !mgr.packed.is_empty() {
         mgr.packed.clear();
+        mgr.preencoded.clear();
         true
     } else if !lazy_ok && !mgr.packed.is_empty() {
         // already demoted: packed search/stats

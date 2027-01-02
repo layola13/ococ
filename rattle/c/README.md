@@ -144,11 +144,14 @@ its one-shot `rattle build` line must become the
 same bodies/object/imports/cc/link pipeline
 before it goes green again unmodified.
 
-`--incremental`/`--watch` in `../build.sh` no
-longer use the compiler's resident session (that
-is the one-shot build step); they re-run the
-pipeline per stdin line / file change, printing
-`ok`/`failed` as before, at full-build latency.
+`--incremental`/`--watch` in `../build.sh` use
+the compiler's resident session over a shadow
+copy of `src/` whose i32-refusal extern blocks
+are stubbed to always refuse, so the dev binary
+runs the pure-Rattle fallbacks (batch 9; leaf
+trigger ~14ms comment-only, batch 11 S7). The
+one-shot pipeline above is still the only
+release/acceptance build.
 
 ## Rules for kernels here
 
@@ -166,3 +169,10 @@ pipeline per stdin line / file change, printing
 - `DUCK_RATTLE_CC` overrides the C compiler
   (default `cc`); flags are `-O2 -fPIC` for the
   kernel and `-static-pie` for the image.
+  Ruling-item opt-ins (batch 11 S7, measured in
+  `../build.sh` header; each changes product
+  sha, none is the default): `DUCK_RATTLE_CC=
+  clang` (compile CPU -0.32, PBKDF2 runtime
+  -27% in harness), `DUCK_RATTLE_COPT=-O1`
+  (cc CPU -0.55, deflate runtime 2.4x slower),
+  `DUCK_RATTLE_LD=lld` (image link CPU halved).

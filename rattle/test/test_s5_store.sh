@@ -1229,16 +1229,7 @@ pub fn main() {
     );
 }
 EOF
-"$RATTLE" build --crate-name s5_store_test --output "$TMP/s5-store-test" --unproved \
-  --library-crates core,os,global,access,alloc,heap,std \
-  core="$P/core.rti" \
-  os="$P/os.rti,core" \
-  global="$P/global.rti,core" \
-  access="$P/access.rti,core,os" \
-  alloc="$P/alloc.rti,core,global" \
-  heap="$P/heap.rti,core,access,os" \
-  std="$P/std.rti,core,access,alloc,global,heap,os" \
-  s5_store_test="$TMP/main.rt,core,std"
+bash test/build_foreign.sh s5_store_test "$TMP/main.rt" "$TMP/s5-store-test"
 S5_DIFF_DIR="$TMP" "$TMP/s5-store-test"
 # Differential declaration counts against the OCaml reference,
 # when the reference tree is present (synthetic counts only).
