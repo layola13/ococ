@@ -2655,6 +2655,571 @@ pub fn exists_composite_exec<T: PointReadTransport>(
     }
 }
 
+// Batch/list read wiring (batch 17 S7): the
+// batch point reads (row_get_many /
+// row_exists_many) and row_list get the same
+// composite treatment as the single point read
+// above. store does not depend on client, so
+// the direct executors arrive as a
+// BatchReadTransport from the integration layer,
+// forwarding to client::get_rows_many_cells /
+// exists_many_cells / list_rows_cells over
+// backend-shaped key cols/tuples with no cell
+// conversion, mapping reply rows' client cells
+// onto backend cells (text bytes verbatim) and
+// error kinds as PointReadTransport requires.
+// Columns ride along for the daemon table-
+// creation retry; the embedded arm ignores them.
+// Rollback is single-sourced in client
+// (POINT_READ=off / FAST_CODEC=off, plus
+// CLIENT_DIRECT=off on the forwarding surface).
+pub trait BatchReadTransport {
+    fn get_rows_many(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[&str],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<Option<Vec<Cell>>>, backend::ClassifiedError>;
+
+    fn exists_many(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[&str],
+        tuples: &[Vec<Cell>],
+    ) -> Result<Vec<bool>, backend::ClassifiedError>;
+
+    fn list_rows(
+        &mut self,
+        table: &str,
+        columns: &[String],
+    ) -> Result<Vec<Vec<Cell>>, backend::ClassifiedError>;
+}
+
+// Embedded batch point read: per-tuple classified
+// gets over the local state. The shape refusals
+// mirror the daemon tuple-arg parse verbatim
+// (empty key cols, tuple-length mismatch; the
+// exists form's lookup cap included), so the two
+// arms answer the same classified shape for a
+// malformed request; unknown table/column
+// refusals are backend::get_row_exec's, as the
+// single point read's embedded arm.
+fn embedded_get_rows_many(
+    store: &mut StoreExec,
+    op: &str,
+    capped: bool,
+    table: &str,
+    key_cols: &[&str],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, backend::ClassifiedError> {
+    if key_cols.is_empty() {
+        return Err(backend::classified(
+            backend::ErrorKind::Other,
+            format!("{} needs nkeys cols then ntuples", op),
+        ));
+    }
+    if capped && tuples.len() > 100_000 {
+        return Err(backend::classified(
+            backend::ErrorKind::Other,
+            format!("{} tuple count mismatch or over cap", op),
+        ));
+    }
+    for tuple in tuples.iter() {
+        if tuple.len() != key_cols.len() {
+            return Err(backend::classified(
+                backend::ErrorKind::Other,
+                if capped {
+                    format!(
+                        "{} tuple count mismatch or over cap",
+                        op
+                    )
+                } else {
+                    format!("{} tuple count mismatch", op)
+                },
+            ));
+        }
+    }
+    // Table/column validation before any tuple
+    // (the daemon's keyed_columns order), so an
+    // empty tuple list on an unknown table/column
+    // refuses instead of answering empty.
+    let columns = match crate::db_engine::table_columns(
+        &store.state.db,
+        table.as_bytes(),
+    ) {
+        Some(c) => c,
+        None => {
+            return Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such table: {}", table),
+            ))
+        }
+    };
+    for col in key_cols.iter() {
+        if crate::db_engine::column_index(
+            &columns,
+            col.as_bytes(),
+        )
+        .is_none()
+        {
+            return Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such column: {}", col),
+            ));
+        }
+    }
+    let mut out: Vec<Option<Vec<Cell>>> =
+        Vec::with_capacity(tuples.len().min(1024));
+    for tuple in tuples.iter() {
+        let mut pairs: Vec<(&str, Cell)> =
+            Vec::with_capacity(key_cols.len());
+        let mut i = 0usize;
+        while i < key_cols.len() {
+            pairs.push((key_cols[i], tuple[i].clone()));
+            i += 1;
+        }
+        out.push(backend::get_row_exec(
+            &mut store.state.db,
+            table,
+            &pairs,
+        )?);
+    }
+    Ok(out)
+}
+
+// Composite batch point read, mirroring
+// composite_get_row_exec: embedded reads the
+// local state and never touches the transport; a
+// daemon switch sends the batch through the
+// direct executor and never touches the local
+// shell state -- no embedded fallback on daemon
+// failure.
+pub fn composite_get_rows_many_exec<T: BatchReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    columns: &[String],
+    key_cols: &[&str],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => embedded_get_rows_many(
+            store,
+            "row_get_many",
+            false,
+            table,
+            key_cols,
+            tuples,
+        ),
+        _ => transport.get_rows_many(
+            table, columns, key_cols, tuples,
+        ),
+    }
+}
+
+pub fn composite_exists_many_exec<T: BatchReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    columns: &[String],
+    key_cols: &[&str],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<bool>, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => Ok(embedded_get_rows_many(
+            store,
+            "row_exists_many",
+            true,
+            table,
+            key_cols,
+            tuples,
+        )?
+        .iter()
+        .map(|row| row.is_some())
+        .collect()),
+        _ => transport.exists_many(
+            table, columns, key_cols, tuples,
+        ),
+    }
+}
+
+// Composite row_list: embedded is the local
+// rows read (backend::rows_exec, table_rows'
+// body); a daemon switch rides the direct
+// executor (snapshot/reader route client-side).
+pub fn composite_list_rows_exec<T: BatchReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<Cell>>, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            backend::rows_exec(&store.state.db, table)
+        }
+        _ => transport.list_rows(table, columns),
+    }
+}
+
+// Known-schema twins of the three composites
+// above, composite_get_row_known_exec's shape:
+// creation-retry columns from the shared static
+// schema; a table outside the known schema has
+// no columns to create with, so the daemon arm
+// answers the classified no-such-table shape and
+// the embedded arm reads as before.
+pub fn composite_get_rows_many_known_exec<
+    T: BatchReadTransport,
+>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    key_cols: &[&str],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<Option<Vec<Cell>>>, backend::ClassifiedError> {
+    match backend::schema_column_names(table) {
+        Some(columns) => composite_get_rows_many_exec(
+            store, transport, table, columns, key_cols, tuples,
+        ),
+        None => match store.switch {
+            DaemonSwitch::Embedded => embedded_get_rows_many(
+                store,
+                "row_get_many",
+                false,
+                table,
+                key_cols,
+                tuples,
+            ),
+            _ => Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such table: {}", table),
+            )),
+        },
+    }
+}
+
+pub fn composite_exists_many_known_exec<
+    T: BatchReadTransport,
+>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    key_cols: &[&str],
+    tuples: &[Vec<Cell>],
+) -> Result<Vec<bool>, backend::ClassifiedError> {
+    match backend::schema_column_names(table) {
+        Some(columns) => composite_exists_many_exec(
+            store, transport, table, columns, key_cols, tuples,
+        ),
+        None => match store.switch {
+            DaemonSwitch::Embedded => {
+                Ok(embedded_get_rows_many(
+                    store,
+                    "row_exists_many",
+                    true,
+                    table,
+                    key_cols,
+                    tuples,
+                )?
+                .iter()
+                .map(|row| row.is_some())
+                .collect())
+            }
+            _ => Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such table: {}", table),
+            )),
+        },
+    }
+}
+
+pub fn composite_list_rows_known_exec<T: BatchReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+) -> Result<Vec<Vec<Cell>>, backend::ClassifiedError> {
+    match backend::schema_column_names(table) {
+        Some(columns) => {
+            composite_list_rows_exec(store, transport, table, columns)
+        }
+        None => match store.switch {
+            DaemonSwitch::Embedded => {
+                backend::rows_exec(&store.state.db, table)
+            }
+            _ => Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such table: {}", table),
+            )),
+        },
+    }
+}
+
+// Production point-read callers, wired (batch 17
+// S7): the family getters below each had only
+// the embedded body, so a daemon switch had no
+// store entry to ride (exists_composite_exec was
+// the first). Each composite keeps the embedded
+// entry verbatim on the embedded arm -- broken
+// shape, decode, error-as-None / classified
+// error and stderr wording included -- and on a
+// daemon switch probes through the direct point
+// read (known-schema columns, single-pair
+// snapshot route client-side) with the same
+// decode and the same failure shape/wording. No
+// embedded fallback on daemon failure. The two
+// list-shaped getters (project, credential)
+// point-read by id on the daemon arm instead of
+// listing the table: id is the key column, so
+// the row found is the list scan's match, and
+// the broken shape is checked before either arm
+// exactly as their embedded entries check it.
+pub fn instruction_state_get_composite_exec<
+    T: PointReadTransport,
+>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    session_id: &str,
+) -> Option<InstructionState> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            instruction_state_get_exec(store, session_id)
+        }
+        _ => {
+            if store.state.is_broken() {
+                return None;
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "instruction_state",
+                &[("session_id", backend::cell_text(session_id))],
+            ) {
+                Ok(row) => row
+                    .as_ref()
+                    .and_then(|r| instruction_state_of_row(r)),
+                Err(e) => {
+                    eprintln!(
+                        "instruction duck backend: state_get failed: {}",
+                        e.message
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn instruction_blob_get_composite_exec<
+    T: PointReadTransport,
+>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    hash: &str,
+) -> Option<String> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            instruction_blob_get_exec(store, hash)
+        }
+        _ => {
+            if store.state.is_broken() {
+                return None;
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "instruction_blob",
+                &[("hash", backend::cell_text(hash))],
+            ) {
+                Ok(Some(row)) => backend::row_text(&row, 1),
+                Ok(None) => None,
+                Err(e) => {
+                    eprintln!(
+                        "instruction duck backend: blob_get failed: {}",
+                        e.message
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn get_project_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    id: &str,
+) -> Option<ProjectEntry> {
+    match store.switch {
+        DaemonSwitch::Embedded => get_project_exec(store, id),
+        _ => {
+            if store.state.is_broken() {
+                return None;
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "project",
+                &[("id", backend::cell_text(id))],
+            ) {
+                Ok(row) => row.map(|r| ProjectEntry {
+                    id: backend::row_text(&r, 0)
+                        .unwrap_or_default(),
+                    worktree: backend::row_text(&r, 1)
+                        .unwrap_or_default(),
+                    vcs: backend::row_text(&r, 2),
+                    name: backend::row_text(&r, 3),
+                }),
+                Err(e) => {
+                    eprintln!(
+                        "project duck backend: get failed: {}",
+                        e.message
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn get_session_row_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    session_id: &str,
+) -> Result<Option<Vec<Cell>>, StoreError> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            get_session_row_exec(store, session_id)
+        }
+        _ => {
+            if store.state.is_broken() {
+                return Ok(None);
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "session_v2",
+                &[("id", backend::cell_text(session_id))],
+            ) {
+                Ok(row) => Ok(row.filter(|r| r.len() == 37)),
+                Err(e) => {
+                    Err(fam_read_err("session_v2", "get", &e))
+                }
+            }
+        }
+    }
+}
+
+pub fn get_message_row_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    message_id: &str,
+) -> Option<Vec<Cell>> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            get_message_row_exec(store, message_id)
+        }
+        _ => {
+            if store.state.is_broken() {
+                return None;
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "session_message",
+                &[("id", backend::cell_text(message_id))],
+            ) {
+                Ok(row) => row,
+                Err(e) => {
+                    eprintln!(
+                        "session_message duck backend: get failed: {}",
+                        e.message
+                    );
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn credential_get_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    id: &str,
+) -> Result<Option<CredentialEntry>, StoreError> {
+    match store.switch {
+        DaemonSwitch::Embedded => credential_get_exec(store, id),
+        _ => {
+            if store.state.is_broken() {
+                return Err(StoreError::SqliteError(
+                    "credential duck backend broken".to_string(),
+                ));
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "credential",
+                &[("id", backend::cell_text(id))],
+            ) {
+                Ok(row) => Ok(row
+                    .as_ref()
+                    .and_then(|r| credential_entry_of_row(r))),
+                Err(e) => {
+                    Err(fam_read_err("credential", "get", &e))
+                }
+            }
+        }
+    }
+}
+
+pub fn worktree_find_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    project_id: &str,
+    directory: &str,
+) -> Result<Option<WorktreeEntry>, StoreError> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            worktree_find_exec(store, project_id, directory)
+        }
+        _ => {
+            let directory = worktree_absolute(directory)?;
+            if store.state.is_broken() {
+                return Ok(None);
+            }
+            match composite_get_row_known_exec(
+                store,
+                transport,
+                "worktree",
+                &[
+                    ("project_id", backend::cell_text(project_id)),
+                    (
+                        "directory",
+                        backend::cell_text(&directory),
+                    ),
+                ],
+            ) {
+                Ok(Some(row)) => Ok(Some(WorktreeEntry {
+                    directory: worktree_absolute(
+                        &backend::row_text(&row, 1)
+                            .unwrap_or_default(),
+                    )?,
+                    strategy: backend::row_text(&row, 2),
+                })),
+                Ok(None) => Ok(None),
+                Err(e) => {
+                    eprintln!(
+                        "worktree duck backend: find failed: {}",
+                        e.message
+                    );
+                    Ok(None)
+                }
+            }
+        }
+    }
+}
+
 fn fk_session_check(
     store: &mut StoreExec,
     table: &str,

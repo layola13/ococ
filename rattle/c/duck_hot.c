@@ -230,7 +230,27 @@ static void compress_sha_ni(uint32_t h[8],
  * loop (synthetic harness, interleaved). The
  * schedule words are message-derived key
  * material in registers/spills, the same
- * recorded bound as before (audit doc). */
+ * recorded bound as before (audit doc).
+ *
+ * Batch 17 S5: the schedule vectors now rotate
+ * through the four message registers in place
+ * (each group, once its rounds are done, is
+ * overwritten by the schedule vector four
+ * groups ahead, whose inputs are exactly the
+ * four live vectors) instead of twelve fresh
+ * w variables. Same schedule placement as
+ * batch 13 (right after the rounds that last
+ * read the inputs), same compressions in the
+ * same order, derived key byte-identical; the
+ * fresh-variable shape kept up to eight
+ * schedule vectors live beside the midstates,
+ * accumulator and tail constants and paid for
+ * it in register copies. Paired CPU ratio
+ * ~0.99 against the batch-13 shape (synthetic
+ * harness, 480k-iteration reps interleaved).
+ * The schedule words are the same key
+ * material in the same registers/spills; no
+ * new buffer, nothing new to wipe. */
 typedef struct {
     __m128i v0, v1;
 } sha_ni_pair;
@@ -243,8 +263,6 @@ static inline sha_ni_pair compress_sha_ni_regs(
 {
     __m128i state0 = s0, state1 = s1, msg, tmp;
     __m128i abcd_save = state0, efgh_save = state1;
-    __m128i w0, w1, w2, w3, w4, w5, w6, w7, w8, w9,
-        w10, w11;
     sha_ni_pair r;
 
 #define RND4(i, m)                                                     \
@@ -270,20 +288,27 @@ static inline sha_ni_pair compress_sha_ni_regs(
                       _mm_alignr_epi8((d), (c), 4)),                   \
         (d))
 
-    RND4(0, m0);   w0 = SCHEDV(m0, m1, m2, m3);
-    RND4(4, m1);   w1 = SCHEDV(m1, m2, m3, w0);
-    RND4K(mk2);    w2 = SCHEDV(m2, m3, w0, w1);
-    RND4K(mk3);    w3 = SCHEDV(m3, w0, w1, w2);
-    RND4(16, w0);  w4 = SCHEDV(w0, w1, w2, w3);
-    RND4(20, w1);  w5 = SCHEDV(w1, w2, w3, w4);
-    RND4(24, w2);  w6 = SCHEDV(w2, w3, w4, w5);
-    RND4(28, w3);  w7 = SCHEDV(w3, w4, w5, w6);
-    RND4(32, w4);  w8 = SCHEDV(w4, w5, w6, w7);
-    RND4(36, w5);  w9 = SCHEDV(w5, w6, w7, w8);
-    RND4(40, w6);  w10 = SCHEDV(w6, w7, w8, w9);
-    RND4(44, w7);  w11 = SCHEDV(w7, w8, w9, w10);
-    RND4(48, w8);  RND4(52, w9);
-    RND4(56, w10); RND4(60, w11);
+    /* Cyclic schedule (batch 17 S5): m0..m3
+     * rotate; after each group's rounds the
+     * register takes the schedule vector four
+     * groups ahead. The tail groups 8/12 run
+     * on mk2/mk3 (message+K pre-added) while
+     * m2/m3 still hold the raw tail words the
+     * schedule reads. */
+    RND4(0, m0);   m0 = SCHEDV(m0, m1, m2, m3);
+    RND4(4, m1);   m1 = SCHEDV(m1, m2, m3, m0);
+    RND4K(mk2);    m2 = SCHEDV(m2, m3, m0, m1);
+    RND4K(mk3);    m3 = SCHEDV(m3, m0, m1, m2);
+    RND4(16, m0);  m0 = SCHEDV(m0, m1, m2, m3);
+    RND4(20, m1);  m1 = SCHEDV(m1, m2, m3, m0);
+    RND4(24, m2);  m2 = SCHEDV(m2, m3, m0, m1);
+    RND4(28, m3);  m3 = SCHEDV(m3, m0, m1, m2);
+    RND4(32, m0);  m0 = SCHEDV(m0, m1, m2, m3);
+    RND4(36, m1);  m1 = SCHEDV(m1, m2, m3, m0);
+    RND4(40, m2);  m2 = SCHEDV(m2, m3, m0, m1);
+    RND4(44, m3);  m3 = SCHEDV(m3, m0, m1, m2);
+    RND4(48, m0);  RND4(52, m1);
+    RND4(56, m2);  RND4(60, m3);
 #undef RND4
 #undef RND4K
 #undef SCHEDV

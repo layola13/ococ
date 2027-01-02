@@ -131,6 +131,63 @@
 # Alone it skips the default bench; cannot
 # combine with --disk/--extended/--hardened/
 # --decomp/--fold-ab/--seal-ab.
+# --mem-profile (batch17 S8, opt-in): hot/idle
+# Pss decomposition of the default bench sequence
+# (fresh / update200 / delete200 / restore200 /
+# conc8x50 / fts_create / phrase / bm25_1 /
+# bm25_x9 / idle3s / retouch_search / idle3s_2;
+# delete and restore split, unlike run_once, so
+# the eq-delete hidden-index build at the 3rd
+# delete on a >=2048-row table is its own stage
+# delta). Each stage reads /proc/<pid>/smaps and
+# splits Pss by mapping class (exe-file / anon /
+# other-file) with Private_Dirty/Private_Clean/
+# Shared_Clean/AnonHugePages, anon mapping count
+# and largest anon mappings, thread count and op
+# ms: the headline pss_fts/search/idle3s numbers
+# alone cannot say whether hot Pss is live rows,
+# the packed form, kept-but-free allocator
+# segments or resident code pages, and the idle
+# floor is mostly exe-file pages, which bounds
+# what app-layer idle work can still win. Arms
+# run round-robin interleaved (order rotates per
+# rep), --idle-reps reps (default 3, no warmup:
+# idle waits dominate), pristine corpus copy per
+# run, inherited demote/evict env stripped:
+#   default: shipped knobs (incl. the batch17
+#     write-path kept-segment release every 128
+#     acked group writes).
+#   wrel0: OPENCODE_DUCK_WRITE_RELEASE_EVERY=0
+#     (prices that release: default-vs-wrel0 at
+#     delete200/restore200/conc8x50 is its hot-Pss
+#     effect; fts_create/bm25_x9 should not move,
+#     the build/search re-touch segments).
+#   demote1: OPENCODE_DUCK_FTS_DEMOTE_AFTER_
+#     SEARCHES=1 (search-count release after the
+#     first search instead of the 8th: prices the
+#     search-transient kept segments at bm25_1).
+#   noevict: OPENCODE_DUCK_TABLE_EVICT_IDLE_MS=0
+#     (idle attribution: table eviction off, FTS
+#     demote still on).
+#   pause04: default knobs plus a 0.4s pause
+#     after restore200, before conc -- the
+#     connection idle release (250ms slice) hands
+#     kept-but-free segments back, so pause04 vs
+#     default at conc8x50 prices the kept segment
+#     share there; whether it survives fts_create
+#     (build/search re-touch segments) is read off
+#     the later stages. It is a residency
+#     counterfactual, not a shipped config: a
+#     periodic write-path release would have to
+#     earn the same drop without the pause and
+#     pay its heap-scan cost on the ack path.
+# Per-rep stage Pss vals are printed (update200
+# is bimodal: THP/segment placement, median alone
+# hides it) plus paired arm-minus-default stage
+# deltas. Alone it skips the default bench;
+# cannot combine with --disk/--extended/
+# --hardened/--decomp/--fold-ab/--seal-profile/
+# --seal-ab.
 # --seal-ab=self|<binary2> (batch16 S8, opt-in):
 # paired seal/unseal A/B, ABBA order per pair,
 # warmup2 pairs + --reps pairs, same corpus and
@@ -144,7 +201,7 @@
 import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading,hashlib,math,resource
 BIN=sys.argv[1]
 _FLAGS=("--disk","--extended","--extended-only","--hardened",
-        "--decomp","--seal-profile")
+        "--decomp","--seal-profile","--mem-profile")
 _VALUE_FLAGS=("--ab","--ab-shape","--reps","--idle-secs",
               "--idle-reps","--only","--fold-ab","--seal-ab")
 _opts={};_rest=[];_argv=list(sys.argv[2:]);_i=0
@@ -174,6 +231,7 @@ DECOMP="--decomp" in _rest
 FOLD_AB=_opts.get("fold_ab")
 SEAL_PROFILE="--seal-profile" in _rest
 SEAL_AB=_opts.get("seal_ab")
+MEM_PROFILE="--mem-profile" in _rest
 if ONLY not in ("all","variance","reload","idle","ab"):
     print("--only must be variance|reload|idle|ab",
           file=sys.stderr);sys.exit(2)
@@ -214,6 +272,13 @@ if (SEAL_PROFILE or SEAL_AB) and (DISK or DECOMP
 if SEAL_PROFILE and SEAL_AB:
     print("--seal-profile cannot combine with "
           "--seal-ab",file=sys.stderr);sys.exit(2)
+if MEM_PROFILE and (DISK or DECOMP or EXTENDED
+        or HARDENED or FOLD_AB or SEAL_PROFILE
+        or SEAL_AB):
+    print("--mem-profile cannot combine with "
+          "--disk/--extended/--hardened/--decomp/"
+          "--fold-ab/--seal-profile/--seal-ab",
+          file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
     else "/tmp/duck-rattle-bench")
@@ -254,7 +319,12 @@ def spawn_daemon(d,duck,sock,binary=None,env=None):
     log=open(os.path.join(d,"daemon.log"),"ab")
     full_env=None
     if env:
-        full_env=dict(os.environ);full_env.update(env)
+        # A None value deletes the key (mem-profile
+        # strips inherited demote/evict knobs).
+        full_env=dict(os.environ)
+        for k,v in env.items():
+            if v is None:full_env.pop(k,None)
+            else:full_env[k]=v
     proc=subprocess.Popen([binary or BIN,"serve",duck,sock],
         stdout=log,stderr=log,env=full_env)
     return proc,log
@@ -1768,11 +1838,284 @@ def seal_ab_main():
     print("loadavg_end",
           [round(x,2) for x in os.getloadavg()])
 
+# ---- mem-profile section (opt-in) ----
+_MEM_STAGES=("fresh","update200","delete200",
+    "restore200","conc8x50","fts_create","phrase",
+    "bm25_1","bm25_x9","idle3s","retouch_search",
+    "idle3s_2")
+_MEM_STRIP=("OPENCODE_DUCK_FTS_DEMOTE",
+    "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCHES",
+    "OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCH",
+    "OPENCODE_DUCK_FTS_DEMOTE_IDLE_MS",
+    "OPENCODE_DUCK_TABLE_EVICT_IDLE_MS",
+    "OPENCODE_DUCK_IDLE_COMPACT",
+    "OPENCODE_DUCK_CONN_IDLE_RELEASE",
+    "OPENCODE_DUCK_RELEASE_KEPT_MS",
+    "OPENCODE_DUCK_WRITE_RELEASE_EVERY")
+def smaps_decomp(pid):
+    # Pss by mapping class + page-type totals from
+    # /proc/<pid>/smaps (KiB). exe-file is the
+    # daemon binary's own mappings (resident code/
+    # rodata pages dominate the idle floor); anon
+    # is heap/stack; anything else is other-file.
+    keys=("Pss","Rss","Private_Dirty",
+          "Private_Clean","Shared_Clean",
+          "Shared_Dirty","AnonHugePages","SwapPss")
+    tot={k:0 for k in keys}
+    cls_pss={"exe":0,"anon":0,"other":0}
+    anon_sizes=[];cur=None
+    for line in open(f"/proc/{pid}/smaps"):
+        parts=line.split()
+        if len(parts)>=5 and "-" in parts[0] \
+                and len(parts[1])==4 \
+                and parts[1][3] in "ps":
+            path=parts[5] if len(parts)>5 else "[anon]"
+            if path.startswith("["):
+                cur="anon"
+            elif path==os.path.realpath(BIN):
+                cur="exe"
+            else:
+                cur="other"
+            if cur=="anon":anon_sizes.append(0)
+        elif cur and ":" in line:
+            k,v=line.split(":",1);k=k.strip()
+            if k in tot:
+                try:n=int(v.split()[0])
+                except (ValueError,IndexError):n=0
+                tot[k]+=n
+                if k=="Pss":
+                    cls_pss[cur]+=n
+                    if cur=="anon":
+                        anon_sizes[-1]=n
+    out=dict(tot)
+    out["exe_pss"]=cls_pss["exe"]
+    out["anon_pss"]=cls_pss["anon"]
+    out["other_pss"]=cls_pss["other"]
+    out["anon_maps"]=len(anon_sizes)
+    out["anon_big"]=sorted(anon_sizes,
+                           reverse=True)[:4]
+    out["threads"]=len(os.listdir(f"/proc/{pid}/task"))
+    return out
+def mem_once(d,pristine,env,pause):
+    duck=f"{d}/work.duck";sock=f"{d}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):
+            os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    full={k:None for k in _MEM_STRIP}
+    full.update(env)
+    proc,log,c,_,_,_=spawn_timed(d,duck,sock,env=full)
+    stages={}
+    def stage(name,ms=None):
+        m=smaps_decomp(proc.pid);m["op_ms"]=ms
+        stages[name]=m
+    try:
+        stage("fresh")
+        t=time.perf_counter()
+        for i in range(200):
+            r=c.call("row_put","t",f"Tid{i}",
+                f"Tupdated body {i} database cache",
+                "I"+str(i))
+            assert r[1]==b"ok",r[:4]
+        stage("update200",(time.perf_counter()-t)*1000)
+        t=time.perf_counter()
+        for i in range(200):
+            r=c.call("row_delete_keys","t","1","id",
+                     f"Tid{i}")
+            assert r[1]==b"ok",r[:4]
+        stage("delete200",(time.perf_counter()-t)*1000)
+        t=time.perf_counter()
+        for i in range(200):
+            r=c.call("row_put","t",f"Tid{i}",
+                f"Trestored body {i} database cache",
+                "I"+str(i))
+            assert r[1]==b"ok",r[:4]
+        stage("restore200",(time.perf_counter()-t)*1000)
+        if pause:
+            # Conn idle release slice is 250ms; 0.4s
+            # lets it fire once (kept segments back)
+            # without reaching the 2s demote/evict.
+            time.sleep(0.4)
+            stage("restore200_pause04")
+        r=c.call("create_table","kv","key","value",
+                 "time_created","time_updated")
+        assert r[1]==b"ok",r[:4]
+        errs=[]
+        def worker(k):
+            try:
+                cc=Client(sock);cc.call("hello","1")
+                for i in range(50):
+                    r=cc.call("kv_set",f"k{k}-{i}",
+                              f"v{i}")
+                    assert r[1]==b"ok",r[:4]
+            except BaseException as e:errs.append(e)
+        t=time.perf_counter()
+        ths=[threading.Thread(target=worker,args=(k,))
+             for k in range(8)]
+        [x.start() for x in ths]
+        [x.join() for x in ths]
+        assert not errs,errs
+        stage("conc8x50",(time.perf_counter()-t)*1000)
+        t=time.perf_counter()
+        r=c.call("fts_create","ft","t","body")
+        assert r[1]==b"ok",r[:4]
+        stage("fts_create",(time.perf_counter()-t)*1000)
+        ms,hits=timed_query(c,"fts_search",
+                            '"database cache"')
+        assert hits==10,hits
+        stage("phrase",ms)
+        ms,hits=timed_query(c,"fts_bm25","database")
+        assert hits==10,hits
+        stage("bm25_1",ms)
+        t=time.perf_counter()
+        for _ in range(8):
+            timed_query(c,"fts_bm25","database")
+        stage("bm25_x9",(time.perf_counter()-t)*1000)
+        time.sleep(3);stage("idle3s")
+        ms,hits=timed_query(c,"fts_bm25","database")
+        assert hits==10,hits
+        stage("retouch_search",ms)
+        time.sleep(3);stage("idle3s_2")
+    finally:
+        stop_daemon(proc,log)
+    return stages
+def mem_profile_main():
+    arms=(("default",{},False),
+          ("wrel0",
+           {"OPENCODE_DUCK_WRITE_RELEASE_EVERY":"0"},
+           False),
+          ("demote1",
+           {"OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCHES":
+            "1"},False),
+          ("noevict",
+           {"OPENCODE_DUCK_TABLE_EVICT_IDLE_MS":"0"},
+           False),
+          ("pause04",{},True))
+    print("mem-profile: hot/idle Pss decomposition,",
+          IDLE_REPS,"reps/arm (no warmup), "
+          "round-robin interleaved; KiB")
+    print("loadavg_start",
+          [round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"mem-profile")
+    shutil.rmtree(d,ignore_errors=True)
+    os.makedirs(d)
+    try:
+        corpus(f"{d}/s.db")
+        subprocess.run([BIN,"import-sqlite",
+                        f"{d}/s.db",f"{d}/pristine.duck"],
+            check=True,capture_output=True)
+        print("mem-profile corpus duck_bytes",
+              os.path.getsize(f"{d}/pristine.duck"),
+              "sha",sha256_file(f"{d}/pristine.duck")[:16])
+        got={name:[] for name,_,_ in arms}
+        for rep in range(IDLE_REPS):
+            k=rep%len(arms)
+            for name,env,pause in arms[k:]+arms[:k]:
+                got[name].append(mem_once(
+                    d,f"{d}/pristine.duck",env,pause))
+            print("mem-profile rep",rep," ".join(
+                f"{name} fts="
+                f"{got[name][-1]['fts_create']['Pss']} "
+                f"search="
+                f"{got[name][-1]['bm25_x9']['Pss']} "
+                f"idle="
+                f"{got[name][-1]['idle3s']['Pss']}"
+                for name,_,_ in arms),
+                "loadavg",
+                [round(x,2) for x in os.getloadavg()])
+        med={}
+        for name,_,_ in arms:
+            print(f"mem-profile {name}:")
+            for stage in _MEM_STAGES:
+                runs=got[name]
+                m=lambda f:statistics.median(
+                    [r[stage][f] for r in runs])
+                med[(name,stage)]=m("Pss")
+                vals=[r[stage]["Pss"] for r in runs]
+                ms=[r[stage]["op_ms"] for r in runs
+                    if r[stage]["op_ms"] is not None]
+                print(f" {stage:16s} pss={m('Pss'):.0f} "
+                      f"vals={vals} "
+                      f"anon={m('anon_pss'):.0f} "
+                      f"exe={m('exe_pss'):.0f} "
+                      f"other={m('other_pss'):.0f} "
+                      f"pd={m('Private_Dirty'):.0f} "
+                      f"pc={m('Private_Clean'):.0f} "
+                      f"ahp={m('AnonHugePages'):.0f} "
+                      f"anon_maps={m('anon_maps'):.0f} "
+                      f"thr={m('threads'):.0f} "
+                      f"big={runs[0][stage]['anon_big']}"
+                      +(f" op_ms_med="
+                        f"{statistics.median(ms):.2f}"
+                        if ms else ""))
+            if name=="pause04":
+                vals=[r["restore200_pause04"]["Pss"]
+                      for r in got[name]]
+                print(f" {'restore200_pause04':16s} "
+                      f"pss_med="
+                      f"{statistics.median(vals):.0f} "
+                      f"vals={vals}")
+        print("mem-profile default stage deltas "
+              "(median Pss KiB):")
+        for a,b,why in (
+            ("update200","delete200",
+             "eq-delete hidden index build + kept"),
+            ("delete200","restore200","restore puts"),
+            ("restore200","conc8x50",
+             "kv create + 8 conn heaps"),
+            ("conc8x50","fts_create",
+             "packed form + build re-touch, net of "
+             "create demote release"),
+            ("fts_create","bm25_x9",
+             "search transients kept"),
+            ("bm25_x9","idle3s",
+             "demote+evict+release"),
+            ("idle3s","retouch_search",
+             "rematerialize + packed reload"),
+            ("retouch_search","idle3s_2",
+             "second idle floor vs first")):
+            print(f" {b}-{a} = "
+                  f"{med[('default',b)]-med[('default',a)]:+.0f}"
+                  f" ({why})")
+        for name,_,_ in arms[1:]:
+            for stage in ("update200","delete200",
+                          "restore200","conc8x50",
+                          "fts_create","bm25_1",
+                          "bm25_x9","idle3s",
+                          "retouch_search","idle3s_2"):
+                diffs=[got[name][i][stage]["Pss"]
+                       -got["default"][i][stage]["Pss"]
+                       for i in range(IDLE_REPS)]
+                print(f"mem-profile paired "
+                      f"{name}-default {stage}: "
+                      f"median_diff_kib="
+                      f"{statistics.median(diffs):+.0f} "
+                      f"diffs={diffs}")
+        print("mem-profile reading: exe_pss at "
+              "idle3s is resident code/rodata and "
+              "bounds app-layer idle wins; the "
+              "pause04 conc8x50 delta is kept-but-"
+              "free segments at that stage, and its "
+              "fts_create/bm25_x9 delta shows how "
+              "much of that the build/search "
+              "re-touches. pd/pc split depends on "
+              "the exe filesystem (a tmpfs exe "
+              "counts its file pages Private_Dirty, "
+              "pc~0). update200/delete200 vals are "
+              "bimodal under THP segment placement; "
+              "read vals, not only medians. No "
+              "verdict printed by design.")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",
+          [round(x,2) for x in os.getloadavg()])
+
 if DISK:
     disk_main();sys.exit(0)
 if not EXTENDED_ONLY and not (HARDENED and not EXTENDED) \
         and not (DECOMP and not EXTENDED) and not FOLD_AB \
-        and not SEAL_PROFILE and not SEAL_AB:
+        and not SEAL_PROFILE and not SEAL_AB \
+        and not MEM_PROFILE:
     res=[run_once(f"r{i}") for i in range(7)]
     for k in res[0]:
         if isinstance(res[0][k],(int,float)):
@@ -1801,4 +2144,6 @@ if SEAL_PROFILE:
     seal_profile_main()
 if SEAL_AB:
     seal_ab_main()
+if MEM_PROFILE:
+    mem_profile_main()
 shutil.rmtree(BASE,ignore_errors=True)

@@ -1614,3 +1614,109 @@ in the new code and one pre-existing.
   opt-in cache bounds from batch 15
   unchanged, acceptance builds do not
   use the cache.
+
+## Batch 17 additions
+
+- duck_hot.c PBKDF2 SHA-NI schedule rotation
+  (seal guard, same kernel file): the twelve
+  schedule vectors now rotate in place through
+  the four message registers (each group is
+  overwritten by the schedule vector four
+  groups ahead once its rounds are done)
+  instead of twelve fresh variables kept live
+  beside the midstates, accumulator and tail
+  constants. Schedule placement is unchanged
+  (right after the rounds that last read the
+  inputs), same compressions in the same
+  order, derived key byte-identical. Audit
+  re-check: no new named stack buffer and
+  nothing new to wipe; the schedule words are
+  the same message-derived key material in
+  registers/spill slots, the recorded bound.
+  Probe (ASan+UBSan, -fno-sanitize-recover=all,
+  NI and DUCK_FORCE_PORTABLE, plus a plain
+  -O2 build; all three outputs byte-identical,
+  499 lines): PBKDF2 material/salt length grid
+  (0..200 across the hash-the-key and padding
+  boundaries, iters 1..1000 plus the 120,000
+  format shape) 451/451 exact against
+  hashlib.pbkdf2_hmac, refusal shapes
+  unchanged; stack-residue scan after a
+  synthetic-material derive finds the material,
+  padded key and ipad zero times on both
+  paths. Paired CPU ratio ~0.99 against the
+  batch-13 shape (480k-iteration reps,
+  interleaved). Rollback DUCK_RATTLE_C=0
+  unchanged.
+- sealed.rt in-place owned record crypt
+  (not a C kernel change; the kernels already
+  supported in == out): stream records now
+  crypt in place in the chunk/stored buffer
+  the job already owns instead of allocating
+  a fresh zeroed output Vec per record, and
+  none mode moves the body instead of copying
+  it. The reliance is the kernels' refusal
+  contract, re-probed this batch: argument
+  validation runs before any write in both
+  dispatchers and decrypt tag mismatch
+  returns with out untouched, so a refusal
+  leaves the owned buffer holding the intact
+  input and the pure-Rattle fallback
+  re-decides over it, the copy-out shape's
+  classification. Probe (same ASan+UBSan
+  builds as above): GCM one-shot and ctx,
+  lengths 0..70000 incl. record boundaries,
+  in-place encrypt/decrypt byte-identical to
+  the separate-buffer shape, in-place tag
+  mismatch leaves the ciphertext untouched,
+  encrypt with the tag aliasing the buffer
+  refuses untouched. Envelope bytes, record
+  order, nonce assignment and partial bytes
+  on refusal are unchanged; the digest-owed
+  parallel seal flush keeps the copy-out
+  shape because the main thread MD5s the
+  plaintext chunks while the workers crypt
+  (in-place there would race the digest
+  read). Rollback DUCK_RATTLE_SEAL_FAST=0
+  restores the copy-out crypt and the reader
+  shape below; DUCK_RATTLE_C=0 still selects
+  the pure bodies.
+- sealed.rt SeqReader adaptive refill (not a
+  C kernel): the refill size adapts to how
+  much of the previous window window-hits
+  consumed (grow toward 256KiB, shrink to
+  32KiB) and a large bypass read no longer
+  invalidates the window. On the bench shape
+  unseal window-refill copies fall from
+  ~14.1MiB (52 x 256KiB refills serving
+  37-byte headers) to ~1.9MiB by strace read
+  sizes. Same bytes and short-read/error
+  classification; the window may now serve
+  bytes read before a bypass read of a later
+  range, the same staleness class any window
+  hit already had under concurrent file
+  mutation. Rollback DUCK_RATTLE_SEAL_FAST=0
+  restores 256KiB refills and
+  invalidate-on-bypass.
+- Remaining seal profile, priced: PBKDF2
+  120k is format-fixed at ~18.3ms CPU per
+  derive (SHA-NI rnds2 latency chain; the
+  schedule-distance and K-folding variants
+  measured no better than the rotation
+  above, and K-folding into the schedule
+  result is invalid because later schedule
+  steps read the raw words). The terminator
+  MD5 is ~9.8ms CPU per direction at
+  ~375MB/s, a scalar step-latency chain
+  (hashlib/OpenSSL measures the same shape
+  at ~9.4ms); a km-precompute/reduced-F
+  variant paired within noise (0.99-1.005)
+  and was not landed. GCM is ~1.5ms CPU per
+  direction on the bench record shape. Seal
+  wall is PBKDF2-bound with the MD5 hidden
+  under the derive overlap; unseal wall is
+  PBKDF2 plus the MD5 chain, which cannot
+  start before the key exists. No further
+  constant win was found that does not
+  change the envelope, the iteration count,
+  or the digest.

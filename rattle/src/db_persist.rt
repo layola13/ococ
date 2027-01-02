@@ -977,6 +977,65 @@ fn fold_fastdecode_enabled() -> bool {
     })
 }
 
+// Batch 17 S3 re-priced the fold floor with
+// three new mechanisms, each implemented behind
+// a rollback env and measured same-binary ABBA
+// paired (daemon schedstat fold CPU, synthetic
+// 20k corpus, pristine copy per run, sibling-
+// shard load 1-4; baseline fold CPU median
+// ~5.6ms). None landed; the code was removed
+// and this record is the shard output:
+// (1) Inline text copy (unaligned u64 head/tail
+// stores instead of the variable-length memcpy
+// in compact_text_bytes): all widths paired
+// trimmed geomean 1.008-1.010 (40 pairs, worse
+// -- scalar rounds lose to vector memcpy on
+// the ~170B body), small-only (w <= 16, body
+// keeps memcpy) 1.009 (40 pairs): the short-id
+// memcpy call is not measurable against the
+// allocation it fills. (2) Decode-ahead
+// prefetch C kernel (duck_c_fold_prefetch:
+// payload ~3KiB ahead + row allocation 32 rows
+// ahead every 8 rows; audit: offset checked
+// against len before the hint address is
+// formed, null/out-of-range refuses, the hint
+// dereferences and writes nothing and lowers
+// to prefetcht0, which cannot fault): both
+// hints +0.8..1.0% CPU (40 pairs), payload-only
+// inconsistent (trimmed 0.963 over 40 pairs
+// under rising load, 1.019 on a 60-pair
+// repeat), row-only 0.988-1.006, small-copy +
+// payload combined 1.003 (60 pairs) -- no
+// reliable win, kernel not landed. (3) Grouped
+// segment read (up to 4 contiguous frames,
+// <= 1MiB, one ranged read, same per-segment
+// verify + decode from slices; multi-corruption
+// error priority would differ as the batch 15
+// ref span): trimmed 1.026 (60 pairs); group
+// of 2 CPU-neutral 0.999 with worse wall. The
+// 15 saved read syscalls are eaten by scratch
+// locality, consistent with batch 15's
+// whole-region read. Allocation-ceiling probe
+// (fresh process, grouped burst + id/body
+// alloc+copy of the fold shape, 30 interleaved
+// rounds): full median 3.64ms, no-id-alloc
+// 3.55ms (small-string-optimization ceiling
+// ~0.1-0.2ms of fold), no-body-alloc 2.45ms
+// (body allocation + copy ~1.2ms), alloc-
+// without-copy 3.78ms (the copy itself is
+// ~free; allocator carve + first-touch faults
+// dominate), flat-cells-instead-of-rows 5.35ms
+// (push form worse). The ~5.68ms floor stands:
+// what remains is a Cell representation change
+// (SSO / inline rows / body arena across
+// db_format + engine + serve, with the batch 12
+// cap-0 arena push-corruption bound) or a
+// semantic ruling (drop one of frame/chunk
+// hash verify, ~0.15ms, batch 14; mmap payload
+// with its SIGBUS-on-truncate bound) -- none
+// inside this shard's files, format and
+// semantics unchanged here.
+
 // Batch 15 S3 re-priced the fold representation
 // floor from new angles (fresh-process probe:
 // load + materialize of the 20k corpus, process

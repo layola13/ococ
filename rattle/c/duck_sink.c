@@ -669,6 +669,60 @@ static int64_t encode_body(const unsigned char *entries,
                  * encode changes that stay). */
                 const uint32_t *poss =
                     (const uint32_t *)(posting + 12);
+                /* Single-position arm (batch 17
+                 * S1): on the cjk/cjkpure build
+                 * shape ~97% of postings carry one
+                 * position (distinct terms per doc
+                 * nearly equal tokens per doc), and
+                 * the general fast path below paid
+                 * the ok-loop and the delta loop
+                 * bookkeeping for that one delta.
+                 * Bytes are the general path's with
+                 * tag 1 exactly; conditions are the
+                 * enclosing fast-path gate plus
+                 * poss[0] < 128. Encode micro
+                 * cjkpure ~4.5 -> ~3.8ms per build,
+                 * output bytes identical. */
+                if (tag == 1 && poss[0] < 128) {
+                    uint32_t v = did;
+                    n_groups++;
+                    if (v >= 128) {
+                        *w++ = (unsigned char)(
+                            (v & 127) | 128);
+                        v >>= 7;
+                        if (v >= 128) {
+                            *w++ = (unsigned char)(
+                                (v & 127) | 128);
+                            v >>= 7;
+                            if (v >= 128) {
+                                *w++ =
+                                    (unsigned char)(
+                                        (v & 127) |
+                                        128);
+                                v >>= 7;
+                                if (v >= 128) {
+                                    *w++ =
+                                        (unsigned
+                                             char)(
+                                            (v & 127) |
+                                            128);
+                                    v >>= 7;
+                                }
+                            }
+                        }
+                    }
+                    *w++ = (unsigned char)v;
+                    *w++ = 1;
+                    *w++ = (unsigned char)col;
+                    *w++ = 1;
+                    *w++ = (unsigned char)poss[0];
+                    i++;
+                    if (i < entries_len) {
+                        carry_did = next_did;
+                        have_carry = 1;
+                    }
+                    continue;
+                }
                 int ok = poss[0] < 128;
                 uint32_t k;
                 for (k = 1; ok && k < tag; k++)

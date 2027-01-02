@@ -3901,6 +3901,42 @@ unsafe extern "C" {
         part_count: usize,
         out_lane: *mut u64,
     ) -> i32;
+    // Fused scan+sink (batch 17 S1,
+    // rattle/c/duck_fuse.h): one pass over the
+    // column text into the same memo/L1/stamp/
+    // touched/spill/misses state, no scan
+    // records. Misses carry lo/len/arena
+    // directly. Refusal rolls the cache writes
+    // back and the two-pass scan+sink below
+    // runs exactly as before.
+    fn duck_c_scan_sink_column(
+        text: *const u8,
+        text_len: usize,
+        cjk_seg_in: i64,
+        pos_base: u32,
+        seq: u32,
+        memo: *mut u64,
+        memo_slots: usize,
+        l1: *mut u64,
+        l1_slots: usize,
+        stamp: *mut u64,
+        stamp_len: usize,
+        touched: *mut u64,
+        touched_cap: usize,
+        spill: *mut u64,
+        spill_cap: usize,
+        misses: *mut u64,
+        misses_cap: usize,
+        arena: *mut u8,
+        arena_cap: usize,
+        out_count: *mut usize,
+        out_touched: *mut usize,
+        out_spill: *mut usize,
+        out_misses: *mut usize,
+        out_arena_len: *mut usize,
+        out_len_units_delta: *mut i64,
+        out_cjk_seg: *mut i64,
+    ) -> i32;
 }
 
 // Sink memo entries: four times the Rattle build
@@ -4024,6 +4060,62 @@ fn sink_layout_ok() -> bool {
 // was before the column -- refusal is decided
 // before any memo/stamp write -- and the caller
 // runs the per-record Rattle loop.
+// Sink scratch sizing shared by the two-pass
+// sink and the fused scan+sink (batch 17 S1):
+// memo/L1 at their fixed sizes, stamp covering
+// every slot the memo can name, touched/spill/
+// misses to the caller's sufficient bound (one
+// touched/miss/spill per token at most), and
+// the column's stamp sequence (wrapping clears
+// the stamp array, as before).
+fn ensure_sink_scratch(
+    idx: &mut Index,
+    bound: usize,
+) -> u32 {
+    if idx.sink_memo.len() != 2 * SINK_MEMO_SLOTS {
+        idx.sink_memo = vec![0; 2 * SINK_MEMO_SLOTS];
+    }
+    if idx.sink_l1.len() != 3 * SINK_L1_SLOTS {
+        idx.sink_l1 = vec![0; 3 * SINK_L1_SLOTS];
+    }
+    if idx.sink_stamp.len() < idx.postings.len() {
+        idx.sink_stamp.resize(idx.postings.len(), 0);
+    }
+    if idx.sink_touched.len() < 4 * bound {
+        idx.sink_touched.resize(4 * bound, 0);
+    }
+    if idx.sink_spill.len() < bound {
+        idx.sink_spill.resize(bound, 0);
+    }
+    if idx.sink_misses.len() < 3 * bound {
+        idx.sink_misses.resize(3 * bound, 0);
+    }
+    if idx.sink_seq == u32::MAX {
+        for stamp in idx.sink_stamp.iter_mut() {
+            *stamp = 0;
+        }
+        idx.sink_seq = 1;
+    }
+    idx.sink_seq
+}
+
+// Whole-cache clear for the malformed-state
+// refusal shape: memo entries may name
+// tentative touched indices of a column that
+// never flushed, which the next sink column
+// must not trust.
+fn clear_sink_caches(idx: &mut Index) {
+    for entry in idx.sink_memo.iter_mut() {
+        *entry = 0;
+    }
+    for entry in idx.sink_l1.iter_mut() {
+        *entry = 0;
+    }
+    for stamp in idx.sink_stamp.iter_mut() {
+        *stamp = 0;
+    }
+}
+
 fn sink_column_c(
     idx: &mut Index,
     recs: &[u64],
@@ -4036,34 +4128,7 @@ fn sink_column_c(
     if !sink_c_enabled() || !sink_layout_ok() {
         return false;
     }
-    if idx.sink_memo.len() != 2 * SINK_MEMO_SLOTS {
-        idx.sink_memo = vec![0; 2 * SINK_MEMO_SLOTS];
-    }
-    if idx.sink_l1.len() != 3 * SINK_L1_SLOTS {
-        idx.sink_l1 = vec![0; 3 * SINK_L1_SLOTS];
-    }
-    if idx.sink_stamp.len() < idx.postings.len() {
-        idx.sink_stamp.resize(idx.postings.len(), 0);
-    }
-    // sufficient scratch: at most one touched /
-    // miss per record, at most one spill position
-    // per record past the inline four
-    if idx.sink_touched.len() < 4 * count {
-        idx.sink_touched.resize(4 * count, 0);
-    }
-    if idx.sink_spill.len() < count {
-        idx.sink_spill.resize(count, 0);
-    }
-    if idx.sink_misses.len() < 3 * count {
-        idx.sink_misses.resize(3 * count, 0);
-    }
-    if idx.sink_seq == u32::MAX {
-        for stamp in idx.sink_stamp.iter_mut() {
-            *stamp = 0;
-        }
-        idx.sink_seq = 1;
-    }
-    let seq = idx.sink_seq;
+    let seq = ensure_sink_scratch(idx, count);
     let mut n_touched: usize = 0;
     let mut n_spill: usize = 0;
     let mut n_misses: usize = 0;
@@ -4113,29 +4178,45 @@ fn sink_column_c(
         // that never flushed, which the next sink
         // column must not trust -- clear them.
         if rc != -1 {
-            for entry in idx.sink_memo.iter_mut() {
-                *entry = 0;
-            }
-            for entry in idx.sink_l1.iter_mut() {
-                *entry = 0;
-            }
-            for stamp in idx.sink_stamp.iter_mut() {
-                *stamp = 0;
-            }
+            clear_sink_caches(idx);
         }
         return false;
     }
     idx.sink_seq = seq + 1;
     idx.sink_touched_len = n_touched;
     idx.sink_spill_len = n_spill;
-    // Resolve misses in first-seen order: create
-    // or find the slot, patch the memo entry and
-    // the touched entry from tentative to real,
-    // and stamp the slot for this column so a
-    // later column's hit accumulates in place.
+    resolve_sink_misses(
+        idx, n_misses, seq, text, arena, recs,
+        compact, false,
+    );
+    true
+}
+
+// Resolve misses in first-seen order: create
+// or find the slot, patch the memo entry and
+// the touched entry from tentative to real,
+// and stamp the slot for this column so a
+// later column's hit accumulates in place.
+// Shared by the two-pass sink (miss word =
+// scan record index; recs/compact decode it)
+// and the fused scan+sink (batch 17 S1; miss
+// word = lo | len << 32 | arena << 63, the
+// compact record's second word, and the key
+// is re-packed from the token bytes -- misses
+// are the rare arm, ~1 per cjk doc).
+fn resolve_sink_misses(
+    idx: &mut Index,
+    n_misses: usize,
+    seq: u32,
+    text: &[u8],
+    arena: &[u8],
+    recs: &[u64],
+    compact: bool,
+    fused: bool,
+) {
     let mut mi: usize = 0;
     while mi < n_misses {
-        let rec_i = idx.sink_misses[3 * mi] as usize;
+        let miss_w = idx.sink_misses[3 * mi];
         let ti = idx.sink_misses[3 * mi + 1] as usize;
         let memo_at = idx.sink_misses[3 * mi + 2] as usize;
         // Direct record words (batch 14 S1):
@@ -4145,21 +4226,45 @@ fn sink_column_c(
         // u64 with the arena flag in the len
         // word's top bit; full records are four
         // with flags in the fourth word.
-        let rec_stride = if compact { 2 } else { 4 };
-        let rec_key = recs[rec_stride * rec_i];
-        let rec_lo_len =
-            recs[rec_stride * rec_i + 1];
-        let rec_lo = (rec_lo_len & 0xffffffff) as usize;
-        let rec_len = if compact {
-            ((rec_lo_len >> 32) & 0x7fffffff) as usize
-        } else {
-            (rec_lo_len >> 32) as usize
-        };
-        let rec_arena = if compact {
-            rec_lo_len >> 63 == 1
-        } else {
-            (recs[4 * rec_i + 3] >> 32) & 1 == 1
-        };
+        let (rec_key, rec_lo, rec_len, rec_arena) =
+            if fused {
+                let lo =
+                    (miss_w & 0xffffffff) as usize;
+                let len = ((miss_w >> 32)
+                    & 0x7fffffff) as usize;
+                let in_arena = miss_w >> 63 == 1;
+                let bytes: &[u8] = if in_arena {
+                    &arena[lo..lo + len]
+                } else {
+                    &text[lo..lo + len]
+                };
+                (pack8(bytes), lo, len, in_arena)
+            } else {
+                let rec_i = miss_w as usize;
+                let rec_stride =
+                    if compact { 2 } else { 4 };
+                let rec_lo_len =
+                    recs[rec_stride * rec_i + 1];
+                (
+                    recs[rec_stride * rec_i],
+                    (rec_lo_len & 0xffffffff)
+                        as usize,
+                    if compact {
+                        ((rec_lo_len >> 32)
+                            & 0x7fffffff)
+                            as usize
+                    } else {
+                        (rec_lo_len >> 32) as usize
+                    },
+                    if compact {
+                        rec_lo_len >> 63 == 1
+                    } else {
+                        (recs[4 * rec_i + 3] >> 32)
+                            & 1
+                            == 1
+                    },
+                )
+            };
         let bytes: &[u8] = if rec_arena {
             &arena[rec_lo..rec_lo + rec_len]
         } else {
@@ -4264,7 +4369,105 @@ fn sink_column_c(
         }
         mi += 1;
     }
-    true
+}
+
+// Fused scan+sink column (batch 17 S1): the
+// fast non-porter plain-u61 arm in one C pass
+// (duck_fuse.h), no scan records. Returns
+// (token count, len_units delta, cjk_seg out)
+// on success, with sink_touched_len/spill_len
+// set for flush_build_touched exactly as
+// sink_column_c leaves them; None on refusal
+// (cache writes rolled back by the kernel) or
+// malformed state (caches cleared here), and
+// the caller runs the two-pass form. Rollback
+// switch is the caller's cjk_const_enabled
+// gate (OPENCODE_DUCK_FTS_CJK_CONST=off).
+fn sink_fuse_column(
+    idx: &mut Index,
+    text: &[u8],
+    arena: &mut Vec<u8>,
+    pos_base: u32,
+    cjk_seg_in: i64,
+) -> Option<(usize, i64, i64)> {
+    // sufficient scratch: at most one token per
+    // text byte in the accepted subset, arena
+    // at most the text bytes (folded copies)
+    let bound = text.len() + 1;
+    let seq = ensure_sink_scratch(idx, bound);
+    if arena.len() < text.len() {
+        arena.reserve(text.len() - arena.len());
+        // SAFETY: capacity now covers text.len();
+        // u8 has no drop or validity invariant,
+        // and the kernel overwrites the first
+        // arena_len bytes before any read (the
+        // tokenizer scan wrapper's shape).
+        unsafe { arena.set_len(text.len()) };
+    }
+    let mut count: usize = 0;
+    let mut n_touched: usize = 0;
+    let mut n_spill: usize = 0;
+    let mut n_misses: usize = 0;
+    let mut arena_len: usize = 0;
+    let mut units: i64 = 0;
+    let mut seg: i64 = 0;
+    // SAFETY: every pointer/length pair names a
+    // live buffer sized as passed (text is the
+    // column, memo is 2*SINK_MEMO_SLOTS, stamp
+    // covers every slot the memo can name,
+    // touched/spill/misses/arena are sized to
+    // the sufficient bounds above); the kernel
+    // writes only within those bounds and the
+    // seven out pointers are live locals.
+    let rc = unsafe {
+        duck_c_scan_sink_column(
+            text.as_ptr(),
+            text.len(),
+            cjk_seg_in,
+            pos_base,
+            seq,
+            idx.sink_memo.as_mut_ptr(),
+            SINK_MEMO_SLOTS,
+            idx.sink_l1.as_mut_ptr(),
+            SINK_L1_SLOTS,
+            idx.sink_stamp.as_mut_ptr(),
+            idx.sink_stamp.len(),
+            idx.sink_touched.as_mut_ptr(),
+            idx.sink_touched.len() / 4,
+            idx.sink_spill.as_mut_ptr(),
+            idx.sink_spill.len(),
+            idx.sink_misses.as_mut_ptr(),
+            idx.sink_misses.len() / 3,
+            arena.as_mut_ptr(),
+            arena.len(),
+            &mut count,
+            &mut n_touched,
+            &mut n_spill,
+            &mut n_misses,
+            &mut arena_len,
+            &mut units,
+            &mut seg,
+        )
+    };
+    if rc != 0 {
+        // Refusal/cap: the kernel rolled its
+        // cache writes back, so the two-pass
+        // form starts from indistinguishable
+        // state. State (-3): malformed scratch,
+        // clear whole as sink_column_c does.
+        if rc == -3 {
+            clear_sink_caches(idx);
+        }
+        return None;
+    }
+    idx.sink_seq = seq + 1;
+    idx.sink_touched_len = n_touched;
+    idx.sink_spill_len = n_spill;
+    resolve_sink_misses(
+        idx, n_misses, seq, text, arena, &[],
+        true, true,
+    );
+    Some((count, units, seg))
 }
 
 // Phase B, from flush_build_touched: append one
@@ -5133,6 +5336,41 @@ fn stream_u61_plain<'a>(
         let mut recs = std::mem::take(&mut idx.scan_recs);
         let mut arena =
             std::mem::take(&mut idx.scan_arena);
+        // Batch 17 S1: fused scan+sink first on
+        // the fast non-porter arm (one C pass,
+        // no scan records; duck_fuse.h).
+        // Refusal (scan bail shape, a token past
+        // eight bytes) rolled its cache writes
+        // back, so the two-pass form below runs
+        // from indistinguishable state; rollback
+        // is OPENCODE_DUCK_FTS_CJK_CONST=off (or
+        // the shared DUCK_RATTLE_C=0 via
+        // sink_c_enabled). Token stream, slot
+        // order and sidecar bytes are the
+        // two-pass form's exactly.
+        if fast
+            && !porter
+            && cjk_const_enabled()
+            && sink_c_enabled()
+            && sink_layout_ok()
+        {
+            if let Some((count, units, seg)) =
+                sink_fuse_column(
+                    idx,
+                    text.as_bytes(),
+                    &mut arena,
+                    *pos,
+                    *cjk_seg,
+                )
+            {
+                *pos += count as u32;
+                *len_units += units;
+                *cjk_seg = seg;
+                idx.scan_recs = recs;
+                idx.scan_arena = arena;
+                return;
+            }
+        }
         // Batch 16 S1: the fast non-porter arm
         // scans compact two-u64 records (key +
         // lo/len/arena only -- the C sink and
@@ -7377,6 +7615,27 @@ fn leaf_accum_entries(
 // False means not handled (the seen array would
 // dwarf the entry range); the caller takes the
 // decoded path instead.
+//
+// The duplicate-did seen array is scratch owned
+// by leaf_info and reused across a prefix
+// leaf's tokens (one zeroed n_slots array per
+// token was a prefix query's bulk when the
+// expansion was wide): when the caller will
+// reuse the scratch for another token, the
+// inner walk records every did it marks in
+// touched and the wrapper clears exactly those
+// on every exit, so the array is all-false
+// between tokens exactly as a fresh allocation
+// was. A single-use scratch (term leaf, last
+// prefix token) records nothing and is dropped
+// dirty -- recording touched per did cost more
+// than the zeroing it saved there.
+#[derive(Drop)]
+struct SeenScratch {
+    seen: Vec<bool>,
+    touched: Vec<u32>,
+}
+
 fn leaf_accum_packed_token(
     pk: &PackedIndex,
     token: &str,
@@ -7388,6 +7647,35 @@ fn leaf_accum_packed_token(
     tf: &mut Vec<f64>,
     occ: &mut Vec<Vec<Occ>>,
     doc_ids: &mut Vec<u32>,
+    scratch: &mut SeenScratch,
+    reuse: bool,
+    bad: &mut bool,
+) -> bool {
+    let handled = leaf_accum_packed_token_inner(
+        pk, token, slot, size, weights, need_occ, pos_of,
+        tf, occ, doc_ids, scratch, reuse, bad,
+    );
+    if reuse {
+        for did in scratch.touched.drain(..) {
+            scratch.seen[did as usize] = false;
+        }
+    }
+    handled
+}
+
+fn leaf_accum_packed_token_inner(
+    pk: &PackedIndex,
+    token: &str,
+    slot: &LeafSlot,
+    size: usize,
+    weights: &Vec<f64>,
+    need_occ: bool,
+    pos_of: &mut Vec<i64>,
+    tf: &mut Vec<f64>,
+    occ: &mut Vec<Vec<Occ>>,
+    doc_ids: &mut Vec<u32>,
+    scratch: &mut SeenScratch,
+    reuse: bool,
     bad: &mut bool,
 ) -> bool {
     let ti = match packed_token_index(pk, token) {
@@ -7430,7 +7718,9 @@ fn leaf_accum_packed_token(
         *bad = true;
         return true;
     }
-    let mut seen: Vec<bool> = vec![false; pk.n_slots as usize];
+    if scratch.seen.len() < pk.n_slots as usize {
+        scratch.seen.resize(pk.n_slots as usize, false);
+    }
     let mut e: u64 = 0;
     while e < n_entries {
         let did = next!();
@@ -7438,11 +7728,14 @@ fn leaf_accum_packed_token(
             *bad = true;
             return true;
         }
-        if seen[did as usize] {
+        if scratch.seen[did as usize] {
             *bad = true;
             return true;
         }
-        seen[did as usize] = true;
+        scratch.seen[did as usize] = true;
+        if reuse {
+            scratch.touched.push(did as u32);
+        }
         let n_per_col = next!();
         if n_per_col > 64 {
             *bad = true;
@@ -7548,6 +7841,8 @@ fn leaf_accum_token(
     tf: &mut Vec<f64>,
     occ: &mut Vec<Vec<Occ>>,
     doc_ids: &mut Vec<u32>,
+    scratch: &mut SeenScratch,
+    reuse: bool,
     bad: &mut bool,
 ) {
     if !cache.contains_key(token) {
@@ -7556,7 +7851,7 @@ fn leaf_accum_token(
                 if leaf_accum_packed_token(
                     pk, token, slot, size, weights,
                     need_occ, pos_of, tf, occ, doc_ids,
-                    bad,
+                    scratch, reuse, bad,
                 ) {
                     return;
                 }
@@ -7597,6 +7892,10 @@ fn leaf_info(
     let mut tf: Vec<f64> = Vec::new();
     let mut occ: Vec<Vec<Occ>> = Vec::new();
     let mut doc_ids: Vec<u32> = Vec::new();
+    let mut scratch = SeenScratch {
+        seen: Vec::new(),
+        touched: Vec::new(),
+    };
     // Term / Prefix leaves (and the one-token
     // prefix phrase, which is a Prefix) accumulate
     // straight from the entries, in the exact
@@ -7624,14 +7923,18 @@ fn leaf_info(
             &mut tf,
             &mut occ,
             &mut doc_ids,
+            &mut scratch,
+            false,
             bad,
         );
     } else if let Some(prefix) = direct_prefix {
-        for token in source_prefix_tokens(src, prefix, bad) {
+        let tokens = source_prefix_tokens(src, prefix, bad);
+        let n_tokens = tokens.len();
+        for (at, token) in tokens.iter().enumerate() {
             leaf_accum_token(
                 src,
                 cache,
-                &token,
+                token.as_str(),
                 slot,
                 size,
                 weights,
@@ -7640,6 +7943,8 @@ fn leaf_info(
                 &mut tf,
                 &mut occ,
                 &mut doc_ids,
+                &mut scratch,
+                at + 1 < n_tokens,
                 bad,
             );
         }
@@ -7680,37 +7985,45 @@ fn bm25_contrib(idf: f64, f: f64, doc_len: i64, avg_len: f64) -> f64 {
 // combination matches (duck_fts.ml:7665). Distance:
 // max_start - (min_start + min_len) <= distance,
 // one column; the same occurrence may serve
-// repeated leaves.
+// repeated leaves. Occurrence lists are borrowed
+// (this runs per candidate doc; cloning each
+// leaf's list and allocating a Vec per leaf for
+// the participating set dominated NEAR), and
+// the participating set is one flat
+// (leaf slot, occ) list in discovery order:
+// filtering it by slot reproduces each leaf's
+// list in its original order, and tf adds each
+// leaf's weights in that same relative order.
 fn near_participating_tf(
     infos: &Vec<LeafInfo>,
     ids: &Vec<usize>,
     weights: &Vec<f64>,
     did: u32,
     distance: i64,
-) -> Option<(Vec<f64>, Vec<Vec<Occ>>)> {
-    let mut per_leaf: Vec<Vec<Occ>> = Vec::new();
+) -> Option<(Vec<f64>, Vec<(usize, Occ)>)> {
+    let mut per_leaf: Vec<&Vec<Occ>> =
+        Vec::with_capacity(ids.len());
     for id in ids {
         let occs = match leaf_pos(&infos[*id], did) {
-            Some(at) => infos[*id].occ[at].clone(),
-            None => Vec::new(),
+            Some(at) => &infos[*id].occ[at],
+            None => return None,
         };
         if occs.is_empty() {
             return None;
         }
         per_leaf.push(occs);
     }
-    let mut participating: Vec<Vec<Occ>> =
-        vec![Vec::new(); per_leaf.len()];
+    let mut participating: Vec<(usize, Occ)> = Vec::new();
     let mut matched = false;
     fn go(
-        per_leaf: &Vec<Vec<Occ>>,
+        per_leaf: &Vec<&Vec<Occ>>,
         at: usize,
         col: i64,
         min_start: i64,
         min_len: i64,
         max_start: i64,
         chosen: &mut Vec<Occ>,
-        participating: &mut Vec<Vec<Occ>>,
+        participating: &mut Vec<(usize, Occ)>,
         matched: &mut bool,
         distance: i64,
     ) {
@@ -7718,19 +8031,21 @@ fn near_participating_tf(
             if max_start - (min_start + min_len) <= distance {
                 *matched = true;
                 for (i, occ) in chosen.iter().enumerate() {
-                    let already = participating[i].iter().any(|o| {
-                        o.col == occ.col
-                            && o.start == occ.start
-                            && o.len == occ.len
-                    });
+                    let already =
+                        participating.iter().any(|(slot, o)| {
+                            *slot == i
+                                && o.col == occ.col
+                                && o.start == occ.start
+                                && o.len == occ.len
+                        });
                     if !already {
-                        participating[i].push(*occ);
+                        participating.push((i, *occ));
                     }
                 }
             }
             return;
         }
-        for occ in &per_leaf[at] {
+        for occ in per_leaf[at].iter() {
             if col < 0 || occ.col as i64 == col {
                 let col2 = if col < 0 { occ.col as i64 } else { col };
                 let start = occ.start as i64;
@@ -7774,13 +8089,9 @@ fn near_participating_tf(
     if !matched {
         return None;
     }
-    let mut tfs: Vec<f64> = Vec::new();
-    for set in &participating {
-        let mut acc = 0.0;
-        for occ in set {
-            acc += weight_of(weights, occ.col);
-        }
-        tfs.push(acc);
+    let mut tfs: Vec<f64> = vec![0.0; per_leaf.len()];
+    for (slot, occ) in &participating {
+        tfs[*slot] += weight_of(weights, occ.col);
     }
     Some((tfs, participating))
 }
@@ -7900,11 +8211,13 @@ fn eval_query_marks(
                 Some((tfs, participating)) => {
                     if need_marks {
                         for (k, id) in ids.iter().enumerate() {
-                            for occ in &participating[k] {
-                                marks.push(Mark {
-                                    leaf: *id,
-                                    occ: *occ,
-                                });
+                            for (slot, occ) in &participating {
+                                if *slot == k {
+                                    marks.push(Mark {
+                                        leaf: *id,
+                                        occ: *occ,
+                                    });
+                                }
                             }
                         }
                     }
@@ -8150,6 +8463,45 @@ fn evaluate_core(
         }
     }
     let parsed = parse_query(tokenizer, query)?;
+    evaluate_core_parsed(
+        src,
+        columns,
+        table_columns,
+        n_docs,
+        total_len,
+        next_did,
+        parsed,
+        limit,
+        weights,
+        need_marks,
+        bad,
+    )
+}
+
+// evaluate_core with the query already parsed:
+// packed_evaluate parses once for its fast-path
+// gate and hands the same tree here instead of
+// paying a second parse per packed query. The
+// weights re-check keeps this entry's error
+// order identical to evaluate_core's.
+fn evaluate_core_parsed(
+    src: &EvalSource,
+    columns: &Vec<String>,
+    table_columns: &Vec<String>,
+    n_docs: i64,
+    total_len: i64,
+    next_did: u32,
+    parsed: Query,
+    limit: i64,
+    weights: &Vec<f64>,
+    need_marks: bool,
+    bad: &mut bool,
+) -> Result<Vec<MarkedHit>, String> {
+    for w in weights {
+        if w.is_nan() || w.is_infinite() {
+            return Err("bad fts weight: not finite".to_string());
+        }
+    }
     // column filter names: case-insensitive; not a
     // table column is an error, a table column that
     // is not indexed matches nothing
@@ -8398,17 +8750,84 @@ fn evaluate_core(
             }
         }
     } else {
-        // candidate union over positive leaves, in
-        // first-appearance order; seen marks dids
-        // already taken (doc_ids are < next_did by
-        // leaf_info's bound, the contains fallback
-        // keeps any out-of-range did exact). A
-        // single positive leaf's doc_ids already
-        // are that union, in order, with no
+        // Candidate docs. When a required leaf
+        // exists -- a leaf every match must
+        // contain (a lone leaf, any AND/NEAR
+        // child, a NOT's left side, recursively)
+        // -- its doc_ids are already a superset
+        // of the matches with no duplicates, and
+        // the union pass (seen array + candidate
+        // clone over every positive leaf) is
+        // skipped. Candidate order cannot change
+        // the answer: hits are ordered by
+        // (score, ord) below, a total preorder
+        // for finite scores, and the non-finite
+        // full-sort path's comparator likewise
+        // keys only on (score, ord) -- an exact
+        // (score, ord) duplicate pair is the one
+        // case the old unstable sort also left
+        // unspecified. Otherwise the candidate
+        // union over positive leaves, in
+        // first-appearance order; seen marks
+        // dids already taken (doc_ids are
+        // < next_did by leaf_info's bound, the
+        // contains fallback keeps any
+        // out-of-range did exact). A single
+        // positive leaf's doc_ids already are
+        // that union, in order, with no
         // duplicates.
-        let mut cand: Vec<u32> = Vec::new();
-        if positive.len() == 1 {
-            cand = infos[positive[0]].doc_ids.clone();
+        fn required_leaf(q: &AQuery) -> Option<usize> {
+            match q {
+                AQuery::Leaf(id) => Some(*id),
+                AQuery::And(parts) => {
+                    // the smallest required subtree
+                    // is chosen by the caller via
+                    // doc count; here first found
+                    parts.iter().find_map(required_leaf)
+                }
+                AQuery::Or(_) => None,
+                AQuery::Not(lhs, _) => required_leaf(lhs),
+                AQuery::Near(ids, _) => ids.first().copied(),
+            }
+        }
+        // Among AND children pick the required
+        // leaf with the fewest docs (fewest
+        // eval_query_marks calls); the recursion
+        // above only proves existence per child.
+        fn required_leaf_min(
+            q: &AQuery,
+            infos: &Vec<LeafInfo>,
+        ) -> Option<usize> {
+            match q {
+                AQuery::And(parts) => parts
+                    .iter()
+                    .filter_map(|p| {
+                        required_leaf_min(p, infos)
+                    })
+                    .min_by_key(|id| {
+                        infos[*id].doc_ids.len()
+                    }),
+                AQuery::Not(lhs, _) => {
+                    required_leaf_min(lhs, infos)
+                }
+                AQuery::Near(ids, _) => ids
+                    .iter()
+                    .copied()
+                    .min_by_key(|id| {
+                        infos[*id].doc_ids.len()
+                    }),
+                _ => required_leaf(q),
+            }
+        }
+        // Borrowed where the candidate set is one
+        // leaf's doc_ids; only the union owns.
+        let mut union: Vec<u32> = Vec::new();
+        let cand: &[u32] = if let Some(id) =
+            required_leaf_min(&annotated, &infos)
+        {
+            &infos[id].doc_ids
+        } else if positive.len() == 1 {
+            &infos[positive[0]].doc_ids
         } else {
             let mut seen: Vec<bool> =
                 vec![false; next_did as usize];
@@ -8418,20 +8837,21 @@ fn evaluate_core(
                     if d < seen.len() {
                         if !seen[d] {
                             seen[d] = true;
-                            cand.push(*did);
+                            union.push(*did);
                         }
-                    } else if !cand.contains(did) {
-                        cand.push(*did);
+                    } else if !union.contains(did) {
+                        union.push(*did);
                     }
                 }
             }
-        }
+            &union
+        };
         if need_marks {
             hits = Vec::with_capacity(cand.len());
         } else {
             plain = Vec::with_capacity(cand.len());
         }
-        for did in cand {
+        for did in cand.iter().copied() {
             let (doc_len, doc_ord) =
                 match doc_shape_of(src, did) {
                     Some(shape) => shape,
@@ -12585,8 +13005,27 @@ fn packed_phrase_advance(
         return Some(false);
     }
     cur.left -= 1;
-    let did =
-        packed_phrase_varint(cur.raw, cur.end, &mut cur.pos)?;
+    // Local cursor + inlined single-byte varint
+    // fast arm throughout (entry bytes are
+    // mostly small values; a call per varint
+    // was a measurable constant). Decline paths
+    // drop the cursor, so cur.pos is written
+    // back only on success.
+    let raw = cur.raw;
+    let end = cur.end;
+    let mut pos = cur.pos;
+    macro_rules! nextv {
+        () => {
+            if pos < end && raw[pos] < 128 {
+                let v = raw[pos] as u64;
+                pos += 1;
+                v
+            } else {
+                packed_phrase_varint(raw, end, &mut pos)?
+            }
+        };
+    }
+    let did = nextv!();
     if did >= cur.n_slots as u64
         || did > u32::MAX as u64
         || did as i64 <= cur.prev_did
@@ -12595,30 +13034,21 @@ fn packed_phrase_advance(
     }
     cur.prev_did = did as i64;
     cur.did = did as u32;
-    let n_per_col =
-        packed_phrase_varint(cur.raw, cur.end, &mut cur.pos)?;
+    let n_per_col = nextv!();
     if n_per_col > 64 {
         return None;
     }
     cur.seg_count = 0;
     let mut seg: u64 = 0;
     while seg < n_per_col {
-        let col = packed_phrase_varint(
-            cur.raw,
-            cur.end,
-            &mut cur.pos,
-        )?;
+        let col = nextv!();
         if col >= (cur.n_cols.max(1)) as u64
             || col > u32::MAX as u64
         {
             return None;
         }
-        let n_pos = packed_phrase_varint(
-            cur.raw,
-            cur.end,
-            &mut cur.pos,
-        )?;
-        if n_pos > (cur.end - cur.pos) as u64
+        let n_pos = nextv!();
+        if n_pos > (end - pos) as u64
             || n_pos > cur.blob_len as u64
         {
             return None;
@@ -12632,11 +13062,7 @@ fn packed_phrase_advance(
         let mut prev: u64 = 0;
         let mut i: u64 = 0;
         while i < n_pos {
-            let delta = packed_phrase_varint(
-                cur.raw,
-                cur.end,
-                &mut cur.pos,
-            )?;
+            let delta = nextv!();
             let p = if i == 0 {
                 delta
             } else {
@@ -12655,6 +13081,7 @@ fn packed_phrase_advance(
         cur.seg_count += 1;
         seg += 1;
     }
+    cur.pos = pos;
     Some(true)
 }
 
@@ -12698,6 +13125,101 @@ fn packed_hit_order(a: &Hit, b: &Hit) -> core::cmp::Ordering {
     }
 }
 
+// Bounded top-k insertion: `top` stays sorted
+// best-first, most candidates reject on one
+// compare against the current worst. The
+// (score, ord) order is total for present docs
+// (ord unique), so bounded selection is exact.
+fn packed_topk_push(top: &mut Vec<Hit>, keep: usize, hit: Hit) {
+    if keep == 0 {
+        return;
+    }
+    if top.len() == keep
+        && packed_hit_order(&hit, &top[keep - 1])
+            != core::cmp::Ordering::Less
+    {
+        return;
+    }
+    if top.len() == keep {
+        top.pop();
+    }
+    top.push(hit);
+    let mut at = top.len() - 1;
+    while at > 0
+        && packed_hit_order(&top[at], &top[at - 1])
+            == core::cmp::Ordering::Less
+    {
+        let tmp = top[at];
+        top[at] = top[at - 1];
+        top[at - 1] = tmp;
+        at -= 1;
+    }
+}
+
+// Score a fast path's matched (did, tf) list:
+// same idf/bm25 expressions as the shared core,
+// absent-slot docs counted in df by the caller
+// and dropped here, NaN score declines to the
+// core. Selection is fused into the scoring
+// pass for keep <= 256 (no all-hits Vec); a
+// larger limit collects and sorts, as before.
+fn packed_score_matched(
+    pk: &PackedIndex,
+    matched: Vec<(u32, f64)>,
+    df: i64,
+    limit: i64,
+) -> Option<Vec<MarkedHit>> {
+    let avg = pk.total_len as f64 / pk.n_docs as f64;
+    let avg_len = if avg <= 0.0 { 1.0 } else { avg };
+    let df_f = df as f64;
+    let raw_idf =
+        ((pk.n_docs as f64 - df_f + 0.5) / (df_f + 0.5)).ln();
+    let idf = if raw_idf > 1e-6 { raw_idf } else { 1e-6 };
+    let keep = limit as usize;
+    let mut top: Vec<Hit> = Vec::new();
+    let mut hits: Vec<Hit> = Vec::new();
+    if keep <= 256 {
+        top = Vec::with_capacity(keep);
+    } else {
+        hits = Vec::with_capacity(matched.len());
+    }
+    for (did, tf) in matched {
+        let d = did as usize;
+        if d < pk.doc_len.len() && pk.doc_len[d] >= 0 {
+            let score =
+                -bm25_contrib(idf, tf, pk.doc_len[d], avg_len);
+            if score.is_nan() {
+                return None;
+            }
+            let hit = Hit {
+                score,
+                ord: pk.doc_ord[d] as u32,
+                did,
+            };
+            if keep <= 256 {
+                packed_topk_push(&mut top, keep, hit);
+            } else {
+                hits.push(hit);
+            }
+        }
+    }
+    let top: Vec<Hit> = if keep <= 256 {
+        top
+    } else {
+        hits.sort_unstable_by(|a, b| packed_hit_order(a, b));
+        hits.truncate(keep);
+        hits
+    };
+    Some(
+        top.into_iter()
+            .map(|hit| MarkedHit {
+                hit,
+                marks: Vec::new(),
+            })
+            .collect(),
+    )
+}
+
 fn packed_phrase_fast(
     pk: &PackedIndex,
     parsed: &Query,
@@ -12739,6 +13261,8 @@ fn packed_phrase_fast(
     }
     let mut matched: Vec<(u32, f64)> = Vec::new();
     let mut df: i64 = 0;
+    let mut rest_ptr: Vec<usize> = vec![0; rest.len()];
+    let mut rest_ptr_mode: Vec<bool> = vec![false; rest.len()];
     let mut head_live = packed_phrase_advance(&mut head)?;
     while head_live {
         let did = head.did;
@@ -12757,10 +13281,44 @@ fn packed_phrase_fast(
         if joined {
             let mut tf: f64 = 0.0;
             let mut any = false;
+            // Two-pointer rest check: head starts
+            // ascend within a segment and rest
+            // positions ascend within theirs, so a
+            // per-rest pointer that only moves
+            // forward answers each start in
+            // amortized O(1) where the binary
+            // search paid O(log positions) with
+            // branchy probes (long documents hold
+            // ~51 positions per token per doc).
+            // The pointer resets per head segment
+            // (starts need not ascend across
+            // segments); a rest group with several
+            // segments or a different column keeps
+            // the binary-search check. A start
+            // that breaks early leaves later rests'
+            // pointers behind, which the forward
+            // walk catches up on the next start.
+            // The boolean answered is identical.
+            // Gated on a long rest segment: with
+            // 2-3 positions the binary search was
+            // already 1-2 probes and the pointer
+            // bookkeeping cost more than it saved
+            // (phrase3 paired CPU regressed ~6%).
             let mut seg: usize = 0;
             while seg < head.seg_count {
                 let col = head.segs[seg].0;
                 let weight = weight_of(weights, col);
+                // Mode decided once per segment, not
+                // per start (the per-start shape
+                // loads cost ~10% on short docs).
+                let mut r: usize = 0;
+                while r < rest.len() {
+                    rest_ptr[r] = 0;
+                    rest_ptr_mode[r] = rest[r].seg_count == 1
+                        && rest[r].segs[0].0 == col
+                        && rest[r].segs[0].1.len() > 8;
+                    r += 1;
+                }
                 for start in &head.segs[seg].1 {
                     if *start > max_start {
                         return None;
@@ -12768,11 +13326,25 @@ fn packed_phrase_fast(
                     let mut ok = true;
                     let mut r: usize = 0;
                     while r < rest.len() {
-                        if !packed_phrase_has_pos(
-                            &rest[r],
-                            col,
-                            start + (r + 1) as u32,
-                        ) {
+                        let want =
+                            start + (r + 1) as u32;
+                        let found = if rest_ptr_mode[r] {
+                            let slice = &rest[r].segs[0].1;
+                            let mut at = rest_ptr[r];
+                            while at < slice.len()
+                                && slice[at] < want
+                            {
+                                at += 1;
+                            }
+                            rest_ptr[r] = at;
+                            at < slice.len()
+                                && slice[at] == want
+                        } else {
+                            packed_phrase_has_pos(
+                                &rest[r], col, want,
+                            )
+                        };
+                        if !found {
                             ok = false;
                             break;
                         }
@@ -12804,70 +13376,366 @@ fn packed_phrase_fast(
         }
         r += 1;
     }
-    let avg = pk.total_len as f64 / pk.n_docs as f64;
-    let avg_len = if avg <= 0.0 { 1.0 } else { avg };
-    let df_f = df as f64;
-    let raw_idf =
-        ((pk.n_docs as f64 - df_f + 0.5) / (df_f + 0.5)).ln();
-    let idf = if raw_idf > 1e-6 { raw_idf } else { 1e-6 };
-    let mut hits: Vec<Hit> = Vec::with_capacity(matched.len());
-    for (did, tf) in matched {
-        let d = did as usize;
-        if d < pk.doc_len.len() && pk.doc_len[d] >= 0 {
-            let score =
-                -bm25_contrib(idf, tf, pk.doc_len[d], avg_len);
-            if score.is_nan() {
+    packed_score_matched(pk, matched, df, limit)
+}
+
+// ---- packed term/prefix fast path ----
+// A lone term or prefix leaf (no column filter,
+// no initial ^, no marks; the one-token prefix
+// phrase is a Prefix) over the packed form,
+// evaluated by streaming count-decode +
+// did merge-join + bounded top-k instead of
+// the shared core. The core path for this shape
+// paid, per query: a second parse (now shared),
+// leaf_info's pos_of array (one i64 per slot,
+// zeroed), a seen array per expanded token,
+// tf/doc_ids/plain-hit Vecs over every match,
+// and a quickselect pass -- on the 20k-doc
+// bench corpus roughly half of a ~1.0ms packed
+// bm25 call, where sqlite's in-process bm25
+// over the same all-matching term is ~25ms
+// (it scores every match through the aux
+// function; duck's remaining constant is its
+// own). This path stream-decodes the same
+// entry bytes group by group (same validations
+// as decode_entries with exact_end, positions
+// validated but only counted), merge-joins the
+// expanded tokens' did groups in directory
+// (expansion) order, accumulates tf per doc in
+// exactly the core's addition order (token
+// expansion order, then segment order, then
+// one weight add per occurrence), counts df
+// over every doc with an occurrence (absent
+// slots included, as leaf_info does), and
+// scores through packed_score_matched with the
+// same idf/bm25 expressions. Anything outside
+// the shape -- a malformed or unsorted entry
+// range (duplicate did is not strictly
+// ascending and declines here; the core
+// refuses it its own way), a prefix expanding
+// past 4096 tokens, a NaN score from exotic
+// weights -- declines (None) and the caller
+// runs the shared core unchanged, preserving
+// its fallback and error order. An absent term
+// or empty prefix expansion answers empty, as
+// the core does. Format and results unchanged.
+
+// Streaming count cursor over one token's
+// packed entries: the current did group as
+// (col, position count) segments in reused
+// buffers. Advance decodes (and validates)
+// the next group; exhaustion proves the exact
+// entry end, as decode_entries exact_end does.
+#[derive(Drop)]
+struct PackedCountCursor<'a> {
+    raw: &'a [u8],
+    end: usize,
+    pos: usize,
+    left: u64,
+    total: u64,
+    prev_did: i64,
+    blob_len: usize,
+    n_slots: u32,
+    n_cols: usize,
+    did: u32,
+    live: bool,
+    segs: Vec<(u32, u32)>,
+    seg_count: usize,
+}
+
+fn packed_count_open<'a>(
+    pk: &'a PackedIndex,
+    ti: usize,
+) -> Option<PackedCountCursor<'a>> {
+    let end = pk.ent_off[ti] + pk.ent_len[ti];
+    let mut pos = pk.ent_off[ti];
+    let n_entries =
+        packed_phrase_varint(&pk.raw, end, &mut pos)?;
+    if n_entries > pk.blob_len as u64 {
+        return None;
+    }
+    Some(PackedCountCursor {
+        raw: &pk.raw,
+        end,
+        pos,
+        left: n_entries,
+        total: n_entries,
+        prev_did: -1,
+        blob_len: pk.blob_len,
+        n_slots: pk.n_slots,
+        n_cols: pk.columns.len(),
+        did: 0,
+        live: false,
+        segs: Vec::new(),
+        seg_count: 0,
+    })
+}
+
+fn packed_count_advance(
+    cur: &mut PackedCountCursor,
+) -> Option<bool> {
+    if cur.left == 0 {
+        if cur.pos != cur.end {
+            return None;
+        }
+        cur.live = false;
+        return Some(false);
+    }
+    cur.left -= 1;
+    // Local cursor + inlined varint fast arm,
+    // as in packed_phrase_advance.
+    let raw = cur.raw;
+    let end = cur.end;
+    let mut pos = cur.pos;
+    macro_rules! nextv {
+        () => {
+            if pos < end && raw[pos] < 128 {
+                let v = raw[pos] as u64;
+                pos += 1;
+                v
+            } else {
+                packed_phrase_varint(raw, end, &mut pos)?
+            }
+        };
+    }
+    let did = nextv!();
+    if did >= cur.n_slots as u64
+        || did > u32::MAX as u64
+        || did as i64 <= cur.prev_did
+    {
+        return None;
+    }
+    cur.prev_did = did as i64;
+    cur.did = did as u32;
+    let n_per_col = nextv!();
+    if n_per_col > 64 {
+        return None;
+    }
+    cur.seg_count = 0;
+    let mut seg: u64 = 0;
+    while seg < n_per_col {
+        let col = nextv!();
+        if col >= (cur.n_cols.max(1)) as u64
+            || col > u32::MAX as u64
+        {
+            return None;
+        }
+        let n_pos = nextv!();
+        if n_pos > (end - pos) as u64
+            || n_pos > cur.blob_len as u64
+            || n_pos > u32::MAX as u64
+        {
+            return None;
+        }
+        if cur.seg_count == cur.segs.len() {
+            cur.segs.push((0, 0));
+        }
+        let at = cur.seg_count;
+        cur.segs[at] = (col as u32, n_pos as u32);
+        cur.seg_count += 1;
+        let mut prev: u64 = 0;
+        let mut i: u64 = 0;
+        while i < n_pos {
+            let delta = nextv!();
+            let p = if i == 0 {
+                delta
+            } else {
+                if delta < 1 {
+                    return None;
+                }
+                prev + delta
+            };
+            if p > u32::MAX as u64 {
                 return None;
             }
-            hits.push(Hit {
-                score,
-                ord: pk.doc_ord[d] as u32,
-                did,
-            });
+            prev = p;
+            i += 1;
+        }
+        seg += 1;
+    }
+    cur.pos = pos;
+    cur.live = true;
+    Some(true)
+}
+
+// Add one count cursor group's occurrences
+// into tf: segment order, one weight add per
+// occurrence -- the core's addition order.
+// True when a segment holds a position, even
+// at zero weight (the doc still counts in df).
+fn packed_count_tf(
+    cur: &PackedCountCursor,
+    weights: &Vec<f64>,
+    tf: &mut f64,
+) -> bool {
+    let mut any = false;
+    let mut seg: usize = 0;
+    while seg < cur.seg_count {
+        let (col, count) = cur.segs[seg];
+        if count > 0 {
+            any = true;
+            let weight = weight_of(weights, col);
+            if weight == 1.0
+                && *tf == (*tf).trunc()
+                && (*tf).abs() < 1099511627776.0
+            {
+                // Adding 1.0 count times to an
+                // integer tf below 2^40 is exact
+                // at every step, so the sum is
+                // tf + count bit for bit (the
+                // default-weights shape; long
+                // docs hold ~51 occurrences).
+                *tf += count as f64;
+            } else if weight == 0.0 && *tf != 0.0 {
+                // tf + 0.0 is tf for nonzero tf.
+            } else {
+                let mut i: u32 = 0;
+                while i < count {
+                    *tf += weight;
+                    i += 1;
+                }
+            }
+        }
+        seg += 1;
+    }
+    any
+}
+
+fn packed_term_prefix_fast(
+    pk: &PackedIndex,
+    parsed: &Query,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Option<Vec<MarkedHit>> {
+    if limit <= 0 || pk.n_docs == 0 {
+        return None;
+    }
+    // Directory indexes of the expanded tokens,
+    // in expansion order; an absent term or an
+    // empty expansion is the empty answer.
+    let (first, last) = match parsed {
+        Query::Leaf(Leaf::Term(token), false) => {
+            match packed_token_index(pk, token) {
+                Some(ti) => (ti, ti + 1),
+                None => return Some(Vec::new()),
+            }
+        }
+        Query::Leaf(Leaf::Prefix(prefix), false) => {
+            packed_prefix_range(pk, prefix)
+        }
+        Query::Leaf(Leaf::Phrase(tokens, true), false)
+            if tokens.len() == 1 =>
+        {
+            packed_prefix_range(pk, &tokens[0])
+        }
+        _ => return None,
+    };
+    if first >= last {
+        return Some(Vec::new());
+    }
+    if last - first > 4096 {
+        return None;
+    }
+    let mut cursors: Vec<PackedCountCursor> =
+        Vec::with_capacity(last - first);
+    let mut reserve: u64 = 0;
+    let mut ti = first;
+    while ti < last {
+        let cur = packed_count_open(pk, ti)?;
+        reserve += cur.total;
+        cursors.push(cur);
+        ti += 1;
+    }
+    for cur in cursors.iter_mut() {
+        packed_count_advance(cur)?;
+    }
+    let cap = reserve.min(pk.n_slots as u64) as usize;
+    let mut matched: Vec<(u32, f64)> =
+        Vec::with_capacity(cap);
+    let mut df: i64 = 0;
+    if cursors.len() == 1 {
+        // Lone term: no merge frontier to scan
+        // per doc.
+        let cur = &mut cursors[0];
+        while cur.live {
+            let did = cur.did;
+            let mut tf: f64 = 0.0;
+            if packed_count_tf(cur, weights, &mut tf) {
+                df += 1;
+                matched.push((did, tf));
+            }
+            packed_count_advance(cur)?;
+        }
+        return packed_score_matched(pk, matched, df, limit);
+    }
+    if cursors.len() > 32 {
+        // Wide expansion: the merge frontier
+        // scan is O(tokens) per matched doc,
+        // which loses when each token is rare
+        // (bigvocab w123*: 100 tokens, ~6 docs
+        // each, paired CPU regressed ~30%).
+        // Accumulate per did in a hash map
+        // instead, tokens outer in expansion
+        // order, so each doc's tf additions
+        // keep the core order exactly; matched
+        // order is then hash order, which the
+        // (score, ord) selection does not care
+        // about.
+        let mut by_did: HashMap<u32, f64> =
+            HashMap::with_capacity(cap);
+        for cur in cursors.iter_mut() {
+            while cur.live {
+                let did = cur.did;
+                let mut seg: usize = 0;
+                let mut any = false;
+                while seg < cur.seg_count {
+                    if cur.segs[seg].1 > 0 {
+                        any = true;
+                    }
+                    seg += 1;
+                }
+                if any {
+                    let entry =
+                        by_did.entry(did).or_insert(0.0);
+                    packed_count_tf(cur, weights, entry);
+                }
+                packed_count_advance(cur)?;
+            }
+        }
+        let matched: Vec<(u32, f64)> =
+            by_did.into_iter().collect();
+        let df = matched.len() as i64;
+        return packed_score_matched(pk, matched, df, limit);
+    }
+    loop {
+        // merge frontier: the smallest live did
+        let mut min_did: u32 = u32::MAX;
+        let mut any_live = false;
+        for cur in cursors.iter() {
+            if cur.live && (!any_live || cur.did < min_did) {
+                min_did = cur.did;
+                any_live = true;
+            }
+        }
+        if !any_live {
+            break;
+        }
+        let mut tf: f64 = 0.0;
+        let mut any = false;
+        for cur in cursors.iter_mut() {
+            if cur.live && cur.did == min_did {
+                if packed_count_tf(cur, weights, &mut tf) {
+                    any = true;
+                }
+                packed_count_advance(cur)?;
+            }
+        }
+        if any {
+            df += 1;
+            matched.push((min_did, tf));
         }
     }
-    let keep = limit as usize;
-    let top: Vec<Hit> = if keep < hits.len() && keep <= 256 {
-        // bounded selection: keep the best `keep`
-        // hits sorted; most candidates reject on
-        // one compare against the current worst
-        let mut top: Vec<Hit> = Vec::with_capacity(keep);
-        for hit in hits {
-            if top.len() == keep
-                && packed_hit_order(&hit, &top[keep - 1])
-                    != core::cmp::Ordering::Less
-            {
-                continue;
-            }
-            if top.len() == keep {
-                top.pop();
-            }
-            top.push(hit);
-            let mut at = top.len() - 1;
-            while at > 0
-                && packed_hit_order(&top[at], &top[at - 1])
-                    == core::cmp::Ordering::Less
-            {
-                let tmp = top[at];
-                top[at] = top[at - 1];
-                top[at - 1] = tmp;
-                at -= 1;
-            }
-        }
-        top
-    } else {
-        hits.sort_unstable_by(|a, b| packed_hit_order(a, b));
-        hits.truncate(keep);
-        hits
-    };
-    Some(
-        top.into_iter()
-            .map(|hit| MarkedHit {
-                hit,
-                marks: Vec::new(),
-            })
-            .collect(),
-    )
+    packed_score_matched(pk, matched, df, limit)
 }
 
 // packed_search: every query shape evaluates
@@ -12894,8 +13762,9 @@ pub fn packed_evaluate(
         return None;
     }
     // syntax errors fall back (see above); the
-    // core parses again, one parse per packed
-    // query is the price of exact error order
+    // parsed tree is handed to the core, so a
+    // packed query parses exactly once and the
+    // error order is unchanged
     let parsed = parse_query(&pk.tokenizer, query).ok()?;
     if !need_marks {
         if let Some(hits) =
@@ -12903,17 +13772,21 @@ pub fn packed_evaluate(
         {
             return Some(Ok(hits));
         }
+        if let Some(hits) = packed_term_prefix_fast(
+            pk, &parsed, limit, weights,
+        ) {
+            return Some(Ok(hits));
+        }
     }
     let mut bad = false;
-    let result = evaluate_core(
+    let result = evaluate_core_parsed(
         &EvalSource::Packed(pk),
-        &pk.tokenizer,
         &pk.columns,
         table_columns,
         pk.n_docs,
         pk.total_len,
         pk.n_slots,
-        query,
+        parsed,
         limit,
         weights,
         need_marks,
@@ -17463,6 +18336,152 @@ pub fn selftest2() -> i64 {
         &mut checks,
         &mut fails,
     );
+    // Batch 17 shard 6: packed lone term/prefix
+    // merge-join + phrase two-pointer + required-
+    // leaf candidates + NEAR borrow must answer
+    // bit-identically to the materialized core:
+    // same hits, same order, same score bits, at
+    // small and large limits and under zero /
+    // negative / fractional weights.
+    {
+        let bits_eq = |a: &Vec<Hit>, b: &Vec<Hit>| -> bool {
+            a.len() == b.len()
+                && a.iter().zip(b.iter()).all(|(x, y)| {
+                    x.ord == y.ord
+                        && x.did == y.did
+                        && x.score.to_bits()
+                            == y.score.to_bits()
+                })
+        };
+        let queries = [
+            "alpha",
+            "beta",
+            "gam*",
+            "\"beta gamma\"",
+            "\"alpha beta\"",
+            "alpha beta",
+            "alpha OR delta",
+            "alpha NOT beta",
+            "NEAR(alpha beta, 2)",
+            "NEAR(beta gamma, 0)",
+            "omega",
+            "zz*",
+            "\"gam\"*",
+        ];
+        let weight_sets: Vec<Vec<f64>> = vec![
+            Vec::new(),
+            vec![2.5],
+            vec![0.0],
+            vec![-1.5],
+        ];
+        let mut ok = true;
+        for q in queries {
+            for weights in &weight_sets {
+                for limit in [1i64, 2, 10, 1000] {
+                    let a = search_weighted(
+                        &pidx, &cols, q, limit, weights,
+                    )
+                    .unwrap();
+                    match packed_search(
+                        &pk, &cols, q, limit, weights,
+                    ) {
+                        Some(Ok(b)) => {
+                            if !bits_eq(&a, &b) {
+                                ok = false;
+                            }
+                        }
+                        _ => ok = false,
+                    }
+                }
+            }
+        }
+        check2(
+            "packed fast paths bit-identical",
+            ok,
+            &mut checks,
+            &mut fails,
+        );
+        // Multi-column + wide prefix expansion
+        // with overlapping docs (merge-join tf
+        // order across tokens and columns).
+        let mcols =
+            vec!["title".to_string(), "body".to_string()];
+        let mut midx = empty_index(
+            "mfts",
+            "mdocs",
+            mcols.clone(),
+            Tokenizer::Unicode61,
+        );
+        let mut i: usize = 0;
+        while i < 120 {
+            add_doc(
+                &mut midx,
+                &format!("m{}", i),
+                i as u32,
+                &vec![
+                    format!("common title{}", i % 5),
+                    format!(
+                        "common w{:02} w{:02} common",
+                        i % 50,
+                        (i * 7) % 50
+                    ),
+                ],
+            );
+            i += 1;
+        }
+        midx.trust_stat =
+            Some((7, 8, 1700000000.5, 1700000001.25));
+        let msidecar =
+            encode_sidecar(&vec![("mfts", &midx)]);
+        let mexpect = Some((
+            "mdocs".to_string(),
+            mcols.clone(),
+            Tokenizer::Unicode61,
+            (7, 8, 1700000000.5, 1700000001.25),
+        ));
+        let mpk =
+            packed_create(msidecar, "mfts", &mexpect)
+                .unwrap();
+        let mqueries = [
+            "common",
+            "w*",
+            "w1*",
+            "\"common w07\"",
+            "common w07",
+            "NEAR(common w07, 1)",
+            "title: common",
+            "^common",
+        ];
+        let mweights: Vec<Vec<f64>> =
+            vec![Vec::new(), vec![3.0, 0.5], vec![0.0, -2.0]];
+        let mut mok = true;
+        for q in mqueries {
+            for weights in &mweights {
+                for limit in [1i64, 3, 10, 1000] {
+                    let a = search_weighted(
+                        &midx, &mcols, q, limit, weights,
+                    )
+                    .unwrap();
+                    match packed_search(
+                        &mpk, &mcols, q, limit, weights,
+                    ) {
+                        Some(Ok(b)) => {
+                            if !bits_eq(&a, &b) {
+                                mok = false;
+                            }
+                        }
+                        _ => mok = false,
+                    }
+                }
+            }
+        }
+        check2(
+            "packed multi-col wide-prefix bit-identical",
+            mok,
+            &mut checks,
+            &mut fails,
+        );
+    }
     check2(
         "packed search gates",
         // syntax error and bad weights fall back;

@@ -1597,3 +1597,76 @@ No full-superiority claim. All 15 test
 scripts + diff_harness (equal=121 gap=1)
 + e2e OCaml differential green
 (coordinator run, tmpfs TMPDIR).
+
+## Perf batch 17 (2027-01-03, 8 shards, RT+C)
+
+Same synthetic 20k corpus, bench_perf.py
+--extended warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~1.3; sqlite
+reference same run (cjk/cjkpure superset).
+
+| item | batch16 | batch17 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 40.4 | 43.0 (load) | 62.3 |
+| ext cjk / cjkpure build | 92.6/74.5 | 93.6/72.3 | 63.0/49.8 (superset) |
+| ext trigram / porter | 217.5/62.7 | 223.5/64.2 | 263.1/85.0 |
+| ext caps | 49.5 | 49.0 | 56.3 |
+| ext large_vocab/long_doc/rare | 76.6/46.5/47.6 | 75.1/47.1/55.5 | 94.2/49.2/56.2 |
+| reload hello / fold est | 0.33/5.68 | 0.33/5.58 | 0.3 open+point |
+| update steady2 / delete+restore | 10.1/23.9 | 10.0/32.8 (noise) | 2.5/1.8 in-proc |
+| concurrent 8x50 kv ack | 20.9 | 23.1 (load) | 84 |
+| seal+unseal 3.65MB | 60.4 | 59.8 | n/a |
+| Pss fts/search/idle3s | 17.3/18.4/4.7MiB | 17.3/18.1/4.1MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 4.30-4.61s | 5.69s wall under load (shard paired CPU 0.956, frozen bytes identical) | OCaml 87.1s |
+| product size | 4,866,768B | 4,935,888B static-pie | OCaml ~11MB |
+
+What landed: cjk fused scan+sink C kernel
+duck_c_scan_sink_column (no scan records,
+sidecar payload identical, ASan/UBSan
+differential + fuzz, rollback
+OPENCODE_DUCK_FTS_CJK_CONST=off) + encode
+single-position arm; kernel micro cjkpure
+scan+sink 7.9->7.2ms, encode 4.5->3.8ms,
+daemon paired CPU ~0.97-0.99 noise-swamped.
+Seq ack constants (retained shells, fast
+ack encode/write, client fast-bulk/ack;
+daemon CPU paired 0.986, ack-after-fsync
+unchanged, rollbacks SEQ_FAST/FAST_BULK/
+FAST_CODEC off). Reload fold priced
+refusal comment-only (copy/prefetch/group
+read all >=1.0 paired; ~5.6ms floor).
+Compile immintrin subset shadow + cc
+nice10 (frozen product bytes identical,
+paired CPU 0.956; clang skips, failure
+auto-falls-back). Seal in-place owned
+records + adaptive reader prefetch +
+PBKDF2 schedule reuse (paired CPU
+0.940/0.957, envelope unchanged, audit
+same batch). FTS query packed lone
+term/prefix fast path, phrase two-pointer,
+required-leaf candidates, NEAR borrow
+(paired CPU phrase 0.91 bm25 0.83 prefix
+0.83 NEAR 0.80 rare 0.66 rowprefix 0.34;
+bit-identical selftests). Client/store
+batch+point direct read wiring (frame
+differential identical, ratios 0.85-0.92
+get_many, 0.30-0.61 row_list). Write-path
+periodic release_kept every 128 acked
+groups (delete/restore/conc Pss -6 to
+-7.3MiB paired, fts/search hot Pss
+unchanged, rollback
+OPENCODE_DUCK_WRITE_RELEASE_EVERY=off)
++ bench --mem-profile.
+
+Still behind, not softened: cjk/cjkpure
+build ~1.45-1.47x sqlite this run
+(superset volume); seq update/delete vs
+sqlite in-process (IPC + ack-fsync design
+cost); reload fold ~5.6ms representation
+floor; NEAR ~7.4ms daemon CPU; hot
+search Pss ~18MiB; one-shot compile
+structural. No full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml
+differential green (coordinator run,
+tmpfs TMPDIR).

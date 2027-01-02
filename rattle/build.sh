@@ -462,6 +462,70 @@
 # builds still compile everything, no
 # opt-in cache involved.
 #
+# Batch 17 S4: composition re-measured on frozen
+# HEAD 668daed in a snapshot tree (sibling-shard
+# load 0.3-5, paired interleaved rounds, CPU+wall):
+# bodies th1 1.65 CPU, object th1 1.16, imports
+# 0.12, cc 2.98 total (hot 1.66, deflate 0.47,
+# sink 0.33, inflate 0.22, scan 0.21, fold 0.10),
+# image 0.09, link 0.14; full build wall med
+# 4.78-5.12 / CPU ~6.37 in the quiet rounds.
+# Landed, product sha byte-identical in every
+# paired build (251859da... on the snapshot):
+#   * immintrin-subset shadow compile. Parsing
+#     <immintrin.h> alone costs ~0.45 CPU and
+#     duck_hot.c is the largest cc job; it uses
+#     only SSE2/SSSE3/SSE4.1/AES/PCLMUL/SHA-NI/
+#     VAES/VPCLMULQDQ/AVX512F+BW+VL intrinsics.
+#     A c/*.c file that includes <immintrin.h>
+#     is compiled from a shadow copy in the
+#     temp dir (same basename, -Ic for its own
+#     header, #line back to the original) with
+#     that include replaced by the subset
+#     headers below. Isolated paired hot.c:
+#     CPU med 1.635 -> 1.465 (ratios 0.87-0.96),
+#     .o byte-identical; full build paired
+#     6 rounds wall med ratio 0.907, CPU 0.935,
+#     6/6 wins both. The subset headers guard
+#     on _IMMINTRIN_H_INCLUDED (gcc internal);
+#     clang rejects them, so a CC whose name
+#     contains clang skips the transform, and
+#     any subset compile failure (future kernel
+#     using an intrinsic outside the subset, a
+#     compiler that renames the guard) retries
+#     the original source and only fails if
+#     that fails -- a miss costs time, never
+#     correctness, same shape as build_foreign
+#     kernel selection. The cobj cache key meta
+#     gains an imm-subset-v1 marker in both
+#     scripts (entries miss once) so a future
+#     subset-list change cannot serve a stale
+#     object under an unchanged key.
+#   * cc nice 5 -> 10. With bodies/object both
+#     th1 the serial chain is one core and cc
+#     is filler on the rest; deeper nice
+#     protects the chain. Paired: nice19 vs
+#     nice5 wall med 0.971 (CPU 0.982) on the
+#     base tree, nice10 vs nice5 wall 0.957 /
+#     CPU 0.991 on the subset tree (8 rounds),
+#     nice10 vs nice19 wall 0.97. Batch13's
+#     nice10/19 verdict was bodies-th2 era;
+#     SCHED_IDLE (chrt -i) was re-priced and
+#     rejected (wall med 1.09, cc tail starves
+#     under sibling load), as were chain/cc
+#     CPU affinity (wall med 0.83 but 2/6
+#     rounds >1.3 -- pinning to a stolen vCPU
+#     is a tail risk), hot-at-nice0/rest-10
+#     (wall 0.963, CPU 1.014), bodies th2
+#     (CPU med 1.025 -- batch16 verdict
+#     stands) and duck-only imports (ceiling
+#     ~0.07 wall isolated, full-build noise,
+#     sound variant adds CPU -- batch11
+#     verdict stands). Ruling items unchanged
+#     and not flipped: clang/lld/-O1/cache
+#     default; acceptance builds still compile
+#     everything, no opt-in cache involved.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -612,9 +676,17 @@ make_tmpfile() {
   mktemp
 }
 # cc compiles yield to the serial rattle chain
-# (batch10 S6 header); image link is not niced.
+# (batch10 S6 header; nice 10 since batch17 S4);
+# image link is not niced.
 CC_NICE=()
-command -v nice >/dev/null 2>&1 && CC_NICE=(nice -n 5)
+command -v nice >/dev/null 2>&1 && CC_NICE=(nice -n 10)
+# immintrin-subset shadow compile (batch17 S4
+# header). Clang rejects the subset headers, so
+# a clang-named CC compiles the original source;
+# any other compiler that rejects the subset
+# falls back per file at join time.
+IMM_SUBSET=1
+case "$CC" in *clang*) IMM_SUBSET=0 ;; esac
 # mawk runs the stub transform ~2x faster than
 # gawk on the large src files (batch15 S5
 # header); same program, awk is the fallback.
@@ -663,7 +735,9 @@ cobj_keys() { # $@ = c srcs; fills COBJ_KEY[src]
   [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
   local hdrs=() meta hdr hash file
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]}")"
+  # imm-subset-v1: batch17 S4 header (the shadow
+  # transform is part of what a cached .o means).
+  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]} imm-subset-v1")"
   if [ "${#hdrs[@]}" -gt 0 ]; then
     hdr="$(sha256sum "${hdrs[@]}" | sha256sum)"
   else
@@ -716,6 +790,39 @@ cobj_store_all() { # $1.. = src obj pairs just compiled
   done
 }
 
+# Shadow copy of $1 at $2 with the immintrin
+# include replaced by the subset headers the
+# kernels actually use (batch17 S4 header);
+# #line restores original diagnostics. The
+# caller compiles $2 with -Ic (its own header)
+# and retries $1 if that compile fails.
+imm_subset() { # $1=src $2=shadow dst
+  "$AWK" -v src="$1" '
+    /^#[ \t]*include[ \t]*<immintrin\.h>[ \t]*$/ {
+      print "#define _IMMINTRIN_H_INCLUDED"
+      print "#include <x86gprintrin.h>"
+      print "#include <xmmintrin.h>"
+      print "#include <emmintrin.h>"
+      print "#include <pmmintrin.h>"
+      print "#include <tmmintrin.h>"
+      print "#include <smmintrin.h>"
+      print "#include <wmmintrin.h>"
+      print "#include <avxintrin.h>"
+      print "#include <avx2intrin.h>"
+      print "#include <avx512fintrin.h>"
+      print "#include <avx512vlintrin.h>"
+      print "#include <avx512bwintrin.h>"
+      print "#include <avx512vlbwintrin.h>"
+      print "#include <shaintrin.h>"
+      print "#include <vaesintrin.h>"
+      print "#include <vpclmulqdqintrin.h>"
+      printf "#line %d \"%s\"\n", NR + 1, src
+      next
+    }
+    { print }
+  ' "$1" > "$2"
+}
+
 # One full pipeline build into $OUT. The C compiles
 # run in parallel with bodies/object/imports (no
 # dependency between them) and join before the
@@ -723,14 +830,25 @@ cobj_store_all() { # $1.. = src obj pairs just compiled
 # stale binary must not pass as this build's
 # product) and the failing step's stderr is shown.
 build_once() {
-  local tmp rc=0 crc=0 i s obj base
-  local srcs=() objs=() pids=() logs=() store=()
+  local tmp rc=0 crc=0 i s obj base crc_i
+  local srcs=() objs=() pids=() logs=() store=() xform=()
   tmp="$(make_tmpdir)"
   shopt -s nullglob; srcs=(c/*.c); shopt -u nullglob
   for s in "${srcs[@]}"; do
     base="${s##*/}"; base="${base%.c}"
     objs+=("$tmp/$base.o"); pids+=(""); logs+=("$tmp/cc-$base.log")
+    xform+=("")
   done
+  # immintrin includers get the subset shadow
+  # (batch17 S4 header); one grep for the set.
+  if [ "$IMM_SUBSET" = 1 ] && [ "${#srcs[@]}" -gt 0 ]; then
+    while IFS= read -r s; do
+      for i in "${!srcs[@]}"; do
+        [ "${srcs[$i]}" = "$s" ] && xform[$i]=1
+      done
+    done < <(grep -lE '^#[[:space:]]*include[[:space:]]*<immintrin\.h>' \
+               "${srcs[@]}" 2>/dev/null || true)
+  fi
   if [ "${#srcs[@]}" -gt 0 ]; then
     cobj_keys "${srcs[@]}"
     cobj_verify "${srcs[@]}"
@@ -740,15 +858,24 @@ build_once() {
   # objs stay in glob order for the image link.
   for i in "${!srcs[@]}"; do
     [ -n "${COBJ_HIT[${srcs[$i]}]:-}" ] && continue
-    "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
-        -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
+    if [ -n "${xform[$i]}" ]; then
+      base="${srcs[$i]##*/}"
+      imm_subset "${srcs[$i]}" "$tmp/$base"
+      "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -Ic -c "$tmp/$base" \
+          -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
+    else
+      "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
+          -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
+    fi
     pids[$i]="$!"
   done
   for i in "${!srcs[@]}"; do
     [ -n "${COBJ_HIT[${srcs[$i]}]:-}" ] || continue
     cobj_fetch "${srcs[$i]}" "${objs[$i]}" || {
       # Copy failed despite a verified hit (cache
-      # raced away): compile it like a miss.
+      # raced away): compile it like a miss, from
+      # the original source (no subset retry owed).
+      xform[$i]=""
       "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
           -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
       pids[$i]="$!"
@@ -778,8 +905,25 @@ build_once() {
     elif wait "${pids[$i]}"; then
       store+=("${srcs[$i]}" "${objs[$i]}")
     else
-      crc=$?
-      cat "${logs[$i]}" >&2
+      crc_i=$?
+      if [ -n "${xform[$i]}" ]; then
+        # Subset shadow rejected (batch17 S4
+        # header): retry the original source;
+        # only its failure fails the build.
+        echo "build.sh: immintrin-subset compile of ${srcs[$i]}" \
+             "failed; retrying original source" >&2
+        if "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
+             -o "${objs[$i]}" >"${logs[$i]}" 2>&1; then
+          store+=("${srcs[$i]}" "${objs[$i]}")
+          crc_i=0
+        else
+          crc_i=$?
+          cat "${logs[$i]}" >&2
+        fi
+      else
+        cat "${logs[$i]}" >&2
+      fi
+      [ "$crc_i" != 0 ] && crc="$crc_i"
     fi
   done
   # Batch-store whatever compiled, even if a

@@ -468,6 +468,58 @@ pub fn encode_ok_frame_append(
     }
 }
 
+// Seq ack form (batch 17 S2): the unit ack
+// (row_put, empty payload) and the count ack
+// (row_delete_keys, one small field) are whole
+// frames known up to the id and count bytes, so
+// render the frame in one stack buffer and
+// extend once instead of three put_u32 push
+// runs plus per-field extends. Any other shape
+// takes encode_ok_frame_into verbatim; bytes
+// are identical either way.
+fn encode_ok_frame_into_fast(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    payload: &[Vec<u8>],
+) {
+    let small_payload = payload.is_empty()
+        || (payload.len() == 1 && payload[0].len() <= 8);
+    if id.len() > 24 || !small_payload {
+        encode_ok_frame_into(out, id, payload);
+        return;
+    }
+    let payload_len = if payload.is_empty() {
+        0
+    } else {
+        4 + payload[0].len()
+    };
+    let need = 4 + (4 + id.len()) + 6 + payload_len;
+    out.clear();
+    if out.capacity() < need {
+        out.reserve(need);
+    }
+    let mut buf = [0u8; 64];
+    let frame_len = need - 4;
+    buf[0] = (frame_len >> 24) as u8;
+    buf[1] = (frame_len >> 16) as u8;
+    buf[2] = (frame_len >> 8) as u8;
+    buf[3] = frame_len as u8;
+    buf[7] = id.len() as u8;
+    buf[8..8 + id.len()].copy_from_slice(id);
+    let mut at = 8 + id.len();
+    buf[at + 3] = 2;
+    buf[at + 4] = b'o';
+    buf[at + 5] = b'k';
+    at += 6;
+    if !payload.is_empty() {
+        buf[at + 3] = payload[0].len() as u8;
+        buf[at + 4..at + 4 + payload[0].len()]
+            .copy_from_slice(&payload[0]);
+        at += 4 + payload[0].len();
+    }
+    out.extend_from_slice(&buf[..at]);
+}
+
 // decode_payload_bytes_len: reply-direction decode. Frame
 // and field length bounds only, no field-count cap (a
 // row_list reply legitimately carries ~9.7M fields).
@@ -6834,6 +6886,107 @@ fn pairs_of(
     Ok(out)
 }
 
+// Batch 17 S2: pairs_of into a retained scratch
+// (the sequential delete shape). The scratch
+// keeps its high-water length so the column and
+// text buffers survive between acks; the caller
+// uses only the returned count's prefix. Parse
+// order and errors are pairs_of' exactly: the
+// odd-tail refusal and the cell grammar fire at
+// the same pair, and a refused fill leaves the
+// scratch holding overwritten buffers the next
+// fill rewrites before any use.
+fn eng_cell_of_field_into(
+    slot: &mut EngCell,
+    field: &[u8],
+) -> Result<(), Classified> {
+    if field == b"N" {
+        *slot = EngCell::Null;
+        return Ok(());
+    }
+    if field.len() > 1 && field[0] == b'I' {
+        return match parse_ocaml_i64(&field[1..]) {
+            Some(i) => {
+                *slot = EngCell::Int(i);
+                Ok(())
+            }
+            None => Err(other(&concat2(
+                b"bad int cell: ",
+                &bounded_echo(field),
+            ))),
+        };
+    }
+    if !field.is_empty() && field[0] == b'T' {
+        if matches!(slot, EngCell::Text(_)) {
+            if let EngCell::Text(buf) = slot {
+                buf.clear();
+                buf.extend_from_slice(&field[1..]);
+            }
+        } else {
+            *slot = EngCell::Text(field[1..].to_vec());
+        }
+        return Ok(());
+    }
+    Err(other(&concat2(
+        b"bad cell field: ",
+        &bounded_echo(field),
+    )))
+}
+
+fn pairs_of_into(
+    scratch: &mut Vec<(Vec<u8>, EngCell)>,
+    op: &[u8],
+    rest: &[Vec<u8>],
+) -> Result<usize, Classified> {
+    let mut i: usize = 0;
+    while i < rest.len() {
+        if i + 1 >= rest.len() {
+            let mut msg = op.to_vec();
+            msg.extend_from_slice(b" needs col/cell pairs");
+            return Err(other(&msg));
+        }
+        let idx = i / 2;
+        if idx >= scratch.len() {
+            scratch.push((Vec::new(), EngCell::Null));
+        }
+        scratch[idx].0.clear();
+        scratch[idx]
+            .0
+            .extend_from_slice(&rest[i]);
+        eng_cell_of_field_into(
+            &mut scratch[idx].1,
+            &rest[i + 1],
+        )?;
+        i += 2;
+    }
+    Ok(rest.len() / 2)
+}
+
+// Retention bound for the pairs scratch (the
+// fields-stash shape): a wide or fat delete
+// drops its buffers instead of pinning them in
+// GcState between acks.
+fn pairs_scratch_retainable(
+    scratch: &[(Vec<u8>, EngCell)],
+) -> bool {
+    if scratch.len() > 64 {
+        return false;
+    }
+    let mut total_cap: usize = 0;
+    let mut i: usize = 0;
+    while i < scratch.len() {
+        total_cap += scratch[i].0.capacity();
+        if let EngCell::Text(buf) = &scratch[i].1 {
+            total_cap += buf.capacity();
+        }
+        if total_cap > 16384 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 fn row_get_op(
     db: &mut db_engine::Db,
     table: &[u8],
@@ -7988,7 +8141,12 @@ pub fn apply_op(
     op: &[u8],
     args: &[Vec<u8>],
 ) -> Payload {
-    apply_op_gc(srv, op, args, false)
+    // Non-gc callers get a fresh scratch: the
+    // retained one rides the group-commit leader
+    // (batch 17 S2), and a batch/txn delete here
+    // allocates exactly as before.
+    let mut scratch: Vec<(Vec<u8>, EngCell)> = Vec::new();
+    apply_op_gc(srv, op, args, false, &mut scratch)
 }
 
 // gc_group (batch 15 S2): the op arrived via
@@ -8003,6 +8161,7 @@ fn apply_op_gc(
     op: &[u8],
     args: &[Vec<u8>],
     gc_group: bool,
+    pairs_scratch: &mut Vec<(Vec<u8>, EngCell)>,
 ) -> Payload {
     if gc_group {
         fts_invalidate_mirror(srv);
@@ -8115,7 +8274,11 @@ fn apply_op_gc(
             }
             b"row_delete_keys" if args.len() >= 2 => {
                 return row_delete_keys_op(
-                    srv, &args[0], &args[1], &args[2..],
+                    srv,
+                    &args[0],
+                    &args[1],
+                    &args[2..],
+                    pairs_scratch,
                 );
             }
             b"kv_set"
@@ -8311,7 +8474,13 @@ fn apply_op_gc(
             row_replace_op(srv, &args[0], &args[1], &args[2..])
         }
         b"row_delete_keys" if args.len() >= 2 => {
-            row_delete_keys_op(srv, &args[0], &args[1], &args[2..])
+            row_delete_keys_op(
+                srv,
+                &args[0],
+                &args[1],
+                &args[2..],
+                pairs_scratch,
+            )
         }
         b"lease_acquire" | b"lease_renew" if args.len() == 4 => {
             match (
@@ -8714,7 +8883,11 @@ fn apply_op_gc(
         }
         b"row_delete_keys_qualified" if args.len() >= 2 => {
             row_delete_keys_qualified_op(
-                srv, &args[0], &args[1], &args[2..],
+                srv,
+                &args[0],
+                &args[1],
+                &args[2..],
+                pairs_scratch,
             )
         }
         b"row_delete_qualified" if args.len() == 3 => {
@@ -9027,14 +9200,16 @@ fn row_delete_keys_op(
     table: &[u8],
     nkeys_s: &[u8],
     rest: &[Vec<u8>],
+    scratch: &mut Vec<(Vec<u8>, EngCell)>,
 ) -> Payload {
     // Error order: no-such-table before bad nkeys.
-    let columns = match table_columns_ref(&srv.db, table) {
-        None => {
-            return Err(other(&concat2(b"no such table: ", table)));
-        }
-        Some(c) => c,
-    };
+    // The columns borrow ends at the existence
+    // proof; the column check below re-borrows
+    // after the scratch fill (same table, same
+    // columns -- nothing mutates between).
+    if table_columns_ref(&srv.db, table).is_none() {
+        return Err(other(&concat2(b"no such table: ", table)));
+    }
     let nkeys = match parse_ocaml_int(nkeys_s) {
         None => {
             return Err(other(&concat2(
@@ -9049,13 +9224,22 @@ fn row_delete_keys_op(
             b"row_delete_keys needs nkeys col/cell pairs",
         ));
     }
-    let pairs = pairs_of(b"row_delete_keys", rest)?;
+    let npairs =
+        pairs_of_into(scratch, b"row_delete_keys", rest)?;
+    let columns = match table_columns_ref(&srv.db, table) {
+        None => {
+            return Err(other(&concat2(b"no such table: ", table)));
+        }
+        Some(c) => c,
+    };
     let mut i: usize = 0;
-    while i < pairs.len() {
-        if db_engine::column_index(columns, &pairs[i].0).is_none() {
+    while i < npairs {
+        if db_engine::column_index(columns, &scratch[i].0)
+            .is_none()
+        {
             return Err(other(&concat2(
                 b"no such column: ",
-                &pairs[i].0,
+                &scratch[i].0,
             )));
         }
         i += 1;
@@ -9066,7 +9250,7 @@ fn row_delete_keys_op(
     let n = db_engine::delete_keys_classified(
         &mut srv.db,
         table,
-        &pairs,
+        &scratch[..npairs],
     )
     .map_err(eng_err)?;
     Ok(count_payload(n))
@@ -9155,6 +9339,7 @@ fn row_delete_keys_qualified_op(
     qualified: &[u8],
     nkeys_s: &[u8],
     rest: &[Vec<u8>],
+    scratch: &mut Vec<(Vec<u8>, EngCell)>,
 ) -> Payload {
     let nkeys = match parse_ocaml_int(nkeys_s) {
         None => {
@@ -9170,13 +9355,17 @@ fn row_delete_keys_qualified_op(
             b"row_delete_keys_qualified needs nkeys col/cell pairs",
         ));
     }
-    let pairs = pairs_of(b"row_delete_keys_qualified", rest)?;
+    let npairs = pairs_of_into(
+        scratch,
+        b"row_delete_keys_qualified",
+        rest,
+    )?;
     let (mount, table) = qualified_write_target(srv, qualified)?;
     srv.dirty = true;
     let n = db_engine::delete_keys_qualified_classified(
         target_db(srv, mount),
         &table,
-        &pairs,
+        &scratch[..npairs],
     )
     .map_err(eng_err)?;
     Ok(count_payload(n))
@@ -12263,6 +12452,24 @@ pub struct GcState {
     // thread must not act (or swap) after the serve
     // lock is released to a successor daemon.
     pub stop: bool,
+    // Batch 17 S2: retained shells for the seq
+    // ack shape. A lone-leader batch allocated a
+    // fresh batch Vec and a fresh applied-results
+    // Vec per ack, and a sequential delete
+    // allocated its pairs Vec plus the key column
+    // and cell buffers, all dropped at the ack.
+    // The emptied shells ride here between batches
+    // instead: taken under the claim/drain lock
+    // hold that already runs, returned under the
+    // release/stats hold, bounded on return and
+    // dropped at the idle-eviction queue clear
+    // beside the queue buffer, so they pin no
+    // heap segment while idle. Only the seq-fast
+    // arm takes or stores them; the rollback arm
+    // allocates per batch exactly as before.
+    pub batch_shell: Vec<GcRequest>,
+    pub applied_shell: Vec<Payload>,
+    pub pairs_scratch: Vec<(Vec<u8>, EngCell)>,
 }
 
 #[derive(Drop)]
@@ -12307,6 +12514,9 @@ impl SharedServer {
                 next_seq: 1,
                 ckpt_counter: 0,
                 stop: false,
+                batch_shell: Vec::new(),
+                applied_shell: Vec::new(),
+                pairs_scratch: Vec::new(),
             }),
             fields_pool: std::sync::Mutex::new(
                 Vec::new(),
@@ -12486,6 +12696,73 @@ fn env_raw(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
+// Batch 17 S8 (hot Pss): write-path kept-segment
+// release cadence. The group-commit apply/commit
+// transients (journal encode, guard snapshots,
+// hidden-index build/drop) free into the leader
+// thread's allocator segments, which stay resident
+// until an idle/search-knob release: on the 20k
+// bench shape hot Pss after delete+restore+conc
+// is ~18.4MiB, of which a 0.4s pause (conn idle
+// release) returns ~7.3MiB at the conc stage
+// (bench --mem-profile pause04 arm), while the
+// live shape is rows + hidden index + exe pages.
+// Releasing on the leader thread every N acked
+// group writes bounds that kept share during a
+// write run instead of only after it goes idle.
+// Measured (synthetic 20k, same-binary paired,
+// sibling load noted): every=128 vs 0, conc stage
+// Pss paired median -7.3MiB (7/7 reps), 4000
+// sequential row_put end Pss -5.7MiB with daemon
+// CPU ratio median 0.97; every=32 buys no more
+// Pss and costs ~+12% daemon CPU on that run,
+// every=512 keeps ~1.7MiB more than 128.
+// fts_create/search hot Pss is unchanged (the
+// build/search re-touch segments; their own
+// demote/knob releases already bound that side).
+// Residency only: no semantics, formats, ack or
+// fsync order change (release runs after delivery
+// and the write-admission unlock, on the thread
+// that applied the batch). The pooled field
+// buffers are not cleared (seq reuse); segments
+// they pin stay, as at the search knob.
+// OPENCODE_DUCK_WRITE_RELEASE_EVERY: unset or
+// invalid = 128, 0/off = disabled, capped at
+// 1_000_000; read once per process (daemon
+// restart to change, like the seq-fast knob).
+pub fn write_release_every_of(
+    raw: Option<&[u8]>,
+    off: bool,
+) -> i64 {
+    if off {
+        return 0;
+    }
+    match raw {
+        Some(raw) => {
+            match parse_ocaml_i64(trim_ascii(raw)) {
+                Some(n) if n >= 0 => n.min(1_000_000),
+                _ => 128,
+            }
+        }
+        None => 128,
+    }
+}
+
+fn write_release_every() -> i64 {
+    static EVERY: std::sync::OnceLock<i64> =
+        std::sync::OnceLock::new();
+    *EVERY.get_or_init(|| {
+        let raw =
+            env_raw("OPENCODE_DUCK_WRITE_RELEASE_EVERY");
+        write_release_every_of(
+            raw.as_deref().map(|s| s.as_bytes()),
+            fts::env_is_off(
+                "OPENCODE_DUCK_WRITE_RELEASE_EVERY",
+            ),
+        )
+    })
+}
+
 // One batch under the write admission: apply each
 // op under its own guard (a refused op rolls back
 // alone; concurrent valid writes still land), one
@@ -12502,7 +12779,11 @@ fn env_raw(name: &str) -> Option<String> {
 // One group-commit op under its own undo guard
 // (main + mounts): a refused op rolls back
 // alone, valid concurrent writes still land.
-fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
+fn gc_apply_one(
+    srv: &mut Server,
+    fields: &[Vec<u8>],
+    pairs_scratch: &mut Vec<(Vec<u8>, EngCell)>,
+) -> Payload {
     let guard = write_guard_begin(srv, false);
     let dirty_before = srv.dirty;
     // Clone only when there is something to
@@ -12514,7 +12795,13 @@ fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
         Some(srv.fts_pending_refresh.clone())
     };
     let result = if seq_fast_enabled() {
-        apply_op_gc(srv, &fields[1], &fields[2..], true)
+        apply_op_gc(
+            srv,
+            &fields[1],
+            &fields[2..],
+            true,
+            pairs_scratch,
+        )
     } else {
         apply_op(srv, &fields[1], &fields[2..])
     };
@@ -12533,14 +12820,32 @@ fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
     }
 }
 
+// Batch 17 S2: [applied_shell] is the retained
+// results Vec (empty on entry, capacity kept)
+// and [pairs_scratch] the retained delete pairs;
+// both return emptied for the caller to store
+// back under its gc lock hold. The batch Vec
+// likewise returns as an emptied shell. Callers
+// on the rollback arm pass fresh Vecs and drop
+// the shells, allocating as before.
 fn gc_run_batch(
     shared: &std::sync::Arc<SharedServer>,
-    batch: Vec<GcRequest>,
-) -> (i64, Option<Payload>, Option<Vec<Vec<u8>>>) {
+    mut batch: Vec<GcRequest>,
+    applied_shell: Vec<Payload>,
+    pairs_scratch: &mut Vec<(Vec<u8>, EngCell)>,
+) -> (
+    i64,
+    Option<Payload>,
+    Option<Vec<Vec<u8>>>,
+    Vec<GcRequest>,
+    Vec<Payload>,
+) {
+    let seq_fast = seq_fast_enabled();
     shared.rw_lock_write();
     let mut checkpoint_due = false;
+    let mut write_release_due = false;
     let mut commit_us: i64 = 0;
-    let results: Vec<Payload> = {
+    let mut results: Vec<Payload> = {
         let mut srv = shared.srv.lock();
         fts_touch(&mut *srv);
         // Guards rechecked at apply time: state may
@@ -12561,8 +12866,10 @@ fn gc_run_batch(
             vanished_refusal(&kind)
         };
         let apply_t0 = Instant::now();
-        let mut applied: Vec<Payload> =
-            Vec::with_capacity(batch.len());
+        let mut applied: Vec<Payload> = applied_shell;
+        if applied.capacity() < batch.len() {
+            applied.reserve(batch.len() - applied.len());
+        }
         if let Some(e) = refusal {
             let mut i: usize = 0;
             while i < batch.len() {
@@ -12658,6 +12965,7 @@ fn gc_run_batch(
                                 applied.push(gc_apply_one(
                                     &mut srv,
                                     &batch[i + k].fields,
+                                    pairs_scratch,
                                 ));
                                 k += 1;
                             }
@@ -12675,6 +12983,7 @@ fn gc_run_batch(
                                 applied.push(gc_apply_one(
                                     &mut srv,
                                     &batch[i + k].fields,
+                                    pairs_scratch,
                                 ));
                                 k += 1;
                             }
@@ -12686,12 +12995,13 @@ fn gc_run_batch(
                 applied.push(gc_apply_one(
                     &mut srv,
                     &batch[i].fields,
+                    pairs_scratch,
                 ));
                 i += 1;
             }
         }
         let commit_t0 = Instant::now();
-        srv.stat_gc_apply_ms += if seq_fast_enabled() {
+        srv.stat_gc_apply_ms += if seq_fast {
             // Same interval, one clock read fewer:
             // commit_t0 is taken where the apply
             // elapsed read was.
@@ -12738,7 +13048,12 @@ fn gc_run_batch(
             commit_us =
                 (commit_elapsed.as_micros() as i64).max(1);
         }
+        let writes_before = srv.stat_gc_writes;
         srv.stat_gc_writes += batch.len() as i64;
+        let every = write_release_every();
+        write_release_due = every > 0
+            && writes_before / every
+                != srv.stat_gc_writes / every;
         if batch.len() as i64 > srv.stat_gc_max_batch {
             srv.stat_gc_max_batch = batch.len() as i64;
         }
@@ -12753,7 +13068,7 @@ fn gc_run_batch(
     // writing its ack never queues behind apply.
     let mut own_result: Option<Payload> = None;
     let mut i: usize = 0;
-    for result in results.into_iter() {
+    for result in results.drain(..) {
         match &batch[i].slot {
             Some(slot) => slot.deliver(result),
             // Lone-leader direct batch: the
@@ -12773,24 +13088,24 @@ fn gc_run_batch(
     // heap that will decode the next frame.
     // Queued batches keep the pool return.
     let mut own_fields: Option<Vec<Vec<u8>>> = None;
-    if seq_fast_enabled()
+    if seq_fast
         && batch.len() == 1
         && batch[0].slot.is_none()
     {
-        for req in batch.into_iter() {
+        for req in batch.drain(..) {
             own_fields = Some(req.fields);
         }
-    } else if seq_fast_enabled() {
+    } else if seq_fast {
         // Recycle the decoded field buffers for
         // the next frames.
         if batch.len() == 1 {
-            for req in batch.into_iter() {
+            for req in batch.drain(..) {
                 fields_pool_return(shared, req.fields);
             }
         } else {
             let mut batch_fields: Vec<Vec<Vec<u8>>> =
                 Vec::with_capacity(batch.len());
-            for req in batch.into_iter() {
+            for req in batch.drain(..) {
                 batch_fields.push(req.fields);
             }
             fields_pool_return_many(
@@ -12798,12 +13113,24 @@ fn gc_run_batch(
                 batch_fields,
             );
         }
+    } else {
+        // Rollback arm: the requests drop here,
+        // exactly as the into_iter form dropped
+        // them; only the emptied shell returns.
+        batch.clear();
     }
     shared.rw_unlock_write();
+    if write_release_due {
+        // After delivery + unlock, on the leader
+        // thread that applied the batch (see
+        // write_release_every): hand kept-but-free
+        // segments back during the write run.
+        fts_release_kept();
+    }
     if checkpoint_due {
         maybe_spawn_checkpoint(shared);
     }
-    (commit_us, own_result, own_fields)
+    (commit_us, own_result, own_fields, batch, results)
 }
 
 // Between batches, yield until queued readers /
@@ -12906,6 +13233,27 @@ fn gc_gather_wait(
     batch.extend(queued);
 }
 
+// Store the emptied shells back under the
+// caller's gc lock hold (batch 17 S2), bounded:
+// an oversize batch's shells drop instead of
+// pinning their capacity in GcState.
+fn gc_shells_store(
+    gc: &mut GcState,
+    batch_shell: Vec<GcRequest>,
+    applied_shell: Vec<Payload>,
+    pairs_scratch: Vec<(Vec<u8>, EngCell)>,
+) {
+    if batch_shell.capacity() <= 128 {
+        gc.batch_shell = batch_shell;
+    }
+    if applied_shell.capacity() <= 128 {
+        gc.applied_shell = applied_shell;
+    }
+    if pairs_scratch_retainable(&pairs_scratch) {
+        gc.pairs_scratch = pairs_scratch;
+    }
+}
+
 // Lead for at most 2 batches, then hand off so
 // the leader's own handler can write its ack.
 // The handoff marks the queued head request's
@@ -12925,10 +13273,11 @@ fn gc_lead_from(
     batches_done_start: usize,
 ) {
     let mut batches_done: usize = batches_done_start;
+    let seq_fast = seq_fast_enabled();
     loop {
         // One lock for the tenure check and the
         // drain.
-        let (mut batch, last_batch, max_batch, contended_until, last_commit_us) = {
+        let (mut batch, last_batch, max_batch, contended_until, last_commit_us, applied_shell, mut pairs_scratch) = {
             let mut gc = shared.gc.lock();
             let empty = gc.queue.is_empty();
             if empty
@@ -12948,12 +13297,24 @@ fn gc_lead_from(
             }
             let mut batch: Vec<GcRequest> = Vec::new();
             std::mem::swap(&mut batch, &mut gc.queue);
+            let applied_shell = if seq_fast {
+                std::mem::take(&mut gc.applied_shell)
+            } else {
+                Vec::new()
+            };
+            let pairs_scratch = if seq_fast {
+                std::mem::take(&mut gc.pairs_scratch)
+            } else {
+                Vec::new()
+            };
             (
                 batch,
                 gc.last_batch,
                 gc.max_batch,
                 gc.contended_until_ms,
                 gc.last_commit_us,
+                applied_shell,
+                pairs_scratch,
             )
         };
         // The gather knob is only consulted when
@@ -13006,7 +13367,13 @@ fn gc_lead_from(
             );
         }
         let batch_len = batch.len();
-        let (commit_us, _, _) = gc_run_batch(shared, batch);
+        let (commit_us, _, _, batch_shell, applied_shell) =
+            gc_run_batch(
+                shared,
+                batch,
+                applied_shell,
+                &mut pairs_scratch,
+            );
         batches_done += 1;
         // Fold batch stats and check for more work
         // in one hold (delivery itself took no gc
@@ -13019,6 +13386,14 @@ fn gc_lead_from(
             }
             if commit_us > 0 {
                 gc.last_commit_us = commit_us;
+            }
+            if seq_fast {
+                gc_shells_store(
+                    &mut gc,
+                    batch_shell,
+                    applied_shell,
+                    pairs_scratch,
+                );
             }
             !gc.queue.is_empty()
         };
@@ -13100,19 +13475,42 @@ pub fn group_write_owned(
                 gc.leader = true;
                 let seq = gc.next_seq;
                 gc.next_seq += 1;
-                Some(seq)
+                // Retained shells ride the claim
+                // hold (batch 17 S2).
+                Some((
+                    seq,
+                    std::mem::take(&mut gc.batch_shell),
+                    std::mem::take(&mut gc.applied_shell),
+                    std::mem::take(&mut gc.pairs_scratch),
+                ))
             } else {
                 None
             }
         };
-        if let Some(seq) = direct_seq {
-            let batch = vec![GcRequest {
+        if let Some((
+            seq,
+            mut batch,
+            applied_shell,
+            mut pairs_scratch,
+        )) = direct_seq
+        {
+            batch.push(GcRequest {
                 seq,
                 fields,
                 slot: None,
-            }];
-            let (commit_us, own, own_fields) =
-                gc_run_batch(shared, batch);
+            });
+            let (
+                commit_us,
+                own,
+                own_fields,
+                batch_shell,
+                applied_shell,
+            ) = gc_run_batch(
+                shared,
+                batch,
+                applied_shell,
+                &mut pairs_scratch,
+            );
             let more_queued = {
                 let mut gc = shared.gc.lock();
                 gc.last_batch = 1;
@@ -13122,6 +13520,12 @@ pub fn group_write_owned(
                 if commit_us > 0 {
                     gc.last_commit_us = commit_us;
                 }
+                gc_shells_store(
+                    &mut gc,
+                    batch_shell,
+                    applied_shell,
+                    pairs_scratch,
+                );
                 let more = !gc.queue.is_empty();
                 if !more {
                     // Nobody queued behind the
@@ -13752,7 +14156,11 @@ fn write_ok_reply(
     payload: &[Vec<u8>],
     buf: &mut Vec<u8>,
 ) -> bool {
-    encode_ok_frame_into(buf, id, payload);
+    if seq_fast_enabled() {
+        encode_ok_frame_into_fast(buf, id, payload);
+    } else {
+        encode_ok_frame_into(buf, id, payload);
+    }
     write_encoded_reply(stream, buf)
 }
 
@@ -13760,7 +14168,29 @@ fn write_encoded_reply(
     stream: &mut UnixStream,
     buf: &mut Vec<u8>,
 ) -> bool {
-    let ok = stream.write_all(buf).is_ok();
+    // Single write first (batch 17 S2, the
+    // client wire_call_direct shape): the ack
+    // frame fits the socket buffer, so write_all
+    // is one write plus its loop bookkeeping. A
+    // partial or zero write and an Interrupted
+    // error fall back to write_all on the
+    // remainder, reproducing write_all's exact
+    // outcome; any other error is its error.
+    let ok = if seq_fast_enabled() {
+        match stream.write(buf) {
+            Ok(n) if n >= buf.len() => true,
+            Ok(n) => stream.write_all(&buf[n..]).is_ok(),
+            Err(e)
+                if e.kind()
+                    == std::io::ErrorKind::Interrupted =>
+            {
+                stream.write_all(buf).is_ok()
+            }
+            Err(_) => false,
+        }
+    } else {
+        stream.write_all(buf).is_ok()
+    };
     // Retain bound (frame_buf_reset_len): a huge
     // reply must not pin its buffer for the
     // connection's lifetime.
@@ -13829,6 +14259,12 @@ struct ConnBuf {
     // (fields_pool_clear); set by
     // handle_client_frames, None in tests.
     shared: Option<std::sync::Arc<SharedServer>>,
+    // Cached conn idle-release knob (batch 17
+    // S2): -1 unknown, else 0/1. Only cached on
+    // the seq-fast arm, where the knob is already
+    // read-once-per-process; the rollback arm
+    // keeps its per-fill env read.
+    idle_release: i8,
 }
 
 // Poll one socket for POLLIN|POLLERR|POLLHUP
@@ -13878,6 +14314,7 @@ impl ConnBuf {
             len: 0,
             armed_ms: -1,
             shared: None,
+            idle_release: -1,
         }
     }
 
@@ -13980,7 +14417,15 @@ impl ConnBuf {
         // batch-11 knob, now covering the repeat
         // and the buffer drop).
         let idle_slice = self.avail() == 0
-            && conn_idle_release_enabled();
+            && if self.idle_release >= 0 {
+                self.idle_release == 1
+            } else {
+                let on = conn_idle_release_enabled();
+                if seq_fast_enabled() {
+                    self.idle_release = if on { 1 } else { 0 };
+                }
+                on
+            };
         // Batch 15 S2: with no deadline the
         // wait clock is only consulted after a
         // slice timeout proves idle, so arm it
@@ -14550,7 +14995,8 @@ fn process_frame(
     // leaves this thread), the shared pool only
     // when the stash is empty; exits stash the
     // vec back instead of pooling it.
-    let mut fields = if seq_fast_enabled() {
+    let seq_fast = seq_fast_enabled();
+    let mut fields = if seq_fast {
         match stash.take() {
             Some(fields) => fields,
             None => fields_pool_take(shared),
@@ -14558,7 +15004,7 @@ fn process_frame(
     } else {
         Vec::new()
     };
-    let decode_r = if seq_fast_enabled() {
+    let decode_r = if seq_fast {
         decode_request_payload_into(payload, &mut fields)
     } else {
         match decode_request_payload(payload) {
@@ -14570,7 +15016,7 @@ fn process_frame(
         }
     };
     if let Err(e) = decode_r {
-        if seq_fast_enabled() {
+        if seq_fast {
             fields_stash(stash, fields);
         }
         let id = id_of_payload(payload);
@@ -14590,7 +15036,7 @@ fn process_frame(
             } else {
                 FrameOutcome::Continue
             };
-        if seq_fast_enabled() {
+        if seq_fast {
             fields_stash(stash, fields);
         }
         return outcome;
@@ -14630,7 +15076,13 @@ fn process_frame(
             } else {
                 FrameOutcome::Continue
             };
-            if seq_fast_enabled() {
+            if seq_fast {
+                // Batch 17 S2: the id buffer rides
+                // back into the stashed fields, so
+                // the next frame's decode reuses its
+                // capacity instead of reallocating
+                // the taken-out id field per ack.
+                fields[0] = id;
                 fields_stash(stash, fields);
             }
             return outcome;
@@ -14673,7 +15125,8 @@ fn process_frame(
                     }
                 }
             }
-            if seq_fast_enabled() {
+            if seq_fast {
+                fields[0] = id;
                 fields_stash(stash, fields);
             }
             return outcome;
@@ -14686,9 +15139,6 @@ fn process_frame(
     if group_candidate {
         let (result, returned) =
             group_write_owned(shared, fields);
-        if let Some(returned) = returned {
-            fields_stash(stash, returned);
-        }
         let ok = match result {
             Ok(payload) => {
                 write_ok_reply(stream, &id, &payload, reply_buf)
@@ -14697,6 +15147,12 @@ fn process_frame(
                 write_reply(stream, &err_reply(&id, &e), reply_buf)
             }
         };
+        if let Some(mut returned) = returned {
+            // Id buffer back into the stash
+            // (batch 17 S2, above).
+            returned[0] = id;
+            fields_stash(stash, returned);
+        }
         if !ok {
             return FrameOutcome::Closed;
         }
@@ -14778,7 +15234,8 @@ fn process_frame(
             write_reply(stream, &err_reply(&id, &e), reply_buf)
         }
     };
-    if seq_fast_enabled() {
+    if seq_fast {
+        fields[0] = id;
         fields_stash(stash, fields);
     }
     if !ok {
@@ -15342,6 +15799,12 @@ fn serve_loop_locked(
                     if gc.queue.is_empty() {
                         gc.queue = Vec::new();
                     }
+                    // Retained ack shells (batch 17
+                    // S2) drop with the queue buffer
+                    // for the same reason.
+                    gc.batch_shell = Vec::new();
+                    gc.applied_shell = Vec::new();
+                    gc.pairs_scratch = Vec::new();
                 }
                 fts_release_kept();
             } else if idle_release_until
@@ -15521,6 +15984,62 @@ fn selftest() -> usize {
                 b"42".to_vec(),
                 fields(&[b"1", b"a\x00b"]),
             )),
+    );
+    // Batch 17 S2 seq ack encode: unit, count,
+    // long-id and wide-payload shapes all match
+    // the ordinary encoder byte for byte.
+    let ok_shapes = vec![
+        (b"7".as_slice(), fields(&[])),
+        (b"123456".as_slice(), fields(&[b"1"])),
+        (b"9".as_slice(), fields(&[b"20000"])),
+        (
+            b"1234567890123456789012345".as_slice(),
+            fields(&[b"1"]),
+        ),
+        (b"3".as_slice(), fields(&[b"a", b"b"])),
+        (b"3".as_slice(), fields(&[b"123456789"])),
+    ];
+    for (id, payload) in ok_shapes.into_iter() {
+        let mut fast_buf: Vec<u8> = Vec::new();
+        encode_ok_frame_into_fast(&mut fast_buf, id, &payload);
+        let mut slow_buf: Vec<u8> = Vec::new();
+        encode_ok_frame_into(&mut slow_buf, id, &payload);
+        c.check("ok frame fast bytes", fast_buf == slow_buf);
+    }
+    // Pairs scratch fill: reuse across shapes,
+    // prefix-only use, and the pairs_of errors.
+    let mut scratch: Vec<(Vec<u8>, EngCell)> = Vec::new();
+    let rest1 = fields(&[b"id", b"Tid0", b"n", b"I7"]);
+    let n1 = pairs_of_into(&mut scratch, b"row_delete_keys", &rest1)
+        .unwrap_or(usize::MAX);
+    c.check(
+        "pairs scratch fill",
+        n1 == 2
+            && scratch[0].0 == b"id"
+            && scratch[0].1 == EngCell::Text(b"id0".to_vec())
+            && scratch[1].1 == EngCell::Int(7),
+    );
+    let rest2 = fields(&[b"body", b"N"]);
+    let n2 = pairs_of_into(&mut scratch, b"row_delete_keys", &rest2)
+        .unwrap_or(usize::MAX);
+    c.check(
+        "pairs scratch reuse prefix",
+        n2 == 1
+            && scratch[0].0 == b"body"
+            && scratch[0].1 == EngCell::Null
+            && scratch.len() == 2,
+    );
+    let rest3 = fields(&[b"id", b"Xbad"]);
+    c.check(
+        "pairs scratch bad cell",
+        pairs_of_into(&mut scratch, b"row_delete_keys", &rest3)
+            .is_err(),
+    );
+    let rest4 = fields(&[b"id"]);
+    c.check(
+        "pairs scratch odd tail",
+        pairs_of_into(&mut scratch, b"row_delete_keys", &rest4)
+            .is_err(),
     );
 
     // Roundtrip: binary-safe fields, no separator/escape.
@@ -16014,6 +16533,14 @@ fn selftest() -> usize {
     c.check("idle knob cap", daemon_idle_ms(Some(b"999999999")) == Some(86_400_000));
     c.check("idle knob zero none", daemon_idle_ms(Some(b"0")).is_none());
     c.check("idle knob junk none", daemon_idle_ms(Some(b"x")).is_none());
+    // Batch 17 S8 write-release cadence knob.
+    c.check("wrel knob default", write_release_every_of(None, false) == 128);
+    c.check("wrel knob value", write_release_every_of(Some(b" 32 "), false) == 32);
+    c.check("wrel knob zero off", write_release_every_of(Some(b"0"), false) == 0);
+    c.check("wrel knob off", write_release_every_of(Some(b"32"), true) == 0);
+    c.check("wrel knob cap", write_release_every_of(Some(b"99999999"), false) == 1_000_000);
+    c.check("wrel knob junk default", write_release_every_of(Some(b"x"), false) == 128);
+    c.check("wrel knob negative default", write_release_every_of(Some(b"-5"), false) == 128);
     c.check("conn knob default", conn_timeout_ms(None) == 60_000);
     c.check("conn knob zero unbounded", conn_timeout_ms(Some(b"0")) == 0);
     c.check("conn knob cap", conn_timeout_ms(Some(b"9999999")) == 600_000);
@@ -17553,6 +18080,8 @@ fn selftest() -> usize {
             let slot1 = GcSlot::new();
             let slot2 = GcSlot::new();
             let slot3 = GcSlot::new();
+            let mut test_scratch: Vec<(Vec<u8>, EngCell)> =
+                Vec::new();
             gc_run_batch(
                 &shared,
                 vec![
@@ -17581,6 +18110,8 @@ fn selftest() -> usize {
                         slot: Some(slot3.clone()),
                     },
                 ],
+                Vec::new(),
+                &mut test_scratch,
             );
             let batch_results = vec![
                 matches!(

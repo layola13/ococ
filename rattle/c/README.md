@@ -95,6 +95,29 @@ pair 0.94x (MD5 only). Derived keys, digests
 and envelope bytes are identical; rollback
 is the same `DUCK_RATTLE_C=0`.
 
+Batch 17 S1 adds `duck_fuse.c`:
+`duck_c_scan_sink_column`, the fast
+non-porter plain-u61 column scan and build
+sink fused into one pass (no scan records
+between them; same accepted subset
+intersection, emission order, cache state
+machine and lenq4 accounting, misses carry
+lo/len/arena for slot resolution). Refusal
+(scan bail shape or a token past eight
+bytes) rolls the column's cache writes back
+exactly as the sink's long-token refusal
+does, and the two-pass scan+sink runs from
+indistinguishable state; malformed scratch
+returns the state code and the caller clears
+the caches whole. `sink_token` is
+always_inline (priced: uninlined, the fused
+pass loses to two-pass). Rollback is
+`OPENCODE_DUCK_FTS_CJK_CONST=off` or the
+shared `DUCK_RATTLE_C=0`; sidecar payload
+identical either arm. The same shard adds a
+single-position arm to the entries encode
+in `duck_sink.c` (bytes unchanged).
+
 ## How Rattle FFI links (probed 2027-01-02)
 
 Declaration is Rust-shaped and accepted in a user

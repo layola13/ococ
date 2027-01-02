@@ -80,6 +80,13 @@
 # crate's bodies th2 thread mostly spins,
 # +8% step CPU). DUCK_RATTLE_THREADS still
 # overrides both exactly.
+# Batch17 S4 (see ../build.sh header):
+# immintrin-subset shadow compile mirrored here
+# (same transform, same fallback retry of the
+# original source, same imm-subset-v1 cobj key
+# marker so entries stay shared with ../build.sh);
+# cc stays un-niced here -- for these small
+# crates cc is the critical path, not filler.
 # Usage: build_foreign.sh CRATE_NAME MAIN_RT OUT
 set -eu
 case "$0" in
@@ -94,6 +101,13 @@ CC="${DUCK_RATTLE_CC:-cc}"
 # cobj cache entries are shared (batch14 S5).
 COPT=-O2
 CC_FLAGS=("$COPT" -pipe -fPIC -fno-semantic-interposition)
+# immintrin-subset shadow compile (batch17 S4,
+# ../build.sh header): clang-named CC skips it,
+# any other rejection falls back at join time.
+IMM_SUBSET=1
+case "$CC" in *clang*) IMM_SUBSET=0 ;; esac
+AWK=awk
+command -v mawk >/dev/null 2>&1 && AWK=mawk
 if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
   BODIES_TH="$DUCK_RATTLE_THREADS"
   OBJECT_TH="$DUCK_RATTLE_THREADS"
@@ -154,7 +168,9 @@ cobj_keys() { # $@ = c srcs; fills COBJ_KEY[src]
   [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
   local hdrs=() meta hdr hash file
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]}")"
+  # imm-subset-v1: batch17 S4, identical to
+  # ../build.sh so cobj entries stay shared.
+  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]} imm-subset-v1")"
   if [ "${#hdrs[@]}" -gt 0 ]; then
     hdr="$(sha256sum "${hdrs[@]}" | sha256sum)"
   else
@@ -207,15 +223,55 @@ cobj_store_all() { # $1.. = src obj pairs just compiled
   done
 }
 
+# Shadow copy of $1 at $2 with the immintrin
+# include replaced by the subset headers
+# (batch17 S4, ../build.sh header); #line
+# restores original diagnostics. Identical
+# transform to ../build.sh.
+imm_subset() { # $1=src $2=shadow dst
+  "$AWK" -v src="$1" '
+    /^#[ \t]*include[ \t]*<immintrin\.h>[ \t]*$/ {
+      print "#define _IMMINTRIN_H_INCLUDED"
+      print "#include <x86gprintrin.h>"
+      print "#include <xmmintrin.h>"
+      print "#include <emmintrin.h>"
+      print "#include <pmmintrin.h>"
+      print "#include <tmmintrin.h>"
+      print "#include <smmintrin.h>"
+      print "#include <wmmintrin.h>"
+      print "#include <avxintrin.h>"
+      print "#include <avx2intrin.h>"
+      print "#include <avx512fintrin.h>"
+      print "#include <avx512vlintrin.h>"
+      print "#include <avx512bwintrin.h>"
+      print "#include <avx512vlbwintrin.h>"
+      print "#include <shaintrin.h>"
+      print "#include <vaesintrin.h>"
+      print "#include <vpclmulqdqintrin.h>"
+      printf "#line %d \"%s\"\n", NR + 1, src
+      next
+    }
+    { print }
+  ' "$1" > "$2"
+}
+
 TMP="$(make_tmpdir)"
 trap 'rm -rf "$TMP"' EXIT
-srcs=(); objs=(); pids=(); logs=(); sel=(); launched=()
+srcs=(); objs=(); pids=(); logs=(); sel=(); launched=(); xform=()
 shopt -s nullglob; srcs=(c/*.c); shopt -u nullglob
 for s in "${srcs[@]}"; do
   base="${s##*/}"; base="${base%.c}"
   objs+=("$TMP/$base.o"); pids+=(""); logs+=("$TMP/cc-$base.log")
-  sel+=(1); launched+=(0)
+  sel+=(1); launched+=(0); xform+=("")
 done
+if [ "$IMM_SUBSET" = 1 ] && [ "${#srcs[@]}" -gt 0 ]; then
+  while IFS= read -r s; do
+    for i in "${!srcs[@]}"; do
+      [ "${srcs[$i]}" = "$s" ] && xform[$i]=1
+    done
+  done < <(grep -lE '^#[[:space:]]*include[[:space:]]*<immintrin\.h>' \
+             "${srcs[@]}" 2>/dev/null || true)
+fi
 
 # Needed-kernel selection (batch13 S7 header).
 if [ "${DUCK_RATTLE_FOREIGN_ALL_C:-}" != "1" ] \
@@ -257,6 +313,12 @@ launch_cc() { # $1 = index into srcs
   launched[$1]=1
   if cobj_fetch "${srcs[$1]}" "${objs[$1]}"; then
     pids[$1]=""
+  elif [ -n "${xform[$1]}" ]; then
+    base="${srcs[$1]##*/}"
+    imm_subset "${srcs[$1]}" "$TMP/$base"
+    "$CC" "${CC_FLAGS[@]}" -Ic -c "$TMP/$base" -o "${objs[$1]}" \
+        >"${logs[$1]}" 2>&1 &
+    pids[$1]="$!"
   else
     "$CC" "${CC_FLAGS[@]}" -c "${srcs[$1]}" -o "${objs[$1]}" \
         >"${logs[$1]}" 2>&1 &
@@ -267,7 +329,7 @@ launch_cc() { # $1 = index into srcs
 # failed) kill them instead of waiting out cc.
 # Returns the first cc failure rc, 0 if none.
 join_cc() {
-  local crc=0 i
+  local crc=0 crc_i=0 i
   local store=()
   for i in "${!srcs[@]}"; do
     [ "${launched[$i]}" = 1 ] && [ -n "${pids[$i]}" ] || continue
@@ -277,8 +339,25 @@ join_cc() {
     elif wait "${pids[$i]}"; then
       store+=("${srcs[$i]}" "${objs[$i]}")
     else
-      crc=$?
-      cat "${logs[$i]}" >&2
+      crc_i=$?
+      if [ -n "${xform[$i]}" ]; then
+        # Subset shadow rejected (batch17 S4):
+        # retry the original source; only its
+        # failure fails the build.
+        echo "build_foreign.sh: immintrin-subset compile of" \
+             "${srcs[$i]} failed; retrying original source" >&2
+        if "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
+             -o "${objs[$i]}" >"${logs[$i]}" 2>&1; then
+          store+=("${srcs[$i]}" "${objs[$i]}")
+          crc_i=0
+        else
+          crc_i=$?
+          cat "${logs[$i]}" >&2
+        fi
+      else
+        cat "${logs[$i]}" >&2
+      fi
+      [ "$crc_i" != 0 ] && crc="$crc_i"
     fi
     pids[$i]=""
   done

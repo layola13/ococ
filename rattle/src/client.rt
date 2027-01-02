@@ -4390,13 +4390,69 @@ fn put_cell_field<C: DirectCell>(out: &mut Vec<u8>, cell: &C) {
     }
 }
 
+// Merged seq-frame prefixes (batch 17 S2): the
+// sequential update/delete frame paid one
+// extend for the id field, a second for the
+// constant op field, put_u32 pushes plus an
+// extend for the table/column fields, and
+// put_u32 pushes plus a tag push before every
+// text cell body. The fast-bulk arm renders
+// [id field][op field] in one stack buffer,
+// small name fields in one stack extend, and
+// the cell header+tag as one 5-byte extend.
+// Bytes are the old encoders' exactly; the
+// FAST_BULK=off arm keeps the old forms.
+fn put_id_op_field(out: &mut Vec<u8>, id: &[u8], op_field: &[u8]) {
+    let mut buf = [0u8; 48];
+    buf[3] = id.len() as u8;
+    buf[4..4 + id.len()].copy_from_slice(id);
+    let at = 4 + id.len();
+    buf[at..at + op_field.len()].copy_from_slice(op_field);
+    out.extend_from_slice(&buf[..at + op_field.len()]);
+}
+
+fn put_field_str_small(out: &mut Vec<u8>, s: &str) {
+    if s.len() > 24 {
+        put_field_str(out, s);
+        return;
+    }
+    let mut buf = [0u8; 28];
+    buf[3] = s.len() as u8;
+    buf[4..4 + s.len()].copy_from_slice(s.as_bytes());
+    out.extend_from_slice(&buf[..4 + s.len()]);
+}
+
+fn put_cell_field_fast<C: DirectCell>(
+    out: &mut Vec<u8>,
+    cell: &C,
+) {
+    match cell.direct_view() {
+        DirectCellView::Null => {
+            out.extend_from_slice(b"\0\0\0\x01N");
+        }
+        DirectCellView::Int(i) => put_int_field(out, i),
+        DirectCellView::Text(b) => {
+            let flen = 1 + b.len();
+            let mut hdr = [0u8; 5];
+            hdr[0] = (flen >> 24) as u8;
+            hdr[1] = (flen >> 16) as u8;
+            hdr[2] = (flen >> 8) as u8;
+            hdr[3] = flen as u8;
+            hdr[4] = b'T';
+            out.extend_from_slice(&hdr);
+            out.extend_from_slice(b);
+        }
+    }
+}
+
 fn encode_put_append<C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
     cells: &[C],
 ) {
-    let at = if client_fast_bulk_enabled() {
+    let fast = client_fast_bulk_enabled();
+    let at = if fast {
         frame_len_placeholder(out)
     } else {
         let mut payload_len =
@@ -4408,11 +4464,19 @@ fn encode_put_append<C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_id_field(out, id);
-    out.extend_from_slice(b"\0\0\0\x07row_put");
-    put_field_str(out, table);
-    for cell in cells.iter() {
-        put_cell_field(out, cell);
+    if fast {
+        put_id_op_field(out, id, b"\0\0\0\x07row_put");
+        put_field_str_small(out, table);
+        for cell in cells.iter() {
+            put_cell_field_fast(out, cell);
+        }
+    } else {
+        put_id_field(out, id);
+        out.extend_from_slice(b"\0\0\0\x07row_put");
+        put_field_str(out, table);
+        for cell in cells.iter() {
+            put_cell_field(out, cell);
+        }
     }
     if at != usize::MAX {
         backpatch_frame_len(out, at);
@@ -4426,7 +4490,8 @@ fn encode_replace_append<C: DirectCell>(
     key_cols: &[String],
     cells: &[C],
 ) {
-    let at = if client_fast_bulk_enabled() {
+    let fast = client_fast_bulk_enabled();
+    let at = if fast {
         frame_len_placeholder(out)
     } else {
         let mut payload_len = 8 + id.len() + 11 + 4
@@ -4443,15 +4508,27 @@ fn encode_replace_append<C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_id_field(out, id);
-    out.extend_from_slice(b"\0\0\0\x0brow_replace");
-    put_field_str(out, table);
-    put_count_field(out, key_cols.len());
-    for col in key_cols.iter() {
-        put_field_str(out, col);
-    }
-    for cell in cells.iter() {
-        put_cell_field(out, cell);
+    if fast {
+        put_id_op_field(out, id, b"\0\0\0\x0brow_replace");
+        put_field_str_small(out, table);
+        put_count_field(out, key_cols.len());
+        for col in key_cols.iter() {
+            put_field_str_small(out, col);
+        }
+        for cell in cells.iter() {
+            put_cell_field_fast(out, cell);
+        }
+    } else {
+        put_id_field(out, id);
+        out.extend_from_slice(b"\0\0\0\x0brow_replace");
+        put_field_str(out, table);
+        put_count_field(out, key_cols.len());
+        for col in key_cols.iter() {
+            put_field_str(out, col);
+        }
+        for cell in cells.iter() {
+            put_cell_field(out, cell);
+        }
     }
     if at != usize::MAX {
         backpatch_frame_len(out, at);
@@ -4484,7 +4561,8 @@ fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
     table: &str,
     pairs: &[(K, C)],
 ) {
-    let at = if client_fast_bulk_enabled() {
+    let fast = client_fast_bulk_enabled();
+    let at = if fast {
         frame_len_placeholder(out)
     } else {
         let mut payload_len = 8 + id.len() + 15 + 4
@@ -4501,13 +4579,27 @@ fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
         put_u32(out, payload_len);
         usize::MAX
     };
-    put_id_field(out, id);
-    out.extend_from_slice(b"\0\0\0\x0frow_delete_keys");
-    put_field_str(out, table);
-    put_count_field(out, pairs.len());
-    for (col, cell) in pairs.iter() {
-        put_field_str(out, col.key_str());
-        put_cell_field(out, cell);
+    if fast {
+        put_id_op_field(
+            out,
+            id,
+            b"\0\0\0\x0frow_delete_keys",
+        );
+        put_field_str_small(out, table);
+        put_count_field(out, pairs.len());
+        for (col, cell) in pairs.iter() {
+            put_field_str_small(out, col.key_str());
+            put_cell_field_fast(out, cell);
+        }
+    } else {
+        put_id_field(out, id);
+        out.extend_from_slice(b"\0\0\0\x0frow_delete_keys");
+        put_field_str(out, table);
+        put_count_field(out, pairs.len());
+        for (col, cell) in pairs.iter() {
+            put_field_str(out, col.key_str());
+            put_cell_field(out, cell);
+        }
     }
     if at != usize::MAX {
         backpatch_frame_len(out, at);
@@ -4953,6 +5045,587 @@ pub fn wire_call_row_get<K: DirectKey, C: DirectCell>(
     };
     let mut read = |client: &mut WireClient, id: &[u8]| {
         read_reply_row_get(client, id)
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+// Direct batch point reads (batch 17 S7): the
+// remaining read shapes still rode the generic
+// path -- row_get_many / row_exists_many /
+// lookup_many / list_key_hashes built a Request
+// (table + key-column clones, one cell_to_field
+// String per key cell) and decoded a payload
+// Vec<String>, and row_list did the same for
+// every row in the table. The direct forms
+// encode [id, op, table, nkeys, key_cols...,
+// ntuples, tuple cells...] (list_key_hashes:
+// offset/limit in place of the tuples; row_list:
+// table alone, the unknown-op fallback frame --
+// the executor rides row_list_stream, below)
+// straight from the caller's
+// key_cols/tuples -- byte-identical to
+// row_get_many_request / exists_many_request /
+// lookup_many_request / list_key_hashes_request
+// / row_list_request + encode_frame_parts_into,
+// tuple-length mismatches included (the daemon's
+// mismatch refusal is the answer either way) --
+// and decode the reply straight from rbuf
+// slices: one copy per text cell/hash, no
+// intermediate Strings. Error shapes and
+// precedence are the legacy payload decoders'
+// verbatim (row_get_many_of_payload_owned,
+// exists_of_payload, lookup_of_payload,
+// list_key_hashes_of_payload, rows_of_payload_
+// owned): structural invalidity first (the
+// decode_payload fallback error), then the
+// header shape, then flags/cells in field order,
+// trailing fields last. Two stated bounds: a
+// header count whose product overflows usize
+// answers malformed where the legacy decoder's
+// unchecked product could wrap/panic on a
+// crafted reply (daemon replies never carry
+// such counts), and reply text stays lossy for
+// non-UTF-8 stored text, as every daemon path.
+// The frame is consumed on every ok-ack shape,
+// malformed included, exactly as the payload
+// path consumed it before decoding. None of
+// these ops is snapshot-routed except row_list
+// (snapshot_op's whitelist); routing lives in
+// the executors below, not here.
+fn encode_tuple_args_append<K: DirectKey, C: DirectCell>(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    op: &str,
+    table: &str,
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) {
+    let at = frame_len_placeholder(out);
+    put_id_field(out, id);
+    put_field_str(out, op);
+    put_field_str(out, table);
+    put_count_field(out, key_cols.len());
+    for col in key_cols.iter() {
+        put_field_str(out, col.key_str());
+    }
+    put_count_field(out, tuples.len());
+    for tuple in tuples.iter() {
+        for cell in tuple.iter() {
+            put_cell_field(out, cell);
+        }
+    }
+    backpatch_frame_len(out, at);
+}
+
+fn encode_list_key_hashes_append<K: DirectKey>(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    key_cols: &[K],
+    offset: i64,
+    limit: i64,
+) {
+    let at = frame_len_placeholder(out);
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x0flist_key_hashes");
+    put_field_str(out, table);
+    put_count_field(out, key_cols.len());
+    for col in key_cols.iter() {
+        put_field_str(out, col.key_str());
+    }
+    put_field_i64(out, offset);
+    put_field_i64(out, limit);
+    backpatch_frame_len(out, at);
+}
+
+fn encode_row_list_append(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+) {
+    let at = frame_len_placeholder(out);
+    put_id_field(out, id);
+    out.extend_from_slice(b"\0\0\0\x08row_list");
+    put_field_str(out, table);
+    backpatch_frame_len(out, at);
+}
+
+// Payload field cursor over a structurally
+// validated reply: scan_payload_count walks the
+// field headers once (bounds + MAX_FIELD, the
+// read_reply_row_get pass-1 shape) so structural
+// invalidity keeps its decode_payload error and
+// precedence over every semantic shape; the
+// decoders then walk the same headers again
+// decoding in place, tracking the field index
+// for the trailing-field check. No ranges Vec,
+// no payload Strings.
+fn payload_start(reply: &ReplyHead) -> usize {
+    if reply.count > 2 {
+        reply.head[2].0 - 4
+    } else {
+        reply.end
+    }
+}
+
+fn scan_payload_count(
+    client: &mut WireClient,
+    reply: &ReplyHead,
+) -> Result<usize, ClassifiedError> {
+    let mut pos = payload_start(reply);
+    let mut count = 0usize;
+    let mut valid = true;
+    while pos < reply.end {
+        if pos + 4 > reply.end {
+            valid = false;
+            break;
+        }
+        let len = u32_at(&client.rbuf, pos);
+        if len > MAX_FIELD_BYTES
+            || pos + 4 + len > reply.end
+        {
+            valid = false;
+            break;
+        }
+        count += 1;
+        pos += 4 + len;
+    }
+    if !valid {
+        let decoded =
+            decode_payload(&client.rbuf[reply.start..reply.end]);
+        consume_frame(client, reply.end);
+        return match decoded {
+            Err(e) => Err(e),
+            Ok(_) => {
+                Err(other_error("malformed response frame"))
+            }
+        };
+    }
+    Ok(count)
+}
+
+fn next_payload_field<'a>(
+    buf: &'a [u8],
+    pos: &mut usize,
+) -> &'a [u8] {
+    let len = u32_at(buf, *pos);
+    let field = &buf[*pos + 4..*pos + 4 + len];
+    *pos += 4 + len;
+    field
+}
+
+fn row_get_many_of_fields(
+    buf: &[u8],
+    start: usize,
+    count: usize,
+    tuples: usize,
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if count < 2 {
+        return Err(malformed("row_get_many"));
+    }
+    let mut pos = start;
+    let n = parse_count_field(next_payload_field(buf, &mut pos));
+    let ncols =
+        parse_count_field(next_payload_field(buf, &mut pos));
+    let ncols = match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n == tuples as i64 && ncols >= 0 =>
+        {
+            ncols as usize
+        }
+        _ => return Err(malformed("row_get_many")),
+    };
+    let mut idx = 2usize;
+    let mut out: Vec<Option<Vec<Cell>>> =
+        Vec::with_capacity(tuples.min(1024));
+    let mut k = 0usize;
+    while k < tuples {
+        if idx >= count {
+            return Err(malformed("row_get_many"));
+        }
+        let flag = next_payload_field(buf, &mut pos);
+        idx += 1;
+        if flag == b"0" {
+            out.push(None);
+        } else if flag == b"1" {
+            if count - idx < ncols {
+                return Err(malformed("row_get_many"));
+            }
+            let mut row: Vec<Cell> =
+                Vec::with_capacity(ncols);
+            let mut j = 0usize;
+            while j < ncols {
+                row.push(cell_of_field_bytes(
+                    next_payload_field(buf, &mut pos),
+                )?);
+                idx += 1;
+                j += 1;
+            }
+            out.push(Some(row));
+        } else {
+            return Err(malformed("row_get_many"));
+        }
+        k += 1;
+    }
+    if idx != count {
+        return Err(malformed("row_get_many"));
+    }
+    Ok(out)
+}
+
+fn exists_many_of_fields(
+    buf: &[u8],
+    start: usize,
+    count: usize,
+    tuples: usize,
+) -> Result<Vec<bool>, ClassifiedError> {
+    if count == 0 || count - 1 != tuples {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut pos = start;
+    if parse_count_field(next_payload_field(buf, &mut pos))
+        != Some(tuples as i64)
+    {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut out: Vec<bool> =
+        Vec::with_capacity(tuples.min(1024));
+    let mut k = 0usize;
+    while k < tuples {
+        let flag = next_payload_field(buf, &mut pos);
+        if flag == b"0" {
+            out.push(false);
+        } else if flag == b"1" {
+            out.push(true);
+        } else {
+            return Err(other_error("malformed lookup reply"));
+        }
+        k += 1;
+    }
+    Ok(out)
+}
+
+fn lookup_many_of_fields(
+    buf: &[u8],
+    start: usize,
+    count: usize,
+    tuples: usize,
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    if count == 0 {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut pos = start;
+    if parse_count_field(next_payload_field(buf, &mut pos))
+        != Some(tuples as i64)
+    {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut idx = 1usize;
+    let mut out: Vec<Option<String>> =
+        Vec::with_capacity(tuples.min(1024));
+    let mut k = 0usize;
+    while k < tuples {
+        if idx >= count {
+            return Err(other_error("malformed lookup reply"));
+        }
+        let flag = next_payload_field(buf, &mut pos);
+        idx += 1;
+        if flag == b"0" {
+            out.push(None);
+        } else if flag == b"1" {
+            if idx >= count {
+                return Err(other_error(
+                    "malformed lookup reply",
+                ));
+            }
+            let hash = next_payload_field(buf, &mut pos);
+            idx += 1;
+            out.push(Some(
+                String::from_utf8_lossy(hash).into_owned(),
+            ));
+        } else {
+            return Err(other_error("malformed lookup reply"));
+        }
+        k += 1;
+    }
+    if idx != count {
+        return Err(other_error("malformed lookup reply"));
+    }
+    Ok(out)
+}
+
+fn list_key_hashes_of_fields(
+    buf: &[u8],
+    start: usize,
+    count: usize,
+    key_cols: usize,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>
+{
+    if count < 3 {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut pos = start;
+    let total =
+        parse_count_field(next_payload_field(buf, &mut pos));
+    let returned =
+        parse_count_field(next_payload_field(buf, &mut pos));
+    let nkeys =
+        parse_count_field(next_payload_field(buf, &mut pos));
+    let (total, returned) = match (total, returned, nkeys) {
+        (Some(t), Some(r), Some(k))
+            if t >= 0
+                && r >= 0
+                && k == key_cols as i64
+                && (r as usize)
+                    .checked_mul(key_cols + 1)
+                    == Some(count - 3) =>
+        {
+            (t, r as usize)
+        }
+        _ => return Err(other_error("malformed lookup reply")),
+    };
+    let mut out: Vec<(Vec<Cell>, String)> =
+        Vec::with_capacity(returned.min(1024));
+    let mut i = 0usize;
+    while i < returned {
+        let mut key_cells: Vec<Cell> =
+            Vec::with_capacity(key_cols);
+        let mut j = 0usize;
+        while j < key_cols {
+            key_cells.push(cell_of_field_bytes(
+                next_payload_field(buf, &mut pos),
+            )?);
+            j += 1;
+        }
+        let hash = next_payload_field(buf, &mut pos);
+        out.push((
+            key_cells,
+            String::from_utf8_lossy(hash).into_owned(),
+        ));
+        i += 1;
+    }
+    Ok((total, out))
+}
+
+fn row_list_of_fields(
+    buf: &[u8],
+    start: usize,
+    count: usize,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    if count < 2 {
+        return Err(malformed("row_list"));
+    }
+    let mut pos = start;
+    let n = parse_count_field(next_payload_field(buf, &mut pos));
+    let ncols =
+        parse_count_field(next_payload_field(buf, &mut pos));
+    let (n, ncols) = match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n >= 0
+                && ncols >= 0
+                && (n as usize).checked_mul(ncols as usize)
+                    == Some(count - 2) =>
+        {
+            (n as usize, ncols as usize)
+        }
+        _ => return Err(malformed("row_list")),
+    };
+    // Initial capacity capped: ncols == 0 admits
+    // an unbounded n in the header shape (the
+    // legacy decoder pre-sized by n verbatim);
+    // the rows themselves are still all built.
+    let mut rows: Vec<Vec<Cell>> =
+        Vec::with_capacity(n.min(1024));
+    let mut i = 0usize;
+    while i < n {
+        let mut row: Vec<Cell> =
+            Vec::with_capacity(ncols);
+        let mut j = 0usize;
+        while j < ncols {
+            row.push(cell_of_field_bytes(
+                next_payload_field(buf, &mut pos),
+            )?);
+            j += 1;
+        }
+        rows.push(row);
+        i += 1;
+    }
+    Ok(rows)
+}
+
+fn read_reply_row_get_many(
+    client: &mut WireClient,
+    id: &[u8],
+    tuples: usize,
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    let reply = scan_reply_head(client, id)?;
+    let count = scan_payload_count(client, &reply)?;
+    let result = row_get_many_of_fields(
+        &client.rbuf,
+        payload_start(&reply),
+        count,
+        tuples,
+    );
+    consume_frame(client, reply.end);
+    result
+}
+
+fn read_reply_exists_many(
+    client: &mut WireClient,
+    id: &[u8],
+    tuples: usize,
+) -> Result<Vec<bool>, ClassifiedError> {
+    let reply = scan_reply_head(client, id)?;
+    let count = scan_payload_count(client, &reply)?;
+    let result = exists_many_of_fields(
+        &client.rbuf,
+        payload_start(&reply),
+        count,
+        tuples,
+    );
+    consume_frame(client, reply.end);
+    result
+}
+
+fn read_reply_lookup_many(
+    client: &mut WireClient,
+    id: &[u8],
+    tuples: usize,
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    let reply = scan_reply_head(client, id)?;
+    let count = scan_payload_count(client, &reply)?;
+    let result = lookup_many_of_fields(
+        &client.rbuf,
+        payload_start(&reply),
+        count,
+        tuples,
+    );
+    consume_frame(client, reply.end);
+    result
+}
+
+fn read_reply_list_key_hashes(
+    client: &mut WireClient,
+    id: &[u8],
+    key_cols: usize,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>
+{
+    let reply = scan_reply_head(client, id)?;
+    let count = scan_payload_count(client, &reply)?;
+    let result = list_key_hashes_of_fields(
+        &client.rbuf,
+        payload_start(&reply),
+        count,
+        key_cols,
+    );
+    consume_frame(client, reply.end);
+    result
+}
+
+fn read_reply_row_list(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let reply = scan_reply_head(client, id)?;
+    let count = scan_payload_count(client, &reply)?;
+    let result = row_list_of_fields(
+        &client.rbuf,
+        payload_start(&reply),
+        count,
+    );
+    consume_frame(client, reply.end);
+    result
+}
+
+pub fn wire_call_row_get_many<K: DirectKey, C: DirectCell>(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_tuple_args_append(
+            out, id, "row_get_many", table, key_cols, tuples,
+        )
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_row_get_many(client, id, tuples.len())
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+pub fn wire_call_row_exists_many<K: DirectKey, C: DirectCell>(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_tuple_args_append(
+            out,
+            id,
+            "row_exists_many",
+            table,
+            key_cols,
+            tuples,
+        )
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_exists_many(client, id, tuples.len())
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+pub fn wire_call_lookup_many<K: DirectKey, C: DirectCell>(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_tuple_args_append(
+            out, id, "lookup_many", table, key_cols, tuples,
+        )
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_lookup_many(client, id, tuples.len())
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+pub fn wire_call_list_key_hashes<K: DirectKey>(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[K],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>
+{
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_list_key_hashes_append(
+            out, id, table, key_cols, offset, limit,
+        )
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_list_key_hashes(client, id, key_cols.len())
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+pub fn wire_call_row_list(
+    client: &mut WireClient,
+    table: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_row_list_append(out, id, table)
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_row_list(client, id)
     };
     wire_call_direct(client, &mut encode, &mut read)
 }
@@ -6420,6 +7093,41 @@ fn try_fast_ack(
         return None;
     }
     let end = start + 4 + len;
+    // Exact-shape ack (batch 17 S2): the seq
+    // unit ack is exactly [id, "ok"] and the
+    // common delete ack adds a one-digit count
+    // field, so the payload length alone fixes
+    // every field offset; check the three field
+    // headers and the id/ok/digit bytes at those
+    // offsets instead of walking bounds field by
+    // field. Any mismatch falls through to the
+    // general walk below unconsumed, so every
+    // deviation shape answers exactly as before.
+    let exact_len = 4 + id.len() + 6
+        + if is_delete { 5 } else { 0 };
+    if len == exact_len {
+        let p = start + 4;
+        let ok_at = p + 4 + id.len();
+        if u32_at(&client.rbuf, p) == id.len()
+            && &client.rbuf[p + 4..p + 4 + id.len()] == id
+            && &client.rbuf[ok_at..ok_at + 6]
+                == b"\0\0\0\x02ok"
+        {
+            if !is_delete {
+                consume_frame(client, end);
+                return Some(1);
+            }
+            let count_at = ok_at + 6;
+            let digit = client.rbuf[count_at + 4];
+            if &client.rbuf[count_at..count_at + 4]
+                == b"\0\0\0\x01"
+                && digit.is_ascii_digit()
+            {
+                consume_frame(client, end);
+                return Some((digit - b'0') as i64);
+            }
+        }
+    }
     let mut pos = start + 4;
     // id field
     if pos + 4 > end {
@@ -8756,6 +9464,437 @@ pub fn get_rows_many_exec<F: CallFn>(
     with_table_creation_exec(call, table, columns, &mut run)
 }
 
+// Direct batch point-read executors (batch 17
+// S7): get_rows_many_exec / exists_many_exec /
+// lookup_many_exec / list_key_hashes_exec /
+// list_rows_exec semantics over the direct wire
+// shapes above -- daemon routing (row_list alone
+// is snapshot-routed, reader first, snapshot_op's
+// rule; the tuple ops never ride the reader),
+// idle-close retry once via with_client_core,
+// and the table-creation retry (create_table
+// over the plain call, then the direct read once
+// more), exactly the single point read's shape.
+// No write is noted on the direct arm. Rollback
+// is the point-read family gate: POINT_READ=off
+// or FAST_CODEC=off delegates to the legacy
+// *_exec body over call_exec when every key cell
+// is legacy-representable (a non-UTF-8 key cell
+// stays direct, frame bytes preserved rather
+// than rewritten); CLIENT_DIRECT=off joins them
+// on the DirectTransport forwarding surface
+// below. The legacy arm keeps call_exec's own
+// routing/write-note shape verbatim, as the
+// single point read's rollback does.
+fn with_creation_direct<T: Drop, F: FnMut(&mut ExecSession) -> Result<T, ClassifiedError> + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    attempt: &mut F,
+) -> Result<T, ClassifiedError> {
+    match attempt(exec) {
+        Err(e) if is_no_such_table(&e, table) => {
+            let req = create_table_request(table, columns);
+            match call_locked_exec(
+                exec, file, sock, &req.op, &req.args,
+            ) {
+                Ok(_) => attempt(exec),
+                Err(e) => Err(e),
+            }
+        }
+        result => result,
+    }
+}
+
+fn point_read_rollback() -> bool {
+    !client_fast_codec_enabled()
+        || !client_point_read_enabled()
+}
+
+fn legacy_tuples_g<K: DirectKey, C: DirectCell>(
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Option<(Vec<String>, Vec<Vec<Cell>>)> {
+    let mut cols: Vec<String> =
+        Vec::with_capacity(key_cols.len());
+    for col in key_cols.iter() {
+        cols.push(col.key_str().to_string());
+    }
+    let mut owned: Vec<Vec<Cell>> =
+        Vec::with_capacity(tuples.len());
+    for tuple in tuples.iter() {
+        let mut row: Vec<Cell> =
+            Vec::with_capacity(tuple.len());
+        for cell in tuple.iter() {
+            match legacy_cell(cell) {
+                Some(c) => row.push(c),
+                None => return None,
+            }
+        }
+        owned.push(row);
+    }
+    Some((cols, owned))
+}
+
+fn legacy_get_rows_many_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Option<Result<Vec<Option<Vec<Cell>>>, ClassifiedError>> {
+    let (cols, owned) = legacy_tuples_g(key_cols, tuples)?;
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    Some(get_rows_many_exec(
+        &mut call, table, columns, &cols, &owned,
+    ))
+}
+
+pub fn get_rows_many_direct_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if point_read_rollback() {
+        if let Some(result) = legacy_get_rows_many_g(
+            exec, file, sock, table, columns, key_cols, tuples,
+        ) {
+            return result;
+        }
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        let mut f = |client: &mut WireClient| {
+            wire_call_row_get_many(
+                client, table, key_cols, tuples,
+            )
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    with_creation_direct(
+        exec, file, sock, table, columns, &mut attempt,
+    )
+}
+
+pub fn get_rows_many_cells<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.get_rows_many_direct(
+        table, columns, key_cols, tuples,
+    )
+}
+
+fn legacy_exists_many_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Option<Result<Vec<bool>, ClassifiedError>> {
+    let (cols, owned) = legacy_tuples_g(key_cols, tuples)?;
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    Some(exists_many_exec(
+        &mut call, table, columns, &cols, &owned,
+    ))
+}
+
+pub fn exists_many_direct_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    if point_read_rollback() {
+        if let Some(result) = legacy_exists_many_g(
+            exec, file, sock, table, columns, key_cols, tuples,
+        ) {
+            return result;
+        }
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        let mut f = |client: &mut WireClient| {
+            wire_call_row_exists_many(
+                client, table, key_cols, tuples,
+            )
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    with_creation_direct(
+        exec, file, sock, table, columns, &mut attempt,
+    )
+}
+
+pub fn exists_many_cells<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<bool>, ClassifiedError> {
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.exists_many_direct(
+        table, columns, key_cols, tuples,
+    )
+}
+
+fn legacy_lookup_many_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Option<Result<Vec<Option<String>>, ClassifiedError>> {
+    let (cols, owned) = legacy_tuples_g(key_cols, tuples)?;
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    Some(lookup_many_exec(
+        &mut call, table, columns, &cols, &owned,
+    ))
+}
+
+pub fn lookup_many_direct_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    if point_read_rollback() {
+        if let Some(result) = legacy_lookup_many_g(
+            exec, file, sock, table, columns, key_cols, tuples,
+        ) {
+            return result;
+        }
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        let mut f = |client: &mut WireClient| {
+            wire_call_lookup_many(
+                client, table, key_cols, tuples,
+            )
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    with_creation_direct(
+        exec, file, sock, table, columns, &mut attempt,
+    )
+}
+
+pub fn lookup_many_cells<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    tuples: &[Vec<C>],
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.lookup_many_direct(
+        table, columns, key_cols, tuples,
+    )
+}
+
+fn legacy_list_key_hashes_g<K: DirectKey>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    offset: i64,
+    limit: i64,
+) -> Option<
+    Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>,
+> {
+    let mut cols: Vec<String> =
+        Vec::with_capacity(key_cols.len());
+    for col in key_cols.iter() {
+        cols.push(col.key_str().to_string());
+    }
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    Some(list_key_hashes_exec(
+        &mut call, table, columns, &cols, offset, limit,
+    ))
+}
+
+pub fn list_key_hashes_direct_g<K: DirectKey>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>
+{
+    if point_read_rollback() {
+        if let Some(result) = legacy_list_key_hashes_g(
+            exec, file, sock, table, columns, key_cols,
+            offset, limit,
+        ) {
+            return result;
+        }
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        let mut f = |client: &mut WireClient| {
+            wire_call_list_key_hashes(
+                client, table, key_cols, offset, limit,
+            )
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    with_creation_direct(
+        exec, file, sock, table, columns, &mut attempt,
+    )
+}
+
+pub fn list_key_hashes_cells<K: DirectKey>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    key_cols: &[K],
+    offset: i64,
+    limit: i64,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError>
+{
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.list_key_hashes_direct(
+        table, columns, key_cols, offset, limit,
+    )
+}
+
+fn legacy_list_rows(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    list_rows_exec(&mut call, table, columns)
+}
+
+// row_list direct: snapshot-routed like the
+// single-pair point read (reader first, daemon
+// fallback, missing-table reader answer falls
+// back so the creation retry below can run).
+// The frame is legacy wire_call's row_list_stream
+// frame verbatim -- a plain row_list frame would
+// cap the reply at MAX_FRAME_BYTES where the
+// stream chunks -- and rows collect straight
+// from the stream fold, skipping legacy's
+// re-encode of every cell into a payload field
+// String and rows_of_payload_owned's re-decode.
+// An old daemon's unknown-op refusal retries the
+// plain op once on the same connection, as
+// wire_call does (wire_call_row_list above).
+// Bound: legacy's assembled-payload validation
+// (n * last-row-ncols == field count) has no
+// counterpart here; daemon rows are uniform
+// width, so only a crafted varying-width stream
+// answers differently (rows here, malformed
+// row_list there).
+fn list_rows_wire(
+    client: &mut WireClient,
+    table: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut fold = |mut rows: Vec<Vec<Cell>>, row: Vec<Cell>| {
+        rows.push(row);
+        rows
+    };
+    match wire_call_stream(
+        client,
+        "row_list_stream",
+        &[table.to_string()],
+        Vec::new(),
+        &mut fold,
+    ) {
+        Err(e)
+            if e.message == "unknown op: row_list_stream" =>
+        {
+            wire_call_row_list(client, table)
+        }
+        result => result,
+    }
+}
+
+pub fn list_rows_direct_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    if point_read_rollback() {
+        return legacy_list_rows(exec, file, sock, table, columns);
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        let mut f = |client: &mut WireClient| {
+            list_rows_wire(client, table)
+        };
+        if let Some(result) =
+            reader_call_g(exec, file, sock, &mut f)
+        {
+            return result;
+        }
+        let mut f = |client: &mut WireClient| {
+            list_rows_wire(client, table)
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    with_creation_direct(
+        exec, file, sock, table, columns, &mut attempt,
+    )
+}
+
+pub fn list_rows_cells(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.list_rows_direct(table, columns)
+}
+
 // Single-op apply fast path (perf S2 batch 6): a
 // one-op apply used to pay the whole batch shape --
 // batch_fields cloning every arg String, the batch
@@ -9857,6 +10996,166 @@ impl<'a> DirectTransport<'a> {
             table,
             columns,
             pairs,
+        )
+    }
+
+    // Batch point-read supply (batch 17 S7): the
+    // tuple/list counterparts of get_row_direct,
+    // same production forwarding surface and the
+    // same CLIENT_DIRECT=off rollback to the
+    // legacy *_exec bodies (non-UTF-8 key cells
+    // stay direct); POINT_READ=off / FAST_CODEC=off
+    // roll back inside the *_direct_g executors.
+    pub fn get_rows_many_direct<K: DirectKey, C: DirectCell>(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[K],
+        tuples: &[Vec<C>],
+    ) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_get_rows_many_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+                key_cols,
+                tuples,
+            ) {
+                return result;
+            }
+        }
+        get_rows_many_direct_g(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
+            key_cols,
+            tuples,
+        )
+    }
+
+    pub fn exists_many_direct<K: DirectKey, C: DirectCell>(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[K],
+        tuples: &[Vec<C>],
+    ) -> Result<Vec<bool>, ClassifiedError> {
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_exists_many_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+                key_cols,
+                tuples,
+            ) {
+                return result;
+            }
+        }
+        exists_many_direct_g(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
+            key_cols,
+            tuples,
+        )
+    }
+
+    pub fn lookup_many_direct<K: DirectKey, C: DirectCell>(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[K],
+        tuples: &[Vec<C>],
+    ) -> Result<Vec<Option<String>>, ClassifiedError> {
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_lookup_many_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+                key_cols,
+                tuples,
+            ) {
+                return result;
+            }
+        }
+        lookup_many_direct_g(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
+            key_cols,
+            tuples,
+        )
+    }
+
+    pub fn list_key_hashes_direct<K: DirectKey>(
+        &mut self,
+        table: &str,
+        columns: &[String],
+        key_cols: &[K],
+        offset: i64,
+        limit: i64,
+    ) -> Result<
+        (i64, Vec<(Vec<Cell>, String)>),
+        ClassifiedError,
+    > {
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_list_key_hashes_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+                key_cols,
+                offset,
+                limit,
+            ) {
+                return result;
+            }
+        }
+        list_key_hashes_direct_g(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
+            key_cols,
+            offset,
+            limit,
+        )
+    }
+
+    pub fn list_rows_direct(
+        &mut self,
+        table: &str,
+        columns: &[String],
+    ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+        if !client_direct_enabled() {
+            return legacy_list_rows(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+            );
+        }
+        list_rows_direct_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            columns,
         )
     }
 
