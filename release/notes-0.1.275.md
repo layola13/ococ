@@ -27,3 +27,5 @@ encoding, so its compression ratio is not the
 original's; long-tail mime-db extensions beyond the
 common table still fall back to
 application/octet-stream.
+
+Retrigger: chat-search gate seed race on first run.
