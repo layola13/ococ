@@ -18,7 +18,7 @@
                           $XDG_CONFIG_HOME/opencode or ~/.config/opencode
    OCOC_UPDATE_CURRENT   internal version override *)
 
-let current_internal = "0.1.262"
+let current_internal = "0.1.263"
 let upstream_version = "2.6.6"
 
 let known_plugins =
