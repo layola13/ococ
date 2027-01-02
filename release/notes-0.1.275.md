@@ -29,3 +29,4 @@ common table still fall back to
 application/octet-stream.
 
 Retrigger: chat-search gate seed race on first run.
+Second retrigger: same chat-search gate race.
