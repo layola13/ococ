@@ -120,3 +120,79 @@ serve/main；其余只→main。本体改动不级联，只重编本 crate+链�
    root 落地（main 声明区 16 行替换、新增 9 个 root 文件、
    build.sh 改编排），预期跨进程叶子增量约 2–4 倍、全量不赚
    甚至略亏、体积 +~11% 需验收。
+
+## S4 全量编译构成（2027-01-02，基线 f51da27，快照 101,132 行）
+
+快照在 `/tmp/duck-s4-prof/`（src 逐文件 sha256 清单的 sha256 为
+`02195439…`；其他 shard 同期改 src，仓内 src 未碰）。同期 load
+1.6–10.8、CPU pressure avg10 最高 ~69%，wall 方差极大，故以子进程
+CPU 时间中位为主要指标、wall 中位为辅；各变体交错轮转、每组
+warmup 1 + 5 轮。产物确定性已验：默认构建多次及各 threads 档
+sha256 全同（`fc163585…`，2,957,584B）。
+
+构成（分步单独跑，默认单线程，CPU 中位；分步有中间文件序列化，
+合计大于集成构建）：
+
+| 步 | CPU | 产物 | 说明 |
+|---|---:|---:|---|
+| expand | ~0.18s | 81KB | parse+宏（body 外） |
+| interface | 0.30s | 1.02MB | 前端至接口 |
+| codegen-interface | 0.19s | 0.30MB | 布局 |
+| bodies | 1.34s | 12.0MB | 前端全量+MIR |
+| export | 0.05s | 1.70MB | 泛型/inline 体 |
+| object | 1.01s | 15.9MB | codegen+寄存器分配 |
+| link | 0.04s | 3.09MB | 链接占比 ~2% |
+
+集成全量 CPU 中位 ~2.06–2.25s（各组），wall 中位 1.89s
+（load ~7.5；batch3 load ~1 时 1.54s）。空 crate（同 std 依赖）
+CPU 0.02s：启动+std `.rti` 加载+链接地板约占 1%，无可压。
+前端+MIR 与 codegen 约各半，链接可忽略。
+
+flag 实验（CPU 中位，相对同组 base）：
+
+- threads：1 线程 CPU 1.82s/wall 2.99s；默认（=4）CPU 2.06s/
+  wall 1.89s；2 线程居中；8 线程 CPU 2.39s 无 wall 收益。
+  并行 wall 约 1.6 倍、CPU 代价约 +13%，默认已最优，
+  `DUCK_RATTLE_THREADS` 封顶钮保留。
+- `--fuel`：64/256/4096 与默认**字节一致**、CPU 无差（特化在
+  64 已饱和）；16 字节变大 +7.4%、CPU 无差；1/2/4/8 CPU 更差
+  且体积 +16–35%；**0 是唯一有收益档**：CPU 1.67s（约 −26%）
+  但体积 6,548,392B（+121%），运行时速度未测。只作 opt-in
+  开发钮 `DUCK_RATTLE_FUEL=0`，不进默认、不作验收产物；
+  冒烟（import/info/integrity/dump/--version 及所产 db 字节）
+  与默认逐字一致。
+- `--no-debug-assertions duck_rattle`：字节一致、CPU 无差
+  （src 无 `debug_assert`/cfg）；启用等于未来静默跳过断言，
+  属检查语义放宽，不启用。
+- `--search-depth 64`、`--max-macro-steps 65536`：字节一致、
+  CPU 无差。`--max-type-depth` 必须与 std 构建一致（128），
+  改小直接报错。
+- `-O3` 与 `--baseline` 对现预编译 std 包装**不可用**：分别缺
+  `core.rtb`/`core.rto`（std 预编译只产 `.rti/.rtc/.rtg/.rts`）。
+  将来要 release 优化档，std 预编译须补产 `.rtb`，属工具链侧。
+- 死代码：仅 geopoly（1,325 行）无人引用；去掉 `pub mod
+  geopoly` 后产物字节一致、CPU 无可测收益（已死剥离）。
+  删它属改 src，不在本 shard，且无编译收益，不建议为速度删。
+- std 依赖规格不可裁：只传 core+std 报
+  ``error: `std` depends on `os`, whose object is missing``。
+
+结论：默认全量已近此编译器 dev 档地板，无免费 flag。真杠杆是
+重复相同构建——15 个 test 脚本各全量重编同一 crate。故
+`build.sh` 加两个 **opt-in、默认关** 的钮（默认路径 argv 不变、
+产物字节一致已验）：
+
+1. `DUCK_RATTLE_CACHE=1` 内容哈希缓存：key = 全部 `src/**/*.rt`
+   + build.sh + 编译器/std 产物内容（stat 指纹备忘，避免每轮哈希
+   107MB 编译器）+ threads/fuel。hit 先验存档 sha256 再拷出，
+   stderr 明示 `cache hit … (no compile ran)`；实测 hit wall
+   中位 0.105s（load 6.4，user ~0.03s），约为全量 CPU 的 1/26。
+   已验：miss 产物与默认字节一致；注释改动 miss 且产物不变、
+   还原后 hit 原 key；存档损坏被 sha 检出并重编自愈；编译失败
+   rc=1、无 OUT、不入缓存；fuel0 独立 key；`--incremental`
+   绕过缓存。缓存目录默认 `~/.cache/duck-rattle`、保留最新
+   16 条。**验收/发布不得开**（hit 不跑编译，不能作证据）。
+2. `DUCK_RATTLE_FUEL=0` 开发档，代价见上。
+
+建议：test harness 导出 `DUCK_RATTLE_CACHE=1` 后，15 脚本的
+重复构建由约 15 次全量降为 1 次全量 + 14 次 hit；验收轮
+显式 unset。是否默认开缓存属协调员裁定，本 shard 不擅自改默认。

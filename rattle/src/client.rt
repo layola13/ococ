@@ -169,6 +169,37 @@ pub fn cells_of_fields(fields: &[String]) -> Result<Vec<Cell>, ClassifiedError> 
     Ok(out)
 }
 
+// Owned-field decode (perf): reply payloads are owned
+// Vec<String> at the exec call sites, and the borrowed
+// decoders clone every text cell a second time. The
+// owned form strips the tag byte in place and moves
+// the String into the Cell. Error shapes verbatim.
+pub fn cell_of_field_owned(mut f: String) -> Result<Cell, ClassifiedError> {
+    if f == "N" {
+        Ok(Cell::Null)
+    } else if f.len() > 1 && f.starts_with('I') {
+        match parse_int64(&f[1..]) {
+            Some(i) => Ok(Cell::Int(i)),
+            None => Err(other_error(&format!("bad int cell: {}", f))),
+        }
+    } else if f.starts_with('T') {
+        f.remove(0);
+        Ok(Cell::Text(f))
+    } else {
+        Err(other_error(&format!("bad cell field: {}", f)))
+    }
+}
+
+pub fn cells_of_fields_owned(
+    fields: Vec<String>,
+) -> Result<Vec<Cell>, ClassifiedError> {
+    let mut out: Vec<Cell> = Vec::with_capacity(fields.len());
+    for f in fields.into_iter() {
+        out.push(cell_of_field_owned(f)?);
+    }
+    Ok(out)
+}
+
 // OCaml Int64.of_string_opt / int_of_string_opt
 // decimal shape (sign + digits; OCaml also takes
 // 0x/0o/0b and '_' -- daemon payloads are produced
@@ -636,6 +667,148 @@ pub fn batch_of_payload(
                 pos += 1 + len as usize;
             }
             _ => return Err(malformed("batch")),
+        }
+    }
+    Ok(out)
+}
+
+// Owned-payload forms of the row/batch decoders above
+// (perf, see cell_of_field_owned): identical validation
+// and malformed shapes, fields move instead of clone.
+pub fn rows_of_payload_owned(
+    payload: Vec<String>,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed("row_list"));
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n >= 0
+                && ncols >= 0
+                && payload.len() - 2 == (n as usize) * (ncols as usize) =>
+        {
+            let mut rows: Vec<Vec<Cell>> =
+                Vec::with_capacity(n as usize);
+            let mut it = payload.into_iter().skip(2);
+            let mut i = 0usize;
+            while i < n as usize {
+                let mut row: Vec<Cell> =
+                    Vec::with_capacity(ncols as usize);
+                let mut j = 0usize;
+                while j < ncols as usize {
+                    match it.next() {
+                        Some(f) => row.push(cell_of_field_owned(f)?),
+                        None => return Err(malformed("row_list")),
+                    }
+                    j += 1;
+                }
+                rows.push(row);
+                i += 1;
+            }
+            Ok(rows)
+        }
+        _ => Err(malformed("row_list")),
+    }
+}
+
+pub fn row_get_of_payload_owned(
+    payload: Vec<String>,
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    if payload.len() == 1 && payload[0] == "0" {
+        return Ok(None);
+    }
+    if payload.len() >= 2 && payload[0] == "1" {
+        if let Some(ncols) = parse_int64(&payload[1]) {
+            if ncols >= 0 && payload.len() - 2 == ncols as usize {
+                let cells: Vec<String> =
+                    payload.into_iter().skip(2).collect();
+                return Ok(Some(cells_of_fields_owned(cells)?));
+            }
+        }
+    }
+    Err(malformed("row_get"))
+}
+
+pub fn row_get_many_of_payload_owned(
+    payload: Vec<String>,
+    tuples: usize,
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed("row_get_many"));
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    let (n, ncols) = match (n, ncols) {
+        (Some(n), Some(ncols)) if n == tuples as i64 && ncols >= 0 => {
+            (n, ncols)
+        }
+        _ => return Err(malformed("row_get_many")),
+    };
+    let mut out: Vec<Option<Vec<Cell>>> =
+        Vec::with_capacity(n as usize);
+    let mut it = payload.into_iter().skip(2);
+    let mut k = 0i64;
+    while k < n {
+        match it.next() {
+            None => return Err(malformed("row_get_many")),
+            Some(flag) if flag == "0" => out.push(None),
+            Some(flag) if flag == "1" => {
+                let mut row: Vec<Cell> =
+                    Vec::with_capacity(ncols as usize);
+                let mut j = 0usize;
+                while j < ncols as usize {
+                    match it.next() {
+                        Some(f) => row.push(cell_of_field_owned(f)?),
+                        None => {
+                            return Err(malformed("row_get_many"))
+                        }
+                    }
+                    j += 1;
+                }
+                out.push(Some(row));
+            }
+            Some(_) => return Err(malformed("row_get_many")),
+        }
+        k += 1;
+    }
+    if it.next().is_some() {
+        return Err(malformed("row_get_many"));
+    }
+    Ok(out)
+}
+
+pub fn batch_of_payload_owned(
+    payload: Vec<String>,
+    ops: usize,
+) -> Result<Vec<Vec<String>>, ClassifiedError> {
+    if payload.is_empty()
+        || parse_int64(&payload[0]) != Some(ops as i64)
+    {
+        return Err(malformed("batch"));
+    }
+    let mut out: Vec<Vec<String>> = Vec::with_capacity(ops);
+    let mut it = payload.into_iter().skip(1);
+    loop {
+        match it.next() {
+            None => break,
+            Some(len_s) => match parse_int64(&len_s) {
+                Some(len) if len >= 0 => {
+                    let mut sub: Vec<String> =
+                        Vec::with_capacity(len as usize);
+                    let mut j = 0i64;
+                    while j < len {
+                        match it.next() {
+                            Some(f) => sub.push(f),
+                            None => return Err(malformed("batch")),
+                        }
+                        j += 1;
+                    }
+                    out.push(sub);
+                }
+                _ => return Err(malformed("batch")),
+            },
         }
     }
     Ok(out)
@@ -2476,8 +2649,10 @@ pub fn io_gap_registry() -> Vec<(&'static str, &'static str)> {
 // are driven, not re-decided.
 // ============================================================
 
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::io::{Read, Write};
+use std::os::unix::fs::{
+    FileExt, FileTypeExt, MetadataExt, OpenOptionsExt,
+};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -2689,34 +2864,64 @@ pub fn encode_frame(fields: &[String]) -> Vec<u8> {
 // encode_frame for (id, op, args) without cloning the
 // argument Strings into a fields Vec first (perf: the
 // wire call path cloned every arg, then copied again
-// into the frame buffer).
-fn encode_frame_parts(id: &str, op: &str, args: &[String]) -> Vec<u8> {
+// into the frame buffer), appended to the client's
+// retained write buffer instead of a fresh Vec.
+fn encode_frame_parts_into(
+    out: &mut Vec<u8>,
+    id: &str,
+    op: &str,
+    args: &[String],
+) {
     let mut payload_len = 8 + id.len() + op.len();
     for f in args.iter() {
         payload_len += 4 + f.len();
     }
-    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
-    put_u32(&mut out, payload_len);
-    put_u32(&mut out, id.len());
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
     out.extend_from_slice(id.as_bytes());
-    put_u32(&mut out, op.len());
+    put_u32(out, op.len());
     out.extend_from_slice(op.as_bytes());
     for f in args.iter() {
-        put_u32(&mut out, f.len());
+        put_u32(out, f.len());
         out.extend_from_slice(f.as_bytes());
     }
-    out
 }
 
-fn write_frame_parts(
-    stream: &mut UnixStream,
-    id: &str,
-    op: &str,
-    args: &[String],
-) -> Result<(), String> {
-    stream
-        .write_all(&encode_frame_parts(id, op, args))
-        .map_err(|e| format!("{}", e))
+// Batch request frame encoded straight from the ops
+// (perf): batch_fields cloned every op/arg String
+// into an intermediate Vec<String> that the encoder
+// then copied again; the wire bytes are identical.
+fn encode_batch_into(out: &mut Vec<u8>, id: &str, ops: &[Request]) {
+    let nops = ops.len().to_string();
+    let mut payload_len = 8 + id.len() + 5 + 4 + nops.len();
+    for op in ops.iter() {
+        payload_len += 4 + op.op.len() + 4 + op.args.len().to_string().len();
+        for a in op.args.iter() {
+            payload_len += 4 + a.len();
+        }
+    }
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id.as_bytes());
+    put_u32(out, 5);
+    out.extend_from_slice(b"batch");
+    put_u32(out, nops.len());
+    out.extend_from_slice(nops.as_bytes());
+    for op in ops.iter() {
+        put_u32(out, op.op.len());
+        out.extend_from_slice(op.op.as_bytes());
+        let nargs = op.args.len().to_string();
+        put_u32(out, nargs.len());
+        out.extend_from_slice(nargs.as_bytes());
+        for a in op.args.iter() {
+            put_u32(out, a.len());
+            out.extend_from_slice(a.as_bytes());
+        }
+    }
 }
 
 // decode_payload_bytes_len: bounds + verbatim errors.
@@ -2726,7 +2931,16 @@ pub fn decode_payload(
     payload: &[u8],
 ) -> Result<Vec<String>, ClassifiedError> {
     let n = payload.len();
-    let mut out: Vec<String> = Vec::new();
+    // Field-count estimate so the common small reply
+    // does not grow the Vec through reallocations.
+    let cap = if n / 16 < 4 {
+        4
+    } else if n / 16 > 64 {
+        64
+    } else {
+        n / 16
+    };
+    let mut out: Vec<String> = Vec::with_capacity(cap);
     let mut i = 0usize;
     while i < n {
         if i + 4 > n {
@@ -2857,6 +3071,16 @@ fn io_classified(message: String) -> ClassifiedError {
 pub struct WireClient {
     pub stream: UnixStream,
     pub next_id: i64,
+    // Retained frame buffers (perf): rbuf holds bytes
+    // read past the last reply frame (a reply and an
+    // idle-close can land in one segment), wbuf is the
+    // request encode target. Both shrink back after a
+    // huge frame so a long-lived client does not pin
+    // the largest frame it ever saw.
+    pub rbuf: Vec<u8>,
+    pub rstart: usize,
+    pub rend: usize,
+    pub wbuf: Vec<u8>,
 }
 
 pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
@@ -2864,8 +3088,97 @@ pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
         Ok(stream) => Ok(WireClient {
             stream,
             next_id: 1,
+            rbuf: vec![0u8; 8192],
+            rstart: 0,
+            rend: 0,
+            wbuf: Vec::new(),
         }),
         Err(e) => Err(format!("{}", e)),
+    }
+}
+
+// Buffered read_frame on a WireClient (perf): one read
+// syscall per reply in the sequential shape instead
+// of header+payload reads, no zeroed payload Vec, and
+// fields decode straight from the retained buffer.
+// EOF/error shapes are read_frame's verbatim: clean
+// EOF at a frame boundary is Ok(None), a partial
+// header is "truncated frame header", a partial
+// payload is "truncated frame payload".
+fn read_frame_client(
+    client: &mut WireClient,
+) -> Result<Option<Vec<String>>, TransportError> {
+    loop {
+        let avail = client.rend - client.rstart;
+        if avail >= 4 {
+            let len = u32_at(&client.rbuf, client.rstart);
+            if len > MAX_FRAME_BYTES {
+                client.rstart += 4;
+                return Err(TransportError::Classified(other_error(
+                    "frame over size bound",
+                )));
+            }
+            if avail >= 4 + len {
+                let start = client.rstart;
+                let decoded = decode_payload(
+                    &client.rbuf[start + 4..start + 4 + len],
+                );
+                client.rstart += 4 + len;
+                if client.rstart == client.rend {
+                    client.rstart = 0;
+                    client.rend = 0;
+                    if client.rbuf.len() > 262144 {
+                        client.rbuf = vec![0u8; 8192];
+                    }
+                }
+                return match decoded {
+                    Ok(fields) => Ok(Some(fields)),
+                    Err(e) => Err(TransportError::Classified(e)),
+                };
+            }
+            if client.rstart > 0 {
+                client
+                    .rbuf
+                    .copy_within(client.rstart..client.rend, 0);
+                client.rend -= client.rstart;
+                client.rstart = 0;
+            }
+            if client.rbuf.len() < 4 + len {
+                client.rbuf.resize(4 + len, 0);
+            }
+        } else if client.rstart > 0 && client.rend == client.rbuf.len()
+        {
+            client
+                .rbuf
+                .copy_within(client.rstart..client.rend, 0);
+            client.rend -= client.rstart;
+            client.rstart = 0;
+        }
+        if client.rend == client.rbuf.len() {
+            let cap = client.rbuf.len() * 2;
+            client.rbuf.resize(cap, 0);
+        }
+        let rend = client.rend;
+        match client.stream.read(&mut client.rbuf[rend..]) {
+            Ok(0) => {
+                let avail = client.rend - client.rstart;
+                if avail == 0 {
+                    return Ok(None);
+                } else if avail < 4 {
+                    return Err(TransportError::Classified(
+                        other_error("truncated frame header"),
+                    ));
+                } else {
+                    return Err(TransportError::Classified(
+                        other_error("truncated frame payload"),
+                    ));
+                }
+            }
+            Ok(n) => client.rend += n,
+            Err(e) => {
+                return Err(TransportError::Unix(format!("{}", e)))
+            }
+        }
     }
 }
 
@@ -2888,10 +3201,15 @@ fn stream_readable(stream: &UnixStream) -> bool {
 }
 
 pub fn pending_idle_close(client: &mut WireClient) -> bool {
-    if !stream_readable(&client.stream) {
+    // Bytes already buffered past the last reply are
+    // pending data exactly as readable socket bytes
+    // are; only poll when the buffer is empty.
+    if client.rend == client.rstart
+        && !stream_readable(&client.stream)
+    {
         return false;
     }
-    match read_frame(&mut client.stream) {
+    match read_frame_client(client) {
         Ok(None) => true,
         Ok(Some(fields)) => {
             fields.len() >= 2
@@ -2910,25 +3228,10 @@ fn daemon_lost_error(os_message: &str) -> ClassifiedError {
     io_classified(format!("daemon connection lost: {}", os_message))
 }
 
-// call_plain_body + call_plain's Unix_error mapping.
-// (OOM/stack classification cannot be caught; gap.)
-pub fn wire_call_plain(
-    client: &mut WireClient,
-    op: &str,
-    args: &[String],
-) -> CallResult {
-    let id = client.next_id.to_string();
-    client.next_id += 1;
-    if pending_idle_close(client) {
-        return Err(idle_close_error());
-    }
-    if let Err(m) = write_frame_parts(&mut client.stream, &id, op, args) {
-        if pending_idle_close(client) {
-            return Err(idle_close_error());
-        }
-        return Err(daemon_lost_error(&m));
-    }
-    match read_frame(&mut client.stream) {
+// Reply-frame validation shared by the plain and batch
+// call shapes (identical id/ok/err/idle-close rules).
+fn read_reply(client: &mut WireClient, id: &str) -> CallResult {
+    match read_frame_client(client) {
         Err(TransportError::Classified(e)) => Err(e),
         Err(TransportError::Unix(m)) => Err(daemon_lost_error(&m)),
         Ok(None) => Err(io_classified(
@@ -2953,6 +3256,57 @@ pub fn wire_call_plain(
     }
 }
 
+// call_plain_body + call_plain's Unix_error mapping.
+// (OOM/stack classification cannot be caught; gap.)
+pub fn wire_call_plain(
+    client: &mut WireClient,
+    op: &str,
+    args: &[String],
+) -> CallResult {
+    let id = client.next_id.to_string();
+    client.next_id += 1;
+    if pending_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    encode_frame_parts_into(&mut client.wbuf, &id, op, args);
+    if let Err(e) = client.stream.write_all(&client.wbuf) {
+        let m = format!("{}", e);
+        if pending_idle_close(client) {
+            return Err(idle_close_error());
+        }
+        return Err(daemon_lost_error(&m));
+    }
+    if client.wbuf.capacity() > 262144 {
+        client.wbuf = Vec::new();
+    }
+    read_reply(client, &id)
+}
+
+// Batch call: same exchange as wire_call_plain with
+// the batch frame encoded straight from the ops.
+pub fn wire_call_batch(
+    client: &mut WireClient,
+    ops: &[Request],
+) -> CallResult {
+    let id = client.next_id.to_string();
+    client.next_id += 1;
+    if pending_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    encode_batch_into(&mut client.wbuf, &id, ops);
+    if let Err(e) = client.stream.write_all(&client.wbuf) {
+        let m = format!("{}", e);
+        if pending_idle_close(client) {
+            return Err(idle_close_error());
+        }
+        return Err(daemon_lost_error(&m));
+    }
+    if client.wbuf.capacity() > 262144 {
+        client.wbuf = Vec::new();
+    }
+    read_reply(client, &id)
+}
+
 // call_stream_body: chunk frames folded row by row;
 // an err terminator after chunks surfaces with the
 // prefix already folded; a malformed frame is io
@@ -2969,11 +3323,16 @@ pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
     if pending_idle_close(client) {
         return Err(idle_close_error());
     }
-    if let Err(m) = write_frame_parts(&mut client.stream, &id, op, args) {
+    encode_frame_parts_into(&mut client.wbuf, &id, op, args);
+    if let Err(e) = client.stream.write_all(&client.wbuf) {
+        let m = format!("{}", e);
         if pending_idle_close(client) {
             return Err(idle_close_error());
         }
         return Err(daemon_lost_error(&m));
+    }
+    if client.wbuf.capacity() > 262144 {
+        client.wbuf = Vec::new();
     }
     let malformed = || {
         io_classified(
@@ -2985,7 +3344,7 @@ pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
     let mut seen: i64 = 0;
     let mut ncols: i64 = 0;
     loop {
-        let frame = match read_frame(&mut client.stream) {
+        let frame = match read_frame_client(client) {
             Err(TransportError::Classified(e)) => return Err(e),
             Err(TransportError::Unix(m)) => {
                 return Err(daemon_lost_error(&m))
@@ -3415,6 +3774,26 @@ pub struct ReaderExec {
 // reader worker, route record) as one value; the
 // caller serialises (process-global mutex is the
 // coordinator's, see registry).
+// Structured form of the reader generation token
+// (perf): ensure_reader compares this against a fresh
+// probe instead of re-deriving the generation string
+// plus the exe/env/sealed/socket probes on every
+// snapshot read. The string token in Session remains
+// the recorded form; a key mismatch always falls
+// through to the full decision, so no routing
+// semantics change (mtime compared at ns precision
+// here vs the string's microsecond rounding can only
+// send a sub-microsecond move down the full path,
+// which then reuses by string equality as before).
+#[derive(Drop, PartialEq, Eq, Clone)]
+pub struct GenerationKey {
+    pub ino: u64,
+    pub size: u64,
+    pub mtime: i64,
+    pub mtime_nsec: i64,
+    pub digest: [u8; 16],
+}
+
 #[derive(Drop)]
 pub struct ExecSession {
     pub session: Session,
@@ -3422,6 +3801,13 @@ pub struct ExecSession {
     pub reader: Option<ReaderExec>,
     pub daemon_spawn_hook: Option<SpawnHook>,
     pub reader_spawn_hook: Option<ReaderSpawnHook>,
+    pub reader_gen_key: Option<GenerationKey>,
+    // Open fd on the reader file for the generation
+    // probe's preads; validity is re-proven per call
+    // by stat-ing the path and matching the inode, so
+    // a replaced file is never read through the stale
+    // fd. Cleared with the worker.
+    pub reader_fd: Option<std::fs::File>,
 }
 
 pub fn new_exec_session() -> ExecSession {
@@ -3431,6 +3817,8 @@ pub fn new_exec_session() -> ExecSession {
         reader: None,
         daemon_spawn_hook: None,
         reader_spawn_hook: None,
+        reader_gen_key: None,
+        reader_fd: None,
     }
 }
 
@@ -3453,6 +3841,8 @@ pub fn disconnect_exec(exec: &mut ExecSession) {
 }
 
 pub fn stop_reader_exec(exec: &mut ExecSession) {
+    exec.reader_gen_key = None;
+    exec.reader_fd = None;
     if let Some(w) = exec.reader.take() {
         close_client(w.client);
         unlink_stale_socket_exec(&w.sock);
@@ -3835,21 +4225,60 @@ pub fn with_client_exec<F: FnMut(&mut WireClient) -> CallResult + Drop>(
     f: &mut F,
 ) -> CallResult {
     let auto = is_auto(raw_sock);
-    let sock = if auto {
-        match auto_socket(file) {
-            Ok((_file, derived)) => derived,
-            Err(e) => return Err(e),
+    // Socket resolution errors surface before any cache
+    // use, as before; the derived/cloned socket String
+    // itself is only materialized on a cache miss
+    // (perf: every daemon call formatted "{file}.sock"
+    // or cloned the explicit path just to compare it
+    // against the cached connection).
+    if auto {
+        match file {
+            None => match auto_socket(file) {
+                Err(e) => return Err(e),
+                Ok(_) => unreachable!(),
+            },
+            Some(file) if file.len() + 5 > 100 => {
+                match auto_socket(Some(file)) {
+                    Err(e) => return Err(e),
+                    Ok(_) => unreachable!(),
+                }
+            }
+            _ => {}
         }
-    } else {
+    } else if raw_sock.len() > 100 {
         match explicit_socket_guard(raw_sock) {
-            Ok(s) => s,
             Err(e) => return Err(e),
+            Ok(_) => unreachable!(),
         }
-    };
+    }
     let mut retried = false;
     loop {
-        if !cache_hit(&exec.session, &sock, file) {
+        let hit = if auto {
+            // cache_hit against "{file}.sock" without
+            // formatting it.
+            match (&exec.session.conn_sock, file) {
+                (Some(s), Some(file)) => {
+                    exec.session.conn_expected.as_deref()
+                        == Some(file)
+                        && s.len() == file.len() + 5
+                        && &s[..file.len()] == file
+                        && &s[file.len()..] == ".sock"
+                }
+                _ => false,
+            }
+        } else {
+            cache_hit(&exec.session, raw_sock, file)
+        };
+        if !hit {
             drop_conn(exec);
+            let sock = if auto {
+                match auto_socket(file) {
+                    Ok((_file, derived)) => derived,
+                    Err(e) => return Err(e),
+                }
+            } else {
+                raw_sock.to_string()
+            };
             let fresh = if auto {
                 match ensure_auto_exec(exec, file) {
                     Ok((_s, c)) => Ok(c),
@@ -3915,54 +4344,163 @@ pub fn call_daemon_exec(
 
 // ---- reader routing execution (phase 228) ----
 
-// file_generation: stat + head/tail 64B MD5 digest;
-// absent / unreadable spellings verbatim. ctime
-// deliberately excluded (self-unstable token).
-pub fn file_generation_exec(file: &str) -> String {
-    let md = match std::fs::metadata(file) {
-        Ok(md) => md,
-        Err(_) => return GENERATION_ABSENT.to_string(),
-    };
-    let digest = match read_head_tail_digest(file, md.len()) {
-        Some(d) => d,
-        None => GENERATION_UNREADABLE.to_string(),
-    };
-    let mtime_s =
-        md.mtime() as f64 + (md.mtime_nsec() as f64) / 1.0e9;
-    format_generation(
-        md.ino() as i64,
-        md.len() as i64,
-        mtime_s,
-        &digest,
-    )
+// One probe of the generation inputs (perf): a single
+// open + fstat + pread head/tail replaces stat +
+// open + seek/read x2, and the head bytes double as
+// the sealed-magic check the ensure path used to
+// re-open the file for. Generation string, absent /
+// unreadable spellings and digest input are verbatim.
+#[derive(Drop)]
+enum GenerationState {
+    Absent,
+    Unreadable {
+        ino: u64,
+        size: u64,
+        mtime: i64,
+        mtime_nsec: i64,
+    },
+    Present(GenerationKey),
 }
 
-fn read_head_tail_digest(file: &str, size: u64) -> Option<String> {
-    let mut f = std::fs::File::open(file).ok()?;
-    let read_at = |f: &mut std::fs::File,
-                   off: u64,
-                   len: usize|
-     -> Option<Vec<u8>> {
-        f.seek(SeekFrom::Start(off)).ok()?;
-        let mut buf = vec![0u8; len];
+#[derive(Drop)]
+struct GenerationProbe {
+    state: GenerationState,
+    // None when the head could not be read; the caller
+    // then runs the standalone sealed check.
+    sealed: Option<bool>,
+}
+
+impl GenerationProbe {
+    fn key(&self) -> Option<&GenerationKey> {
+        match &self.state {
+            GenerationState::Present(k) => Some(k),
+            _ => None,
+        }
+    }
+    fn take_key(self) -> Option<GenerationKey> {
+        match self.state {
+            GenerationState::Present(k) => Some(k),
+            _ => None,
+        }
+    }
+    // The recorded generation string, derived only on
+    // the full decision path (the reuse fast path
+    // compares keys and never formats it).
+    fn generation(&self) -> String {
+        match &self.state {
+            GenerationState::Absent => {
+                GENERATION_ABSENT.to_string()
+            }
+            GenerationState::Unreadable {
+                ino,
+                size,
+                mtime,
+                mtime_nsec,
+            } => format_generation(
+                *ino as i64,
+                *size as i64,
+                *mtime as f64 + (*mtime_nsec as f64) / 1.0e9,
+                GENERATION_UNREADABLE,
+            ),
+            GenerationState::Present(k) => format_generation(
+                k.ino as i64,
+                k.size as i64,
+                k.mtime as f64 + (k.mtime_nsec as f64) / 1.0e9,
+                &hex_of(&k.digest),
+            ),
+        }
+    }
+}
+
+fn generation_absent() -> GenerationProbe {
+    GenerationProbe {
+        state: GenerationState::Absent,
+        sealed: None,
+    }
+}
+
+fn generation_unreadable(md: &std::fs::Metadata) -> GenerationProbe {
+    GenerationProbe {
+        state: GenerationState::Unreadable {
+            ino: md.ino(),
+            size: md.len(),
+            mtime: md.mtime(),
+            mtime_nsec: md.mtime_nsec(),
+        },
+        sealed: None,
+    }
+}
+
+fn generation_probe(file: &str) -> GenerationProbe {
+    let f = match std::fs::File::open(file) {
+        Ok(f) => f,
+        Err(_) => {
+            return match std::fs::metadata(file) {
+                Err(_) => generation_absent(),
+                Ok(md) => generation_unreadable(&md),
+            }
+        }
+    };
+    let md = match f.metadata() {
+        Ok(md) => md,
+        Err(_) => {
+            return match std::fs::metadata(file) {
+                Err(_) => generation_absent(),
+                Ok(md) => generation_unreadable(&md),
+            }
+        }
+    };
+    let size = md.len();
+    // pread loop: short EOF truncates the digest input
+    // exactly as the seek/read form did; an IO error
+    // is the unreadable shape.
+    let read_at = |off: u64, buf: &mut [u8]| -> Option<usize> {
         let mut got = 0usize;
-        while got < len {
-            match f.read(&mut buf[got..]) {
+        while got < buf.len() {
+            match f.read_at(&mut buf[got..], off + got as u64) {
                 Ok(0) => break,
                 Ok(n) => got += n,
                 Err(_) => return None,
             }
         }
-        buf.truncate(got);
-        Some(buf)
+        Some(got)
     };
     let head_len = size.min(64) as usize;
-    let mut both = read_at(&mut f, 0, head_len)?;
+    let mut head = [0u8; 64];
+    let head_got = match read_at(0, &mut head[..head_len]) {
+        Some(n) => n,
+        None => return generation_unreadable(&md),
+    };
+    let mut hasher = Md5::new();
+    hasher.update(&head[..head_got]);
     if size > 64 {
-        let tail = read_at(&mut f, size - 64, 64)?;
-        both.extend_from_slice(&tail);
+        let mut tail = [0u8; 64];
+        let tail_got = match read_at(size - 64, &mut tail) {
+            Some(n) => n,
+            None => return generation_unreadable(&md),
+        };
+        hasher.update(&tail[..tail_got]);
     }
-    Some(md5_hex(&both))
+    let digest = hasher.finish();
+    GenerationProbe {
+        state: GenerationState::Present(GenerationKey {
+            ino: md.ino(),
+            size,
+            mtime: md.mtime(),
+            mtime_nsec: md.mtime_nsec(),
+            digest,
+        }),
+        sealed: Some(
+            head_got >= 8 && is_sealed_magic(&head[..8]),
+        ),
+    }
+}
+
+// file_generation: stat + head/tail 64B MD5 digest;
+// absent / unreadable spellings verbatim. ctime
+// deliberately excluded (self-unstable token).
+pub fn file_generation_exec(file: &str) -> String {
+    generation_probe(file).generation()
 }
 
 pub fn current_generation_exec(file: Option<&str>) -> String {
@@ -4025,32 +4563,163 @@ pub fn reader_worker_pid(exec: &ExecSession) -> Option<i64> {
 // ensure_reader: reuse at generation, reload in
 // place when the file moved, else spawn. Err is a
 // fallback reason, never a read failure.
+//
+// Perf: this runs before every snapshot read, and the
+// reuse shape used to pay the full probe set each
+// time -- generation (stat+open+seek/read x2+MD5+
+// float format), resolve_reader_exe (readlink
+// /proc/self/exe + env + sibling stat), env check,
+// sealed check (another open+read), and the reader
+// socket path (temp_dir + MD5 of the file path) --
+// measured ~30us/op, the same order as the reader
+// round trip itself. Now a same-file live worker
+// with a cached GenerationKey reuses on one
+// open+fstat+pread probe; anything else falls
+// through to the full decision below with the probe
+// already in hand, and exe/socket resolution only
+// runs when the decision can consult it.
 pub fn ensure_reader_exec(
     exec: &mut ExecSession,
     file: &str,
 ) -> Result<(), String> {
-    let generation = file_generation_exec(file);
+    if exec.reader.is_some()
+        && exec.session.reader_pid.is_some()
+        && exec.session.reader_file.as_deref() == Some(file)
+    {
+        if let Some(key) = &exec.reader_gen_key {
+            // Cheapest proof first: stat the path and
+            // pread the digest inputs through the cached
+            // fd (3 syscalls). Any doubt -- no fd, stat
+            // moved, digest moved -- falls through to
+            // the full probe + decision.
+            if let Some(fd) = &exec.reader_fd {
+                if generation_key_matches(file, fd, key) {
+                    return Ok(());
+                }
+            } else {
+                let probe = generation_probe(file);
+                if probe.key() == Some(key) {
+                    return Ok(());
+                }
+                return ensure_reader_full(exec, file, probe);
+            }
+        }
+    }
+    let probe = generation_probe(file);
+    ensure_reader_full(exec, file, probe)
+}
+
+// True only when the file at `file` is still exactly
+// the cached generation: same inode (so the cached fd
+// reads the right file), size and mtime, and the
+// head/tail digest still matches (same-size in-place
+// replacement detection, as the generation token).
+fn generation_key_matches(
+    file: &str,
+    fd: &std::fs::File,
+    key: &GenerationKey,
+) -> bool {
+    let md = match std::fs::metadata(file) {
+        Ok(md) => md,
+        Err(_) => return false,
+    };
+    if md.ino() != key.ino
+        || md.len() != key.size
+        || md.mtime() != key.mtime
+        || md.mtime_nsec() != key.mtime_nsec
+    {
+        return false;
+    }
+    let read_at = |off: u64, buf: &mut [u8]| -> Option<usize> {
+        let mut got = 0usize;
+        while got < buf.len() {
+            match fd.read_at(&mut buf[got..], off + got as u64) {
+                Ok(0) => break,
+                Ok(n) => got += n,
+                Err(_) => return None,
+            }
+        }
+        Some(got)
+    };
+    let head_len = key.size.min(64) as usize;
+    let mut head = [0u8; 64];
+    let head_got = match read_at(0, &mut head[..head_len]) {
+        Some(n) => n,
+        None => return false,
+    };
+    let mut hasher = Md5::new();
+    hasher.update(&head[..head_got]);
+    if key.size > 64 {
+        let mut tail = [0u8; 64];
+        let tail_got = match read_at(key.size - 64, &mut tail) {
+            Some(n) => n,
+            None => return false,
+        };
+        hasher.update(&tail[..tail_got]);
+    }
+    hasher.finish() == key.digest
+}
+
+fn cache_reader_fd(exec: &mut ExecSession, file: &str) {
+    exec.reader_fd = std::fs::File::open(file).ok();
+}
+
+fn ensure_reader_full(
+    exec: &mut ExecSession,
+    file: &str,
+    probe: GenerationProbe,
+) -> Result<(), String> {
+    let generation = probe.generation();
     let worker_dead = exec.reader.is_none()
         && exec.session.reader_pid.is_some();
-    let exe = resolve_reader_exe_exec();
-    let sock = reader_socket_path(
-        file,
-        std::process::id() as i64,
-        &std::env::temp_dir().to_string_lossy(),
-        &md5_hex(file.as_bytes()),
-    );
+    let env_off = env_is_off_exec("OPENCODE_DUCK_READER");
+    let sealed = match probe.sealed {
+        Some(s) => s,
+        None => file_is_sealed_exec(file),
+    };
+    let same_file =
+        exec.session.reader_file.as_deref() == Some(file);
+    let reuse = same_file
+        && exec.session.reader_generation.as_deref()
+            == Some(generation.as_str())
+        && !worker_dead
+        && exec.session.reader_pid.is_some();
+    let reload = same_file
+        && exec.session.reader_pid.is_some()
+        && !worker_dead
+        && !env_off
+        && !sealed;
+    // reader_ensure_step consults exe/sock_len only
+    // past the reuse/reload arms.
+    let (exe, sock) = if reuse || reload {
+        (None, String::new())
+    } else {
+        (
+            resolve_reader_exe_exec(),
+            reader_socket_path(
+                file,
+                std::process::id() as i64,
+                &std::env::temp_dir().to_string_lossy(),
+                &md5_hex(file.as_bytes()),
+            ),
+        )
+    };
     let step = reader_ensure_step(
         &exec.session,
         file,
         &generation,
         worker_dead,
-        env_is_off_exec("OPENCODE_DUCK_READER"),
-        file_is_sealed_exec(file),
+        env_off,
+        sealed,
         exe.as_deref(),
         sock.len(),
     );
     match step {
-        ReaderEnsureStep::ReuseWorker => Ok(()),
+        ReaderEnsureStep::ReuseWorker => {
+            exec.reader_gen_key = probe.take_key();
+            cache_reader_fd(exec, file);
+            Ok(())
+        }
         ReaderEnsureStep::ReloadWorker => {
             let reloaded = match exec.reader.as_mut() {
                 Some(w) => wire_call(&mut w.client, "reload", &[])
@@ -4061,6 +4730,8 @@ pub fn ensure_reader_exec(
                 exec.session.reader_generation =
                     Some(generation.clone());
                 exec.session.reader_disabled = None;
+                exec.reader_gen_key = probe.take_key();
+                cache_reader_fd(exec, file);
                 let pid = exec.session.reader_pid.unwrap_or(0);
                 record_route_exec(
                     exec,
@@ -4069,14 +4740,33 @@ pub fn ensure_reader_exec(
                 );
                 Ok(())
             } else {
-                ensure_reader_spawn_exec(
+                let exe = resolve_reader_exe_exec();
+                let sock = reader_socket_path(
+                    file,
+                    std::process::id() as i64,
+                    &std::env::temp_dir().to_string_lossy(),
+                    &md5_hex(file.as_bytes()),
+                );
+                let result = ensure_reader_spawn_exec(
                     exec, file, &generation, exe, &sock,
-                )
+                );
+                if result.is_ok() {
+                    exec.reader_gen_key = probe.take_key();
+                    cache_reader_fd(exec, file);
+                }
+                result
             }
         }
-        ReaderEnsureStep::SpawnWorker => ensure_reader_spawn_exec(
-            exec, file, &generation, exe, &sock,
-        ),
+        ReaderEnsureStep::SpawnWorker => {
+            let result = ensure_reader_spawn_exec(
+                exec, file, &generation, exe, &sock,
+            );
+            if result.is_ok() {
+                exec.reader_gen_key = probe.take_key();
+                cache_reader_fd(exec, file);
+            }
+            result
+        }
         ReaderEnsureStep::FallbackEnvOff => {
             stop_reader_exec(exec);
             record_route_exec(exec, file, route_daemon_env_off());
@@ -4355,13 +5045,12 @@ pub fn batch_exec(
     sock: &str,
     ops: &[Request],
 ) -> CallResult {
-    let result = call_daemon_exec(
-        exec,
-        file,
-        sock,
-        "batch",
-        &batch_fields(ops),
-    );
+    // Direct batch encode (perf): no batch_fields
+    // intermediate clone of every op/arg String; the
+    // retry/drop exchange is with_client_exec's, as
+    // call_daemon_exec's was.
+    let mut f = |client: &mut WireClient| wire_call_batch(client, ops);
+    let result = with_client_exec(exec, file, sock, &mut f);
     if result.is_ok() {
         note_write(&mut exec.session);
     }
@@ -4494,7 +5183,7 @@ pub fn list_rows_exec<F: CallFn>(
     columns: &[String],
 ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
     let mut run = |call: &mut F| match call("row_list", &[table.to_string()]) {
-        Ok(payload) => rows_of_payload(&payload),
+        Ok(payload) => rows_of_payload_owned(payload),
         Err(e) => Err(e),
     };
     with_table_creation_exec(call, table, columns, &mut run)
@@ -4508,7 +5197,7 @@ pub fn get_row_exec<F: CallFn>(
 ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
     let req = row_get_request(table, pairs);
     let mut run = |call: &mut F| match call(&req.op, &req.args) {
-        Ok(payload) => row_get_of_payload(&payload),
+        Ok(payload) => row_get_of_payload_owned(payload),
         Err(e) => Err(e),
     };
     with_table_creation_exec(call, table, columns, &mut run)
@@ -4523,7 +5212,7 @@ pub fn get_rows_many_exec<F: CallFn>(
 ) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
     let req = row_get_many_request(table, key_cols, tuples);
     let mut run = |call: &mut F| match call(&req.op, &req.args) {
-        Ok(payload) => row_get_many_of_payload(&payload, tuples.len()),
+        Ok(payload) => row_get_many_of_payload_owned(payload, tuples.len()),
         Err(e) => Err(e),
     };
     with_table_creation_exec(call, table, columns, &mut run)
@@ -4538,7 +5227,7 @@ pub fn apply_ops_exec<F: CallFn>(
         return Ok(Vec::new());
     }
     match call("batch", &batch_fields(ops)) {
-        Ok(payload) => batch_of_payload(&payload, ops.len()),
+        Ok(payload) => batch_of_payload_owned(payload, ops.len()),
         Err(e) => Err(e),
     }
 }
@@ -4900,7 +5589,7 @@ pub fn list_rows_qualified_exec<F: CallFn>(
 ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
     let req = list_rows_qualified_request(qualified);
     match call(&req.op, &req.args) {
-        Ok(payload) => rows_of_payload(&payload),
+        Ok(payload) => rows_of_payload_owned(payload),
         Err(e) => Err(e),
     }
 }

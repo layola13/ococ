@@ -414,3 +414,84 @@ improve (crate growth); incremental dev binary is
 24MB and resident-only, no cross-process cache.
 No full-superiority claim. All 15 test scripts + e2e
 OCaml differential green, diff_harness equal=121 gap=1.
+
+## Perf batch 4 (2027-01-02, 8 shards, beat-sqlite items)
+
+User ruling: multi-platform has a solution elsewhere;
+compile speed and performance are what must be fast.
+Same synthetic 20k corpus, `bench_perf.py` warmup 2 + 5
+median, tmpfs, two coordinator runs (load ~0.6-1.2);
+ranges below span both runs, fluctuating numbers are
+not stable-superiority claims.
+
+| item | batch3 | batch4 | OCaml ref | sqlite ref |
+|---|---:|---:|---:|---:|
+| compile full one-shot | 1.54s | 1.63s (crate grew, ~104k lines) | 87.1s | n/a |
+| compile repeat identical (opt-in cache hit) | n/a | **0.11-0.13s** | n/a | n/a |
+| compile leaf incremental (resident) | 0.030s | 0.030s (unchanged) | 0.27s | n/a |
+| import-sqlite 20k | n/a (43.1 batch0) | 48.9-51.9 | 126.9 | 121.2 |
+| update x200 ack | 10.6 | 10.8-14.2 | 35.6 | 2.5 |
+| delete x200 + restore | 37.0 | **31.0-32.5** | 66.7 | 1.8 |
+| concurrent 8x50 kv ack | 104.8 | **35.4-37.2** | 102 | 84 |
+| FTS build 20k | 70.5 | 67.4-68.0 | ~107 first | 62.3 |
+| FTS phrase | 2.70 | 2.63-2.64 | 2.3 | ~26 |
+| FTS bm25 | 1.19-1.28 | 1.19-1.28 | 1.2 | ~22 |
+| seal+unseal 3.65MB | 226.0 | 218-223 | 196 (4.66MB) | n/a |
+| checkpoint passive/full (clean) | ~10 CLI | **~1ms wall** | 4.6 | ~0 wal |
+| reader point x1000 | 30ms p50 (batch3 reader) | **27.0, p50/p95 25/36us** | n/a | p95 12us in-proc |
+| Pss fts/search/idle | 18.5/19.6/16.4MiB | 17.4-18.6/18.6-19.7/15.3-16.4MiB | ~4MiB+helper | n/a |
+
+What moved: conc was gather-pause-bound -- the fixed
+1.5ms sleep per batch was ~78% of wall while batches
+had already filled; gather is now a maximum window
+(adaptive: proven-concurrency target, 400us quiet,
+knob cap), batch count unchanged (53-60, fsync count
+does not grow), wall ~1/3, under the sqlite 84 /
+OCaml 102 reference numbers on this corpus (tmpfs
+fsync caveat stands; not a stable-superiority claim
+beyond this shape). Checkpoint passive/full on a
+clean snapshot no longer does a full load + whole-file
+digest to learn frames=0: a proof-checked fast path
+(header/directory checksum frames, snapshot_end ==
+file size, no txn sidecar, stat re-check) returns
+0|0|0 at process-floor cost, any doubt falls back to
+the original load path byte-for-byte. Import dropped
+~5 per-row body copies (owned image/rows/cells);
+CPU -16-23% in shard A/B, coordinator wall within
+noise of batch0. Delete hidden-index build is now
+decorated-sort with one clone per distinct key and
+deleted_ids instead of a per-row id array. FTS build
+got a custom open-addressing postings table, stack
+build groups, inline positions, radix encode sort
+(sidecar masked-identical); shard A/B -4% wall / -6%
+CPU, coordinator median still above sqlite 62.3.
+Seal AES first-two-round constant folding (keystream
+byte-identical); PBKDF2 120k format-fixed remains
+~57%, total within noise of batch3. Client ensure
+prologue 25-30 -> 6-9us/op, reader serve 6 -> 2
+syscalls/frame, point RTT ~54 -> ~27-32us/op.
+Update ack persist guards/digest/encode allocation
+trim, ~5-9% in shard A/B, coordinator within noise.
+Compile: full one-shot did not improve (crate growth;
+front-end+MIR and codegen ~half each, link ~2%, no
+free flag -- threads default optimal, fuel=0 is a
+dev-only -26% CPU at +121% size, -O3 needs toolchain
+.rtb). Repeat identical builds can opt into a
+content-hash cache (`DUCK_RATTLE_CACHE=1`, hit
+0.11-0.13s, sha-verified; acceptance/release must
+not use it, a hit runs no compile).
+
+Still behind, not softened: FTS build 67-68 vs sqlite
+62.3; update/delete vs sqlite in-process (IPC +
+ack-fsync design cost, tmpfs caveat); seal ~1.1x
+OCaml on a smaller corpus (PBKDF2 floor); reload
+still pays serve full materialize (~18ms CPU, next
+target: lazy materialize / deferred load digest in
+serve+db_persist); reader point without a declared
+index is a full scan (daemon has the hidden index,
+slim reader does not, memory-priority bound);
+one-shot full compile flat. No full-superiority
+claim. All 15 test scripts + e2e OCaml differential
+green (s2 on tmpfs; the packed-resident check fails
+on workspace-disk TMPDIR at HEAD too, pre-existing),
+diff_harness equal=121 gap=1.

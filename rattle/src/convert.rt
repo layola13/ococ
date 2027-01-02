@@ -626,6 +626,17 @@ pub fn sqlite_effective_image(
     base: &[u8],
     wal: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
+    sqlite_effective_image_owned(base.to_vec(), wal)
+}
+
+// Owned-base form: the no-WAL import path reuses the
+// buffer it just read instead of cloning the whole
+// file a second time. Validation order and messages
+// are the borrowed form's, byte for byte.
+pub fn sqlite_effective_image_owned(
+    base: Vec<u8>,
+    wal: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
     if base.len() < 100 {
         return Err("file too short".to_string());
     }
@@ -634,7 +645,7 @@ pub fn sqlite_effective_image(
             "not a sqlite database file (bad magic)".to_string()
         );
     }
-    let raw = cv_u16be(base, 16) as usize;
+    let raw = cv_u16be(&base, 16) as usize;
     let page_size = if raw == 1 { 65536 } else { raw };
     if page_size < 512
         || page_size > 65536
@@ -648,7 +659,7 @@ pub fn sqlite_effective_image(
                 .to_string(),
         );
     }
-    let mut image = base.to_vec();
+    let mut image = base;
     if let Some(wal) = wal {
         for (pgno, page) in wal_replay(page_size, wal)? {
             let start = (pgno as usize - 1) * page_size;

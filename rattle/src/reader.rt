@@ -3282,18 +3282,52 @@ fn zigzag64_at(
     Ok((decoded, cur.pos))
 }
 
+// Skip-only cell ends (perf): probe_block walks these
+// per matched entry and per restart-delta step, and the
+// decode form allocated a String for every text key it
+// discarded. Error strings and check order are
+// get_cell_compact / get_cell verbatim.
 fn cell_end_compact(
     data: &[u8],
     pos: usize,
     limit: usize,
 ) -> Result<usize, ClassifiedError> {
-    let mut cur = PCursor {
-        data,
-        pos,
-        limit,
-    };
-    let _ = cur.get_cell_compact().map_err(corrupt)?;
-    Ok(cur.pos)
+    if pos >= limit {
+        return Err(corrupt("truncated"));
+    }
+    let tag = data[pos];
+    if tag == 0 {
+        Ok(pos + 1)
+    } else if tag >= 1 && tag <= 8 {
+        let n = tag as usize;
+        if pos + 1 + n > limit {
+            return Err(corrupt("truncated"));
+        }
+        Ok(pos + 1 + n)
+    } else if tag == 9 {
+        let mut cur = PCursor {
+            data,
+            pos: pos + 1,
+            limit,
+        };
+        let n = cur.get_uvarint().map_err(corrupt)?;
+        if n > MAX_CELL_BYTES as u64 {
+            return Err(corrupt("cell over bound"));
+        }
+        let n = n as usize;
+        if cur.pos + n > limit {
+            return Err(corrupt("truncated"));
+        }
+        Ok(cur.pos + n)
+    } else if tag >= 16 {
+        let n = (tag - 16) as usize;
+        if pos + 1 + n > limit {
+            return Err(corrupt("truncated"));
+        }
+        Ok(pos + 1 + n)
+    } else {
+        Err(corrupt("bad compact cell tag"))
+    }
 }
 
 fn cell_end_plain(
@@ -3301,13 +3335,32 @@ fn cell_end_plain(
     pos: usize,
     limit: usize,
 ) -> Result<usize, ClassifiedError> {
-    let mut cur = PCursor {
-        data,
-        pos,
-        limit,
-    };
-    let _ = cur.get_cell().map_err(corrupt)?;
-    Ok(cur.pos)
+    if pos >= limit {
+        return Err(corrupt("truncated"));
+    }
+    let tag = data[pos];
+    if tag == 0 {
+        Ok(pos + 1)
+    } else if tag == 1 {
+        if pos + 9 > limit {
+            return Err(corrupt("truncated"));
+        }
+        Ok(pos + 9)
+    } else if tag == 2 {
+        if pos + 5 > limit {
+            return Err(corrupt("truncated"));
+        }
+        let n = u32_be_at(data, pos + 1) as usize;
+        if pos + 5 + n > limit {
+            return Err(corrupt("truncated"));
+        }
+        if n > MAX_CELL_BYTES {
+            return Err(corrupt("cell over bound"));
+        }
+        Ok(pos + 5 + n)
+    } else {
+        Err(corrupt("bad cell tag"))
+    }
 }
 
 fn packed_key_end(
@@ -3591,9 +3644,18 @@ fn probe_block(
     if count < 1 || 4 + table_entry * count > blk.len {
         return Err(corrupt("index block entry count out of range"));
     }
-    // Entry positions, block-relative.
-    let mut positions: Vec<usize> = Vec::with_capacity(count);
+    // Entry positions, block-relative (perf): slim/plain
+    // tables are O(1) per entry and need no table at all;
+    // packed prefix sums go in a stack array for the
+    // writer's 512-entry blocks instead of a fresh
+    // 4KiB Vec per probe (foreign larger blocks fall
+    // back to the Vec). Validation shapes unchanged.
+    let mut stack_pos = [0usize; 512];
+    let mut heap_pos: Vec<usize> = Vec::new();
     if si.packed() {
+        if count > stack_pos.len() {
+            heap_pos = Vec::with_capacity(count);
+        }
         let mut pos = 4 + count;
         let mut i: usize = 0;
         while i < count {
@@ -3601,30 +3663,33 @@ fn probe_block(
             if len < 1 {
                 return Err(corrupt("packed entry length out of range"));
             }
-            positions.push(pos);
+            if count > stack_pos.len() {
+                heap_pos.push(pos);
+            } else {
+                stack_pos[i] = pos;
+            }
             pos += len;
             i += 1;
         }
         if pos > blk.len {
             return Err(corrupt("packed block length mismatch"));
         }
-    } else if si.slim() {
-        let mut i: usize = 0;
-        while i < count {
-            positions.push(
-                ((payload[base + 4 + 2 * i] as usize) << 8)
-                    | (payload[base + 5 + 2 * i] as usize),
-            );
-            i += 1;
-        }
-    } else {
-        let mut i: usize = 0;
-        while i < count {
-            positions.push(u32_be_at(payload, base + 4 + 4 * i) as usize);
-            i += 1;
-        }
     }
-    let entry_pos = |i: usize| base + positions[i];
+    let entry_pos = |i: usize| {
+        base
+            + if si.packed() {
+                if count > stack_pos.len() {
+                    heap_pos[i]
+                } else {
+                    stack_pos[i]
+                }
+            } else if si.slim() {
+                ((payload[base + 4 + 2 * i] as usize) << 8)
+                    | (payload[base + 5 + 2 * i] as usize)
+            } else {
+                u32_be_at(payload, base + 4 + 4 * i) as usize
+            }
+    };
     // Leftmost entry with key >= wanted (binary search).
     let mut lo: usize = 0;
     let mut hi: usize = count;
@@ -4517,21 +4582,29 @@ fn put_u32(out: &mut Vec<u8>, n: usize) {
 }
 
 fn encode_frame(fields: &[String]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    encode_frame_into(&mut out, fields);
+    out
+}
+
+// Append one frame to a reused buffer (perf: the serve
+// loop encodes every reply into one retained buffer
+// and writes once, instead of allocating per frame).
+fn encode_frame_into(out: &mut Vec<u8>, fields: &[String]) {
     let mut payload_len: usize = 0;
     let mut i: usize = 0;
     while i < fields.len() {
         payload_len += 4 + fields[i].len();
         i += 1;
     }
-    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
-    put_u32(&mut out, payload_len);
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
     i = 0;
     while i < fields.len() {
-        put_u32(&mut out, fields[i].len());
+        put_u32(out, fields[i].len());
         out.extend_from_slice(fields[i].as_bytes());
         i += 1;
     }
-    out
 }
 
 fn u32_at(data: &[u8], i: usize) -> usize {
@@ -4567,7 +4640,16 @@ fn decode_frame(data: &[u8]) -> Result<Option<(Vec<String>, usize)>, String> {
 // re-assembling header+payload into a fresh buffer.
 fn decode_fields(payload: &[u8]) -> Result<Vec<String>, String> {
     let n = payload.len();
-    let mut fields: Vec<String> = Vec::new();
+    // Field-count estimate so the common small frame
+    // does not grow the Vec through reallocations.
+    let cap = if n / 16 < 4 {
+        4
+    } else if n / 16 > 64 {
+        64
+    } else {
+        n / 16
+    };
+    let mut fields: Vec<String> = Vec::with_capacity(cap);
     let mut i: usize = 0;
     while i < n {
         if i + 4 > n {
@@ -4615,14 +4697,62 @@ fn stats_payload(loaded: &Loaded) -> Result<Vec<String>, ClassifiedError> {
     Ok(out)
 }
 
-// row_get_payload: only single-key is served; the multi-key
-// shape is refused [unsupported] before any lookup.
-fn row_get_payload(
+fn int_field_len(i: i64) -> usize {
+    // "I" + decimal digits (+ sign).
+    let mut n = if i < 0 { 2 } else { 1 };
+    let mut v = if i < 0 {
+        (i as i128).unsigned_abs() as u64
+    } else {
+        i as u64
+    };
+    loop {
+        n += 1;
+        v /= 10;
+        if v == 0 {
+            return n;
+        }
+    }
+}
+
+fn cell_field_len(cell: &Cell) -> usize {
+    match cell {
+        Cell::Null => 1,
+        Cell::Int(i) => int_field_len(*i),
+        Cell::Text(s) => 1 + s.len(),
+    }
+}
+
+fn put_cell_field(out: &mut Vec<u8>, cell: &Cell) {
+    // Length-prefixed cell field, cell_to_field's bytes
+    // without the intermediate String.
+    put_u32(out, cell_field_len(cell));
+    match cell {
+        Cell::Null => out.push(b'N'),
+        Cell::Int(i) => {
+            out.push(b'I');
+            out.extend_from_slice(format!("{}", i).as_bytes());
+        }
+        Cell::Text(s) => {
+            out.push(b'T');
+            out.extend_from_slice(s.as_bytes());
+        }
+    }
+}
+
+// row_get reply as wire bytes (perf): the point-query
+// reply otherwise builds a Vec<String> payload, a
+// second Vec<String> frame (id/ok cloned in), then
+// copies every field again into the frame buffer --
+// the body cell is copied three times. Semantics and
+// error shapes are the payload form's verbatim; only
+// the ok reply is encoded directly.
+fn row_get_frame(
     loaded: &Loaded,
+    id: &str,
     table: &str,
     nkeys_s: &str,
     rest: &[String],
-) -> Result<Vec<String>, ClassifiedError> {
+) -> Result<Vec<u8>, ClassifiedError> {
     match parse_int64_ocaml(nkeys_s) {
         Some(1) => {
             if rest.len() != 2 {
@@ -4635,19 +4765,42 @@ fn row_get_payload(
                 Err(m) => return Err(other(m)),
             };
             let rows = lookup_loaded(loaded, table, &rest[0], &key)?;
+            let mut payload_len = 8 + id.len() + 2;
             if rows.is_empty() {
-                Ok(vec!["0".to_string()])
+                payload_len += 4 + 1;
             } else {
                 let row = &rows[0];
-                let mut out: Vec<String> =
-                    vec!["1".to_string(), format!("{}", row.len())];
+                payload_len += 4 + 1 + 4 + format!("{}", row.len()).len();
                 let mut i: usize = 0;
                 while i < row.len() {
-                    out.push(cell_to_field(&row[i]));
+                    payload_len += 4 + cell_field_len(&row[i]);
                     i += 1;
                 }
-                Ok(out)
             }
+            let mut out: Vec<u8> =
+                Vec::with_capacity(payload_len + 4);
+            put_u32(&mut out, payload_len);
+            put_u32(&mut out, id.len());
+            out.extend_from_slice(id.as_bytes());
+            put_u32(&mut out, 2);
+            out.extend_from_slice(b"ok");
+            if rows.is_empty() {
+                put_u32(&mut out, 1);
+                out.push(b'0');
+            } else {
+                let row = &rows[0];
+                put_u32(&mut out, 1);
+                out.push(b'1');
+                let ncols = format!("{}", row.len());
+                put_u32(&mut out, ncols.len());
+                out.extend_from_slice(ncols.as_bytes());
+                let mut i: usize = 0;
+                while i < row.len() {
+                    put_cell_field(&mut out, &row[i]);
+                    i += 1;
+                }
+            }
+            Ok(out)
         }
         _ => Err(unsupported("row_get (multi-key)")),
     }
@@ -4937,6 +5090,8 @@ fn duck_main_plan(args: &[String]) -> DuckMainPlan {
 enum Dispatch {
     // Full reply frames (id :: ok/err/chunk :: ...), in order.
     Frames(Vec<Vec<String>>),
+    // One reply already encoded as wire bytes (row_get).
+    Raw(Vec<u8>),
     Close(Vec<Vec<String>>),
     Shutdown(Vec<Vec<String>>),
 }
@@ -5061,10 +5216,18 @@ impl ServeState {
             "stats" if args.is_empty() => {
                 one_frame(id, stats_payload(&self.loaded))
             }
-            "row_get" if args.len() >= 2 => one_frame(
-                id,
-                row_get_payload(&self.loaded, &args[0], &args[1], &args[2..]),
-            ),
+            "row_get" if args.len() >= 2 => {
+                match row_get_frame(
+                    &self.loaded,
+                    id,
+                    &args[0],
+                    &args[1],
+                    &args[2..],
+                ) {
+                    Ok(bytes) => Dispatch::Raw(bytes),
+                    Err(e) => one_frame(id, Err(e)),
+                }
+            }
             "row_list" if args.len() == 1 => {
                 one_frame(id, row_list_payload(&self.loaded, &args[0]))
             }
@@ -5342,33 +5505,21 @@ enum ConnOutcome {
     Shutdown,
 }
 
-// Read exactly n bytes; Ok(false) = EOF before n (the
-// OCaml read_exact shape), Err = unix error / timeout.
-fn read_exact_n(
-    stream: &mut UnixStream,
-    buf: &mut [u8],
-) -> Result<bool, std::io::Error> {
-    let mut got: usize = 0;
-    while got < buf.len() {
-        match stream.read(&mut buf[got..]) {
-            Ok(0) => return Ok(false),
-            Ok(n) => got += n,
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(true)
-}
-
+// Encode every reply frame into the retained buffer
+// and write once (perf: row_list_stream chunk frames
+// were one allocation + one write each).
 fn write_frames(
     stream: &mut UnixStream,
+    out: &mut Vec<u8>,
     frames: &[Vec<String>],
 ) -> Result<(), std::io::Error> {
+    out.clear();
     let mut i: usize = 0;
     while i < frames.len() {
-        stream.write_all(&encode_frame(&frames[i]))?;
+        encode_frame_into(out, &frames[i]);
         i += 1;
     }
-    Ok(())
+    stream.write_all(out)
 }
 
 fn serve_conn(
@@ -5377,74 +5528,125 @@ fn serve_conn(
     idle_ms: Option<u64>,
 ) -> ConnOutcome {
     let mut greeted = false;
+    // Buffered frame reader (perf): one read syscall
+    // per frame in the sequential shape (the reply
+    // path's peer writes whole frames), and pipelined
+    // frames already in the buffer cost no syscall at
+    // all. The old shape read the 4-byte header and
+    // the payload in two reads and re-armed the read
+    // timeout with three setsockopt calls per frame.
+    // Idle semantics are unchanged: the bound applies
+    // only to the wait for the next frame to start
+    // (buffer empty); once any byte of a frame has
+    // landed -- including bytes buffered from a
+    // pipelined write -- the rest completes under no
+    // timeout, and expiry shuts the whole worker down.
+    let mut buf: Vec<u8> = vec![0u8; 8192];
+    let mut start: usize = 0;
+    let mut end: usize = 0;
+    let mut timeout_armed = false;
+    let mut out: Vec<u8> = Vec::new();
     loop {
-        // wait_readable shape: the idle bound applies only
-        // to the wait for the next frame to start (first
-        // header byte); expiry shuts the whole worker
-        // down, as the OCaml does. Once a byte has landed
-        // the rest of the header is a blocking read, so a
-        // partial header held past the idle bound does
-        // not kill the worker (the OCaml read_exact after
-        // wait_readable has no timeout).
-        let timeout = idle_ms.map(Duration::from_millis);
-        let _ = stream.set_read_timeout(timeout);
-        let mut hdr = [0u8; 4];
-        // One read for the whole header (perf): a stream
-        // read returns whatever is available, so the idle
-        // bound still applies only until the first byte
-        // lands; a partial header then completes under no
-        // timeout, exactly as the byte-at-a-time shape.
-        let got = match stream.read(&mut hdr) {
-            Ok(0) => return ConnOutcome::Next,
-            Ok(n) => n,
-            Err(e) => {
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut
-                {
-                    return ConnOutcome::Shutdown;
+        // Fill until a whole frame is buffered.
+        let frame_len = loop {
+            if end - start >= 4 {
+                let n = u32_at(&buf, start);
+                if n > MAX_FRAME_BYTES {
+                    // "frame over size bound": drop the
+                    // connection, keep serving.
+                    return ConnOutcome::Next;
                 }
-                return ConnOutcome::Next;
+                if end - start >= 4 + n {
+                    break 4 + n;
+                }
+                // Whole frame does not fit yet: compact,
+                // then grow to fit it exactly.
+                if start > 0 {
+                    buf.copy_within(start..end, 0);
+                    end -= start;
+                    start = 0;
+                }
+                if buf.len() < 4 + n {
+                    buf.resize(4 + n, 0);
+                }
+            } else if start > 0 && end == buf.len() {
+                buf.copy_within(start..end, 0);
+                end -= start;
+                start = 0;
+            }
+            if end == buf.len() {
+                // Header incomplete in a full buffer can
+                // only be the <4-byte case after compact;
+                // grow defensively.
+                let cap = buf.len() * 2;
+                buf.resize(cap, 0);
+            }
+            // Arm the idle timeout only for the wait for
+            // a frame to start, and only on transitions.
+            let want_timeout = idle_ms.is_some() && end == start;
+            if want_timeout != timeout_armed {
+                let timeout = if want_timeout {
+                    idle_ms.map(Duration::from_millis)
+                } else {
+                    None
+                };
+                let _ = stream.set_read_timeout(timeout);
+                timeout_armed = want_timeout;
+            }
+            match stream.read(&mut buf[end..]) {
+                Ok(0) => return ConnOutcome::Next,
+                Ok(n) => end += n,
+                Err(e) => {
+                    if timeout_armed
+                        && (e.kind()
+                            == std::io::ErrorKind::WouldBlock
+                            || e.kind()
+                                == std::io::ErrorKind::TimedOut)
+                    {
+                        return ConnOutcome::Shutdown;
+                    }
+                    return ConnOutcome::Next;
+                }
             }
         };
-        let _ = stream.set_read_timeout(None);
-        if got < 4 {
-            match read_exact_n(stream, &mut hdr[got..4]) {
-                Ok(true) => {}
+        let fields =
+            match decode_fields(&buf[start + 4..start + frame_len]) {
+                Ok(fields) => fields,
+                // Truncated field: drop, keep serving.
                 _ => return ConnOutcome::Next,
+            };
+        start += frame_len;
+        if start == end {
+            start = 0;
+            end = 0;
+            // Do not retain a huge frame's buffer for
+            // the life of the connection (slim reader).
+            if buf.len() > 262144 {
+                buf = vec![0u8; 8192];
             }
         }
-        let n = u32_at(&hdr, 0);
-        if n > MAX_FRAME_BYTES {
-            // Failure "frame over size bound": drop the
-            // connection, keep serving.
-            return ConnOutcome::Next;
-        }
-        let _ = stream.set_read_timeout(None);
-        let mut payload = vec![0u8; n];
-        match read_exact_n(stream, &mut payload) {
-            Ok(true) => {}
-            // Truncated frame / unix error: drop, keep serving.
-            _ => return ConnOutcome::Next,
-        }
-        let fields = match decode_fields(&payload) {
-            Ok(fields) => fields,
-            // Truncated field: drop, keep serving.
-            _ => return ConnOutcome::Next,
-        };
         match state.handle(&mut greeted, &fields) {
             Dispatch::Frames(frames) => {
-                if write_frames(stream, &frames).is_err() {
+                if write_frames(stream, &mut out, &frames).is_err() {
+                    return ConnOutcome::Next;
+                }
+            }
+            Dispatch::Raw(bytes) => {
+                if stream.write_all(&bytes).is_err() {
                     return ConnOutcome::Next;
                 }
             }
             Dispatch::Close(frames) => {
-                let _ = write_frames(stream, &frames);
+                let _ = write_frames(stream, &mut out, &frames);
                 return ConnOutcome::Next;
             }
             Dispatch::Shutdown(frames) => {
-                let _ = write_frames(stream, &frames);
+                let _ = write_frames(stream, &mut out, &frames);
                 return ConnOutcome::Shutdown;
             }
+        }
+        if out.capacity() > 262144 {
+            out = Vec::new();
         }
     }
 }

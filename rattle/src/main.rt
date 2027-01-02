@@ -334,6 +334,163 @@ fn load_pdb(path: &str) -> Result<PersistDb, String> {
     db_persist::load_classified(path).map_err(|e| e.message)
 }
 
+// Checkpoint no-fold fast path (passive/full on a
+// clean snapshot): load_classified reads and digests
+// the whole base (record_base_digest) only for the
+// caller to learn frames=0 / not torn / nothing owed
+// and write nothing. When the file provably is that
+// shape, answer from the header+directory prefix
+// alone. Proof is load's own validation, reused:
+// regular file, segmented magic, header and
+// directory frames through parse_frame_seq_any
+// (frame checksums verified), parse_header_payload
+// at the current schema version (older would
+// migrate on load, newer would refuse), and
+// parse_directory over the real file size with
+// snapshot_end == file size (no journal tail, not
+// torn; segment/index payloads are lazy at load
+// too, so nothing load checks is skipped). A
+// pending cross-file transaction (intent/ptr/orphan
+// backups) or any doubt at all falls back to the
+// full load, which keeps every error shape exact.
+fn checkpoint_clean_snapshot(path: &str) -> bool {
+    let meta = match std::fs::metadata(path) {
+        Ok(m) if m.file_type().is_file() => m,
+        _ => return false,
+    };
+    if std::fs::metadata(db_persist::txn_intent_path(path))
+        .is_ok()
+        || std::fs::metadata(db_persist::txn_ptr_path(path))
+            .is_ok()
+        || !db_persist::txn_orphan_backups(
+            &db_persist::txn_abs(path),
+        )
+        .is_empty()
+    {
+        return false;
+    }
+    let file_len = meta.len() as usize;
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    // Read the prefix the two frames occupy: an
+    // initial chunk, extended only to the directory
+    // frame end the header/directory lengths name.
+    let mut buf: Vec<u8> = Vec::new();
+    let mut extend_to = |file: &mut std::fs::File,
+                         buf: &mut Vec<u8>,
+                         want: usize|
+     -> bool {
+        while buf.len() < want {
+            let mut chunk = vec![0u8; (want - buf.len()).min(65536)];
+            match file.read(&mut chunk) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    chunk.truncate(n);
+                    buf.extend_from_slice(&chunk);
+                }
+                Err(_) => return false,
+            }
+        }
+        true
+    };
+    if !extend_to(&mut file, &mut buf, file_len.min(65536)) {
+        return false;
+    }
+    if buf.len() < 12 {
+        return false;
+    }
+    let format = db_format::format_of_magic(&buf[0..8]);
+    if format < 3 {
+        return false;
+    }
+    let trailer = if format >= 4 { 8 } else { 16 };
+    let frame_len = |buf: &[u8], at: usize| -> Option<usize> {
+        if at + 4 > buf.len() {
+            return None;
+        }
+        let len = ((buf[at] as usize) << 24)
+            | ((buf[at + 1] as usize) << 16)
+            | ((buf[at + 2] as usize) << 8)
+            | (buf[at + 3] as usize);
+        if len < 1 || len > db_format::MAX_RECORD_BYTES {
+            return None;
+        }
+        Some(len)
+    };
+    let hlen = match frame_len(&buf, 8) {
+        Some(n) => n,
+        None => return false,
+    };
+    let header_end = 8 + 4 + hlen + trailer;
+    if header_end + 4 > file_len {
+        return false;
+    }
+    if !extend_to(&mut file, &mut buf, header_end + 4) {
+        return false;
+    }
+    let dlen = match frame_len(&buf, header_end) {
+        Some(n) => n,
+        None => return false,
+    };
+    let dir_end = header_end + 4 + dlen + trailer;
+    if dir_end > file_len {
+        return false;
+    }
+    if !extend_to(&mut file, &mut buf, dir_end) {
+        return false;
+    }
+    let (header, pos) =
+        match db_persist::parse_frame_seq_any(&buf, format, 8) {
+            Ok(pair) => pair,
+            Err(_) => return false,
+        };
+    if header.is_empty() || header[0] != b'H' || pos != header_end {
+        return false;
+    }
+    let (version, _) =
+        match db_format::parse_header_payload(&header) {
+            Ok(pair) => pair,
+            Err(_) => return false,
+        };
+    if version != db_format::CURRENT_SCHEMA_VERSION {
+        return false;
+    }
+    let (dir_payload, dir_end2) =
+        match db_persist::parse_frame_seq_any(&buf, format, pos) {
+            Ok(pair) => pair,
+            Err(_) => return false,
+        };
+    if dir_end2 != dir_end {
+        return false;
+    }
+    let directory = match db_format::parse_directory(
+        &dir_payload,
+        format,
+        dir_end as u64,
+        file_len as u64,
+        false,
+    ) {
+        Ok(d) => d,
+        Err(_) => return false,
+    };
+    if directory.snapshot_end != file_len as u64 {
+        return false;
+    }
+    // The file must not have changed under the probe:
+    // same length, inode and mtime as before it.
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            m.len() == meta.len()
+                && m.ino() == meta.ino()
+                && m.mtime() == meta.mtime()
+                && m.mtime_nsec() == meta.mtime_nsec()
+        }
+        Err(_) => false,
+    }
+}
+
 fn materialize_all(pdb: &mut PersistDb) -> Result<(), String> {
     while !pdb.lazy.is_empty() {
         let name = pdb.lazy[0].name.clone();
@@ -2125,6 +2282,20 @@ impl cli::CliBackend for RealBackend {
                 ))
             }
         };
+        // Passive/full on a clean snapshot folds
+        // nothing and reports 0|0|0; prove that from
+        // the header+directory prefix instead of a
+        // whole-base load+digest. Restart/truncate
+        // always fold, so they always load.
+        if (mode == "passive" || mode == "full")
+            && checkpoint_clean_snapshot(path)
+        {
+            return Ok(cli::CheckpointReport {
+                busy: 0,
+                frames: 0,
+                checkpointed: 0,
+            });
+        }
         let mut pdb = load_pdb(path)?;
         let (frames_before, _) = db_persist::journal_totals(&pdb);
         let fold_owed = frames_before > 0
@@ -2244,14 +2415,26 @@ impl cli::CliBackend for RealBackend {
         // prewarm: the helper path would be the
         // sealed session work path, which main does
         // not own.
-        let sealed_file = std::fs::File::open(db)
-            .and_then(|mut file| {
-                let mut magic = [0u8; 8];
-                file.read_exact(&mut magic)
-                    .map(|_| magic == *b"DUCKDB8\n")
-            })
-            .unwrap_or(false);
-        if !sealed_file {
+        // With no helper socket present the prewarm
+        // is a connect failure plus a spawn attempt
+        // through the None hook -- a no-op that still
+        // copies the scrubbed environ. Skip it (and
+        // the sealed-magic probe that only gates it)
+        // on the daemon-start path; a present socket
+        // takes the full prewarm exactly as before.
+        let helper_present = std::fs::metadata(
+            cli::fts_helper_socket(db),
+        )
+        .is_ok();
+        let sealed_file = helper_present
+            && std::fs::File::open(db)
+                .and_then(|mut file| {
+                    let mut magic = [0u8; 8];
+                    file.read_exact(&mut magic)
+                        .map(|_| magic == *b"DUCKDB8\n")
+                })
+                .unwrap_or(false);
+        if helper_present && !sealed_file {
             let mut helper = cli::new_fts_helper_state();
             helper.spawn_env_hook = None;
             let _ = cli::fts_helper_call_exec(
@@ -2432,8 +2615,10 @@ fn sqlite_open(path: &str) -> Result<SqliteImage, String> {
     } else {
         None
     };
-    let data =
-        convert::sqlite_effective_image(&base, wal.as_deref())?;
+    let data = convert::sqlite_effective_image_owned(
+        base,
+        wal.as_deref(),
+    )?;
     // Header fields come from the effective page 1
     // (in WAL mode the base first page may predate
     // the first checkpoint).
@@ -2550,6 +2735,34 @@ fn sql_read_payload(
     Ok(out)
 }
 
+// Decode one cell record: a payload that fits the
+// leaf decodes in place from the page (the bulk
+// import shape -- no per-row payload alloc+copy);
+// only an overflow payload materializes first.
+// Bounds and errors are sql_read_payload's.
+fn sql_decode_cell(
+    img: &SqliteImage,
+    page: &[u8],
+    cell_pos: usize,
+    payload_len: usize,
+    local: usize,
+) -> Result<Vec<SqlValue>, String> {
+    if local == payload_len {
+        if cell_pos + local > page.len() {
+            return Err(
+                "sqlite import: cell past page end".to_string()
+            );
+        }
+        return sql_decode_record(
+            img,
+            &page[cell_pos..cell_pos + local],
+        );
+    }
+    let payload =
+        sql_read_payload(img, page, cell_pos, payload_len, local)?;
+    sql_decode_record(img, &payload)
+}
+
 fn sql_decode_text(
     img: &SqliteImage,
     bytes: &[u8],
@@ -2588,14 +2801,18 @@ fn sql_decode_record(
         return Err("sqlite import: bad record header".to_string());
     }
     let header_len = header_len as usize;
-    let mut types: Vec<i64> = Vec::new();
+    // One serial type per header byte at most; the
+    // common record then allocates each Vec once.
+    let mut types: Vec<i64> =
+        Vec::with_capacity(header_len - n);
     let mut pos = n;
     while pos < header_len {
         let (t, used) = sql_varint(payload, pos)?;
         types.push(t);
         pos += used;
     }
-    let mut values: Vec<SqlValue> = Vec::new();
+    let mut values: Vec<SqlValue> =
+        Vec::with_capacity(types.len());
     let mut off = header_len;
     for t in types.iter() {
         let (value, len) = match *t {
@@ -2682,17 +2899,32 @@ fn sql_decode_record(
     Ok(values)
 }
 
-// Walk a rowid table b-tree in rowid order.
+// Walk a rowid table b-tree in rowid order. The
+// accumulator form pushes leaf rows straight into
+// the caller's Vec: no per-page Vec allocation and
+// no extend copy of every row tuple per b-tree
+// level on the bulk import path.
 fn sql_scan_table(
     img: &SqliteImage,
     root: usize,
     depth: usize,
 ) -> Result<Vec<(i64, Vec<SqlValue>)>, String> {
+    let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
+    sql_scan_table_into(img, root, depth, &mut rows)?;
+    Ok(rows)
+}
+
+fn sql_scan_table_into(
+    img: &SqliteImage,
+    root: usize,
+    depth: usize,
+    rows: &mut Vec<(i64, Vec<SqlValue>)>,
+) -> Result<(), String> {
     if depth > 64 {
         return Err("sqlite import: b-tree too deep".to_string());
     }
     if root == 0 {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let page = sql_page(img, root)?;
     let header_off = if root == 1 { 100 } else { 0 };
@@ -2703,7 +2935,6 @@ fn sql_scan_table(
     let ncell = sql_u16be(page, header_off + 3);
     let ptr_array = header_off
         + if kind == 0x05 || kind == 0x02 { 12 } else { 8 };
-    let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
     if kind == 0x0d {
         for i in 0..ncell {
             let cell_pos =
@@ -2717,16 +2948,18 @@ fn sql_scan_table(
             }
             let payload_len = payload_len as usize;
             let local = sql_local_payload(img, payload_len);
-            let payload = sql_read_payload(
-                img,
-                page,
-                cell_pos + n1 + n2,
-                payload_len,
-                local,
-            )?;
-            rows.push((rowid, sql_decode_record(img, &payload)?));
+            rows.push((
+                rowid,
+                sql_decode_cell(
+                    img,
+                    page,
+                    cell_pos + n1 + n2,
+                    payload_len,
+                    local,
+                )?,
+            ));
         }
-        Ok(rows)
+        Ok(())
     } else if kind == 0x05 {
         for i in 0..ncell {
             let cell_pos =
@@ -2737,11 +2970,11 @@ fn sql_scan_table(
                 );
             }
             let child = sql_u32be(page, cell_pos) as usize;
-            rows.extend(sql_scan_table(img, child, depth + 1)?);
+            sql_scan_table_into(img, child, depth + 1, rows)?;
         }
         let rightmost = sql_u32be(page, header_off + 8) as usize;
-        rows.extend(sql_scan_table(img, rightmost, depth + 1)?);
-        Ok(rows)
+        sql_scan_table_into(img, rightmost, depth + 1, rows)?;
+        Ok(())
     } else {
         Err(format!(
             "sqlite import: page {} is not a table b-tree (type {:#x})",
@@ -3400,12 +3633,8 @@ fn sql_scan_aligned(
             }
             let mut aligned =
                 vec![SqlValue::Null; shape.columns.len()];
-            for (rec_idx, col_idx) in
-                record_order.iter().enumerate()
-            {
-                if let Some(v) = values.get(rec_idx) {
-                    aligned[*col_idx] = v.clone();
-                }
+            for (rec_idx, v) in values.into_iter().enumerate() {
+                aligned[record_order[rec_idx]] = v;
             }
             rows.push((0, aligned));
         }
@@ -3418,17 +3647,40 @@ fn sql_scan_aligned(
             .filter(|(_, col)| !generated(col))
             .map(|(idx, _)| idx)
             .collect();
+        // Identity stored order (no VIRTUAL generated
+        // columns, the bulk shape): the decoded row
+        // already is the aligned row -- move it, pad
+        // trailing-missing fields with NULL and drop
+        // surplus fields, exactly the clone path's
+        // result without per-cell copies.
+        let identity = stored.len() == shape.columns.len()
+            && stored
+                .iter()
+                .enumerate()
+                .all(|(i, col_idx)| *col_idx == i);
         let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
         for (rowid, values) in
             sql_scan_table(img, entry.root, 0)?
         {
-            let mut aligned =
-                vec![SqlValue::Null; shape.columns.len()];
-            for (rec_idx, col_idx) in stored.iter().enumerate() {
-                if let Some(v) = values.get(rec_idx) {
-                    aligned[*col_idx] = v.clone();
+            let mut aligned = if identity {
+                let mut aligned = values;
+                aligned.truncate(shape.columns.len());
+                while aligned.len() < shape.columns.len() {
+                    aligned.push(SqlValue::Null);
                 }
-            }
+                aligned
+            } else {
+                let mut aligned =
+                    vec![SqlValue::Null; shape.columns.len()];
+                for (rec_idx, v) in
+                    values.into_iter().enumerate()
+                {
+                    if rec_idx < stored.len() {
+                        aligned[stored[rec_idx]] = v;
+                    }
+                }
+                aligned
+            };
             if let Some(alias) = shape.rowid_alias {
                 if alias < aligned.len() {
                     aligned[alias] = SqlValue::Int(rowid);
@@ -3461,20 +3713,22 @@ fn sqlcell_to_sql_value(cell: &convert::SqlCell) -> SqlValue {
 }
 
 // duck_cell_of_value: FLOAT lands as "%.17g" Text,
-// counted; Blob bytes land as Text bytes.
+// counted; Blob bytes land as Text bytes. Owned:
+// the import row moves into the engine, no per-cell
+// clone on the bulk path.
 fn duck_cell_of_sql_value(
-    value: &SqlValue,
+    value: SqlValue,
     float_cells: &mut i64,
 ) -> Cell {
     match value {
         SqlValue::Null => Cell::Null,
-        SqlValue::Int(n) => Cell::Int(*n),
+        SqlValue::Int(n) => Cell::Int(n),
         SqlValue::Float(f) => {
             *float_cells += 1;
-            Cell::Text(store::format_g17(*f).into_bytes())
+            Cell::Text(store::format_g17(f).into_bytes())
         }
-        SqlValue::Text(t) => Cell::Text(t.clone()),
-        SqlValue::Blob(b) => Cell::Text(b.clone()),
+        SqlValue::Text(t) => Cell::Text(t),
+        SqlValue::Blob(b) => Cell::Text(b),
     }
 }
 
@@ -3482,7 +3736,7 @@ fn import_logical_rows(
     pdb: &mut PersistDb,
     name: &str,
     columns: &[String],
-    rows: &[Vec<SqlValue>],
+    rows: Vec<Vec<SqlValue>>,
     float_cells: &mut i64,
 ) -> Result<i64, String> {
     db_engine::create_table_classified(
@@ -3495,15 +3749,20 @@ fn import_logical_rows(
     )
     .map_err(|err| err.message)?;
     let mut n_rows: i64 = 0;
-    for values in rows.iter() {
-        let mut cells: Vec<Cell> = Vec::new();
-        for col in 0..columns.len() {
-            let value =
-                values.get(col).cloned().unwrap_or(SqlValue::Null);
+    for values in rows.into_iter() {
+        let mut cells: Vec<Cell> =
+            Vec::with_capacity(columns.len());
+        // Only declared columns land (surplus fields
+        // drop uncounted, missing fields NULL), as
+        // the borrowed form's get(col) walk did.
+        for value in values.into_iter().take(columns.len()) {
             cells.push(duck_cell_of_sql_value(
-                &value,
+                value,
                 float_cells,
             ));
+        }
+        while cells.len() < columns.len() {
+            cells.push(Cell::Null);
         }
         db_engine::insert_classified(
             &mut pdb.db,
@@ -4451,28 +4710,28 @@ impl convert::ConvertBackend for ConvertState {
             let shape =
                 sql_table_shape(e.sql.as_deref().unwrap_or(""));
             if shape.virtual_module.is_some() {
-                match plans
+                // Take the plan out: rebuilt rows move
+                // into the engine instead of cloning.
+                let plan = plans
                     .iter()
-                    .find(|(name, _)| *name == lower)
-                {
-                    Some((_, VirtualPlan::Rebuild(
+                    .position(|(name, _)| *name == lower)
+                    .map(|idx| plans.remove(idx).1);
+                match plan {
+                    Some(VirtualPlan::Rebuild(
                         columns,
                         rows,
-                    ))) => {
+                    )) => {
                         let n_rows = import_logical_rows(
                             &mut pdb,
                             &e.name,
-                            columns,
+                            &columns,
                             rows,
                             &mut float_cells,
                         )?;
                         imported.push((e.name.clone(), n_rows));
                     }
-                    Some((_, VirtualPlan::Skip(reason))) => {
-                        skipped.push((
-                            e.name.clone(),
-                            reason.clone(),
-                        ));
+                    Some(VirtualPlan::Skip(reason)) => {
+                        skipped.push((e.name.clone(), reason));
                     }
                     None => {
                         skipped.push((
@@ -4510,7 +4769,7 @@ impl convert::ConvertBackend for ConvertState {
                 &mut pdb,
                 &e.name,
                 &shape.columns,
-                &logical,
+                logical,
                 &mut float_cells,
             )?;
             imported.push((e.name.clone(), n_rows));
@@ -5420,16 +5679,26 @@ fn sql_scan_index_table(
     root: usize,
     depth: usize,
 ) -> Result<Vec<Vec<SqlValue>>, String> {
+    let mut rows: Vec<Vec<SqlValue>> = Vec::new();
+    sql_scan_index_table_into(img, root, depth, &mut rows)?;
+    Ok(rows)
+}
+
+fn sql_scan_index_table_into(
+    img: &SqliteImage,
+    root: usize,
+    depth: usize,
+    rows: &mut Vec<Vec<SqlValue>>,
+) -> Result<(), String> {
     if depth > 64 {
         return Err("sqlite import: b-tree too deep".to_string());
     }
     if root == 0 {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let page = sql_page(img, root)?;
     let kind = page[0];
     let ncell = sql_u16be(page, 3);
-    let mut rows: Vec<Vec<SqlValue>> = Vec::new();
     if kind == 0x0a {
         for i in 0..ncell {
             let cell_pos = sql_u16be(page, 8 + i * 2) as usize;
@@ -5441,16 +5710,15 @@ fn sql_scan_index_table(
             }
             let payload_len = payload_len as usize;
             let local = sql_local_payload_index(img, payload_len);
-            let payload = sql_read_payload(
+            rows.push(sql_decode_cell(
                 img,
                 page,
                 cell_pos + n1,
                 payload_len,
                 local,
-            )?;
-            rows.push(sql_decode_record(img, &payload)?);
+            )?);
         }
-        Ok(rows)
+        Ok(())
     } else if kind == 0x02 {
         for i in 0..ncell {
             let cell_pos = sql_u16be(page, 12 + i * 2) as usize;
@@ -5460,7 +5728,12 @@ fn sql_scan_index_table(
                 );
             }
             let child = sql_u32be(page, cell_pos) as usize;
-            rows.extend(sql_scan_index_table(img, child, depth + 1)?);
+            sql_scan_index_table_into(
+                img,
+                child,
+                depth + 1,
+                rows,
+            )?;
             // The divider record is a real row.
             let (payload_len, n1) =
                 sql_varint(page, cell_pos + 4)?;
@@ -5471,18 +5744,17 @@ fn sql_scan_index_table(
             }
             let payload_len = payload_len as usize;
             let local = sql_local_payload_index(img, payload_len);
-            let payload = sql_read_payload(
+            rows.push(sql_decode_cell(
                 img,
                 page,
                 cell_pos + 4 + n1,
                 payload_len,
                 local,
-            )?;
-            rows.push(sql_decode_record(img, &payload)?);
+            )?);
         }
         let rightmost = sql_u32be(page, 8) as usize;
-        rows.extend(sql_scan_index_table(img, rightmost, depth + 1)?);
-        Ok(rows)
+        sql_scan_index_table_into(img, rightmost, depth + 1, rows)?;
+        Ok(())
     } else {
         Err(format!(
             "sqlite import: page {} is not an index b-tree (type {:#x})",

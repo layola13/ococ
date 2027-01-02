@@ -1120,7 +1120,10 @@ pub struct Savepoint {
 // Hidden equality index for delete_where_eq
 // (db_engine HiddenIndex twin): adaptive build on
 // repeated eq deletes over a large table, sorted
-// entries, stable row ids in position order, stamp
+// entries, stable row ids in position order (live
+// position = id - #(deleted ids below it), over the
+// sorted deleted_ids set; dropped once that set
+// outgrows the live table), stamp
 // = table_mutations counter + row count + columns
 // revalidated per probe. Journaling mutations bump
 // the counter, so unmaintained paths invalidate by
@@ -1143,7 +1146,7 @@ pub struct MemHiddenIndex {
     pub scans: usize,
     pub stamp: i64,
     pub entries: Vec<MemHiddenEntry>,
-    pub row_ids: Vec<u64>,
+    pub deleted_ids: Vec<u64>,
     pub next_id: u64,
 }
 
@@ -1232,13 +1235,41 @@ fn hidden_entry_remove(entry: &mut MemHiddenEntry, id: u64) {
     }
 }
 
-fn hidden_entry_ids(entry: &MemHiddenEntry) -> Vec<u64> {
-    let mut ids: Vec<u64> = Vec::new();
-    if entry.first != u64::MAX {
-        ids.push(entry.first);
-        ids.extend_from_slice(&entry.rest);
+// Live position of id, or None if id is already in
+// the deleted set (stale entry). Position order is
+// id order, so pos = id - #(deleted ids below id).
+fn hidden_pos(deleted_ids: &Vec<u64>, id: u64) -> Option<usize> {
+    let mut lo: usize = 0;
+    let mut hi: usize = deleted_ids.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if deleted_ids[mid] < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
     }
-    ids
+    if lo < deleted_ids.len() && deleted_ids[lo] == id {
+        return None;
+    }
+    Some((id - lo as u64) as usize)
+}
+
+// Record a deleted id, keeping deleted_ids sorted.
+fn hidden_note_deleted(deleted_ids: &mut Vec<u64>, id: u64) {
+    let mut lo: usize = 0;
+    let mut hi: usize = deleted_ids.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if deleted_ids[mid] < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo >= deleted_ids.len() || deleted_ids[lo] != id {
+        deleted_ids.insert(lo, id);
+    }
 }
 
 fn clone_table(t: &MemTable) -> MemTable {
@@ -2194,7 +2225,9 @@ impl MemDb {
         let h = &self.hidden_indexes[hi];
         h.built
             && h.stamp == self.mutation_counter_of(&h.table)
-            && h.row_ids.len() == self.tables[ti].rows.len()
+            && h.next_id >= h.deleted_ids.len() as u64
+            && h.next_id - h.deleted_ids.len() as u64
+                == self.tables[ti].rows.len() as u64
             && h.columns == self.tables[ti].columns
     }
 
@@ -2222,45 +2255,80 @@ impl MemDb {
         }
         let column = self.hidden_indexes[hi].column;
         let len = self.tables[ti].rows.len();
-        let mut pairs: Vec<(Cell, u64)> = Vec::with_capacity(len);
+        // Decorated sort by (tag, prefix, pos), the
+        // db_engine build_hidden_index twin: prefix
+        // is monotone w.r.t. compare_cell, equal
+        // prefixes fall back to compare_cell, each
+        // distinct key cloned once into its entry.
+        let mut order: Vec<(u8, u64, usize)> =
+            Vec::with_capacity(len);
         i = 0;
         while i < len {
             let row = &self.tables[ti].rows[i];
             if column < row.len() {
-                pairs.push((clone_cell(&row[column]), i as u64));
+                let (tag, prefix) = match &row[column] {
+                    Cell::Null => (0u8, 0u64),
+                    Cell::Int(v) => {
+                        (1u8, (*v as u64) ^ (1u64 << 63))
+                    }
+                    Cell::Text(t) => {
+                        let b = t.as_bytes();
+                        let mut p: u64 = 0;
+                        let mut k: usize = 0;
+                        while k < 8 && k < b.len() {
+                            p = (p << 8) | b[k] as u64;
+                            k += 1;
+                        }
+                        p <<= 8 * (8 - k);
+                        (2u8, p)
+                    }
+                };
+                order.push((tag, prefix, i));
             }
             i += 1;
         }
-        pairs.sort_by(|a, b| {
-            let c = compare_cell(&a.0, &b.0);
-            if c < 0 {
-                std::cmp::Ordering::Less
-            } else if c > 0 {
-                std::cmp::Ordering::Greater
-            } else {
-                a.1.cmp(&b.1)
-            }
-        });
-        let mut entries: Vec<MemHiddenEntry> = Vec::new();
+        {
+            let rows = &self.tables[ti].rows;
+            order.sort_by(|a, b| {
+                if a.0 != b.0 {
+                    return a.0.cmp(&b.0);
+                }
+                if a.1 != b.1 {
+                    return a.1.cmp(&b.1);
+                }
+                let c = compare_cell(
+                    &rows[a.2][column],
+                    &rows[b.2][column],
+                );
+                if c < 0 {
+                    std::cmp::Ordering::Less
+                } else if c > 0 {
+                    std::cmp::Ordering::Greater
+                } else {
+                    a.2.cmp(&b.2)
+                }
+            });
+        }
+        let mut entries: Vec<MemHiddenEntry> =
+            Vec::with_capacity(order.len());
         i = 0;
-        while i < pairs.len() {
-            let key = clone_cell(&pairs[i].0);
-            let first = pairs[i].1;
+        while i < order.len() {
+            let key = clone_cell(
+                &self.tables[ti].rows[order[i].2][column],
+            );
+            let first = order[i].2 as u64;
             i += 1;
             let mut rest: Vec<u64> = Vec::new();
-            while i < pairs.len()
-                && compare_cell(&pairs[i].0, &key) == 0
+            while i < order.len()
+                && compare_cell(
+                    &self.tables[ti].rows[order[i].2][column],
+                    &key,
+                ) == 0
             {
-                rest.push(pairs[i].1);
+                rest.push(order[i].2 as u64);
                 i += 1;
             }
             entries.push(MemHiddenEntry { key, first, rest });
-        }
-        let mut row_ids: Vec<u64> = Vec::with_capacity(len);
-        i = 0;
-        while i < len {
-            row_ids.push(i as u64);
-            i += 1;
         }
         let stamp =
             self.mutation_counter_of(&self.hidden_indexes[hi].table);
@@ -2268,7 +2336,7 @@ impl MemDb {
         let h = &mut self.hidden_indexes[hi];
         h.columns = columns;
         h.entries = entries;
-        h.row_ids = row_ids;
+        h.deleted_ids = Vec::new();
         h.next_id = len as u64;
         h.stamp = stamp;
         h.built = true;
@@ -2308,7 +2376,6 @@ impl MemDb {
                     self.hidden_indexes.remove(i);
                     continue;
                 }
-                self.hidden_indexes[i].row_ids.push(id);
                 self.hidden_indexes[i].next_id += 1;
                 self.hidden_indexes[i].stamp =
                     self.mutation_counter_of(table) + 1;
@@ -2467,7 +2534,7 @@ impl MemDb {
                     scans: 0,
                     stamp: 0,
                     entries: Vec::new(),
-                    row_ids: Vec::new(),
+                    deleted_ids: Vec::new(),
                     next_id: 0,
                 });
                 self.hidden_indexes.len() - 1
@@ -2485,7 +2552,7 @@ impl MemDb {
                 scans: 0,
                 stamp: 0,
                 entries: Vec::new(),
-                row_ids: Vec::new(),
+                deleted_ids: Vec::new(),
                 next_id: 0,
             });
             hi = self.hidden_indexes.len() - 1;
@@ -2503,39 +2570,53 @@ impl MemDb {
             let mut hits: Vec<usize> = Vec::new();
             let mut hit_ids: Vec<u64> = Vec::new();
             let mut verified = true;
+            // Entry index reused for maintenance:
+            // remove_hits / journal keep-hidden do not
+            // touch the hidden entries.
+            let mut probe_ei: Option<usize> = None;
             if let Ok(ei) = hidden_entry_pos(
                 &self.hidden_indexes[hi].entries,
                 value,
             ) {
-                let ids = hidden_entry_ids(
-                    &self.hidden_indexes[hi].entries[ei],
-                );
+                probe_ei = Some(ei);
+                // Iterate first+rest in place, no ids vec.
+                let entry = &self.hidden_indexes[hi].entries[ei];
+                let count = if entry.first == u64::MAX {
+                    0
+                } else {
+                    1 + entry.rest.len()
+                };
                 let mut k: usize = 0;
-                while k < ids.len() {
-                    let row_ids = &self.hidden_indexes[hi].row_ids;
-                    let mut lo: usize = 0;
-                    let mut hi2: usize = row_ids.len();
-                    while lo < hi2 {
-                        let mid = lo + (hi2 - lo) / 2;
-                        if row_ids[mid] < ids[k] {
-                            lo = mid + 1;
-                        } else {
-                            hi2 = mid;
+                while k < count {
+                    let id = if k == 0 {
+                        entry.first
+                    } else {
+                        entry.rest[k - 1]
+                    };
+                    let pos = match hidden_pos(
+                        &self.hidden_indexes[hi].deleted_ids,
+                        id,
+                    ) {
+                        Some(pos)
+                            if pos
+                                < self.tables[ti].rows.len() =>
+                        {
+                            pos
                         }
-                    }
-                    if lo >= row_ids.len() || row_ids[lo] != ids[k] {
-                        verified = false;
-                        break;
-                    }
-                    let row = &self.tables[ti].rows[lo];
+                        _ => {
+                            verified = false;
+                            break;
+                        }
+                    };
+                    let row = &self.tables[ti].rows[pos];
                     if col >= row.len()
                         || compare_cell(&row[col], value) != 0
                     {
                         verified = false;
                         break;
                     }
-                    hits.push(lo);
-                    hit_ids.push(ids[k]);
+                    hits.push(pos);
+                    hit_ids.push(id);
                     k += 1;
                 }
             }
@@ -2549,27 +2630,42 @@ impl MemDb {
                     name, &removed,
                 );
                 if n > 0 {
-                    if let Ok(ei) = hidden_entry_pos(
-                        &self.hidden_indexes[hi].entries,
-                        value,
-                    ) {
-                        let entry =
-                            &mut self.hidden_indexes[hi].entries[ei];
+                    // Maintain, or drop the index once
+                    // deleted_ids would outgrow the live
+                    // table (later eq deletes rebuild
+                    // with fresh ids).
+                    if self.hidden_indexes[hi]
+                        .deleted_ids
+                        .len()
+                        + hit_ids.len()
+                        > self.tables[ti].rows.len()
+                    {
+                        self.hidden_indexes.remove(hi);
+                    } else {
+                        if let Some(ei) = probe_ei {
+                            let entry = &mut self
+                                .hidden_indexes[hi]
+                                .entries[ei];
+                            let mut k: usize = 0;
+                            while k < hit_ids.len() {
+                                hidden_entry_remove(
+                                    entry, hit_ids[k],
+                                );
+                                k += 1;
+                            }
+                        }
                         let mut k: usize = 0;
                         while k < hit_ids.len() {
-                            hidden_entry_remove(entry, hit_ids[k]);
+                            hidden_note_deleted(
+                                &mut self.hidden_indexes[hi]
+                                    .deleted_ids,
+                                hit_ids[k],
+                            );
                             k += 1;
                         }
+                        self.hidden_indexes[hi].stamp =
+                            self.mutation_counter_of(name);
                     }
-                    let mut h = hits.len();
-                    while h > 0 {
-                        h -= 1;
-                        self.hidden_indexes[hi]
-                            .row_ids
-                            .remove(hits[h]);
-                    }
-                    self.hidden_indexes[hi].stamp =
-                        self.mutation_counter_of(name);
                 }
                 self.fk_cascade(name, &removed)?;
                 return Ok(n);

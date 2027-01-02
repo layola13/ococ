@@ -1646,6 +1646,61 @@ pub fn gc_gather_pause_us(
     }
 }
 
+// Gather window (batch-4 perf): the knob is the
+// maximum window, not a fixed sleep. The leader
+// stops gathering as soon as the batch reaches the
+// proven concurrency (largest batch so far, capped
+// at the gate; the gate itself while ramping up)
+// or arrivals go quiet, whichever first; the knob
+// still bounds the total wait and 0 still disables
+// gathering. Group-commit semantics are unchanged:
+// one commit fsync still covers the batch before
+// any ack in it is delivered. Sleeping the full
+// knob per batch put ~1.5ms of pure pause on the
+// critical path of every synchronous-client round
+// (8x50 kv: ~55 batches, ~82ms of the ~105ms).
+pub const GC_GATHER_QUIET_US: i64 = 400;
+pub const GC_GATHER_POLL_US: i64 = 20;
+
+pub fn gc_gather_target(
+    drained_batch_len: usize,
+    last_batch_len: usize,
+    max_batch_len: usize,
+) -> usize {
+    // Proven concurrency above the drained size is
+    // the target. At or below it (ramp-up: history
+    // is still batch-of-1) the target must exceed
+    // the drained size or gathering exits at once
+    // and batches lock at the drained size forever;
+    // the gate target lets the quiet exit govern
+    // collection until a real batch size is proven.
+    let proven = last_batch_len.max(max_batch_len);
+    if proven > drained_batch_len {
+        proven.min(GC_GATHER_BATCH_GATE)
+    } else {
+        GC_GATHER_BATCH_GATE
+    }
+}
+
+pub fn gc_gather_quiet_us(gather_knob_us: i64) -> i64 {
+    GC_GATHER_QUIET_US.min(gather_knob_us)
+}
+
+// Done when full, quiet, or out of window. Quiet is
+// measured from the last queue growth (or window
+// start when nothing arrived yet).
+pub fn gc_gather_done(
+    total_len: usize,
+    target_len: usize,
+    quiet_elapsed_us: i64,
+    window_elapsed_us: i64,
+    gather_knob_us: i64,
+) -> bool {
+    total_len >= target_len
+        || quiet_elapsed_us >= gc_gather_quiet_us(gather_knob_us)
+        || window_elapsed_us >= gather_knob_us
+}
+
 // Between batches (:4615): yield to queued readers /
 // non-group writers only when more group batches
 // are queued; the yield itself polls while waiters
@@ -8248,6 +8303,9 @@ pub struct GcState {
     pub results: Vec<(u64, Payload)>,
     pub leader: bool,
     pub last_batch: usize,
+    // Largest batch delivered so far: the proven
+    // concurrency the gather window waits for.
+    pub max_batch: usize,
     pub contended_until_ms: i64,
     pub checkpoint_running: bool,
     pub evict_mark: i64,
@@ -8284,6 +8342,7 @@ impl SharedServer {
                 results: Vec::new(),
                 leader: false,
                 last_batch: 0,
+                max_batch: 0,
                 contended_until_ms: 0,
                 checkpoint_running: false,
                 evict_mark: 0,
@@ -8447,6 +8506,9 @@ fn gc_run_batch(
         {
             let mut gc = shared.gc.lock();
             gc.last_batch = batch.len();
+            if batch.len() > gc.max_batch {
+                gc.max_batch = batch.len();
+            }
             let mut i: usize = 0;
             while i < batch.len() {
                 let result = match &results[i] {
@@ -8491,12 +8553,57 @@ fn gc_drain(shared: &SharedServer) -> Vec<GcRequest> {
     batch
 }
 
+// Gather window wait: poll the queue in short
+// slices until the batch is full (proven
+// concurrency reached), arrivals go quiet, or the
+// knob window expires. The leader holds no lock
+// while waiting (gc only for the length check), so
+// enqueues and readers are never blocked by it;
+// no ack is issued here, apply+fsync still follow
+// in gc_run_batch before any delivery.
+fn gc_gather_wait(
+    shared: &SharedServer,
+    drained_len: usize,
+    target_len: usize,
+    gather_us: i64,
+) {
+    if drained_len >= target_len {
+        return;
+    }
+    let start = Instant::now();
+    let mut last_growth = start;
+    let mut seen_queued: usize = 0;
+    loop {
+        let queued = {
+            let gc = shared.gc.lock();
+            gc.queue.len()
+        };
+        let now = Instant::now();
+        if queued > seen_queued {
+            seen_queued = queued;
+            last_growth = now;
+        }
+        if gc_gather_done(
+            drained_len + queued,
+            target_len,
+            now.duration_since(last_growth).as_micros() as i64,
+            now.duration_since(start).as_micros() as i64,
+            gather_us,
+        ) {
+            return;
+        }
+        std::thread::sleep(Duration::from_micros(
+            GC_GATHER_POLL_US as u64,
+        ));
+    }
+}
+
 // Lead for at most 2 batches, then hand off so
 // the leader's own handler can write its ack.
 fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
     let mut batches_done: usize = 0;
     loop {
-        let (empty, last_batch, contended_until) = {
+        let (empty, last_batch, max_batch, contended_until) = {
             let mut gc = shared.gc.lock();
             let empty = gc.queue.is_empty();
             if empty
@@ -8505,7 +8612,12 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
                 gc.leader = false;
                 shared.gc_c.notify_all();
             }
-            (empty, gc.last_batch, gc.contended_until_ms)
+            (
+                empty,
+                gc.last_batch,
+                gc.max_batch,
+                gc.contended_until_ms,
+            )
         };
         if empty || !gc_leader_continues(empty, batches_done) {
             return;
@@ -8523,9 +8635,12 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
             ),
         );
         if gather_us > 0 {
-            std::thread::sleep(Duration::from_micros(
-                gather_us as u64,
-            ));
+            let target = gc_gather_target(
+                batch.len(),
+                last_batch,
+                max_batch,
+            );
+            gc_gather_wait(shared, batch.len(), target, gather_us);
             batch.extend(gc_drain(shared));
         }
         gc_run_batch(shared, batch);
@@ -10481,6 +10596,16 @@ fn selftest() -> usize {
     c.check("gc gather window expired", gc_gather_pause_us(1, 1, 200, 200, 1500) == 0);
     c.check("gc gather batch gate", gc_gather_pause_us(16, 8, 100, 999, 1500) == 0);
     c.check("gc gather knob zero", gc_gather_pause_us(3, 8, 100, 999, 0) == 0);
+    c.check("gc gather target proven", gc_gather_target(2, 7, 8) == 8);
+    c.check("gc gather target ramp gate", gc_gather_target(1, 1, 1) == 16);
+    c.check("gc gather target at proven gate", gc_gather_target(9, 7, 8) == 16);
+    c.check("gc gather target gate cap", gc_gather_target(2, 30, 30) == 16);
+    c.check("gc gather quiet capped by knob", gc_gather_quiet_us(1500) == GC_GATHER_QUIET_US
+        && gc_gather_quiet_us(50) == 50);
+    c.check("gc gather done full", gc_gather_done(8, 8, 0, 0, 1500));
+    c.check("gc gather done quiet", gc_gather_done(3, 8, GC_GATHER_QUIET_US, 400, 1500));
+    c.check("gc gather done window", gc_gather_done(3, 8, 0, 1500, 1500));
+    c.check("gc gather not done", !gc_gather_done(3, 8, 10, 100, 1500));
     c.check("gc yield", gc_yield_after_batch(true) && !gc_yield_after_batch(false)
         && gc_yield_deadline_ms(100) == 125
         && gc_yield_continues(1, 124, 125)

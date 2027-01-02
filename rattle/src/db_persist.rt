@@ -1720,6 +1720,15 @@ pub struct BaseDigestTail {
     pub lane_h: [u64; 4],
     pub lane_g: [u64; 4],
     pub lane_tail: Vec<u8>,
+    // Segment-combine lane128 state over
+    // acc[..seg_acc_len] (whole 32-byte blocks of the
+    // full-chunk entries): an append resumes the
+    // segment digest from here instead of rehashing
+    // every acc entry per ack. acc only grows by
+    // appended entries, so the prefix is stable.
+    pub seg_h: [u64; 4],
+    pub seg_g: [u64; 4],
+    pub seg_acc_len: usize,
 }
 
 #[derive(Drop)]
@@ -1804,6 +1813,11 @@ pub struct AppendCache {
     pub ino: u64,
     pub file: std::fs::File,
     pub offset: usize,
+    // Reusable journal-frame buffer: encoding into
+    // retained capacity avoids one alloc/free per
+    // ack. Bounded after each append (a huge frame's
+    // capacity is dropped, RSS bound as clear_journal).
+    pub buf: Vec<u8>,
 }
 
 #[derive(Drop, Clone, PartialEq)]
@@ -3593,7 +3607,8 @@ fn write_journal_op(buf: &mut Vec<u8>, op: &JournalOp) {
     }
 }
 
-// One save's journal frame in a single allocation:
+// One save's journal frame in the append cache's
+// retained buffer (no alloc per ack once warm):
 // BE32 payload length + payload (bare op, or the
 // 'A' batch wrap for several) + lane64 trailer,
 // exactly encode_save_frame's bytes. The length
@@ -3601,12 +3616,14 @@ fn write_journal_op(buf: &mut Vec<u8>, op: &JournalOp) {
 // journal_bytes capacity hint can be approximate;
 // the record bound is judged on the real payload
 // length, same error as frame().
-fn encode_journal_frame(
+fn encode_journal_frame_into(
+    buf: &mut Vec<u8>,
     ops: &[JournalOp],
     journal_bytes: usize,
-) -> Result<Vec<u8>, &'static str> {
+) -> Result<(), &'static str> {
+    buf.clear();
     if ops.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let hint = journal_bytes.saturating_add(64);
     let cap = if hint < 128 {
@@ -3616,18 +3633,20 @@ fn encode_journal_frame(
     } else {
         hint
     };
-    let mut buf: Vec<u8> = Vec::with_capacity(cap);
+    if buf.capacity() < cap {
+        buf.reserve(cap - buf.capacity());
+    }
     buf.extend_from_slice(&[0u8; 4]);
     if ops.len() == 1 {
-        write_journal_op(&mut buf, &ops[0]);
+        write_journal_op(buf, &ops[0]);
     } else {
         buf.push(b'A');
-        put_u32(&mut buf, ops.len() as u32);
+        put_u32(buf, ops.len() as u32);
         let mut i: usize = 0;
         while i < ops.len() {
             let len_at = buf.len();
             buf.extend_from_slice(&[0u8; 4]);
-            write_journal_op(&mut buf, &ops[i]);
+            write_journal_op(buf, &ops[i]);
             let payload_len = (buf.len() - len_at - 4) as u32;
             buf[len_at..len_at + 4]
                 .copy_from_slice(&payload_len.to_be_bytes());
@@ -3640,8 +3659,8 @@ fn encode_journal_frame(
     }
     buf[0..4].copy_from_slice(&(payload_len as u32).to_be_bytes());
     let trailer = lane64(&buf[4..]);
-    put_u64(&mut buf, trailer);
-    Ok(buf)
+    put_u64(buf, trailer);
+    Ok(())
 }
 
 // save_append_inner: one frame for the whole save
@@ -3693,18 +3712,10 @@ fn save_append_inner(
     }
     // Encode in place: the journal is only cleared
     // after the fsync below, no deep clone per ack.
+    // An empty journal frames empty and returns
+    // before the append-fd guard, as before.
     let ops_len = pdb.db.journal.len();
-    let framed =
-        match encode_journal_frame(&pdb.db.journal, pdb.db.journal_bytes) {
-            Ok(f) => f,
-            Err(e) => {
-                return Err(other(format!(
-                    "save: journal record over 268435456 bytes; journal retained, compact to snapshot instead ({})",
-                    e
-                )))
-            }
-        };
-    if framed.is_empty() {
+    if ops_len == 0 {
         return Ok(());
     }
     // Append fd: reuse the cached one when this ack's
@@ -3731,8 +3742,11 @@ fn save_append_inner(
         }
         _ => false,
     };
+    let mut spare_buf: Vec<u8> = Vec::new();
     if !cache_ok {
-        cache = None;
+        if let Some(old) = cache.take() {
+            spare_buf = old.buf;
+        }
         let file = std::fs::OpenOptions::new()
             .write(true)
             .open(path)
@@ -3760,12 +3774,29 @@ fn save_append_inner(
             ino: fd_meta.ino(),
             file,
             offset: usize::MAX,
+            buf: spare_buf,
         });
     }
     let mut cache = match cache {
         Some(c) => c,
         None => unreachable!(),
     };
+    // Frame into the cache's retained buffer (taken
+    // out so the write/digest borrows stay disjoint;
+    // put back on every exit, capacity bounded).
+    let mut framed = std::mem::take(&mut cache.buf);
+    if let Err(e) = encode_journal_frame_into(
+        &mut framed,
+        &pdb.db.journal,
+        pdb.db.journal_bytes,
+    ) {
+        cache.buf = framed;
+        pdb.append_cache = Some(cache);
+        return Err(other(format!(
+            "save: journal record over 268435456 bytes; journal retained, compact to snapshot instead ({})",
+            e
+        )));
+    }
     // Write at base_len (seek only when the fd
     // position is not already known to be there),
     // fsync, and only then settle/ack.
@@ -3823,6 +3854,10 @@ fn save_append_inner(
                 };
             }
         }
+        if framed.capacity() > 65536 {
+            framed = Vec::new();
+        }
+        cache.buf = framed;
         pdb.append_cache = Some(cache);
         return Err(e);
     }
@@ -3840,6 +3875,10 @@ fn save_append_inner(
     {
         record_base_digest(pdb, Some(base_len), path);
     }
+    if framed.capacity() > 65536 {
+        framed = Vec::new();
+    }
+    cache.buf = framed;
     pdb.append_cache = Some(cache);
     Ok(())
 }
@@ -3861,8 +3900,26 @@ fn save_classified_decision(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<SaveDecision, ClassifiedError> {
+    save_classified_decision_pre(pdb, path, None)
+}
+
+// pre: a stale/meta pair the caller (ack_checkpoint)
+// already took for this same save; reusing it drops
+// the duplicate base statx on that ack path. The
+// judgements and error order are unchanged: path
+// validation still precedes the stale refusal, and
+// the stat is the same point-in-time guard either
+// way (no lock is held across it).
+fn save_classified_decision_pre(
+    pdb: &mut PersistDb,
+    path: &str,
+    pre: Option<(bool, Option<std::fs::Metadata>)>,
+) -> Result<SaveDecision, ClassifiedError> {
     validate_write_path(40, path)?;
-    let (stale, meta) = stale_base_meta(pdb, path);
+    let (stale, meta) = match pre {
+        Some(pair) => pair,
+        None => stale_base_meta(pdb, path),
+    };
     if stale {
         // The cached append fd names the replaced /
         // vanished inode; drop it so its space is not
@@ -5889,16 +5946,32 @@ pub fn record_base_digest(
         Some((digest, tail)) => {
             pdb.base_digest = Some(digest);
             pdb.base_digest_tail = match tail {
-                Some(shape) => Some(BaseDigestTail {
-                    path: path.to_string(),
-                    seg_start: shape.seg_start,
-                    covered_len: shape.covered_len,
-                    acc: shape.acc,
-                    chunk_len: shape.chunk_len,
-                    lane_h: shape.lane_h,
-                    lane_g: shape.lane_g,
-                    lane_tail: shape.lane_tail,
-                }),
+                Some(shape) => {
+                    let seg_acc_len =
+                        shape.acc.len() / 32 * 32;
+                    let mut seg_h = LANE128_SEED_H;
+                    let mut seg_g = LANE128_SEED_G;
+                    lane128_absorb_blocks(
+                        &mut seg_h,
+                        &mut seg_g,
+                        &shape.acc,
+                        0,
+                        seg_acc_len,
+                    );
+                    Some(BaseDigestTail {
+                        path: path.to_string(),
+                        seg_start: shape.seg_start,
+                        covered_len: shape.covered_len,
+                        acc: shape.acc,
+                        chunk_len: shape.chunk_len,
+                        lane_h: shape.lane_h,
+                        lane_g: shape.lane_g,
+                        lane_tail: shape.lane_tail,
+                        seg_h,
+                        seg_g,
+                        seg_acc_len,
+                    })
+                }
                 None => None,
             };
         }
@@ -5921,11 +5994,22 @@ fn stamp_base_stat(
 ) {
     pdb.base_stat = stat;
     match pdb.base_stat {
-        Some((_, _, mtime, ctime)) => {
+        Some((_, _, mtime, ctime))
+            if !(fp_trust_age().is_none()
+                && (fp_sub_ms_residue(mtime)
+                    || fp_sub_ms_residue(ctime))) =>
+        {
             pdb.base_stat_age = wall_now() - mtime.max(ctime);
             pdb.base_stat_mono = Some(std::time::Instant::now());
         }
-        None => {
+        _ => {
+            // No fingerprint, or residue-trusted with
+            // no env trust age: fingerprint_trusted
+            // decides on residue alone, so the wall +
+            // monotonic stamp clocks are not read on
+            // the steady ack path. Age is only ever
+            // consulted when residue fails or an env
+            // trust age is set, and both stamp above.
             pdb.base_stat_age = 0.0;
             pdb.base_stat_mono = None;
         }
@@ -5996,11 +6080,24 @@ fn record_base_digest_append(
                 && tail.chunk_len < BASE_DIGEST_CHUNK
                 && tail.covered_len + tail.chunk_len == append_from
                 && tail.lane_tail.len() == tail.chunk_len % 32
+                && tail.seg_acc_len % 32 == 0
+                && tail.seg_acc_len <= tail.acc.len()
                 && pdb.base_len <= seg_start + BASE_DIGEST_SEGMENT
         }
         None => false,
     };
-    if !tail_ok {
+    // The reused hex is staged through acc bytes
+    // below; it must be valid UTF-8 (the recorded
+    // form is ASCII hex) or the generic record
+    // rebuilds the digest instead.
+    let reused_utf8 = match &pdb.base_digest {
+        Some(old) => std::str::from_utf8(
+            &old.as_bytes()[reused_start..reused_end],
+        )
+        .is_ok(),
+        None => false,
+    };
+    if !tail_ok || !reused_utf8 {
         return false;
     }
     let tail = match pdb.base_digest_tail.take() {
@@ -6014,6 +6111,9 @@ fn record_base_digest_append(
     let mut h = tail.lane_h;
     let mut g = tail.lane_g;
     let mut lane_tail = tail.lane_tail;
+    let mut seg_cache_h = tail.seg_h;
+    let mut seg_cache_g = tail.seg_g;
+    let seg_cache_len = tail.seg_acc_len;
     // Stream framed through the partial chunk, closing
     // full 64KiB chunks into acc entries as they fill.
     // lane_tail is the absorb buffer: extend, absorb
@@ -6065,16 +6165,54 @@ fn record_base_digest_append(
     // entry (none when the segment just filled): the
     // entry is pushed onto acc, hashed, and truncated
     // back off instead of cloning acc per ack. The
-    // recorded string is built in one allocation,
-    // reused hex copied straight from the old digest.
+    // combine resumes from the cached block state
+    // over the acc prefix (advanced here when a chunk
+    // close grew acc past a new 32-byte block), so
+    // only the suffix is hashed. The recorded string
+    // reuses the old digest's allocation: the reused
+    // hex is staged in acc's spare tail, then the old
+    // string is cleared and rebuilt in place.
     let acc_len = acc.len();
+    let seg_acc_len = acc_len / 32 * 32;
+    if seg_acc_len > seg_cache_len {
+        lane128_absorb_blocks(
+            &mut seg_cache_h,
+            &mut seg_cache_g,
+            &acc,
+            seg_cache_len,
+            seg_acc_len - seg_cache_len,
+        );
+    }
     if chunk_len > 0 {
         put_u32(&mut acc, (covered_len - seg_start) as u32);
         lane128_finish_into(&mut acc, h, g, &lane_tail, chunk_len);
     }
-    let mut digest = String::with_capacity(
-        24 + (reused_end - reused_start) + 32,
+    let acc_total = acc.len();
+    let mut seg_h = seg_cache_h;
+    let mut seg_g = seg_cache_g;
+    let absorbed = lane128_absorb_blocks(
+        &mut seg_h,
+        &mut seg_g,
+        &acc,
+        seg_acc_len,
+        acc_total - seg_acc_len,
     );
+    match &pdb.base_digest {
+        Some(old) => {
+            acc.extend_from_slice(
+                old[reused_start..reused_end].as_bytes(),
+            );
+        }
+        None => {}
+    }
+    let mut digest = match pdb.base_digest.take() {
+        Some(old) => old,
+        None => String::new(),
+    };
+    digest.clear();
+    if digest.capacity() < 24 + (reused_end - reused_start) + 32 {
+        digest.reserve(24 + (reused_end - reused_start) + 32);
+    }
     digest.push('S');
     let mut digits = [0u8; 20];
     let mut ndigits: usize = 0;
@@ -6092,22 +6230,16 @@ fn record_base_digest_append(
         digest.push(digits[ndigits] as char);
     }
     digest.push(':');
-    match &pdb.base_digest {
-        Some(old) => {
-            digest.push_str(&old[reused_start..reused_end]);
-        }
-        None => {}
+    match std::str::from_utf8(&acc[acc_total..]) {
+        Ok(reused_hex) => digest.push_str(reused_hex),
+        Err(_) => {}
     }
-    let mut seg_h = LANE128_SEED_H;
-    let mut seg_g = LANE128_SEED_G;
-    let absorbed =
-        lane128_absorb_blocks(&mut seg_h, &mut seg_g, &acc, 0, acc.len());
     push_lane128_hex(
         &mut digest,
         seg_h,
         seg_g,
-        &acc[absorbed..],
-        acc.len(),
+        &acc[seg_acc_len + absorbed..acc_total],
+        acc_total,
     );
     acc.truncate(acc_len);
     pdb.base_digest = Some(digest);
@@ -6126,6 +6258,9 @@ fn record_base_digest_append(
                 lane_h: h,
                 lane_g: g,
                 lane_tail,
+                seg_h: seg_cache_h,
+                seg_g: seg_cache_g,
+                seg_acc_len,
             })
         };
     let stat = match file.metadata() {
@@ -6182,18 +6317,27 @@ pub fn fingerprint_trusted(
     mtime: f64,
     ctime: f64,
 ) -> bool {
-    let age_now = match pdb.base_stat_mono {
-        Some(mono) => {
-            pdb.base_stat_age + mono.elapsed().as_secs_f64()
-        }
-        None => wall_now() - mtime.max(ctime),
-    };
+    // Residue first: with no env trust age it alone
+    // trusts, and the monotonic elapsed read is
+    // skipped on the steady ack. The decision is
+    // identical to the age-first form in every case
+    // (env age set: residue is ignored, as before).
+    let residue =
+        fp_sub_ms_residue(mtime) || fp_sub_ms_residue(ctime);
     match fp_trust_age() {
-        Some(age) => age_now >= age,
-        None => {
-            age_now >= 2.0
-                || fp_sub_ms_residue(mtime)
-                || fp_sub_ms_residue(ctime)
+        None if residue => true,
+        trust_age => {
+            let age_now = match pdb.base_stat_mono {
+                Some(mono) => {
+                    pdb.base_stat_age
+                        + mono.elapsed().as_secs_f64()
+                }
+                None => wall_now() - mtime.max(ctime),
+            };
+            match trust_age {
+                Some(age) => age_now >= age,
+                None => age_now >= 2.0,
+            }
         }
     }
 }
@@ -6380,6 +6524,22 @@ fn stale_base_meta(
         return (false, Some(meta));
     }
     let st = base_stat_tuple(&meta);
+    // Steady ack fast path: stat tuple identical to
+    // the recorded fingerprint at exactly base_len,
+    // digest retained and fingerprint trusted. That
+    // is exactly the rebind (inode unchanged, so no
+    // rebind) + digest-matches (fingerprint arm)
+    // outcome, without the two call layers and their
+    // repeated path/digest/fingerprint comparisons.
+    // Every other shape takes the full judgement.
+    if !pdb.base_torn
+        && st.1 == pdb.base_len
+        && pdb.base_digest.is_some()
+        && pdb.base_stat == Some(st)
+        && fingerprint_trusted(pdb, st.2, st.3)
+    {
+        return (false, Some(meta));
+    }
     rebind_identical_base(pdb, path, &st);
     let stale = !((st.1 == pdb.base_len
         || (pdb.base_torn && st.1 > pdb.base_len))
@@ -6433,8 +6593,17 @@ pub fn txn_ptr_path(path: &str) -> String {
 }
 
 pub fn txn_recovery_pending(path: &str) -> bool {
-    std::fs::metadata(txn_intent_path(path)).is_ok()
-        || std::fs::metadata(txn_ptr_path(path)).is_ok()
+    // One allocation for both derived names (the ptr
+    // name extends the intent name), judged in the
+    // same order as the two format! forms.
+    let mut name = String::with_capacity(path.len() + 13);
+    name.push_str(path);
+    name.push_str(".duck-txn");
+    if std::fs::metadata(&name).is_ok() {
+        return true;
+    }
+    name.push_str("-ptr");
+    std::fs::metadata(&name).is_ok()
 }
 
 pub fn txn_abs(path: &str) -> String {
@@ -8931,7 +9100,15 @@ pub fn ack_checkpoint_classified(
         save_snapshot_classified(pdb, path)?;
         Ok(true)
     } else {
-        save_classified(pdb, path)?;
+        // Fall through with the stat already taken
+        // above instead of save_classified re-statting
+        // the base for the same stale/appendable/
+        // writable judgements.
+        save_classified_decision_pre(
+            pdb,
+            path,
+            Some((stale, meta)),
+        )?;
         Ok(false)
     }
 }
