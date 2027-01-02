@@ -1,13 +1,13 @@
-// S8 copy batch 1: direct translation of
+// S8 copy batch 2: direct translation of
 // bin/duck_reader_main.ml (584 lines, phase 227-313) and
-// bin/duck_main.ml (115 lines, phase 198), first slice.
+// bin/duck_main.ml (115 lines, phase 198), second slice.
 // Semantic / format / protocol equivalence first; the OCaml
 // implementation is the reference. This file is a standalone
 // crate root for now (its own `main` = duck-reader); the
 // coordinator wires it into the integrated binary later and
 // must not need to change the semantics below to do so.
 //
-// Translated in this slice:
+// Translated in batch 1 (kept):
 // - Reader command surface and argument parsing, exact arity
 //   shapes: serve/open/get/list, single-token --help/-h/help
 //   to stdout exit 0, everything else help to stderr exit 1.
@@ -34,18 +34,6 @@
 //   before any read, so a FIFO never blocks (phase 298).
 // - Error kinds and error_kind_to_string, print_error shape
 //   "duck-reader: <kind>: <message>".
-// - One-shot open on a missing file (prints nothing, exit 0)
-//   and on DUCKDB7 (table<TAB>row-count lines from the
-//   directory frame, the same counts the R1 info slice
-//   reads); one-shot get/list on a missing file (classified
-//   [other] "no such table: <table>", exit 1); get/list/open
-//   on a sealed/foreign/corrupt/non-regular file (the
-//   judgement error above, exit 1). Nothing here ever writes
-//   the db file, takes a lock, or runs recovery.
-// - serve pre-checks in OCaml order: socket path longer than
-//   100 chars refused before the snapshot load
-//   ("duck-reader: socket path too long", exit 1), then the
-//   snapshot judgement.
 // - Frame codec (daemon protocol subset): u32be payload
 //   length, per-field u32be length + bytes, 256 MiB frame
 //   bound, "frame over size bound" / "truncated frame" /
@@ -63,41 +51,126 @@
 //   unset = 60000 ms, positive value capped at 86400000 ms,
 //   zero/negative/invalid = never.
 //
+// Translated in batch 2 (this slice):
+// - DUCKDB4-7 snapshot load judgement (deserialize_v34 shape,
+//   in-memory form): header frame lane64-verified, 'H' tag,
+//   schema/user version parse ("missing header record" /
+//   "truncated header" / "trailing bytes in header"), schema
+//   newer than 1 refused [unsupported] with the OCaml
+//   message; directory frame lane64-verified and parsed with
+//   parse_directory_whole validations and messages verbatim
+//   (snapshot end / table / column / row bounds, segment and
+//   index ranges, DUCKDB6/7 chunk-count shape, duplicate
+//   table, index on unknown table/column, trailing bytes).
+//   Segment payloads are NOT decoded at load, exactly as the
+//   OCaml lazy load: a corrupt segment surfaces on first
+//   touch (get/list/row_*), not on open/stats counts.
+// - Segment row decode (parse_segment): 'S' compact rows
+//   (uvarint row length, compact cells tags 0 / 1-8 signed
+//   big-endian int / 9 uvarint-length text / 16-255 short
+//   text, reserved tags 10-15 corrupt) and 'T' plain rows
+//   (u32be row length, tag 0/1/2 cells), row-count and
+//   row-length exactness, trailing-bytes refusal, frame
+//   lane64 verified before any row decodes. Messages are
+//   the OCaml Corrupt strings under "corrupt db file: ".
+// - Pure point/scan logic: lookup_by_classified shape (no
+//   such table / no such column messages, insertion-order
+//   matches, cell equality Null/Int/Text) and
+//   fold_rows/select_all shape (insertion order, whole
+//   table), served by segment scan. One-shot get/list/open
+//   now answer on existing DUCKDB4-7 files byte-identically
+//   (get miss = silent exit 1, get hit/list rows tab-joined
+//   cell_to_string, open = directory counts).
+// - Journal-tail tear judgement (deserialize_v34 tail shape):
+//   incomplete final frame (short header or plausible
+//   length whose payload/trailer never landed) = torn tail,
+//   dropped, snapshot counts/rows served; complete-but-
+//   invalid tail (length out of range, checksum mismatch)
+//   = [corrupt] with the OCaml journal-offset message, file
+//   left untouched; complete valid frames = pending
+//   journal (replay is S1, see gaps).
+// - Generation judgement shape (refresh_snapshot_classified
+//   / base-replaced): a Generation fingerprint (inode, file
+//   size, snapshot_end, journal frames, torn bytes, valid
+//   end) and judge_generation -> Current / JournalAppended /
+//   TornTailOnly / Replaced / Shrunk / SnapshotMoved with
+//   the reload decision each maps to (keep / advance journal
+//   / full reload / refuse replaced with the OCaml
+//   "base file replaced under us (expected inode .., found
+//   ..); reload and retry" shape).
+// - duck-main startup plan shape: strip-duck / help /
+//   delegate decision plus the shared startup tuning plan
+//   (GC space_overhead 7, max_overhead 500, minor heap 2048
+//   words unless OCAMLRUNPARAM is set; OPENCODE_DUCK_DROP_
+//   MASK parse, invalid/unset = -1; SIGPIPE ignore). The
+//   plan is data; applying GC/cold-page tuning has no
+//   Rattle counterpart yet (gap below).
+// - serve startup plan + socket loop: socket-path length
+//   check before snapshot load, snapshot judgement, stale-
+//   socket judgement (absent / unlink stale socket / refuse
+//   non-socket with the OCaml message, never unlink it),
+//   bind (failure = the OCaml uncaught Unix_error fatal
+//   shape, exit 2), one connection at a time, idle bound
+//   on the accept wait and on the per-connection frame
+//   wait (expiry shuts the worker down, socket unlinked,
+//   exit 0), dispatch of hello/ping/identify/reload/stats/
+//   row_get (single-key only)/row_list/row_list_stream
+//   (128-row chunk frames, flush-then-error terminator)/
+//   close/shutdown, unsupported refusal for other ops,
+//   malformed-frame reply, truncated/oversize frame drops
+//   the connection and keeps serving, reload keeps the old
+//   snapshot on failure. Nothing here ever writes the db
+//   file, takes a lock, or runs recovery.
+//
 // Gaps (later batches / other shards, refused honestly here,
 // never silently approximated):
-// - No engine (S1): get/list on an existing readable file,
-//   open on DUCKDB1-6, and row_get/row_list/row_list_stream/
-//   stats/reload dispatch need Duck_db load/lookup/fold;
-//   this slice refuses them classified [unsupported] with a
-//   batch-1 message instead of the OCaml result. Journal
-//   tail is not replayed, so DUCKDB7 open counts are the
-//   directory-frame counts; a file with a pending journal
-//   may count differently from the OCaml reader (which
-//   replays it) until S1 lands. Exact corrupt-directory
-//   messages are S1's deserialize strings, approximated here
-//   as "corrupt db file: <detail>".
-// - No serve socket loop yet (S3 protocol + S1 engine):
-//   bind/accept, one connection at a time, wait_readable
-//   select, signal handling (SIGPIPE ignore, HUP/QUIT/XCPU
-//   clean exit phase 313), stale-socket unlink, streamed
-//   chunk frames (128 rows), OOM/stack-overflow error
-//   frames (phase 312). serve past the pre-checks refuses
-//   classified [unsupported] in this slice.
+// - Journal replay (S1): a snapshot with complete valid
+//   journal frames loads its directory, but every observable
+//   read (open/get/list/stats/row_*) refuses classified
+//   [unsupported] "journal replay not yet ported in S8
+//   batch 2" instead of the OCaml replayed result. Torn-only
+//   tails serve, as the OCaml drops them. Journal op
+//   semantic validation (unknown table etc.) is likewise
+//   S1: a checksummed but semantically bogus frame is
+//   pending here, corrupt in the OCaml.
+// - DUCKDB1/2/3 load and schema-version migration (the
+//   OCaml migrates schema < 1 by rewriting the file; this
+//   reader never writes) refuse [unsupported] batch-2 gap.
+//   DUCKDB4-6 share the DUCKDB7 code path (chunk field only
+//   >= 6, 256-byte chunks only >= 7) but only DUCKDB7 is
+//   differentially tested: the OCaml oracle writes 7.
+// - Index-probe lookup (S1): point lookup scans segments,
+//   so a corrupt segment/index the OCaml probe would not
+//   touch can surface here where the OCaml answers; rows
+//   and errors on intact files are identical. Chunk-table
+//   partial verification is likewise not used: the whole
+//   segment frame lane64 verifies before decode.
+// - serve: signal handling (SIGPIPE ignore, HUP/QUIT/XCPU
+//   clean exit phase 313) has no std counterpart yet;
+//   listen backlog is the std default, not OCaml 16; the
+//   idle wait is a read timeout on the frame header, so a
+//   partial header held past the idle bound shuts down
+//   where the OCaml wait_readable-then-blocking-read would
+//   wait for the rest; OOM/stack-overflow error frames
+//   (phase 312) are not emulated. Cross-file transaction
+//   recovery before load (phase 214) is S1/S3: a pending
+//   commit beside the file is not recovered here.
 // - duck_main delegation target Duck_cli.run is S7; GC
-//   tuning (space_overhead 7, minor heap 2048,
-//   OCAMLRUNPARAM wins) and cold-page eviction
-//   (OPENCODE_DUCK_DROP_MASK, duck_cold_ctor.c) have no
-//   Rattle counterpart yet and are not emulated.
-// - Non-UTF-8 argv: OCaml passes raw bytes through; this
-//   slice refuses (try_args). Unsupported-format message
-//   embeds the raw 8-byte prefix in OCaml; here it is
-//   lossy UTF-8, identical for every ASCII magic.
+//   tuning and cold-page eviction are plan data only.
+// - Non-UTF-8 argv and non-UTF-8 cell text / frame fields:
+//   OCaml passes raw bytes through; argv is refused
+//   (try_args), cell/field bytes are lossy UTF-8, identical
+//   for every ASCII/UTF-8 payload. Unsupported-format
+//   message embeds the raw 8-byte prefix in OCaml; here it
+//   is lossy UTF-8, identical for every ASCII magic.
 // - Int64.of_string_opt underscore placement is validated
 //   loosely (underscores stripped after the prefix); OCaml
 //   also rejects some placements this slice accepts.
 
-use std::io::Read;
-use std::os::unix::fs::FileTypeExt;
+use std::io::{Read, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
 
 // ---- classified errors (Duck_db.error_kind) ----
 
@@ -144,7 +217,7 @@ fn print_error(e: &ClassifiedError) {
 
 // ---- cells ----
 
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 enum Cell {
     Null,
     Int(i64),
@@ -243,6 +316,17 @@ fn cell_of_field(f: &str) -> Result<Cell, String> {
         Ok(Cell::Text(f[1..].to_string()))
     } else {
         Err(format!("bad cell field: {}", f))
+    }
+}
+
+// compare_cell a b = 0 iff a = b (Null < Int < Text order
+// itself is index machinery, S1; equality is the scan key).
+fn cell_eq(a: &Cell, b: &Cell) -> bool {
+    match (a, b) {
+        (Cell::Null, Cell::Null) => true,
+        (Cell::Int(x), Cell::Int(y)) => x == y,
+        (Cell::Text(x), Cell::Text(y)) => x == y,
+        _ => false,
     }
 }
 
@@ -457,71 +541,19 @@ fn judge_open(path: &str) -> Result<OpenJudgement, ClassifiedError> {
     classify_bytes(&buf[..got])
 }
 
-// ---- DUCKDB7 directory counts (one-shot open) ----
-// Same frame walk as the R1 info slice in main.rt; the
-// coordinator deduplicates against S1's loader later.
+// ---- DUCKDB4-7 snapshot load (deserialize_v34 shape) ----
+// In-memory form: the whole file is read once (the OCaml
+// streams header/directory and lazy segment frames; the
+// observable judgement, bounds and messages are the same).
+// Segment payloads stay undecoded until touched.
 
-#[derive(Drop)]
-struct Cursor {
-    data: Vec<u8>,
-    pos: usize,
-}
-
-impl Cursor {
-    fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-    fn byte(&mut self) -> Option<u8> {
-        if self.pos >= self.data.len() {
-            return None;
-        }
-        let b = self.data[self.pos];
-        self.pos += 1;
-        Some(b)
-    }
-    fn bytes(&mut self, n: usize) -> Option<Vec<u8>> {
-        if self.remaining() < n {
-            return None;
-        }
-        let mut out: Vec<u8> = Vec::new();
-        let mut i: usize = 0;
-        while i < n {
-            out.push(self.data[self.pos + i]);
-            i += 1;
-        }
-        self.pos += n;
-        Some(out)
-    }
-    fn u32be(&mut self) -> Option<u32> {
-        let b = self.bytes(4)?;
-        Some(
-            ((b[0] as u32) << 24)
-                | ((b[1] as u32) << 16)
-                | ((b[2] as u32) << 8)
-                | (b[3] as u32),
-        )
-    }
-    fn u64be(&mut self) -> Option<u64> {
-        let hi = self.u32be()? as u64;
-        let lo = self.u32be()? as u64;
-        Some((hi << 32) | lo)
-    }
-    fn text(&mut self) -> Option<String> {
-        let n = self.u32be()? as usize;
-        let b = self.bytes(n)?;
-        match String::from_utf8(b) {
-            Ok(s) => Some(s),
-            Err(_) => None,
-        }
-    }
-    fn skip(&mut self, n: usize) -> Option<()> {
-        if self.remaining() < n {
-            return None;
-        }
-        self.pos += n;
-        Some(())
-    }
-}
+const MAX_TABLES: u32 = 40;
+const MAX_COLUMNS: u32 = 40;
+const MAX_ROWS: u32 = 262144;
+const MAX_CELL_BYTES: usize = 16 * 1024 * 1024;
+const MAX_NAME_BYTES: usize = 63;
+const CURRENT_SCHEMA_VERSION: u32 = 1;
+const MAX_RECORD_BYTES: usize = 256 * 1024 * 1024;
 
 fn corrupt(detail: &str) -> ClassifiedError {
     classified(
@@ -530,97 +562,937 @@ fn corrupt(detail: &str) -> ClassifiedError {
     )
 }
 
-// (table name, directory row count) in directory order,
-// which is the OCaml table_names order for a snapshot.
-fn directory_counts(path: &str) -> Result<Vec<(String, u32)>, ClassifiedError> {
-    let data = match std::fs::read(path) {
-        Ok(d) => d,
-        Err(e) => {
-            return Err(classified(
-                ErrorKind::IoError,
-                format!("load: {}", e),
-            ))
+fn batch2_gap(what: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::UnsupportedFile,
+        format!(
+            "read-only reader: {} not yet ported in S8 batch 2 (use the full duck binary)",
+            what
+        ),
+    )
+}
+
+// ---- lane64 checksum (duck_db.ml lane64_sub, phase 32) ----
+// Four-lane FNV-1a 64 over strided 8-byte little-endian
+// words in the leading whole 32-byte blocks, tail words and
+// bytes into lane 0, combined by xor-multiply steps, finally
+// xor the length. Same values as S1 db_format lane64_sub.
+
+const LANE64_PRIME: u64 = 0x100000001b3;
+
+fn load_le64(data: &[u8], pos: usize) -> u64 {
+    let mut w: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        w |= (data[pos + i] as u64) << (8 * (i as u32));
+        i += 1;
+    }
+    w
+}
+
+fn lane64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
+    let mut h0: u64 = 0xcbf29ce484222325;
+    let mut h1: u64 = 0x9e3779b97f4a7c15;
+    let mut h2: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut h3: u64 = 0x165667b19e3779f9;
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i)).wrapping_mul(LANE64_PRIME);
+        h1 = (h1 ^ load_le64(data, pos + i + 8)).wrapping_mul(LANE64_PRIME);
+        h2 = (h2 ^ load_le64(data, pos + i + 16)).wrapping_mul(LANE64_PRIME);
+        h3 = (h3 ^ load_le64(data, pos + i + 24)).wrapping_mul(LANE64_PRIME);
+        i += 32;
+    }
+    while i + 8 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i)).wrapping_mul(LANE64_PRIME);
+        i += 8;
+    }
+    while i < len {
+        h0 = (h0 ^ (data[pos + i] as u64)).wrapping_mul(LANE64_PRIME);
+        i += 1;
+    }
+    let mut h = (h0 ^ h1).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h2).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h3).wrapping_mul(LANE64_PRIME);
+    h ^ (len as u64)
+}
+
+fn u32_be_at(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | (data[pos + 3] as u32)
+}
+
+fn u64_be_at(data: &[u8], pos: usize) -> u64 {
+    let mut v: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        v = (v << 8) | (data[pos + i] as u64);
+        i += 1;
+    }
+    v
+}
+
+// read_frame_at, in-memory: verify the frame at `offset`
+// whose payload length the directory recorded; return the
+// payload range start. Format >= 4 trailer is lane64.
+fn verify_frame_at(
+    data: &[u8],
+    offset: usize,
+    payload_len: usize,
+) -> Result<usize, ClassifiedError> {
+    if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
+        return Err(corrupt("frame length out of range"));
+    }
+    if offset + 4 + payload_len + 8 > data.len() {
+        return Err(corrupt("truncated"));
+    }
+    if (u32_be_at(data, offset) as usize) != payload_len {
+        return Err(corrupt("frame length mismatch"));
+    }
+    let start = offset + 4;
+    if lane64_sub(data, start, payload_len)
+        != u64_be_at(data, start + payload_len)
+    {
+        return Err(corrupt("frame checksum mismatch"));
+    }
+    Ok(start)
+}
+
+// read_frame_seq (header/directory walk): length-prefix
+// bounds, then verify; returns (payload start, payload
+// len, offset just past the trailer).
+fn verify_frame_seq(
+    data: &[u8],
+    offset: usize,
+) -> Result<(usize, usize, usize), ClassifiedError> {
+    if offset + 4 > data.len() {
+        return Err(corrupt("truncated"));
+    }
+    let len = u32_be_at(data, offset) as usize;
+    if len < 1 || len > MAX_RECORD_BYTES {
+        return Err(corrupt("log record length out of range"));
+    }
+    if offset + 4 + len + 8 > data.len() {
+        return Err(corrupt("truncated"));
+    }
+    let start = verify_frame_at(data, offset, len)?;
+    Ok((start, len, offset + 4 + len + 8))
+}
+
+// ---- payload cursor (duck_db.ml cursor / need / get_*) ----
+
+#[derive(Drop)]
+struct PCursor<'a> {
+    data: &'a [u8],
+    pos: usize,
+    limit: usize,
+}
+
+impl<'a> PCursor<'a> {
+    fn need(&self, n: usize) -> Result<(), &'static str> {
+        if self.pos + n > self.limit {
+            return Err("truncated");
         }
-    };
-    let mut r = Cursor { data, pos: 0 };
-    if r.bytes(8).as_deref() != Some(b"DUCKDB7\n".as_slice()) {
-        return Err(corrupt("bad magic"));
+        Ok(())
     }
-    // Header frame: u32be len + payload + 8-byte trailer.
-    let hlen = match r.u32be() {
-        Some(n) => n as usize,
-        None => return Err(corrupt("truncated header frame")),
-    };
-    if r.skip(hlen).is_none() || r.skip(8).is_none() {
-        return Err(corrupt("truncated header frame"));
+    fn get_u32(&mut self) -> Result<u32, &'static str> {
+        self.need(4)?;
+        let v = u32_be_at(self.data, self.pos);
+        self.pos += 4;
+        Ok(v)
     }
-    // Directory frame: u32be len + payload + 8-byte trailer.
-    let dlen = match r.u32be() {
-        Some(n) => n as usize,
-        None => return Err(corrupt("truncated directory frame")),
-    };
-    let dpayload = match r.bytes(dlen) {
-        Some(p) => p,
-        None => return Err(corrupt("truncated directory payload")),
-    };
-    let mut d = Cursor {
-        data: dpayload,
-        pos: 0,
-    };
-    if d.byte() != Some(b'G') {
-        return Err(corrupt("bad directory frame"));
+    fn get_u64(&mut self) -> Result<u64, &'static str> {
+        let hi = self.get_u32()? as u64;
+        let lo = self.get_u32()? as u64;
+        if hi > 0x1fffff {
+            return Err("offset overflow");
+        }
+        Ok((hi << 32) | lo)
     }
-    if d.u64be().is_none() {
-        return Err(corrupt("truncated directory"));
+    fn get_str(&mut self) -> Result<String, &'static str> {
+        let n = self.get_u32()? as usize;
+        self.need(n)?;
+        let s = String::from_utf8_lossy(&self.data[self.pos..self.pos + n])
+            .into_owned();
+        self.pos += n;
+        Ok(s)
     }
-    let tables = match d.u32be() {
-        Some(n) => n,
-        None => return Err(corrupt("truncated directory")),
-    };
-    let mut out: Vec<(String, u32)> = Vec::new();
-    let mut ti: u32 = 0;
-    while ti < tables {
-        let name = match d.text() {
-            Some(s) => s,
-            None => return Err(corrupt("truncated table name")),
-        };
-        let cols = match d.u32be() {
-            Some(n) => n,
-            None => return Err(corrupt("truncated columns")),
-        };
-        let mut ci: u32 = 0;
-        while ci < cols {
-            if d.text().is_none() {
-                return Err(corrupt("truncated column name"));
+    // get_uvarint: overlong/overflowing encodings are
+    // corruption; the 10th byte (shift 63) may only carry
+    // bit 63.
+    fn get_uvarint(&mut self) -> Result<u64, &'static str> {
+        let mut shift: u32 = 0;
+        let mut acc: u64 = 0;
+        loop {
+            self.need(1)?;
+            let b = self.data[self.pos];
+            self.pos += 1;
+            if shift > 63 || (shift == 63 && b > 1) {
+                return Err("varint overflow");
             }
+            acc |= ((b & 0x7f) as u64) << shift;
+            if b & 0x80 == 0 {
+                return Ok(acc);
+            }
+            shift += 7;
+        }
+    }
+    // Plain cell (tag 0/1/2), the 'T' segment row shape.
+    fn get_cell(&mut self) -> Result<Cell, &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if tag == 0 {
+            Ok(Cell::Null)
+        } else if tag == 1 {
+            self.need(8)?;
+            let v = u64_be_at(self.data, self.pos) as i64;
+            self.pos += 8;
+            Ok(Cell::Int(v))
+        } else if tag == 2 {
+            let s = self.get_str()?;
+            if s.len() > MAX_CELL_BYTES {
+                return Err("cell over bound");
+            }
+            Ok(Cell::Text(s))
+        } else {
+            Err("bad cell tag")
+        }
+    }
+    // Compact cell (phase 37), the 'S' segment row shape.
+    fn get_cell_compact(&mut self) -> Result<Cell, &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if tag == 0 {
+            Ok(Cell::Null)
+        } else if tag >= 1 && tag <= 8 {
+            let n = tag as usize;
+            self.need(n)?;
+            let v = compact_int_at(self.data, self.pos, n);
+            self.pos += n;
+            Ok(Cell::Int(v))
+        } else if tag == 9 {
+            let n = self.get_uvarint()?;
+            if n > MAX_CELL_BYTES as u64 {
+                return Err("cell over bound");
+            }
+            let n = n as usize;
+            self.need(n)?;
+            let s =
+                String::from_utf8_lossy(&self.data[self.pos..self.pos + n])
+                    .into_owned();
+            self.pos += n;
+            Ok(Cell::Text(s))
+        } else if tag >= 16 {
+            let n = (tag - 16) as usize;
+            self.need(n)?;
+            let s =
+                String::from_utf8_lossy(&self.data[self.pos..self.pos + n])
+                    .into_owned();
+            self.pos += n;
+            Ok(Cell::Text(s))
+        } else {
+            Err("bad compact cell tag")
+        }
+    }
+}
+
+// Signed big-endian int of width n (1..8), sign-extended.
+fn compact_int_at(data: &[u8], pos: usize, n: usize) -> i64 {
+    let mut acc: u64 = 0;
+    let mut k: usize = 0;
+    while k < n {
+        acc = (acc << 8) | (data[pos + k] as u64);
+        k += 1;
+    }
+    if n < 8 && data[pos] >= 128 {
+        (acc as i64) - (1i64 << (8 * (n as u32)))
+    } else {
+        acc as i64
+    }
+}
+
+// ---- snapshot directory ----
+
+#[derive(Drop, Clone)]
+struct SegDir {
+    offset: u64,
+    payload_len: u32,
+    rows: u32,
+    chunk_count: u32,
+}
+
+#[derive(Drop, Clone)]
+struct TableSnap {
+    name: String,
+    columns: Vec<String>,
+    row_count: u32,
+    segments: Vec<SegDir>,
+}
+
+#[derive(Drop, Clone)]
+struct IndexSnap {
+    table: String,
+    column: String,
+    offset: u64,
+    len: u32,
+}
+
+// Journal tail past snapshot_end, judged frame by frame.
+#[derive(Drop, Clone)]
+enum JournalTail {
+    // No bytes past snapshot_end.
+    Clean,
+    // Incomplete final frame only: dropped, as the OCaml
+    // drops a torn append; valid_end = snapshot_end.
+    Torn { torn_bytes: u64 },
+    // Complete valid frames (replay is S1; reads refuse),
+    // optionally followed by a torn final frame.
+    Pending { frames: u32, valid_end: u64, torn_bytes: u64 },
+}
+
+impl JournalTail {
+    fn frames(&self) -> u32 {
+        match self {
+            JournalTail::Clean => 0,
+            JournalTail::Torn { .. } => 0,
+            JournalTail::Pending { frames, .. } => *frames,
+        }
+    }
+    fn torn_bytes(&self) -> u64 {
+        match self {
+            JournalTail::Clean => 0,
+            JournalTail::Torn { torn_bytes } => *torn_bytes,
+            JournalTail::Pending { torn_bytes, .. } => *torn_bytes,
+        }
+    }
+}
+
+#[derive(Drop)]
+struct Snapshot {
+    format: u8,
+    schema_version: u32,
+    user_version: u32,
+    snapshot_end: u64,
+    dir_end: u64,
+    file_size: u64,
+    ino: u64,
+    tables: Vec<TableSnap>,
+    indexes: Vec<IndexSnap>,
+    journal: JournalTail,
+    data: Vec<u8>,
+}
+
+#[derive(Drop)]
+enum Loaded {
+    // Missing file: empty db, in memory only.
+    Empty,
+    Snap(Snapshot),
+}
+
+fn chunk_bytes_of_format(format: u8) -> usize {
+    if format >= 7 {
+        256
+    } else {
+        2048
+    }
+}
+
+// parse_directory_whole validations/messages, in-memory.
+fn parse_directory(
+    payload: &[u8],
+    format: u8,
+    dir_end: u64,
+    file_size: u64,
+) -> Result<(u64, Vec<TableSnap>, Vec<IndexSnap>), ClassifiedError> {
+    if payload.is_empty() || payload[0] != b'G' {
+        return Err(corrupt("missing directory record"));
+    }
+    let mut cur = PCursor {
+        data: payload,
+        pos: 1,
+        limit: payload.len(),
+    };
+    let snapshot_end = cur.get_u64().map_err(corrupt)?;
+    if snapshot_end < dir_end || snapshot_end > file_size {
+        return Err(corrupt("snapshot end out of range"));
+    }
+    let n_tables = cur.get_u32().map_err(corrupt)?;
+    if n_tables > MAX_TABLES {
+        return Err(corrupt("too many tables"));
+    }
+    let mut tables: Vec<TableSnap> = Vec::new();
+    let mut ti: u32 = 0;
+    while ti < n_tables {
+        let name = cur.get_str().map_err(corrupt)?;
+        let n_cols = cur.get_u32().map_err(corrupt)?;
+        let mut columns: Vec<String> = Vec::new();
+        let mut ci: u32 = 0;
+        while ci < n_cols {
+            columns.push(cur.get_str().map_err(corrupt)?);
             ci += 1;
         }
-        let rows = match d.u32be() {
-            Some(n) => n,
-            None => return Err(corrupt("truncated row count")),
-        };
-        let segs = match d.u32be() {
-            Some(n) => n,
-            None => return Err(corrupt("truncated segment count")),
-        };
+        if name.len() > MAX_NAME_BYTES {
+            return Err(corrupt("table name over bound"));
+        }
+        if (columns.len() as u32) > MAX_COLUMNS {
+            return Err(corrupt("too many columns"));
+        }
+        let row_count = cur.get_u32().map_err(corrupt)?;
+        if row_count > MAX_ROWS {
+            return Err(corrupt("too many rows"));
+        }
+        let n_segs = cur.get_u32().map_err(corrupt)?;
+        let mut segments: Vec<SegDir> = Vec::new();
+        let mut seg_total: u64 = 0;
         let mut si: u32 = 0;
-        while si < segs {
-            if d.u64be().is_none() || d.u32be().is_none() || d.u32be().is_none() {
-                return Err(corrupt("truncated segment entry"));
+        while si < n_segs {
+            let seg_offset = cur.get_u64().map_err(corrupt)?;
+            let seg_len = cur.get_u32().map_err(corrupt)?;
+            let seg_rows = cur.get_u32().map_err(corrupt)?;
+            if seg_offset < dir_end
+                || seg_len < 1
+                || (seg_len as usize) > MAX_RECORD_BYTES
+                || seg_offset + 4 + (seg_len as u64) + 8 > snapshot_end
+            {
+                return Err(corrupt("segment out of range"));
             }
-            let chunks = match d.u32be() {
-                Some(n) => n as usize,
-                None => return Err(corrupt("truncated chunk count")),
-            };
-            if d.skip(chunks * 8).is_none() {
-                return Err(corrupt("truncated chunk table"));
+            let mut chunk_count: u32 = 0;
+            if format >= 6 {
+                chunk_count = cur.get_u32().map_err(corrupt)?;
+                let chunk_bytes = chunk_bytes_of_format(format);
+                let expected =
+                    ((seg_len as usize) + chunk_bytes - 1) / chunk_bytes;
+                if chunk_count != 0 && (chunk_count as usize) != expected {
+                    return Err(corrupt("segment chunk count mismatch"));
+                }
+                cur.need((chunk_count as usize) * 8).map_err(corrupt)?;
+                cur.pos += (chunk_count as usize) * 8;
             }
+            seg_total += seg_rows as u64;
+            segments.push(SegDir {
+                offset: seg_offset,
+                payload_len: seg_len,
+                rows: seg_rows,
+                chunk_count,
+            });
             si += 1;
         }
-        out.push((name, rows));
+        if seg_total != row_count as u64 {
+            return Err(corrupt("directory row count mismatch"));
+        }
+        tables.push(TableSnap {
+            name,
+            columns,
+            row_count,
+            segments,
+        });
         ti += 1;
     }
+    let mut a: usize = 0;
+    while a < tables.len() {
+        let mut b: usize = a + 1;
+        while b < tables.len() {
+            if tables[a].name == tables[b].name {
+                return Err(corrupt("duplicate table"));
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+    let n_indexes = cur.get_u32().map_err(corrupt)?;
+    if n_indexes > MAX_TABLES * MAX_COLUMNS {
+        return Err(corrupt("too many indexes"));
+    }
+    let mut indexes: Vec<IndexSnap> = Vec::new();
+    let mut ii: u32 = 0;
+    while ii < n_indexes {
+        let table = cur.get_str().map_err(corrupt)?;
+        let column = cur.get_str().map_err(corrupt)?;
+        let offset = cur.get_u64().map_err(corrupt)?;
+        let len = cur.get_u32().map_err(corrupt)?;
+        if offset < dir_end
+            || len < 1
+            || (len as usize) > MAX_RECORD_BYTES
+            || offset + 4 + (len as u64) + 8 > snapshot_end
+        {
+            return Err(corrupt("index segment out of range"));
+        }
+        let mut known = false;
+        let mut tix: usize = 0;
+        while tix < tables.len() {
+            if tables[tix].name == table {
+                let mut cix: usize = 0;
+                while cix < tables[tix].columns.len() {
+                    if tables[tix].columns[cix] == column {
+                        known = true;
+                    }
+                    cix += 1;
+                }
+            }
+            tix += 1;
+        }
+        if !known {
+            return Err(corrupt("index on unknown table/column"));
+        }
+        indexes.push(IndexSnap {
+            table,
+            column,
+            offset,
+            len,
+        });
+        ii += 1;
+    }
+    if cur.pos != payload.len() {
+        return Err(corrupt("trailing bytes in directory"));
+    }
+    Ok((snapshot_end, tables, indexes))
+}
+
+// Journal-tail tear judgement: incomplete final frame drops,
+// complete-but-invalid refuses with the journal offset,
+// complete valid frames are pending replay (S1 gap at read).
+fn judge_journal_tail(
+    data: &[u8],
+    snapshot_end: u64,
+) -> Result<JournalTail, ClassifiedError> {
+    let file_size = data.len() as u64;
+    let mut pos = snapshot_end as usize;
+    let mut frames: u32 = 0;
+    let mut torn = false;
+    while pos < data.len() {
+        if data.len() - pos < 4 {
+            torn = true;
+            break;
+        }
+        let len = u32_be_at(data, pos) as usize;
+        if len < 1 || len > MAX_RECORD_BYTES {
+            return Err(corrupt(&format!(
+                "log record length out of range at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                pos, file_size
+            )));
+        }
+        if data.len() - pos < 4 + len + 8 {
+            torn = true;
+            break;
+        }
+        if lane64_sub(data, pos + 4, len) != u64_be_at(data, pos + 4 + len) {
+            return Err(corrupt(&format!(
+                "frame checksum mismatch at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                pos, file_size
+            )));
+        }
+        frames += 1;
+        pos += 4 + len + 8;
+    }
+    let torn_bytes = if torn {
+        (data.len() - pos) as u64
+    } else {
+        0
+    };
+    if frames > 0 {
+        Ok(JournalTail::Pending {
+            frames,
+            valid_end: pos as u64,
+            torn_bytes,
+        })
+    } else if torn {
+        Ok(JournalTail::Torn { torn_bytes })
+    } else {
+        Ok(JournalTail::Clean)
+    }
+}
+
+fn parse_snapshot(
+    data: Vec<u8>,
+    format: u8,
+    ino: u64,
+) -> Result<Snapshot, ClassifiedError> {
+    let file_size = data.len() as u64;
+    // Header frame right after the 8-byte magic.
+    let (hstart, hlen, pos) = verify_frame_seq(&data, 8)?;
+    let header = &data[hstart..hstart + hlen];
+    if header.is_empty() || header[0] != b'H' {
+        return Err(corrupt("missing header record"));
+    }
+    if header.len() < 5 {
+        return Err(corrupt("truncated header"));
+    }
+    let schema_version = u32_be_at(header, 1);
+    let user_version = if header.len() == 5 {
+        0
+    } else if header.len() == 9 {
+        u32_be_at(header, 5)
+    } else {
+        return Err(corrupt("trailing bytes in header"));
+    };
+    if schema_version > CURRENT_SCHEMA_VERSION {
+        return Err(classified(
+            ErrorKind::UnsupportedFile,
+            format!(
+                "duck schema version {} is newer than this build supports (up to {}); file left untouched",
+                schema_version, CURRENT_SCHEMA_VERSION
+            ),
+        ));
+    }
+    if schema_version < CURRENT_SCHEMA_VERSION {
+        // The OCaml migrates by rewriting the file; the slim
+        // reader never writes, so this is an honest gap.
+        return Err(batch2_gap("schema-version migration"));
+    }
+    // Directory frame; dir_end is just past its trailer.
+    let (dstart, dlen, dir_end) = verify_frame_seq(&data, pos)?;
+    let (snapshot_end, tables, indexes) = parse_directory(
+        &data[dstart..dstart + dlen],
+        format,
+        dir_end as u64,
+        file_size,
+    )?;
+    let journal = judge_journal_tail(&data, snapshot_end)?;
+    Ok(Snapshot {
+        format,
+        schema_version,
+        user_version,
+        snapshot_end,
+        dir_end: dir_end as u64,
+        file_size,
+        ino,
+        tables,
+        indexes,
+        journal,
+        data,
+    })
+}
+
+// load_snapshot: missing = empty; DUCKDB4-7 parsed above;
+// DUCKDB1-3 honest gap; judgement errors pass through.
+fn load_snapshot(path: &str) -> Result<Loaded, ClassifiedError> {
+    match judge_open(path)? {
+        OpenJudgement::MissingEmpty => Ok(Loaded::Empty),
+        OpenJudgement::Format(format) => {
+            if format < 4 {
+                return Err(batch2_gap("open of a pre-DUCKDB4 file"));
+            }
+            let ino = match std::fs::metadata(path) {
+                Ok(m) => m.ino(),
+                Err(_) => 0,
+            };
+            let data = match std::fs::read(path) {
+                Ok(d) => d,
+                Err(e) => {
+                    return Err(classified(
+                        ErrorKind::IoError,
+                        format!("load: {}", e),
+                    ))
+                }
+            };
+            Ok(Loaded::Snap(parse_snapshot(data, format, ino)?))
+        }
+    }
+}
+
+// Pending journal: the OCaml replayed it at load, so any
+// observable read here would differ; refuse honestly.
+fn check_no_pending_journal(snap: &Snapshot) -> Result<(), ClassifiedError> {
+    match &snap.journal {
+        JournalTail::Pending { .. } => Err(batch2_gap("journal replay")),
+        _ => Ok(()),
+    }
+}
+
+fn find_table<'a>(snap: &'a Snapshot, name: &str) -> Option<&'a TableSnap> {
+    let mut i: usize = 0;
+    while i < snap.tables.len() {
+        if snap.tables[i].name == name {
+            return Some(&snap.tables[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn column_index(columns: &[String], name: &str) -> Option<usize> {
+    let mut i: usize = 0;
+    while i < columns.len() {
+        if columns[i] == name {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// parse_segment: frame verified first, then rows decoded
+// in insertion order with exact row-length accounting.
+fn decode_segment(
+    snap: &Snapshot,
+    table: &TableSnap,
+    seg: &SegDir,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let start = verify_frame_at(
+        &snap.data,
+        seg.offset as usize,
+        seg.payload_len as usize,
+    )?;
+    let payload = &snap.data[start..start + seg.payload_len as usize];
+    if payload.is_empty() || (payload[0] != b'T' && payload[0] != b'S') {
+        return Err(corrupt("bad segment record type"));
+    }
+    let compact = payload[0] == b'S';
+    let mut cur = PCursor {
+        data: payload,
+        pos: 1,
+        limit: payload.len(),
+    };
+    let n = cur.get_u32().map_err(corrupt)?;
+    if n != seg.rows {
+        return Err(corrupt("segment row count mismatch"));
+    }
+    let n_cols = table.columns.len();
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let mut ri: u32 = 0;
+    while ri < n {
+        let len = if compact {
+            let v = cur.get_uvarint().map_err(corrupt)?;
+            if v > MAX_RECORD_BYTES as u64 {
+                return Err(corrupt("segment row length out of range"));
+            }
+            v as usize
+        } else {
+            cur.get_u32().map_err(corrupt)? as usize
+        };
+        let row_start = cur.pos;
+        cur.need(len).map_err(corrupt)?;
+        let mut row: Vec<Cell> = Vec::new();
+        let mut ci: usize = 0;
+        while ci < n_cols {
+            let cell = if compact {
+                cur.get_cell_compact().map_err(corrupt)?
+            } else {
+                cur.get_cell().map_err(corrupt)?
+            };
+            row.push(cell);
+            ci += 1;
+        }
+        if cur.pos != row_start + len {
+            return Err(corrupt("segment row length mismatch"));
+        }
+        rows.push(row);
+        ri += 1;
+    }
+    if cur.pos != payload.len() {
+        return Err(corrupt("trailing bytes in segment"));
+    }
+    Ok(rows)
+}
+
+// fold_rows_classified / select_all_classified shape over
+// the snapshot: insertion order, whole table.
+fn scan_table(
+    snap: &Snapshot,
+    name: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    check_no_pending_journal(snap)?;
+    let table = match find_table(snap, name) {
+        Some(t) => t,
+        None => return Err(other(format!("no such table: {}", name))),
+    };
+    let mut out: Vec<Vec<Cell>> = Vec::new();
+    let mut si: usize = 0;
+    while si < table.segments.len() {
+        let seg = table.segments[si].clone();
+        let rows = decode_segment(snap, table, &seg)?;
+        let mut ri: usize = 0;
+        while ri < rows.len() {
+            out.push(rows[ri].clone());
+            ri += 1;
+        }
+        si += 1;
+    }
     Ok(out)
+}
+
+// lookup_by_classified shape, segment-scan form (the index
+// probe is S1; observable rows/errors on intact files are
+// the same, insertion order preserved).
+fn lookup_by(
+    snap: &Snapshot,
+    table_name: &str,
+    column: &str,
+    key: &Cell,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    check_no_pending_journal(snap)?;
+    let table = match find_table(snap, table_name) {
+        Some(t) => t,
+        None => {
+            return Err(other(format!("no such table: {}", table_name)))
+        }
+    };
+    let col = match column_index(&table.columns, column) {
+        Some(c) => c,
+        None => {
+            return Err(other(format!(
+                "no such column: {}.{}",
+                table_name, column
+            )))
+        }
+    };
+    let rows = scan_table(snap, table_name)?;
+    let mut out: Vec<Vec<Cell>> = Vec::new();
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if col < rows[i].len() && cell_eq(&rows[i][col], key) {
+            out.push(rows[i].clone());
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// Loaded twins: the empty db has no tables, so lookup/scan
+// refuse "no such table" exactly as the OCaml empty db.
+fn scan_loaded(
+    loaded: &Loaded,
+    name: &str,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    match loaded {
+        Loaded::Empty => Err(other(format!("no such table: {}", name))),
+        Loaded::Snap(snap) => scan_table(snap, name),
+    }
+}
+
+fn lookup_loaded(
+    loaded: &Loaded,
+    table: &str,
+    column: &str,
+    key: &Cell,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    match loaded {
+        Loaded::Empty => Err(other(format!("no such table: {}", table))),
+        Loaded::Snap(snap) => lookup_by(snap, table, column, key),
+    }
+}
+
+// (table name, directory row count) in directory order.
+fn directory_counts(
+    snap: &Snapshot,
+) -> Result<Vec<(String, u32)>, ClassifiedError> {
+    check_no_pending_journal(snap)?;
+    let mut out: Vec<(String, u32)> = Vec::new();
+    let mut i: usize = 0;
+    while i < snap.tables.len() {
+        out.push((snap.tables[i].name.clone(), snap.tables[i].row_count));
+        i += 1;
+    }
+    Ok(out)
+}
+
+// ---- generation judgement (refresh / replaced shape) ----
+
+#[derive(Drop, Clone)]
+struct Generation {
+    ino: u64,
+    file_size: u64,
+    snapshot_end: u64,
+    journal_frames: u32,
+    torn_bytes: u64,
+    valid_end: u64,
+}
+
+fn generation_of(snap: &Snapshot) -> Generation {
+    let valid_end = match &snap.journal {
+        JournalTail::Pending { valid_end, .. } => *valid_end,
+        _ => snap.snapshot_end,
+    };
+    Generation {
+        ino: snap.ino,
+        file_size: snap.file_size,
+        snapshot_end: snap.snapshot_end,
+        journal_frames: snap.journal.frames(),
+        torn_bytes: snap.journal.torn_bytes(),
+        valid_end,
+    }
+}
+
+#[derive(Drop)]
+enum GenerationVerdict {
+    // Same generation; nothing to advance.
+    Current,
+    // Journal frames appended past the old valid end:
+    // refresh advances in place (replay is S1 here).
+    JournalAppended { frames: u32 },
+    // Only a torn final frame: advance stops exactly as
+    // load drops it; the next refresh retries it.
+    TornTailOnly { torn_bytes: u64 },
+    // Renamed/replaced file (inode moved).
+    Replaced { expected: u64, found: u64 },
+    // File shrank below the old valid end.
+    Shrunk,
+    // Snapshot region moved (compaction/rewrite).
+    SnapshotMoved,
+}
+
+#[derive(Drop)]
+enum ReloadDecision {
+    Keep,
+    AdvanceJournal,
+    FullReload,
+    RefuseReplaced,
+}
+
+fn judge_generation(
+    old: &Generation,
+    new: &Generation,
+) -> GenerationVerdict {
+    if old.ino != 0 && new.ino != 0 && old.ino != new.ino {
+        return GenerationVerdict::Replaced {
+            expected: old.ino,
+            found: new.ino,
+        };
+    }
+    if new.file_size < old.valid_end {
+        return GenerationVerdict::Shrunk;
+    }
+    if new.snapshot_end != old.snapshot_end {
+        return GenerationVerdict::SnapshotMoved;
+    }
+    if new.journal_frames > old.journal_frames {
+        return GenerationVerdict::JournalAppended {
+            frames: new.journal_frames - old.journal_frames,
+        };
+    }
+    if new.torn_bytes > 0 && new.journal_frames == old.journal_frames {
+        return GenerationVerdict::TornTailOnly {
+            torn_bytes: new.torn_bytes,
+        };
+    }
+    GenerationVerdict::Current
+}
+
+fn reload_decision(verdict: &GenerationVerdict) -> ReloadDecision {
+    match verdict {
+        GenerationVerdict::Current => ReloadDecision::Keep,
+        GenerationVerdict::TornTailOnly { .. } => ReloadDecision::Keep,
+        GenerationVerdict::JournalAppended { .. } => {
+            ReloadDecision::AdvanceJournal
+        }
+        GenerationVerdict::Shrunk => ReloadDecision::FullReload,
+        GenerationVerdict::SnapshotMoved => ReloadDecision::FullReload,
+        GenerationVerdict::Replaced { .. } => {
+            ReloadDecision::RefuseReplaced
+        }
+    }
+}
+
+// The OCaml base-replaced classified error shape.
+fn base_replaced_error(expected: u64, found: u64) -> ClassifiedError {
+    other(format!(
+        "base file replaced under us (expected inode {}, found {}); reload and retry",
+        expected, found
+    ))
 }
 
 // ---- frame codec (daemon protocol subset) ----
@@ -708,10 +1580,13 @@ fn other(message: String) -> ClassifiedError {
     classified(ErrorKind::OtherError, message)
 }
 
-// stats_payload shape over directory counts: table count,
-// then name/row-count pairs. The OCaml counts come from the
-// loaded snapshot; here they are the directory counts.
-fn stats_payload(counts: &[(String, u32)]) -> Vec<String> {
+// stats_payload shape: table count, then name/row-count
+// pairs in directory order (empty db: just "0").
+fn stats_payload(loaded: &Loaded) -> Result<Vec<String>, ClassifiedError> {
+    let counts = match loaded {
+        Loaded::Empty => Vec::new(),
+        Loaded::Snap(snap) => directory_counts(snap)?,
+    };
     let mut out: Vec<String> = vec![format!("{}", counts.len())];
     let mut i: usize = 0;
     while i < counts.len() {
@@ -719,23 +1594,159 @@ fn stats_payload(counts: &[(String, u32)]) -> Vec<String> {
         out.push(format!("{}", counts[i].1));
         i += 1;
     }
-    out
+    Ok(out)
 }
 
-// row_get shape judgement: only single-key is served; the
-// multi-key shape is refused [unsupported] before any
-// lookup, exactly as the OCaml row_get_payload.
-fn row_get_shape(nkeys_s: &str, rest_len: usize) -> Result<(), ClassifiedError> {
+// row_get_payload: only single-key is served; the multi-key
+// shape is refused [unsupported] before any lookup.
+fn row_get_payload(
+    loaded: &Loaded,
+    table: &str,
+    nkeys_s: &str,
+    rest: &[String],
+) -> Result<Vec<String>, ClassifiedError> {
     match parse_int64_ocaml(nkeys_s) {
         Some(1) => {
-            if rest_len == 2 {
-                Ok(())
+            if rest.len() != 2 {
+                return Err(other(
+                    "row_get needs nkeys col/cell pairs".to_string(),
+                ));
+            }
+            let key = match cell_of_field(&rest[1]) {
+                Ok(k) => k,
+                Err(m) => return Err(other(m)),
+            };
+            let rows = lookup_loaded(loaded, table, &rest[0], &key)?;
+            if rows.is_empty() {
+                Ok(vec!["0".to_string()])
             } else {
-                Err(other("row_get needs nkeys col/cell pairs".to_string()))
+                let row = &rows[0];
+                let mut out: Vec<String> =
+                    vec!["1".to_string(), format!("{}", row.len())];
+                let mut i: usize = 0;
+                while i < row.len() {
+                    out.push(cell_to_field(&row[i]));
+                    i += 1;
+                }
+                Ok(out)
             }
         }
         _ => Err(unsupported("row_get (multi-key)")),
     }
+}
+
+// row_list payload: row count, column count (from the first
+// row, 0 when no rows -- the OCaml shape), flattened cells.
+fn row_list_payload(
+    loaded: &Loaded,
+    table: &str,
+) -> Result<Vec<String>, ClassifiedError> {
+    let rows = scan_loaded(loaded, table)?;
+    let ncols = if rows.is_empty() { 0 } else { rows[0].len() };
+    let mut out: Vec<String> =
+        vec![format!("{}", rows.len()), format!("{}", ncols)];
+    let mut i: usize = 0;
+    while i < rows.len() {
+        let mut j: usize = 0;
+        while j < rows[i].len() {
+            out.push(cell_to_field(&rows[i][j]));
+            j += 1;
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+// row_list_stream frames: 128-row chunk frames, then the
+// ok terminator; on error the pending chunk flushes first,
+// then the err frame (the OCaml flush-then-error shape).
+// Decoding is segment by segment so rows before a corrupt
+// segment are delivered before the error, as the fold does.
+fn row_list_stream_frames(
+    loaded: &Loaded,
+    id: &str,
+    table: &str,
+) -> Vec<Vec<String>> {
+    let mut frames: Vec<Vec<String>> = Vec::new();
+    let mut chunk: Vec<String> = Vec::new();
+    let mut chunk_rows: usize = 0;
+    let mut ncols: usize = 0;
+    let mut total: usize = 0;
+    let result: Result<(), ClassifiedError> = (|| {
+        let snap = match loaded {
+            Loaded::Empty => {
+                return Err(other(format!("no such table: {}", table)))
+            }
+            Loaded::Snap(s) => s,
+        };
+        check_no_pending_journal(snap)?;
+        let t = match find_table(snap, table) {
+            Some(t) => t,
+            None => return Err(other(format!("no such table: {}", table))),
+        };
+        ncols = t.columns.len();
+        let mut si: usize = 0;
+        while si < t.segments.len() {
+            let seg = t.segments[si].clone();
+            let rows = decode_segment(snap, t, &seg)?;
+            let mut ri: usize = 0;
+            while ri < rows.len() {
+                if ncols == 0 {
+                    ncols = rows[ri].len();
+                }
+                let mut j: usize = 0;
+                while j < rows[ri].len() {
+                    chunk.push(cell_to_field(&rows[ri][j]));
+                    j += 1;
+                }
+                chunk_rows += 1;
+                total += 1;
+                if chunk_rows >= 128 {
+                    frames.push(stream_chunk_frame(
+                        id, chunk_rows, ncols, &chunk,
+                    ));
+                    chunk = Vec::new();
+                    chunk_rows = 0;
+                }
+                ri += 1;
+            }
+            si += 1;
+        }
+        Ok(())
+    })();
+    if chunk_rows > 0 {
+        frames.push(stream_chunk_frame(id, chunk_rows, ncols, &chunk));
+    }
+    match result {
+        Ok(()) => frames.push(vec![
+            id.to_string(),
+            "ok".to_string(),
+            format!("{}", total),
+            format!("{}", ncols),
+        ]),
+        Err(e) => frames.push(reply_fields(id, &Err(e))),
+    }
+    frames
+}
+
+fn stream_chunk_frame(
+    id: &str,
+    rows: usize,
+    ncols: usize,
+    cells: &[String],
+) -> Vec<String> {
+    let mut out: Vec<String> = vec![
+        id.to_string(),
+        "chunk".to_string(),
+        format!("{}", rows),
+        format!("{}", ncols),
+    ];
+    let mut i: usize = 0;
+    while i < cells.len() {
+        out.push(cells[i].clone());
+        i += 1;
+    }
+    out
 }
 
 // Idle bound: None = never (0/invalid), Some(ms) capped.
@@ -755,98 +1766,104 @@ fn idle_timeout_ms(raw: Option<&str>) -> Option<u64> {
     }
 }
 
-// ---- serve dispatch decision (no socket loop yet) ----
+// ---- startup tuning plan (duck_main / reader main) ----
+// The plan is data: GC tuning and cold-page eviction have
+// no Rattle counterpart yet and are not applied here.
 
 #[derive(Drop)]
-enum Dispatch {
-    // Reply payload fields (without id/ok|err framing).
-    Reply(Result<Vec<String>, ClassifiedError>),
-    // reload/stats/row_get/row_list/row_list_stream: the
-    // decision is translated, the engine call is S1/S3.
-    NeedsEngine(String),
-    Close(Result<Vec<String>, ClassifiedError>),
-    Shutdown(Result<Vec<String>, ClassifiedError>),
+enum GcPlan {
+    // OCAMLRUNPARAM set: the runtime already applied it.
+    ExplicitEnv,
+    Tuned {
+        space_overhead: u32,
+        max_overhead: u32,
+        minor_heap_words: u32,
+    },
 }
 
 #[derive(Drop)]
-struct Session {
-    greeted: bool,
-    db_path: String,
+struct StartupPlan {
+    gc: GcPlan,
+    drop_mask: i64,
+    ignore_sigpipe: bool,
 }
 
-impl Session {
-    // One request frame's fields (id :: op :: args). A frame
-    // with fewer than two fields is the malformed reply.
-    fn handle(&mut self, fields: &[String]) -> Dispatch {
-        if fields.len() < 2 {
-            return Dispatch::Reply(Err(other(
-                "malformed request frame".to_string(),
-            )));
+fn startup_plan(
+    ocamlrunparam_set: bool,
+    drop_mask_raw: Option<&str>,
+) -> StartupPlan {
+    let gc = if ocamlrunparam_set {
+        GcPlan::ExplicitEnv
+    } else {
+        GcPlan::Tuned {
+            space_overhead: 7,
+            max_overhead: 500,
+            minor_heap_words: 2048,
         }
-        let op = fields[1].as_str();
-        let args = &fields[2..];
-        if !self.greeted {
-            if op == "hello" {
-                if args.len() == 1 && args[0] == "1" {
-                    self.greeted = true;
-                    return Dispatch::Reply(Ok(vec![
-                        "duck-daemon/1".to_string(),
-                        "proto=1".to_string(),
-                    ]));
-                }
-                return Dispatch::Reply(Err(classified(
-                    ErrorKind::UnsupportedFile,
-                    "unsupported protocol version (want 1)".to_string(),
-                )));
-            }
-            return Dispatch::Reply(Err(classified(
-                ErrorKind::UnsupportedFile,
-                "hello required before other ops".to_string(),
-            )));
-        }
-        match op {
-            "hello" => Dispatch::Reply(Err(other("already greeted".to_string()))),
-            "ping" if args.is_empty() => {
-                Dispatch::Reply(Ok(vec!["pong".to_string()]))
-            }
-            "identify" if args.is_empty() => {
-                Dispatch::Reply(Ok(vec![self.db_path.clone()]))
-            }
-            "reload" if args.is_empty() => {
-                Dispatch::NeedsEngine("reload".to_string())
-            }
-            "stats" if args.is_empty() => {
-                Dispatch::NeedsEngine("stats".to_string())
-            }
-            "row_get" if args.len() >= 2 => {
-                match row_get_shape(&args[1], args.len() - 2) {
-                    Ok(()) => Dispatch::NeedsEngine("row_get".to_string()),
-                    Err(e) => Dispatch::Reply(Err(e)),
-                }
-            }
-            "row_list" if args.len() == 1 => {
-                Dispatch::NeedsEngine("row_list".to_string())
-            }
-            "row_list_stream" if args.len() == 1 => {
-                Dispatch::NeedsEngine("row_list_stream".to_string())
-            }
-            "close" if args.is_empty() => Dispatch::Close(Ok(Vec::new())),
-            "shutdown" if args.is_empty() => {
-                Dispatch::Shutdown(Ok(vec!["shutting down".to_string()]))
-            }
-            _ => Dispatch::Reply(Err(unsupported(op))),
-        }
+    };
+    let drop_mask = match drop_mask_raw {
+        Some(m) => match parse_int64_ocaml(m) {
+            Some(n) => n,
+            None => -1,
+        },
+        None => -1,
+    };
+    StartupPlan {
+        gc,
+        drop_mask,
+        ignore_sigpipe: true,
     }
 }
 
-// Reply frame fields for a decided dispatch, OCaml shape:
-// id :: "ok" :: payload, or id :: "err" :: kind :: message.
-// The malformed-frame reply uses id "0" in the OCaml; the
-// caller passes that id through unchanged.
-fn reply_fields(id: &str, reply: &Result<Vec<String>, ClassifiedError>) -> Vec<String> {
+// duck_main decision as a plan: help shape or delegation
+// to Duck_cli.run (S7) with the stripped argv verbatim.
+#[derive(Drop)]
+enum DuckMainPlan {
+    StandaloneHelp { to_stderr: bool, code: i32 },
+    Delegate(Vec<String>),
+}
+
+fn duck_main_plan(args: &[String]) -> DuckMainPlan {
+    match parse_duck_main_args(args) {
+        DuckMainAction::NoArgs => DuckMainPlan::StandaloneHelp {
+            to_stderr: true,
+            code: 1,
+        },
+        DuckMainAction::Help => DuckMainPlan::StandaloneHelp {
+            to_stderr: false,
+            code: 0,
+        },
+        DuckMainAction::Delegate(rest) => DuckMainPlan::Delegate(rest),
+    }
+}
+
+// ---- serve dispatch ----
+
+#[derive(Drop)]
+enum Dispatch {
+    // Full reply frames (id :: ok/err/chunk :: ...), in order.
+    Frames(Vec<Vec<String>>),
+    Close(Vec<Vec<String>>),
+    Shutdown(Vec<Vec<String>>),
+}
+
+#[derive(Drop)]
+struct ServeState {
+    db_path: String,
+    loaded: Loaded,
+}
+
+// Reply frame fields, OCaml shape: id :: "ok" :: payload,
+// or id :: "err" :: kind :: message. The malformed-frame
+// reply uses id "0"; the caller passes that id through.
+fn reply_fields(
+    id: &str,
+    reply: &Result<Vec<String>, ClassifiedError>,
+) -> Vec<String> {
     match reply {
         Ok(payload) => {
-            let mut out: Vec<String> = vec![id.to_string(), "ok".to_string()];
+            let mut out: Vec<String> =
+                vec![id.to_string(), "ok".to_string()];
             let mut i: usize = 0;
             while i < payload.len() {
                 out.push(payload[i].clone());
@@ -863,26 +1880,242 @@ fn reply_fields(id: &str, reply: &Result<Vec<String>, ClassifiedError>) -> Vec<S
     }
 }
 
+fn one_frame(
+    id: &str,
+    reply: Result<Vec<String>, ClassifiedError>,
+) -> Dispatch {
+    Dispatch::Frames(vec![reply_fields(id, &reply)])
+}
+
+impl ServeState {
+    // One request frame's fields (id :: op :: args) on one
+    // connection; `greeted` is per-connection, the snapshot
+    // is shared across connections (reload persists).
+    fn handle(
+        &mut self,
+        greeted: &mut bool,
+        fields: &[String],
+    ) -> Dispatch {
+        if fields.len() < 2 {
+            return Dispatch::Frames(vec![reply_fields(
+                "0",
+                &Err(other("malformed request frame".to_string())),
+            )]);
+        }
+        let id = fields[0].as_str();
+        let op = fields[1].as_str();
+        let args = &fields[2..];
+        if !*greeted {
+            if op == "hello" {
+                if args.len() == 1 && args[0] == "1" {
+                    *greeted = true;
+                    return one_frame(
+                        id,
+                        Ok(vec![
+                            "duck-daemon/1".to_string(),
+                            "proto=1".to_string(),
+                        ]),
+                    );
+                }
+                return one_frame(
+                    id,
+                    Err(classified(
+                        ErrorKind::UnsupportedFile,
+                        "unsupported protocol version (want 1)"
+                            .to_string(),
+                    )),
+                );
+            }
+            return one_frame(
+                id,
+                Err(classified(
+                    ErrorKind::UnsupportedFile,
+                    "hello required before other ops".to_string(),
+                )),
+            );
+        }
+        match op {
+            "hello" => {
+                one_frame(id, Err(other("already greeted".to_string())))
+            }
+            "ping" if args.is_empty() => {
+                one_frame(id, Ok(vec!["pong".to_string()]))
+            }
+            "identify" if args.is_empty() => {
+                one_frame(id, Ok(vec![self.db_path.clone()]))
+            }
+            "reload" if args.is_empty() => {
+                // A failed reload keeps the old snapshot.
+                match load_snapshot(&self.db_path) {
+                    Ok(fresh) => {
+                        let n = match &fresh {
+                            Loaded::Empty => 0,
+                            Loaded::Snap(s) => s.tables.len(),
+                        };
+                        self.loaded = fresh;
+                        one_frame(
+                            id,
+                            Ok(vec![
+                                "reloaded".to_string(),
+                                format!("{}", n),
+                            ]),
+                        )
+                    }
+                    Err(e) => one_frame(id, Err(e)),
+                }
+            }
+            "stats" if args.is_empty() => {
+                one_frame(id, stats_payload(&self.loaded))
+            }
+            "row_get" if args.len() >= 2 => one_frame(
+                id,
+                row_get_payload(&self.loaded, &args[0], &args[1], &args[2..]),
+            ),
+            "row_list" if args.len() == 1 => {
+                one_frame(id, row_list_payload(&self.loaded, &args[0]))
+            }
+            "row_list_stream" if args.len() == 1 => Dispatch::Frames(
+                row_list_stream_frames(&self.loaded, id, &args[0]),
+            ),
+            "close" if args.is_empty() => Dispatch::Close(vec![
+                reply_fields(id, &Ok(Vec::new())),
+            ]),
+            "shutdown" if args.is_empty() => Dispatch::Shutdown(vec![
+                reply_fields(id, &Ok(vec!["shutting down".to_string()])),
+            ]),
+            _ => one_frame(id, Err(unsupported(op))),
+        }
+    }
+}
+
+// ---- serve startup plan ----
+
+#[derive(Drop)]
+enum StaleSocket {
+    Absent,
+    // A socket file is there: unlink it before bind.
+    UnlinkStale,
+    // Something else is there: refuse, never unlink it.
+    Refuse { kind: String },
+}
+
+// unlink_stale_socket judgement (lstat shape: a symlink to
+// a socket is a symlink here, as in the OCaml).
+fn judge_stale_socket(path: &str) -> StaleSocket {
+    match std::fs::symlink_metadata(path) {
+        Err(_) => StaleSocket::Absent,
+        Ok(m) => {
+            let t = m.file_type();
+            if t.is_socket() {
+                StaleSocket::UnlinkStale
+            } else if t.is_symlink() {
+                StaleSocket::Refuse {
+                    kind: "symlink".to_string(),
+                }
+            } else if t.is_file() {
+                StaleSocket::Refuse {
+                    kind: "regular file".to_string(),
+                }
+            } else if t.is_dir() {
+                StaleSocket::Refuse {
+                    kind: "directory".to_string(),
+                }
+            } else if t.is_fifo() {
+                StaleSocket::Refuse {
+                    kind: "fifo".to_string(),
+                }
+            } else if t.is_char_device() {
+                StaleSocket::Refuse {
+                    kind: "character device".to_string(),
+                }
+            } else if t.is_block_device() {
+                StaleSocket::Refuse {
+                    kind: "block device".to_string(),
+                }
+            } else {
+                StaleSocket::Refuse {
+                    kind: "symlink".to_string(),
+                }
+            }
+        }
+    }
+}
+
+#[derive(Drop)]
+struct ServePlan {
+    db_path: String,
+    socket_path: String,
+    idle_ms: Option<u64>,
+    backlog: u32,
+    stale: StaleSocket,
+    generation: Option<Generation>,
+    tables: usize,
+}
+
+#[derive(Drop)]
+enum ServePlanError {
+    SocketTooLong,
+    Classified(ClassifiedError),
+}
+
+// OCaml order: socket length, snapshot load, stale socket.
+fn serve_plan(
+    db_path: &str,
+    socket_path: &str,
+    idle_raw: Option<&str>,
+) -> Result<(ServePlan, Loaded), ServePlanError> {
+    if socket_path.len() > 100 {
+        return Err(ServePlanError::SocketTooLong);
+    }
+    let loaded = match load_snapshot(db_path) {
+        Ok(l) => l,
+        Err(e) => return Err(ServePlanError::Classified(e)),
+    };
+    let (generation, tables) = match &loaded {
+        Loaded::Empty => (None, 0),
+        Loaded::Snap(s) => (Some(generation_of(s)), s.tables.len()),
+    };
+    Ok((
+        ServePlan {
+            db_path: db_path.to_string(),
+            socket_path: socket_path.to_string(),
+            idle_ms: idle_timeout_ms(idle_raw),
+            backlog: 16,
+            stale: judge_stale_socket(socket_path),
+            generation,
+            tables,
+        },
+        loaded,
+    ))
+}
+
 // ---- one-shot commands ----
 
-fn batch1_gap(what: &str) -> ClassifiedError {
-    classified(
-        ErrorKind::UnsupportedFile,
-        format!(
-            "read-only reader: {} not yet ported in S8 batch 1 (use the full duck binary)",
-            what
-        ),
-    )
+fn print_rows(rows: &[Vec<Cell>]) {
+    let mut i: usize = 0;
+    while i < rows.len() {
+        let mut line = String::new();
+        let mut j: usize = 0;
+        while j < rows[i].len() {
+            if j > 0 {
+                line.push('\t');
+            }
+            line.push_str(&cell_to_string(&rows[i][j]));
+            j += 1;
+        }
+        print!("{}\n", line);
+        i += 1;
+    }
 }
 
 fn one_shot_open(path: &str) -> i32 {
-    match judge_open(path) {
+    match load_snapshot(path) {
         Err(e) => {
             print_error(&e);
             1
         }
-        Ok(OpenJudgement::MissingEmpty) => 0,
-        Ok(OpenJudgement::Format(7)) => match directory_counts(path) {
+        Ok(Loaded::Empty) => 0,
+        Ok(Loaded::Snap(snap)) => match directory_counts(&snap) {
             Err(e) => {
                 print_error(&e);
                 1
@@ -896,67 +2129,248 @@ fn one_shot_open(path: &str) -> i32 {
                 0
             }
         },
-        Ok(OpenJudgement::Format(_)) => {
-            // DUCKDB1-6 load in the OCaml reader; the loader
-            // is S1, so this slice refuses honestly.
-            print_error(&batch1_gap("open of a pre-DUCKDB7 file"));
-            1
-        }
     }
 }
 
-fn one_shot_get(path: &str, table: &str, _column: &str, _value: &str) -> i32 {
-    match judge_open(path) {
+fn one_shot_get(path: &str, table: &str, column: &str, value: &str) -> i32 {
+    let loaded = match load_snapshot(path) {
+        Ok(l) => l,
+        Err(e) => {
+            print_error(&e);
+            return 1;
+        }
+    };
+    // One-shot get keys on Text(value), as the OCaml does:
+    // an Int cell never matches its decimal spelling.
+    match lookup_loaded(&loaded, table, column, &Cell::Text(value.to_string()))
+    {
         Err(e) => {
             print_error(&e);
             1
         }
-        Ok(OpenJudgement::MissingEmpty) => {
-            // lookup_by_classified on the empty db.
-            print_error(&other(format!("no such table: {}", table)));
-            1
-        }
-        Ok(OpenJudgement::Format(_)) => {
-            print_error(&batch1_gap("get"));
-            1
+        Ok(rows) => {
+            if rows.is_empty() {
+                1
+            } else {
+                print_rows(&rows);
+                0
+            }
         }
     }
 }
 
 fn one_shot_list(path: &str, table: &str) -> i32 {
-    match judge_open(path) {
+    let loaded = match load_snapshot(path) {
+        Ok(l) => l,
+        Err(e) => {
+            print_error(&e);
+            return 1;
+        }
+    };
+    match scan_loaded(&loaded, table) {
         Err(e) => {
             print_error(&e);
             1
         }
-        Ok(OpenJudgement::MissingEmpty) => {
-            // fold_rows_classified on the empty db.
-            print_error(&other(format!("no such table: {}", table)));
-            1
+        Ok(rows) => {
+            print_rows(&rows);
+            0
         }
-        Ok(OpenJudgement::Format(_)) => {
-            print_error(&batch1_gap("list"));
-            1
+    }
+}
+
+// ---- serve socket loop ----
+
+enum ConnOutcome {
+    // Connection done; accept the next one.
+    Next,
+    // Shutdown op or idle expiry: exit the worker.
+    Shutdown,
+}
+
+// Read exactly n bytes; Ok(false) = EOF before n (the
+// OCaml read_exact shape), Err = unix error / timeout.
+fn read_exact_n(
+    stream: &mut UnixStream,
+    buf: &mut [u8],
+) -> Result<bool, std::io::Error> {
+    let mut got: usize = 0;
+    while got < buf.len() {
+        match stream.read(&mut buf[got..]) {
+            Ok(0) => return Ok(false),
+            Ok(n) => got += n,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(true)
+}
+
+fn write_frames(
+    stream: &mut UnixStream,
+    frames: &[Vec<String>],
+) -> Result<(), std::io::Error> {
+    let mut i: usize = 0;
+    while i < frames.len() {
+        stream.write_all(&encode_frame(&frames[i]))?;
+        i += 1;
+    }
+    Ok(())
+}
+
+fn serve_conn(
+    state: &mut ServeState,
+    stream: &mut UnixStream,
+    idle_ms: Option<u64>,
+) -> ConnOutcome {
+    let mut greeted = false;
+    loop {
+        // wait_readable shape: the idle bound applies to the
+        // wait for the next frame header; expiry shuts the
+        // whole worker down, as the OCaml does.
+        let timeout = idle_ms.map(Duration::from_millis);
+        let _ = stream.set_read_timeout(timeout);
+        let mut hdr = [0u8; 4];
+        match read_exact_n(stream, &mut hdr) {
+            Ok(false) => return ConnOutcome::Next,
+            Ok(true) => {}
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut
+                {
+                    return ConnOutcome::Shutdown;
+                }
+                return ConnOutcome::Next;
+            }
+        }
+        let n = u32_at(&hdr, 0);
+        if n > MAX_FRAME_BYTES {
+            // Failure "frame over size bound": drop the
+            // connection, keep serving.
+            return ConnOutcome::Next;
+        }
+        let _ = stream.set_read_timeout(None);
+        let mut payload = vec![0u8; n];
+        match read_exact_n(stream, &mut payload) {
+            Ok(true) => {}
+            // Truncated frame / unix error: drop, keep serving.
+            _ => return ConnOutcome::Next,
+        }
+        let mut frame_bytes: Vec<u8> = Vec::new();
+        frame_bytes.extend_from_slice(&hdr);
+        frame_bytes.extend_from_slice(&payload);
+        let fields = match decode_frame(&frame_bytes) {
+            Ok(Some((fields, _))) => fields,
+            // Truncated field: drop, keep serving.
+            _ => return ConnOutcome::Next,
+        };
+        match state.handle(&mut greeted, &fields) {
+            Dispatch::Frames(frames) => {
+                if write_frames(stream, &frames).is_err() {
+                    return ConnOutcome::Next;
+                }
+            }
+            Dispatch::Close(frames) => {
+                let _ = write_frames(stream, &frames);
+                return ConnOutcome::Next;
+            }
+            Dispatch::Shutdown(frames) => {
+                let _ = write_frames(stream, &frames);
+                return ConnOutcome::Shutdown;
+            }
         }
     }
 }
 
 fn serve(db_path: &str, socket_path: &str) -> i32 {
-    // OCaml order: length check before the snapshot load.
-    if socket_path.len() > 100 {
-        eprint!("duck-reader: socket path too long\n");
-        return 1;
+    let idle_raw = std::env::var("OPENCODE_DUCK_READER_IDLE_MS").ok();
+    let (plan, loaded) =
+        match serve_plan(db_path, socket_path, idle_raw.as_deref()) {
+            Ok(p) => p,
+            Err(ServePlanError::SocketTooLong) => {
+                eprint!("duck-reader: socket path too long\n");
+                return 1;
+            }
+            Err(ServePlanError::Classified(e)) => {
+                print_error(&e);
+                return 1;
+            }
+        };
+    match &plan.stale {
+        StaleSocket::Absent => {}
+        StaleSocket::UnlinkStale => {
+            if let Err(e) = std::fs::remove_file(socket_path) {
+                print_error(&classified(
+                    ErrorKind::IoError,
+                    format!("{}", e),
+                ));
+                return 1;
+            }
+        }
+        StaleSocket::Refuse { kind } => {
+            // Message copied verbatim, including the OCaml
+            // line-continuation spacing before "to unlink".
+            print_error(&classified(
+                ErrorKind::IoError,
+                format!(
+                    "socket path is not a socket: {} ({}); refusing                    to unlink",
+                    socket_path, kind
+                ),
+            ));
+            return 1;
+        }
     }
-    match judge_open(db_path) {
+    let listener = match UnixListener::bind(socket_path) {
+        Ok(l) => l,
         Err(e) => {
-            print_error(&e);
-            1
+            // The OCaml bind failure is an uncaught
+            // Unix_error: fatal shape, exit 2.
+            let name = match e.kind() {
+                std::io::ErrorKind::NotFound => "Unix.ENOENT",
+                std::io::ErrorKind::PermissionDenied => "Unix.EACCES",
+                std::io::ErrorKind::AddrInUse => "Unix.EADDRINUSE",
+                _ => "Unix.EIO",
+            };
+            eprint!(
+                "Fatal error: exception Unix.Unix_error({}, \"bind\", \"\")\n",
+                name
+            );
+            return 2;
         }
-        Ok(_) => {
-            print_error(&batch1_gap("serve"));
-            1
+    };
+    let _ = listener.set_nonblocking(true);
+    let mut state = ServeState {
+        db_path: plan.db_path.clone(),
+        loaded,
+    };
+    let mut last_activity = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                let outcome = serve_conn(&mut state, &mut stream, plan.idle_ms);
+                last_activity = Instant::now();
+                match outcome {
+                    ConnOutcome::Next => {}
+                    ConnOutcome::Shutdown => break,
+                }
+            }
+            Err(e) => {
+                if e.kind() == std::io::ErrorKind::WouldBlock {
+                    if let Some(idle) = plan.idle_ms {
+                        if last_activity.elapsed()
+                            >= Duration::from_millis(idle)
+                        {
+                            break;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                } else {
+                    break;
+                }
+            }
         }
     }
+    let _ = std::fs::remove_file(socket_path);
+    0
 }
 
 pub fn main() {

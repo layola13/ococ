@@ -20,11 +20,9 @@
 // blob / json / svg / bbox / group_bbox /
 // contains_point / ccw / xform / regular / debug.
 //
-// Gaps: overlap sweep-line classification and within
-// (duck_geopoly.ml lines 517-703: segment/event merge
-// sorts + mask sweep) -- next batch; geopoly_overlap
-// / geopoly_within are deliberately absent rather
-// than stubbed, so no caller can read a fake code.
+// Batch 2: overlap sweep-line classification and
+// within (lines 517-703) translated at the end of
+// this file; the wrapper set is now complete.
 
 #[derive(Drop)]
 pub enum Value {
@@ -843,3 +841,346 @@ pub fn geopoly_regular(x: &Value, y: &Value, r: &Value, n: &Value) -> Option<Vec
 // geopoly_debug: a no-op returning NULL in normal
 // builds.
 pub fn geopoly_debug(_v: &Value) {}
+
+// ---- batch 2: overlap sweep + within ----
+// Direct translation of duck_geopoly.ml lines
+// 517-703 (sqlite geopoly_overlap / geopoly_within).
+// Codes: 0 disjoint, 1 partial overlap / crossing,
+// 2 p1 contained in p2, 3 p2 contained in p1,
+// 4 identical (same region). within maps 2->1,
+// 4->2, else 0.
+
+#[derive(Drop)]
+pub struct Segment {
+    pub seg_c: f64,
+    pub seg_b: f64,
+    pub seg_y0: f64,
+    pub seg_side: i64,
+    pub seg_y: f64,
+}
+
+#[derive(Drop)]
+pub struct Event {
+    pub ev_x: f64,
+    pub ev_remove: bool,
+    // Index into the segment table (OCaml shares the
+    // record; seg_y mutation must be visible through
+    // both events and the active list).
+    pub ev_seg: usize,
+}
+
+// sqlite's event merge: the right list wins ties.
+// Lists hold indexes into `events`.
+fn merge_events(
+    events: &[Event],
+    left: Vec<usize>,
+    right: Vec<usize>,
+) -> Vec<usize> {
+    if left.is_empty() {
+        return right;
+    }
+    if right.is_empty() {
+        return left;
+    }
+    let mut out: Vec<usize> = Vec::new();
+    let mut li = 0usize;
+    let mut ri = 0usize;
+    while li < left.len() && ri < right.len() {
+        if events[right[ri]].ev_x <= events[left[li]].ev_x {
+            out.push(right[ri]);
+            ri += 1;
+        } else {
+            out.push(left[li]);
+            li += 1;
+        }
+    }
+    while li < left.len() {
+        out.push(left[li]);
+        li += 1;
+    }
+    while ri < right.len() {
+        out.push(right[ri]);
+        ri += 1;
+    }
+    out
+}
+
+// sqlite's binary-counter event sort.
+fn sort_events(events: &[Event], order: Vec<usize>) -> Vec<usize> {
+    let mut slots: Vec<Vec<usize>> = Vec::new();
+    let mut s = 0usize;
+    while s < 50 {
+        slots.push(Vec::new());
+        s += 1;
+    }
+    let mut mx = 0usize;
+    for ev in order.iter() {
+        let mut p: Vec<usize> = vec![*ev];
+        let mut j = 0usize;
+        while j < mx && !slots[j].is_empty() {
+            let slot = std::mem::take(&mut slots[j]);
+            p = merge_events(events, slot, p);
+            j += 1;
+        }
+        slots[j] = p;
+        if j >= mx {
+            mx = j + 1;
+        }
+    }
+    let mut result: Vec<usize> = Vec::new();
+    let mut i = 0usize;
+    while i < mx {
+        let slot = std::mem::take(&mut slots[i]);
+        result = merge_events(events, result, slot);
+        i += 1;
+    }
+    result
+}
+
+// sqlite's segment merge: by y, then slope; the left
+// list wins ties. Lists hold segment indexes.
+fn merge_segments(
+    segments: &[Segment],
+    left: Vec<usize>,
+    right: Vec<usize>,
+) -> Vec<usize> {
+    if left.is_empty() {
+        return right;
+    }
+    if right.is_empty() {
+        return left;
+    }
+    let mut out: Vec<usize> = Vec::new();
+    let mut li = 0usize;
+    let mut ri = 0usize;
+    while li < left.len() && ri < right.len() {
+        let l = &segments[left[li]];
+        let r = &segments[right[ri]];
+        let mut d = r.seg_y - l.seg_y;
+        if d == 0.0 {
+            d = r.seg_c - l.seg_c;
+        }
+        if d < 0.0 {
+            out.push(right[ri]);
+            ri += 1;
+        } else {
+            out.push(left[li]);
+            li += 1;
+        }
+    }
+    while li < left.len() {
+        out.push(left[li]);
+        li += 1;
+    }
+    while ri < right.len() {
+        out.push(right[ri]);
+        ri += 1;
+    }
+    out
+}
+
+fn sort_segments(
+    segments: &[Segment],
+    order: Vec<usize>,
+) -> Vec<usize> {
+    let mut slots: Vec<Vec<usize>> = Vec::new();
+    let mut s = 0usize;
+    while s < 50 {
+        slots.push(Vec::new());
+        s += 1;
+    }
+    let mut mx = 0usize;
+    for seg in order.iter() {
+        let mut p: Vec<usize> = vec![*seg];
+        let mut i = 0usize;
+        while i < mx && !slots[i].is_empty() {
+            let slot = std::mem::take(&mut slots[i]);
+            p = merge_segments(segments, slot, p);
+            i += 1;
+        }
+        slots[i] = p;
+        if i >= mx {
+            mx = i + 1;
+        }
+    }
+    let mut result: Vec<usize> = Vec::new();
+    let mut i = 0usize;
+    while i < mx {
+        let slot = std::mem::take(&mut slots[i]);
+        result = merge_segments(segments, result, slot);
+        i += 1;
+    }
+    result
+}
+
+pub fn overlap(p1: &Polygon, p2: &Polygon) -> i64 {
+    let mut segments: Vec<Segment> = Vec::new();
+    let mut events: Vec<Event> = Vec::new();
+    // OCaml prepends each (remove, add) pair, then
+    // reverses the whole list before sorting; building
+    // in insertion order here is the same sequence.
+    for (p, side) in [(p1, 1i64), (p2, 2i64)] {
+        let n = p.len();
+        let mut i = 0usize;
+        while i < n {
+            let (mut x0, mut y0) = p[i];
+            let (mut x1, mut y1) = p[(i + 1) % n];
+            if x0 != x1 {
+                if x0 > x1 {
+                    let tx = x0;
+                    let ty = y0;
+                    x0 = x1;
+                    y0 = y1;
+                    x1 = tx;
+                    y1 = ty;
+                }
+                // slope in float32, intercept in double
+                let c = f32(f32(y1 - y0) / f32(x1 - x0));
+                let seg_idx = segments.len();
+                segments.push(Segment {
+                    seg_c: c,
+                    seg_b: y1 - x1 * c,
+                    seg_y0: y0,
+                    seg_side: side,
+                    seg_y: y0,
+                });
+                events.push(Event {
+                    ev_x: x0,
+                    ev_remove: false,
+                    ev_seg: seg_idx,
+                });
+                events.push(Event {
+                    ev_x: x1,
+                    ev_remove: true,
+                    ev_seg: seg_idx,
+                });
+            }
+            i += 1;
+        }
+    }
+    let order: Vec<usize> = (0..events.len()).collect();
+    let order = sort_events(&events, order);
+    let mut a_overlap = [false, false, false, false];
+    let mut active: Vec<usize> = Vec::new();
+    let mut need_sort = false;
+    let mut crossing = false;
+    let mut r_x = if !order.is_empty() && events[order[0]].ev_x == 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+    for ev_idx in order.iter() {
+        let ev_x = events[*ev_idx].ev_x;
+        let ev_remove = events[*ev_idx].ev_remove;
+        let ev_seg = events[*ev_idx].ev_seg;
+        if ev_x != r_x && !crossing {
+            r_x = ev_x;
+            if need_sort {
+                active = sort_segments(&segments, active);
+                need_sort = false;
+            }
+            // masks over the y-intervals at the
+            // previous x, then advance segment y to
+            // this x and check for crossings
+            let mut mask: usize = 0;
+            let mut prev: Option<usize> = None;
+            for seg_idx in active.iter() {
+                if let Some(p) = prev {
+                    if segments[p].seg_y != segments[*seg_idx].seg_y {
+                        a_overlap[mask] = true;
+                    }
+                }
+                mask ^= segments[*seg_idx].seg_side as usize;
+                prev = Some(*seg_idx);
+            }
+            let mut mask: usize = 0;
+            let mut prev: Option<usize> = None;
+            for seg_idx in active.iter() {
+                segments[*seg_idx].seg_y =
+                    segments[*seg_idx].seg_c * r_x
+                        + segments[*seg_idx].seg_b;
+                if let Some(p) = prev {
+                    if segments[p].seg_y > segments[*seg_idx].seg_y
+                        && segments[p].seg_side
+                            != segments[*seg_idx].seg_side
+                    {
+                        crossing = true;
+                    } else if segments[p].seg_y
+                        != segments[*seg_idx].seg_y
+                    {
+                        a_overlap[mask] = true;
+                    }
+                }
+                mask ^= segments[*seg_idx].seg_side as usize;
+                prev = Some(*seg_idx);
+            }
+        }
+        if !crossing {
+            if ev_remove {
+                active.retain(|seg| *seg != ev_seg);
+            } else {
+                segments[ev_seg].seg_y = segments[ev_seg].seg_y0;
+                active.insert(0, ev_seg);
+                need_sort = true;
+            }
+        } else {
+            break;
+        }
+    }
+    if crossing {
+        1
+    } else if !a_overlap[3] {
+        0
+    } else if a_overlap[1] && !a_overlap[2] {
+        3
+    } else if !a_overlap[1] && a_overlap[2] {
+        2
+    } else if !a_overlap[1] && !a_overlap[2] {
+        4
+    } else {
+        1
+    }
+}
+
+// 1 if p1 is contained in p2, 2 if identical,
+// 0 otherwise.
+pub fn within(p1: &Polygon, p2: &Polygon) -> i64 {
+    match overlap(p1, p2) {
+        2 => 1,
+        4 => 2,
+        _ => 0,
+    }
+}
+
+pub fn geopoly_overlap(a: &Value, b: &Value) -> Option<i64> {
+    let p1 = parse_value(a)?;
+    let p2 = parse_value(b)?;
+    Some(overlap(&p1, &p2))
+}
+
+pub fn geopoly_within(a: &Value, b: &Value) -> Option<i64> {
+    let p1 = parse_value(a)?;
+    let p2 = parse_value(b)?;
+    Some(within(&p1, &p2))
+}
+
+// Wrapper set of duck_geopoly.ml (registration
+// arity lives in S1, not this module). debug is
+// the no-op NULL function.
+pub fn function_names() -> Vec<&'static str> {
+    vec![
+        "geopoly_area",
+        "geopoly_blob",
+        "geopoly_json",
+        "geopoly_svg",
+        "geopoly_bbox",
+        "geopoly_group_bbox",
+        "geopoly_contains_point",
+        "geopoly_overlap",
+        "geopoly_within",
+        "geopoly_ccw",
+        "geopoly_xform",
+        "geopoly_regular",
+        "geopoly_debug",
+    ]
+}

@@ -16,6 +16,9 @@
 // matching row wins, arity/cap/offset/limit errors
 // verbatim.
 //
+// Batch 2 adds validation-order/strategy/paging
+// plans and count-only summary shapes.
+//
 // Gaps: the db-backed scan (Duck_db.fold_rows_
 // classified streaming, phase 218) and the declared-
 // index probe path (Duck_db.lookup_by_classified)
@@ -341,4 +344,318 @@ pub fn md5_hex(data: &[u8]) -> String {
         }
     }
     out
+}
+
+// ---- batch 2: lookup plan + report shape ----
+// Validation order, strategy choice and paging
+// arithmetic of duck_lookup.ml as pure plans; the
+// scan/probe execution over a live db is S1
+// (fold_rows streaming / declared-index probe).
+
+// find_many validation, in OCaml order: empty key
+// cols, tuple cap, tuple arity, then table/column
+// (key_indexes). The first failure is the error.
+#[derive(Drop)]
+pub enum LookupValidation {
+    Ok,
+    EmptyKeyCols,
+    OverTupleCap,
+    ArityMismatch,
+    NoSuchTable,
+    NoSuchColumn(String),
+}
+
+pub fn validate_find_many(
+    table: &str,
+    columns: Option<&[String]>,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> LookupValidation {
+    if key_cols.is_empty() {
+        return LookupValidation::EmptyKeyCols;
+    }
+    if tuples.len() > MAX_TUPLES {
+        return LookupValidation::OverTupleCap;
+    }
+    if tuples.iter().any(|t| t.len() != key_cols.len()) {
+        return LookupValidation::ArityMismatch;
+    }
+    match columns {
+        None => LookupValidation::NoSuchTable,
+        Some(cols) => {
+            for key in key_cols.iter() {
+                if !cols.iter().any(|c| c == key) {
+                    return LookupValidation::NoSuchColumn(
+                        key.clone(),
+                    );
+                }
+            }
+            let _ = table;
+            LookupValidation::Ok
+        }
+    }
+}
+
+pub fn validation_error(
+    table: &str,
+    validation: &LookupValidation,
+) -> Option<ClassifiedError> {
+    match validation {
+        LookupValidation::Ok => None,
+        LookupValidation::EmptyKeyCols => Some(other(
+            "batch lookup needs at least one key column"
+                .to_string(),
+        )),
+        LookupValidation::OverTupleCap => Some(other(format!(
+            "batch lookup over tuple cap {}",
+            MAX_TUPLES
+        ))),
+        LookupValidation::ArityMismatch => Some(other(
+            "batch lookup tuple arity mismatch".to_string(),
+        )),
+        LookupValidation::NoSuchTable => {
+            Some(other(format!("no such table: {}", table)))
+        }
+        LookupValidation::NoSuchColumn(col) => {
+            Some(other(format!("no such column: {}", col)))
+        }
+    }
+}
+
+// Strategy: a declared index on the FIRST key
+// column probes per tuple (remaining pairs filter
+// the candidates); otherwise one streaming scan
+// retaining only first matches for wanted tuples.
+#[derive(Drop)]
+pub enum LookupStrategy {
+    ScanWanted,
+    IndexProbe,
+}
+
+#[derive(Drop)]
+pub struct LookupPlan {
+    pub strategy: LookupStrategy,
+    pub key_indexes: Vec<usize>,
+    // Distinct wanted tuples (duplicates in the
+    // request collapse in the wanted set but are
+    // answered per position).
+    pub wanted_distinct: usize,
+    pub tuples: usize,
+}
+
+pub fn plan_find_many(
+    table: &str,
+    columns: Option<&[String]>,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+    has_index_first_col: bool,
+) -> Result<LookupPlan, ClassifiedError> {
+    let validation =
+        validate_find_many(table, columns, key_cols, tuples);
+    if let Some(e) = validation_error(table, &validation) {
+        return Err(e);
+    }
+    let key_idx = key_indexes(table, columns, key_cols)?;
+    let mut wanted: HashMap<Vec<u8>, ()> = HashMap::new();
+    for tuple in tuples.iter() {
+        wanted.insert(tuple_key(tuple), ());
+    }
+    Ok(LookupPlan {
+        strategy: if has_index_first_col {
+            LookupStrategy::IndexProbe
+        } else {
+            LookupStrategy::ScanWanted
+        },
+        key_indexes: key_idx,
+        wanted_distinct: wanted.len(),
+        tuples: tuples.len(),
+    })
+}
+
+// Index-probe filter: first candidate row matching
+// every key pair wins (short rows never match a
+// pair past their end).
+pub fn probe_first_match(
+    candidates: &[Vec<Cell>],
+    key_idx: &[usize],
+    tuple: &[Cell],
+) -> Option<Vec<Cell>> {
+    for row in candidates.iter() {
+        let mut all = key_idx.len() == tuple.len();
+        let mut i = 0usize;
+        while all && i < key_idx.len() {
+            match row.get(key_idx[i]) {
+                Some(cell) => {
+                    if cell_field(cell) != cell_field(&tuple[i]) {
+                        all = false;
+                    }
+                }
+                None => {
+                    all = false;
+                }
+            }
+            i += 1;
+        }
+        if all {
+            return Some(row.clone_cells());
+        }
+    }
+    None
+}
+
+// list_key_hashes validation order: empty key cols,
+// offset, limit window, then table/column.
+#[derive(Drop)]
+pub enum PageValidation {
+    Ok,
+    EmptyKeyCols,
+    NegativeOffset,
+    LimitOutOfRange,
+    NoSuchTable,
+    NoSuchColumn(String),
+}
+
+pub fn validate_list_key_hashes(
+    table: &str,
+    columns: Option<&[String]>,
+    key_cols: &[String],
+    offset: i64,
+    limit: i64,
+) -> PageValidation {
+    if key_cols.is_empty() {
+        return PageValidation::EmptyKeyCols;
+    }
+    if offset < 0 {
+        return PageValidation::NegativeOffset;
+    }
+    if limit < 1 || limit > MAX_PAGE {
+        return PageValidation::LimitOutOfRange;
+    }
+    match columns {
+        None => PageValidation::NoSuchTable,
+        Some(cols) => {
+            for key in key_cols.iter() {
+                if !cols.iter().any(|c| c == key) {
+                    return PageValidation::NoSuchColumn(
+                        key.clone(),
+                    );
+                }
+            }
+            let _ = table;
+            PageValidation::Ok
+        }
+    }
+}
+
+pub fn page_validation_error(
+    table: &str,
+    validation: &PageValidation,
+) -> Option<ClassifiedError> {
+    match validation {
+        PageValidation::Ok => None,
+        PageValidation::EmptyKeyCols => Some(other(
+            "list_key_hashes needs at least one key column"
+                .to_string(),
+        )),
+        PageValidation::NegativeOffset => Some(other(
+            "list_key_hashes offset must be >= 0".to_string(),
+        )),
+        PageValidation::LimitOutOfRange => Some(other(format!(
+            "list_key_hashes limit must be within 1..{}",
+            MAX_PAGE
+        ))),
+        PageValidation::NoSuchTable => {
+            Some(other(format!("no such table: {}", table)))
+        }
+        PageValidation::NoSuchColumn(col) => {
+            Some(other(format!("no such column: {}", col)))
+        }
+    }
+}
+
+// Paging arithmetic: the page is rows
+// [offset, offset+limit) in row order (duplicates
+// kept); total is always the full count so paging
+// terminates at offset + returned >= total.
+#[derive(Drop)]
+pub struct PagePlan {
+    pub offset: i64,
+    pub limit: i64,
+    pub total: i64,
+    pub returned: i64,
+    pub next_offset: Option<i64>,
+}
+
+pub fn plan_page(offset: i64, limit: i64, total: i64) -> PagePlan {
+    let returned = if offset >= total {
+        0
+    } else if offset + limit > total {
+        total - offset
+    } else {
+        limit
+    };
+    PagePlan {
+        offset,
+        limit,
+        total,
+        returned,
+        next_offset: if offset + returned < total {
+            Some(offset + returned)
+        } else {
+            None
+        },
+    }
+}
+
+pub fn page_terminates(
+    offset: i64,
+    returned: i64,
+    total: i64,
+) -> bool {
+    offset + returned >= total
+}
+
+// Report shape: counts only (never cell content),
+// mirroring the convert-report discipline. This is
+// an internal summary form; OCaml lookup returns
+// the values themselves, no printed report.
+#[derive(Drop)]
+pub struct LookupSummary {
+    pub tuples: usize,
+    pub found: usize,
+    pub absent: usize,
+}
+
+pub fn summarize_exists(exists: &[bool]) -> LookupSummary {
+    let found = exists.iter().filter(|b| **b).count();
+    LookupSummary {
+        tuples: exists.len(),
+        found,
+        absent: exists.len() - found,
+    }
+}
+
+pub fn summarize_hashes(
+    hashes: &[Option<String>],
+) -> LookupSummary {
+    let found = hashes.iter().filter(|h| h.is_some()).count();
+    LookupSummary {
+        tuples: hashes.len(),
+        found,
+        absent: hashes.len() - found,
+    }
+}
+
+pub fn summary_line(summary: &LookupSummary) -> String {
+    format!(
+        "lookup tuples={} found={} absent={}",
+        summary.tuples, summary.found, summary.absent
+    )
+}
+
+pub fn page_summary_line(plan: &PagePlan) -> String {
+    format!(
+        "list_key_hashes total={} returned={} offset={} limit={}",
+        plan.total, plan.returned, plan.offset, plan.limit
+    )
 }

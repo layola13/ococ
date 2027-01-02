@@ -201,3 +201,78 @@ critical path every other shard waits on), then S3
 dispatch/socket loop, S4 op bodies, S5 store dispatch,
 S2 sidecar/manager, S6 crypto FFI decision, S7 IO/state,
 S8 serve loop integration.
+
+## Batch 2 status (2027-01-02)
+
+All 8 shards landed second sub-slices in parallel, disjoint
+files; coordinator wired `db_engine` into `main.rt`, re-ran
+all 11 test scripts green (info, s1 format, s1 engine, s2,
+s3, s4, s5, s6, s7, s8, diff_harness), integrated build
+413ms wall, 121.5MiB peak child RSS, 154KiB static-pie
+binary, `info` unchanged. Rattle source ~30.9k lines vs
+84,849 OCaml lines (~36% by lines; bodies now, not just
+types/tables, but persistence/IO/crypto execution is the
+bulk still to copy).
+
+- S1 db_engine.rt 2839 (new): in-memory engine, kv family,
+  key indexes + sorted blocks/probe, keyed batch writes,
+  journal encode/decode/replay with torn-tail rules,
+  savepoint/txn; 129 checks; OCaml oracle dump + journal
+  append/replay/torn/invalid-tail differential ok. No
+  drop_table in OCaml core (not invented). Gaps: lazy
+  snapshot/overlay, segment/index payload codec, snapshot
+  plan/compaction, save/load IO + fsync, FK enforcement
+  wiring, change feed, attach/sync/pragma/dump text.
+- S2 fts.rt 5367: DUCKFTS6 packed sidecar codec + packed
+  search, incremental sync/refresh/compact_dids, query
+  boundaries, CJK superset pinned, bm25 weights; 113 ok;
+  sqlite FTS5 13 queries ord+score identical; OCaml oracle
+  sidecar suffix byte-identical (278B blob, trust stat
+  daemon-only). Gaps: non-ASCII fold/porter/trigram apply,
+  registry/manager/helper/demote, sidecar file IO.
+- S3 serve.rt 3364: dispatch state machine (59 op classes,
+  shape fall-through, poisoned/vanished guards), group
+  commit decisions, checkpoint poll matrix, connection
+  bounds, helper delegation decisions; 238 checks; OCaml
+  daemon frame differential 7 sequences byte-identical.
+  Gaps: socket loop, lockf, apply_op bodies, threads/IO;
+  std has no high-level select/poll or lockf (raw syscall
+  only), SO_SNDTIMEO equivalence unverified.
+- S4 domain.rt 3197: MemDb generic CRUD, 21-entry FK
+  registry + dispatch/cascade, kv, event_sequence,
+  sync apply, savepoint/txn; batch2 19 checks against
+  phase353/357/358/360/362 pinned shapes. Gaps: 428
+  per-table op bodies + record codecs, classified kinds.
+- S5 store.rt 1378 + backend.rt 1098: open/init/state/
+  lock plans, 33-table build plan, migration/import plan,
+  73-op dispatch table, error mapping; 439 checks. Gaps:
+  family bodies, real IO/lock/daemon, reader lifecycle.
+- S6 sealed.rt 1660 + tokenizer.rt 2752: DUCKDB8 frame/
+  chunk/journal/terminator shapes, four-mode key-material
+  plans, none-mode envelope roundtrip; tokenizer fold/
+  category tables, unicode61 spans, Porter, trigram,
+  lenq4; 240 checks; tokenizer OCaml differential
+  byte-identical (fold/category checksums, Porter 23).
+  Crypto gaps recorded with call sites, no FFI decision:
+  AES-256-GCM, PBKDF2-HMAC-SHA256, zlib-1, MD5, CSPRNG.
+- S7 client 2451/cli 1062/geopoly 1186/lookup 661/
+  convert 293: client session/retry/reader-routing state
+  machines, cli dispatch plans, geopoly overlap/within
+  (phase216 shapes, no known geopoly gap), lookup and
+  convert plans; 151 checks. Gaps: socket/process IO
+  registry (15 shapes), embedded twins need S1/S6.
+- S8 reader.rt 2405 + diff_harness.sh: DUCKDB4-7 snapshot
+  load judgement, segment row decode, lookup/scan, torn
+  journal judgement, generation fingerprint, serve
+  startup plan + single-connection socket loop; 64 checks;
+  diff_harness equal=54 gap=4 info=7. Gaps: journal
+  replay (S1) honestly refused, DUCKDB1-3 migration,
+  index probe, signals.
+
+Next batches: S1 persistence (lazy snapshot/overlay,
+segment/index payload, save/load + fsync order,
+compaction) as critical path; S3 apply_op + socket loop;
+S4 per-table op bodies; S6 crypto/zlib/CSPRNG shape
+decision only when copy reaches execution; S2 manager/
+registry; S5/S7 IO wiring on S1/S3; S8 journal replay
+once S1 lands it.

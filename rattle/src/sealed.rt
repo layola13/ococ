@@ -1,5 +1,5 @@
-// S6 sealed, copy batch 1: direct translation of
-// lib/duck_sealed.ml (2939 lines) envelope-header slice.
+// S6 sealed, copy batches 1-2: direct translation of
+// lib/duck_sealed.ml (2939 lines) envelope slice.
 //
 // Translated in this batch:
 //   - mode enum None_mode/Machine/User_key/Machine_user_key,
@@ -29,10 +29,19 @@
 //   - is_sealed_bytes, get_u32be, verifier_plain
 //     "DUCKDB8-VERIFY-OK", terminator_magic "DUCKDB8-END".
 //
-// NOT translated yet (later S6 batches): seal/unseal of
-// base records and journal frames, streaming seal/unseal,
-// attach_mount sessions, config_of_env / key files,
-// machine_code() lookup, compaction thresholds in use.
+// Batch 2 adds the frame body: split_frames /
+// segment units, 64KiB chunk plans (bytes vs stream
+// shapes pinned apart), base record + journal frame
+// parse/emit, terminator build/check, info_bytes
+// scan, unseal structural scan (pending terminator,
+// torn journal tail, seq/base chain), derive/verify
+// plans, config/machine-code resolution shapes,
+// commit/compaction decision, none-mode whole
+// envelope build + reconstruct with supplied digests.
+//
+// NOT translated yet: session/IO bodies
+// (open_session, reseal/append+fsync, streaming file
+// IO, attach_mount), env/file reads themselves.
 //
 // Crypto gaps (verified 2027-01-02 against std source at
 // rattle 3237c1496, library/std + library/core: no AES,
@@ -371,3 +380,1281 @@ pub fn sealed_factor_material(
     }
     Some(out)
 }
+
+// ---- copy batch 2: envelope frame body ----
+// DUCKDB8 frame parse/emit in full shape. Crypto and
+// compression stay caller-supplied stored bodies /
+// digests / nonce+tag (std gaps in the header comment
+// above, call-point inventory at the end of this
+// file); every framing, ordering, bound and refusal
+// shape below is duck_sealed.ml verbatim semantics.
+// None here is the unified key_error refusal unless
+// stated otherwise.
+
+pub fn sealed_stream_chunk_bytes() -> usize {
+    65536
+}
+
+pub fn sealed_max_base_record_bytes() -> usize {
+    256 * 1024 * 1024
+}
+
+pub fn sealed_default_journal_max_frames() -> usize {
+    1024
+}
+
+pub fn sealed_default_journal_max_bytes() -> usize {
+    8 * 1024 * 1024
+}
+
+pub fn sealed_max_journal_delta_bytes() -> usize {
+    8 * 1024 * 1024
+}
+
+// Base/journal record flag bits: compressed 1,
+// encrypted 2, segment 4, journal 8.
+pub fn sealed_flag_compressed() -> u8 {
+    1
+}
+
+pub fn sealed_flag_encrypted() -> u8 {
+    2
+}
+
+pub fn sealed_flag_segment() -> u8 {
+    4
+}
+
+// get_u64 (phase 305): high word bounded, -1 refuses
+// (every caller equality-checks against a real len).
+pub fn sealed_get_u64(data: &[u8], pos: usize) -> i64 {
+    let hi = sealed_get_u32be(data, pos);
+    if hi > 0x1fffff {
+        -1
+    } else {
+        ((hi as i64) << 32)
+            | (sealed_get_u32be(data, pos + 4) as i64)
+    }
+}
+
+fn sealed_put_u64(out: &mut Vec<u8>, n: u64) {
+    sealed_put_u32be(out, (n >> 32) as u32);
+    sealed_put_u32be(out, (n & 0xffffffff) as u32);
+}
+
+#[derive(Drop)]
+pub struct SealedSplit {
+    pub magic: Vec<u8>,
+    pub units: Vec<Vec<u8>>,
+    // Torn tail past the last complete frame rides as
+    // a final raw unit when sealing.
+    pub tail: Option<Vec<u8>>,
+}
+
+// split_frames: None is other "not a duck database
+// file". A unit is length+payload+trailer exactly as
+// stored (trailer 16 for DUCKDB3, else 8).
+pub fn sealed_split_frames(data: &[u8]) -> Option<SealedSplit> {
+    if data.len() < 8 || &data[0..6] != b"DUCKDB" {
+        return None;
+    }
+    let magic = sealed_slice(data, 0, 8);
+    let trailer: usize = if &magic[..] == b"DUCKDB3\n" {
+        16
+    } else {
+        8
+    };
+    let mut units: Vec<Vec<u8>> = Vec::new();
+    let mut pos: usize = 8;
+    let n = data.len();
+    while pos + 4 <= n {
+        let len = sealed_get_u32be(data, pos) as usize;
+        if pos + 4 + len + trailer > n {
+            break;
+        }
+        units.push(sealed_slice(data, pos, 4 + len + trailer));
+        pos += 4 + len + trailer;
+    }
+    let tail = if pos < n {
+        Some(sealed_slice(data, pos, n - pos))
+    } else {
+        None
+    };
+    Some(SealedSplit { magic, units, tail })
+}
+
+pub fn sealed_not_duck_message() -> &'static str {
+    "not a duck database file"
+}
+
+pub fn sealed_already_sealed_message() -> &'static str {
+    "file is already sealed (DUCKDB8)"
+}
+
+// is_segment_unit: first payload byte T/S/W/X/Y/V.
+pub fn sealed_is_segment_unit(unit: &[u8]) -> bool {
+    unit.len() > 4
+        && matches!(unit[4], b'T' | b'S' | b'W' | b'X' | b'Y' | b'V')
+}
+
+// Chunk plans: (offset, len, segment) records of at
+// most 64KiB plaintext (phase 220).
+// Bytes path (seal_bytes_internal emit/emit_seg): the
+// segment flag of the whole unit rides every chunk,
+// including a torn tail; an empty unit still emits
+// one zero-length record.
+pub fn sealed_chunk_plan_bytes(
+    unit: &[u8],
+) -> Vec<(usize, usize, bool)> {
+    let segment = sealed_is_segment_unit(unit);
+    let mut plan: Vec<(usize, usize, bool)> = Vec::new();
+    let mut off: usize = 0;
+    loop {
+        let remaining = unit.len() - off;
+        let take = if remaining > 65536 {
+            65536
+        } else {
+            remaining
+        };
+        plan.push((off, take, segment));
+        off += take;
+        if off >= unit.len() {
+            break;
+        }
+    }
+    plan
+}
+
+// Stream path unit loop (seal_stream chunks): segment
+// decided from the first chunk, rides every chunk.
+pub fn sealed_chunk_plan_stream_unit(
+    len: usize,
+    segment: bool,
+) -> Vec<(usize, usize, bool)> {
+    let mut plan: Vec<(usize, usize, bool)> = Vec::new();
+    let mut off: usize = 0;
+    while off < len {
+        let take = if len - off > 65536 {
+            65536
+        } else {
+            len - off
+        };
+        plan.push((off, take, segment));
+        off += take;
+    }
+    plan
+}
+
+// Stream path feed (magic / torn tail): segment flag
+// only on the first chunk; empty input emits nothing.
+// This differs from the bytes path for a >64KiB tail
+// (bytes: segment on every chunk) -- pinned, not
+// unified, equivalence first.
+pub fn sealed_chunk_plan_stream_feed(
+    len: usize,
+    segment_first: bool,
+) -> Vec<(usize, usize, bool)> {
+    let mut plan: Vec<(usize, usize, bool)> = Vec::new();
+    let mut off: usize = 0;
+    let mut first = true;
+    while off < len {
+        let take = if len - off > 65536 {
+            65536
+        } else {
+            len - off
+        };
+        plan.push((off, take, segment_first && first));
+        first = false;
+        off += take;
+    }
+    plan
+}
+
+// Compression decision shapes (zlib-1 candidate is
+// caller-supplied; the std gap is the candidate
+// itself). Base: segment frames only, kept only when
+// strictly smaller (compress-then-encrypt). Journal:
+// only when delta > 4096, candidate of the whole
+// payload strictly smaller than the payload.
+pub fn sealed_base_compression_applies(
+    segment: bool,
+    orig_len: usize,
+    candidate_len: Option<usize>,
+) -> bool {
+    segment
+        && match candidate_len {
+            Some(c) => c < orig_len,
+            None => false,
+        }
+}
+
+pub fn sealed_journal_compression_applies(
+    delta_len: usize,
+    payload_len: usize,
+    candidate_len: Option<usize>,
+) -> bool {
+    delta_len > 4096
+        && match candidate_len {
+            Some(c) => c < payload_len,
+            None => false,
+        }
+}
+
+#[derive(Drop)]
+pub struct SealedRecord {
+    pub offset: usize,
+    pub flags: u8,
+    pub compressed: bool,
+    pub encrypted: bool,
+    pub segment: bool,
+    pub journal: bool,
+    pub orig_len: u32,
+    pub stored_len: u32,
+    // Journal only (0 / -1 on base records).
+    pub seq: u32,
+    pub base_len: i64,
+    // Empty unless encrypted.
+    pub nonce: Vec<u8>,
+    pub tag: Vec<u8>,
+    pub stored: Vec<u8>,
+    pub total_len: usize,
+}
+
+// Base record emit: flags, orig u32be, stored u32be,
+// [nonce 12 + tag 16], stored body. The stored body
+// is the post-compression, post-encryption bytes
+// (caller steps, see call-point inventory). None on
+// shape mismatch OCaml cannot produce (nonce/tag
+// present iff encrypted, journal bit never here).
+pub fn sealed_build_base_record(
+    compressed: bool,
+    encrypted: bool,
+    segment: bool,
+    orig_len: u32,
+    stored: &[u8],
+    nonce: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    if encrypted && (nonce.len() != 12 || tag.len() != 16) {
+        return None;
+    }
+    if !encrypted && (!nonce.is_empty() || !tag.is_empty()) {
+        return None;
+    }
+    let flags = (if compressed { 1 } else { 0 })
+        | (if encrypted { 2 } else { 0 })
+        | (if segment { 4 } else { 0 });
+    let mut out: Vec<u8> = Vec::new();
+    out.push(flags);
+    sealed_put_u32be(&mut out, orig_len);
+    sealed_put_u32be(&mut out, stored.len() as u32);
+    if encrypted {
+        out.extend_from_slice(nonce);
+        out.extend_from_slice(tag);
+    }
+    out.extend_from_slice(stored);
+    Some(out)
+}
+
+// Journal payload: MD5(delta) 16 || seq u32be ||
+// base_len u64be || delta. The digest is supplied
+// (MD5 std gap); None unless exactly 16 bytes.
+pub fn sealed_journal_payload(
+    delta: &[u8],
+    seq: u32,
+    base_len: u64,
+    delta_digest: &[u8],
+) -> Option<Vec<u8>> {
+    if delta_digest.len() != 16 {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(delta_digest);
+    sealed_put_u32be(&mut out, seq);
+    sealed_put_u64(&mut out, base_len);
+    out.extend_from_slice(delta);
+    Some(out)
+}
+
+// Inner journal payload check (after decrypt /
+// uncompress, caller steps): digest field, inner seq
+// and base_len must match the outer header; returns
+// the delta. None is the unified refusal.
+pub fn sealed_journal_delta(
+    payload: &[u8],
+    seq: u32,
+    base_len: i64,
+    delta_digest: &[u8],
+) -> Option<Vec<u8>> {
+    if payload.len() < sealed_journal_payload_prefix()
+        || delta_digest.len() != 16
+        || &payload[0..16] != delta_digest
+        || sealed_get_u32be(payload, 16) != seq
+        || sealed_get_u64(payload, 20) != base_len
+    {
+        return None;
+    }
+    Some(sealed_slice(
+        payload,
+        sealed_journal_payload_prefix(),
+        payload.len() - sealed_journal_payload_prefix(),
+    ))
+}
+
+// Journal frame emit: flags (journal bit always,
+// segment never), payload orig u32be, stored u32be,
+// seq u32be, base_len u64be, [nonce+tag], stored.
+pub fn sealed_build_journal_frame(
+    compressed: bool,
+    encrypted: bool,
+    orig_len: u32,
+    stored: &[u8],
+    seq: u32,
+    base_len: u64,
+    nonce: &[u8],
+    tag: &[u8],
+) -> Option<Vec<u8>> {
+    if encrypted && (nonce.len() != 12 || tag.len() != 16) {
+        return None;
+    }
+    if !encrypted && (!nonce.is_empty() || !tag.is_empty()) {
+        return None;
+    }
+    let flags = sealed_journal_flag()
+        | (if compressed { 1 } else { 0 })
+        | (if encrypted { 2 } else { 0 });
+    let mut out: Vec<u8> = Vec::new();
+    out.push(flags);
+    sealed_put_u32be(&mut out, orig_len);
+    sealed_put_u32be(&mut out, stored.len() as u32);
+    sealed_put_u32be(&mut out, seq);
+    sealed_put_u64(&mut out, base_len);
+    if encrypted {
+        out.extend_from_slice(nonce);
+        out.extend_from_slice(tag);
+    }
+    out.extend_from_slice(stored);
+    Some(out)
+}
+
+// Terminator unit (phase 217): magic 11 || plain_len
+// u64be || MD5(plain) 16 = 35 bytes, emitted as the
+// final base record. Digest supplied (MD5 gap).
+pub fn sealed_build_terminator(
+    plain_len: u64,
+    plain_digest: &[u8],
+) -> Option<Vec<u8>> {
+    if plain_digest.len() != 16 {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(sealed_terminator_magic().as_bytes());
+    sealed_put_u64(&mut out, plain_len);
+    out.extend_from_slice(plain_digest);
+    Some(out)
+}
+
+pub fn sealed_check_terminator(
+    unit: &[u8],
+    plain_len: i64,
+    plain_digest: &[u8],
+) -> bool {
+    unit.len() == 35
+        && &unit[0..11] == sealed_terminator_magic().as_bytes()
+        && sealed_get_u64(unit, 11) == plain_len
+        && plain_digest.len() == 16
+        && &unit[19..35] == plain_digest
+}
+
+#[derive(Drop)]
+pub enum SealedJournalParse {
+    Frame(SealedRecord),
+    // Incomplete trailing frame with a well-formed
+    // header: crash mid-append, never acked; discarded
+    // on read, truncated at open/reload.
+    Torn(usize),
+    // Unified refusal.
+    Bad,
+}
+
+// Journal frame parse at pos, unseal_full shape.
+// expected_plain_len is the reconstructed plaintext
+// length before this frame (base excluding the
+// terminator, plus prior journal deltas).
+// stream_bounds adds the phase-220 stream-only cap
+// orig_len <= max_journal_delta + 28, which the
+// bytes path does not check -- pinned divergence.
+pub fn sealed_parse_journal_frame(
+    data: &[u8],
+    pos: usize,
+    encrypted_expected: bool,
+    expected_seq: u32,
+    expected_plain_len: i64,
+    stream_bounds: bool,
+) -> SealedJournalParse {
+    let n = data.len();
+    if pos >= n {
+        return SealedJournalParse::Bad;
+    }
+    let flags = data[pos];
+    let encrypted = flags & 2 != 0;
+    if flags & !15u8 != 0
+        || encrypted != encrypted_expected
+        || flags & sealed_journal_flag() == 0
+    {
+        return SealedJournalParse::Bad;
+    }
+    if flags & 4 != 0 {
+        return SealedJournalParse::Bad;
+    }
+    if n - pos < sealed_journal_header_len() {
+        return SealedJournalParse::Torn(n - pos);
+    }
+    let orig_len = sealed_get_u32be(data, pos + 1);
+    let stored_len = sealed_get_u32be(data, pos + 5);
+    let seq = sealed_get_u32be(data, pos + 9);
+    let base_len = sealed_get_u64(data, pos + 13);
+    if (orig_len as usize) < sealed_journal_payload_prefix()
+        || seq != expected_seq
+        || base_len != expected_plain_len
+        || (stream_bounds
+            && (orig_len as usize)
+                > sealed_max_journal_delta_bytes()
+                    + sealed_journal_payload_prefix())
+    {
+        return SealedJournalParse::Bad;
+    }
+    let header_len = sealed_journal_header_len()
+        + if encrypted { 28 } else { 0 };
+    if n - pos < header_len + stored_len as usize {
+        return SealedJournalParse::Torn(n - pos);
+    }
+    let payload_pos = pos + header_len;
+    SealedJournalParse::Frame(SealedRecord {
+        offset: pos,
+        flags,
+        compressed: flags & 1 != 0,
+        encrypted,
+        segment: false,
+        journal: true,
+        orig_len,
+        stored_len,
+        seq,
+        base_len,
+        nonce: if encrypted {
+            sealed_slice(data, pos + sealed_journal_header_len(), 12)
+        } else {
+            Vec::new()
+        },
+        tag: if encrypted {
+            sealed_slice(
+                data,
+                pos + sealed_journal_header_len() + 12,
+                16,
+            )
+        } else {
+            Vec::new()
+        },
+        stored: sealed_slice(data, payload_pos, stored_len as usize),
+        total_len: header_len + stored_len as usize,
+    })
+}
+
+// Base record parse at pos, unseal_full shape. None
+// is the unified refusal (no torn shape for base
+// records: truncation is tampering, phase 217).
+// stream_bounds adds orig_len <= 256MiB (stream only).
+pub fn sealed_parse_base_record(
+    data: &[u8],
+    pos: usize,
+    encrypted_expected: bool,
+    stream_bounds: bool,
+) -> Option<SealedRecord> {
+    let n = data.len();
+    if pos >= n {
+        return None;
+    }
+    let flags = data[pos];
+    let encrypted = flags & 2 != 0;
+    if flags & !15u8 != 0
+        || encrypted != encrypted_expected
+        || flags & sealed_journal_flag() != 0
+    {
+        return None;
+    }
+    if pos + 9 > n {
+        return None;
+    }
+    let orig_len = sealed_get_u32be(data, pos + 1);
+    let stored_len = sealed_get_u32be(data, pos + 5);
+    if stream_bounds
+        && (orig_len as usize) > sealed_max_base_record_bytes()
+    {
+        return None;
+    }
+    let start = pos + 9 + if encrypted { 28 } else { 0 };
+    if start + stored_len as usize > n {
+        return None;
+    }
+    Some(SealedRecord {
+        offset: pos,
+        flags,
+        compressed: flags & 1 != 0,
+        encrypted,
+        segment: flags & 4 != 0,
+        journal: false,
+        orig_len,
+        stored_len,
+        seq: 0,
+        base_len: -1,
+        nonce: if encrypted {
+            sealed_slice(data, pos + 9, 12)
+        } else {
+            Vec::new()
+        },
+        tag: if encrypted {
+            sealed_slice(data, pos + 21, 16)
+        } else {
+            Vec::new()
+        },
+        stored: sealed_slice(data, start, stored_len as usize),
+        total_len: start + stored_len as usize - pos,
+    })
+}
+
+#[derive(Drop)]
+pub struct SealedInfo {
+    // false = plaintext file (mode is then NoneMode).
+    pub has_mode: bool,
+    pub mode: SealedMode,
+    pub iters: u32,
+    pub frames: usize,
+    pub compressed: usize,
+    pub bytes: usize,
+    pub journal_frames: usize,
+    pub journal_bytes: usize,
+    pub torn_bytes: usize,
+}
+
+// info_bytes: structural scan without factors. Counts
+// base/journal frames, validates the journal seq /
+// base-length chain from outer headers; a torn
+// trailing journal frame is reported, not an error.
+// Terminator adjustment: the final base record is
+// not counted as a frame nor in plain_len (but a
+// compressed terminator still counts in compressed,
+// exactly as OCaml). None is the unified refusal.
+pub fn sealed_info_bytes(data: &[u8]) -> Option<SealedInfo> {
+    if !sealed_is_sealed_bytes(data) {
+        return Some(SealedInfo {
+            has_mode: false,
+            mode: SealedMode::NoneMode,
+            iters: 0,
+            frames: 0,
+            compressed: 0,
+            bytes: data.len(),
+            journal_frames: 0,
+            journal_bytes: 0,
+            torn_bytes: 0,
+        });
+    }
+    let hdr = sealed_parse_header(data)?;
+    let encrypted_expected = match hdr.mode {
+        SealedMode::NoneMode => false,
+        _ => true,
+    };
+    let n = data.len();
+    let mut pos = hdr.header_len;
+    let mut frames: usize = 0;
+    let mut comp: usize = 0;
+    let mut torn: usize = 0;
+    let mut journal_start: Option<usize> = None;
+    let mut journal_frames: usize = 0;
+    let mut expected_seq: u32 = 1;
+    let mut plain_len: i64 = 0;
+    let mut last_base_orig_len: i64 = 0;
+    let mut terminator_adjusted = false;
+    while torn == 0 && pos < n {
+        let flags = data[pos];
+        let encrypted = flags & 2 != 0;
+        if flags & !15u8 != 0 || encrypted != encrypted_expected {
+            return None;
+        }
+        if flags & sealed_journal_flag() != 0 {
+            if hdr.terminator && !terminator_adjusted {
+                terminator_adjusted = true;
+                if frames == 0 {
+                    return None;
+                }
+                frames -= 1;
+                plain_len -= last_base_orig_len;
+            }
+            match sealed_parse_journal_frame(
+                data,
+                pos,
+                encrypted_expected,
+                expected_seq,
+                plain_len,
+                false,
+            ) {
+                SealedJournalParse::Bad => return None,
+                SealedJournalParse::Torn(t) => torn = t,
+                SealedJournalParse::Frame(rec) => {
+                    if journal_start.is_none() {
+                        journal_start = Some(pos);
+                    }
+                    journal_frames += 1;
+                    expected_seq += 1;
+                    plain_len += rec.orig_len as i64
+                        - sealed_journal_payload_prefix() as i64;
+                    if rec.compressed {
+                        comp += 1;
+                    }
+                    pos += rec.total_len;
+                }
+            }
+        } else if journal_start.is_some() {
+            return None;
+        } else if pos + 9 > n {
+            return None;
+        } else {
+            let orig_len = sealed_get_u32be(data, pos + 1);
+            let stored_len = sealed_get_u32be(data, pos + 5);
+            let start = pos + 9 + if encrypted { 28 } else { 0 };
+            if start + stored_len as usize > n {
+                return None;
+            }
+            frames += 1;
+            if flags & 1 != 0 {
+                comp += 1;
+            }
+            plain_len += orig_len as i64;
+            last_base_orig_len = orig_len as i64;
+            pos = start + stored_len as usize;
+        }
+    }
+    if hdr.terminator && !terminator_adjusted {
+        if frames == 0 {
+            return None;
+        }
+        frames -= 1;
+    }
+    let base_bytes = match journal_start {
+        Some(start) => start,
+        None => n - torn,
+    };
+    Some(SealedInfo {
+        has_mode: true,
+        mode: hdr.mode,
+        iters: hdr.iters,
+        frames,
+        compressed: comp,
+        bytes: n,
+        journal_frames,
+        journal_bytes: n - torn - base_bytes,
+        torn_bytes: torn,
+    })
+}
+
+#[derive(Drop)]
+pub struct SealedScan {
+    pub header: SealedHeader,
+    // Base records excluding the terminator record
+    // when the terminator flag is set.
+    pub base_records: Vec<SealedRecord>,
+    pub terminator_record: Option<SealedRecord>,
+    pub journal_records: Vec<SealedRecord>,
+    pub torn_bytes: usize,
+    pub journal_start: Option<usize>,
+    pub base_bytes: usize,
+    pub journal_bytes: usize,
+    // Reconstructed plaintext length: base orig sum
+    // (terminator excluded) + journal deltas.
+    pub plain_len: i64,
+    pub base_plain_len: i64,
+}
+
+// Structural unseal scan (unseal_full state machine
+// at record level): pending-base holdback, terminator
+// resolve at journal start / EOF (idempotent, torn
+// first journal frame included), torn journal tail,
+// base-after-journal refusal, seq/base_len chain.
+// Plaintext-level checks stay caller steps with the
+// helpers above: verifier decrypt, per-record
+// decrypt/uncompress, terminator digest, journal
+// inner payload. An uncompressed record whose stored
+// length differs from orig_len refuses here, as the
+// post-decrypt length check would in OCaml.
+pub fn sealed_scan_frames(
+    data: &[u8],
+    stream_bounds: bool,
+) -> Option<SealedScan> {
+    let hdr = sealed_parse_header(data)?;
+    let encrypted_expected = match hdr.mode {
+        SealedMode::NoneMode => false,
+        _ => true,
+    };
+    let n = data.len();
+    let mut pos = hdr.header_len;
+    let mut base_records: Vec<SealedRecord> = Vec::new();
+    let mut pending: Option<SealedRecord> = None;
+    let mut terminator_record: Option<SealedRecord> = None;
+    let mut resolved = false;
+    let mut journal_records: Vec<SealedRecord> = Vec::new();
+    let mut torn: usize = 0;
+    let mut journal_start: Option<usize> = None;
+    let mut expected_seq: u32 = 1;
+    let mut plain_len: i64 = 0;
+    let mut base_plain_len: i64 = 0;
+    while torn == 0 && pos < n {
+        let flags = data[pos];
+        if flags & sealed_journal_flag() != 0 {
+            if journal_start.is_none() && journal_records.is_empty()
+                && !resolved
+            {
+                resolved = true;
+                match pending.take() {
+                    None => {
+                        if hdr.terminator {
+                            return None;
+                        }
+                    }
+                    Some(rec) => {
+                        if hdr.terminator {
+                            terminator_record = Some(rec);
+                        } else {
+                            plain_len += rec.orig_len as i64;
+                            base_records.push(rec);
+                        }
+                        base_plain_len = plain_len;
+                    }
+                }
+            }
+            match sealed_parse_journal_frame(
+                data,
+                pos,
+                encrypted_expected,
+                expected_seq,
+                plain_len,
+                stream_bounds,
+            ) {
+                SealedJournalParse::Bad => return None,
+                SealedJournalParse::Torn(t) => torn = t,
+                SealedJournalParse::Frame(rec) => {
+                    if !rec.compressed
+                        && rec.stored_len != rec.orig_len
+                    {
+                        return None;
+                    }
+                    if journal_start.is_none() {
+                        journal_start = Some(pos);
+                    }
+                    plain_len += rec.orig_len as i64
+                        - sealed_journal_payload_prefix() as i64;
+                    expected_seq += 1;
+                    pos += rec.total_len;
+                    journal_records.push(rec);
+                }
+            }
+        } else if journal_start.is_some() {
+            return None;
+        } else {
+            let rec = sealed_parse_base_record(
+                data,
+                pos,
+                encrypted_expected,
+                stream_bounds,
+            )?;
+            if !rec.compressed && rec.stored_len != rec.orig_len {
+                return None;
+            }
+            pos += rec.total_len;
+            if let Some(prev) = pending.take() {
+                plain_len += prev.orig_len as i64;
+                base_records.push(prev);
+            }
+            pending = Some(rec);
+        }
+    }
+    if journal_records.is_empty() && !resolved {
+        resolved = true;
+        match pending.take() {
+            None => {
+                if hdr.terminator {
+                    return None;
+                }
+            }
+            Some(rec) => {
+                if hdr.terminator {
+                    terminator_record = Some(rec);
+                } else {
+                    plain_len += rec.orig_len as i64;
+                    base_records.push(rec);
+                }
+            }
+        }
+    }
+    if journal_records.is_empty() && torn == 0 {
+        base_plain_len = plain_len;
+    }
+    let base_bytes = match journal_start {
+        Some(start) => start,
+        None => n - torn,
+    };
+    Some(SealedScan {
+        header: hdr,
+        base_records,
+        terminator_record,
+        journal_records,
+        torn_bytes: torn,
+        journal_start,
+        base_bytes,
+        journal_bytes: n - torn - base_bytes,
+        plain_len,
+        base_plain_len,
+    })
+}
+
+// ---- key derivation / verifier shape ----
+// derive_key steps: factor material (batch 1) ->
+// PBKDF2-HMAC-SHA256(material, salt, iters) -> 32-byte
+// key. The PBKDF2 step is a std gap; this plan is
+// its exact input shape, no key is derived here.
+#[derive(Drop)]
+pub struct SealedDerivePlan {
+    pub material: Vec<u8>,
+    pub salt: Vec<u8>,
+    pub iters: u32,
+    pub key_len: usize,
+}
+
+pub fn sealed_derive_plan(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    salt: &[u8],
+    iters: u32,
+) -> Option<SealedDerivePlan> {
+    let material =
+        sealed_factor_material(mode, passphrase, machine_id)?;
+    Some(SealedDerivePlan {
+        material,
+        salt: salt.to_vec(),
+        iters,
+        key_len: 32,
+    })
+}
+
+#[derive(Drop)]
+pub enum SealedVerifyPlan {
+    // None mode: Ok None, no key, verifier ignored.
+    NoKey,
+    // Derive per plan, AES-256-GCM-decrypt ct with
+    // nonce/tag, accept iff plaintext ==
+    // verifier_plain; every other outcome is the
+    // unified refusal (verify_key).
+    NeedsKey {
+        plan: SealedDerivePlan,
+        nonce: Vec<u8>,
+        tag: Vec<u8>,
+        ct: Vec<u8>,
+    },
+    // Unified refusal before any data frame is touched
+    // (encrypted mode without verifier, or a factor
+    // the mode needs was not supplied).
+    Refuse,
+}
+
+pub fn sealed_verify_plan(
+    hdr: &SealedHeader,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+) -> SealedVerifyPlan {
+    match hdr.mode {
+        SealedMode::NoneMode => SealedVerifyPlan::NoKey,
+        _ => {
+            if !hdr.has_verifier {
+                return SealedVerifyPlan::Refuse;
+            }
+            match sealed_derive_plan(
+                &hdr.mode,
+                passphrase,
+                machine_id,
+                &hdr.salt,
+                hdr.iters,
+            ) {
+                None => SealedVerifyPlan::Refuse,
+                Some(plan) => SealedVerifyPlan::NeedsKey {
+                    plan,
+                    nonce: hdr.verifier_nonce.clone(),
+                    tag: hdr.verifier_tag.clone(),
+                    ct: hdr.verifier_ct.clone(),
+                },
+            }
+        }
+    }
+}
+
+// Missing-factor error shape on sealing a new file
+// (other, not the unified refusal: it reveals nothing
+// about any file).
+pub fn sealed_missing_factor_message(
+    mode: &SealedMode,
+) -> Option<String> {
+    let needs = match mode {
+        SealedMode::NoneMode => return None,
+        SealedMode::UserKey => "a user key",
+        SealedMode::Machine => "a machine code",
+        SealedMode::MachineUserKey => {
+            "a machine code and a user key"
+        }
+    };
+    Some(format!(
+        "sealed mode {} needs {} (set OPENCODE_DUCK_KEY or OPENCODE_DUCK_KEY_FILE; never argv)",
+        sealed_mode_to_string(mode),
+        needs
+    ))
+}
+
+pub fn sealed_crypto_unavailable_message() -> &'static str {
+    "sealed mode unavailable: crypto library (libcrypto/libz) not usable on this platform"
+}
+
+// ---- operator configuration shape (config_of_env) ----
+// Pure resolution over already-read values; the IO
+// (env lookup, key-file read, machine-id files) is
+// the caller's. Empty values count as unset.
+// OPENCODE_DUCK_KEY_FILE takes precedence over
+// OPENCODE_DUCK_KEY; one trailing newline (then one
+// trailing CR) stripped; 64KiB passphrase bound.
+#[derive(Drop)]
+pub struct SealedConfig {
+    pub has_mode: bool,
+    pub mode: SealedMode,
+    pub passphrase: Option<String>,
+    pub machine_id: String,
+}
+
+pub fn sealed_resolve_config(
+    mode_raw: Option<&str>,
+    key_file_path: Option<&str>,
+    key_file_content: Option<&str>,
+    key_env: Option<&str>,
+    machine_id: &str,
+) -> Result<SealedConfig, String> {
+    let mode_raw = match mode_raw {
+        Some(s) if !s.is_empty() => Some(s),
+        _ => None,
+    };
+    let (has_mode, mode) = match mode_raw {
+        None => (false, SealedMode::NoneMode),
+        Some(raw) => match sealed_mode_of_string(raw) {
+            Some(m) => (true, m),
+            None => {
+                return Err(
+                    "OPENCODE_DUCK_SEALED_MODE must be machine, user-key, machine+user-key or none"
+                        .to_string(),
+                )
+            }
+        },
+    };
+    let key_file_path = match key_file_path {
+        Some(s) if !s.is_empty() => Some(s),
+        _ => None,
+    };
+    let passphrase = match key_file_path {
+        Some(path) => {
+            let raw = match key_file_content {
+                Some(raw) => raw,
+                None => {
+                    return Err(format!(
+                        "OPENCODE_DUCK_KEY_FILE {} cannot be read",
+                        path
+                    ))
+                }
+            };
+            let mut trimmed = raw;
+            if trimmed.ends_with('\n') {
+                trimmed = &trimmed[..trimmed.len() - 1];
+            }
+            if trimmed.ends_with('\r') {
+                trimmed = &trimmed[..trimmed.len() - 1];
+            }
+            if trimmed.is_empty() {
+                return Err(format!(
+                    "OPENCODE_DUCK_KEY_FILE {} is empty",
+                    path
+                ));
+            }
+            if trimmed.len() > 65536 {
+                // 19 spaces verbatim from duck_sealed.ml.
+                return Err(format!(
+                    "OPENCODE_DUCK_KEY_FILE {} exceeds the                   64KiB passphrase bound",
+                    path
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => match key_env {
+            Some(s) if !s.is_empty() => Some(s.to_string()),
+            _ => None,
+        },
+    };
+    Ok(SealedConfig {
+        has_mode,
+        mode,
+        passphrase,
+        machine_id: machine_id.to_string(),
+    })
+}
+
+// machine_code resolution shape: DUCK_MACHINE_ID env
+// (nonempty, untrimmed), else /etc/machine-id, else
+// /var/lib/dbus/machine-id (both trimmed, nonempty),
+// else hostname.
+pub fn sealed_machine_code(
+    env_value: Option<&str>,
+    etc_machine_id: Option<&str>,
+    dbus_machine_id: Option<&str>,
+    hostname: &str,
+) -> String {
+    if let Some(s) = env_value {
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    if let Some(s) = etc_machine_id {
+        let t = s.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    if let Some(s) = dbus_machine_id {
+        let t = s.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    hostname.to_string()
+}
+
+// ---- commit decision shape (commit_work) ----
+#[derive(Drop)]
+pub enum SealedCommitDecision {
+    // Whole reseal with fresh salt, journal resets.
+    Reseal,
+    // Zero-growth commit writes nothing.
+    Noop,
+    // Append one journal frame carrying this delta
+    // length, fsync before ack.
+    AppendJournal(usize),
+    // Attached mount envelope vanished (phase 301):
+    // io error, mount drops; main file reseals instead.
+    VanishedMount,
+}
+
+pub fn sealed_commit_decision(
+    has_base: bool,
+    same_work_inode: bool,
+    work_size: usize,
+    committed_len: usize,
+    journal_frames: usize,
+    journal_bytes: usize,
+    max_journal_frames: usize,
+    max_journal_bytes: usize,
+    sealed_missing: bool,
+    is_mount: bool,
+) -> SealedCommitDecision {
+    let appendable =
+        has_base && same_work_inode && work_size >= committed_len;
+    if sealed_missing && is_mount {
+        return SealedCommitDecision::VanishedMount;
+    }
+    if sealed_missing || !appendable {
+        return SealedCommitDecision::Reseal;
+    }
+    let delta_len = work_size - committed_len;
+    if delta_len == 0 {
+        SealedCommitDecision::Noop
+    } else if delta_len > sealed_max_journal_delta_bytes()
+        || journal_frames >= max_journal_frames
+        || journal_bytes >= max_journal_bytes
+    {
+        SealedCommitDecision::Reseal
+    } else {
+        SealedCommitDecision::AppendJournal(delta_len)
+    }
+}
+
+// Journal compaction limits clamp to >= 1
+// (set_journal_compaction_limits).
+pub fn sealed_clamp_journal_limits(
+    max_frames: usize,
+    max_bytes: usize,
+) -> (usize, usize) {
+    (
+        if max_frames < 1 { 1 } else { max_frames },
+        if max_bytes < 1 { 1 } else { max_bytes },
+    )
+}
+
+// ---- whole-envelope assembly, none mode ----
+// seal_bytes_internal at mode none with the zlib
+// candidate absent (segment records stored raw,
+// exactly the OCaml shape when compression does not
+// shrink / libz is unavailable). Terminator digest
+// supplied (MD5 gap). None: already sealed, not a
+// duck file, or digest shape wrong; distinguish via
+// sealed_is_sealed_bytes / sealed_split_frames.
+pub fn sealed_build_none_envelope(
+    plain: &[u8],
+    salt: &[u8],
+    plain_digest: &[u8],
+) -> Option<Vec<u8>> {
+    if sealed_is_sealed_bytes(plain) {
+        return None;
+    }
+    let split = sealed_split_frames(plain)?;
+    let mut out = sealed_build_header(
+        &SealedMode::NoneMode,
+        0,
+        salt,
+        &[],
+        &[],
+        &[],
+        true,
+    )?;
+    sealed_emit_unit_none(&mut out, &split.magic);
+    let mut i: usize = 0;
+    while i < split.units.len() {
+        sealed_emit_unit_none(&mut out, &split.units[i]);
+        i += 1;
+    }
+    if let Some(tail) = &split.tail {
+        sealed_emit_unit_none(&mut out, tail);
+    }
+    let term = sealed_build_terminator(
+        plain.len() as u64,
+        plain_digest,
+    )?;
+    sealed_emit_unit_none(&mut out, &term);
+    Some(out)
+}
+
+fn sealed_emit_unit_none(out: &mut Vec<u8>, unit: &[u8]) {
+    let plan = sealed_chunk_plan_bytes(unit);
+    let mut i: usize = 0;
+    while i < plan.len() {
+        let (off, len, segment) = plan[i];
+        if let Some(rec) = sealed_build_base_record(
+            false,
+            false,
+            segment,
+            len as u32,
+            &unit[off..off + len],
+            &[],
+            &[],
+        ) {
+            out.extend_from_slice(&rec);
+        }
+        i += 1;
+    }
+}
+
+// Reconstruct plaintext from a scan in the none /
+// uncompressed shape, with the digest steps supplied:
+// terminator digest (required iff terminator flag)
+// and one delta digest per journal frame, in order.
+// Compressed or encrypted records refuse here (their
+// decrypt/uncompress steps are caller-side gaps);
+// every refusal is the unified key_error shape.
+pub fn sealed_reconstruct_none(
+    scan: &SealedScan,
+    terminator_digest: Option<&[u8]>,
+    delta_digests: &Vec<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    match scan.header.mode {
+        SealedMode::NoneMode => {}
+        _ => return None,
+    }
+    if delta_digests.len() != scan.journal_records.len() {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < scan.base_records.len() {
+        let rec = &scan.base_records[i];
+        if rec.compressed || rec.encrypted {
+            return None;
+        }
+        out.extend_from_slice(&rec.stored);
+        i += 1;
+    }
+    if scan.header.terminator {
+        let term = scan.terminator_record.as_ref()?;
+        if term.compressed || term.encrypted {
+            return None;
+        }
+        let digest = terminator_digest?;
+        if !sealed_check_terminator(
+            &term.stored,
+            out.len() as i64,
+            digest,
+        ) {
+            return None;
+        }
+    }
+    let mut plain_len = out.len() as i64;
+    let mut j: usize = 0;
+    while j < scan.journal_records.len() {
+        let rec = &scan.journal_records[j];
+        if rec.compressed || rec.encrypted {
+            return None;
+        }
+        let delta = sealed_journal_delta(
+            &rec.stored,
+            rec.seq,
+            plain_len,
+            &delta_digests[j],
+        )?;
+        plain_len += delta.len() as i64;
+        out.extend_from_slice(&delta);
+        j += 1;
+    }
+    Some(out)
+}
+
+// ---- std gap call-point inventory (batch 2) ----
+// No FFI scheme is chosen here (phase-4 decision).
+// Exact OCaml call points awaiting a provider:
+//   random_bytes(16) salt, random_bytes(12) verifier
+//     nonce and per-record / per-journal-frame nonce
+//     (seal_bytes_internal, seal_stream,
+//     append_journal_frame); None -> other
+//     crypto-unavailable (salt) or frame/verifier
+//     encryption failed (nonce).
+//   pbkdf2(material, salt, iters) -> 32-byte key
+//     (derive_key; PKCS5_PBKDF2_HMAC/EVP_sha256 in
+//     the stub). SHA-256/HMAC have no direct call
+//     site; they exist only inside PBKDF2.
+//   aes_encrypt(key, nonce, plain) -> (ct, tag16):
+//     verifier_plain, each base record body
+//     (post-compression), each journal payload body.
+//   aes_decrypt(key, nonce, ct, tag) -> plain:
+//     verifier (verify_key), base records, journal
+//     frames; None or verifier mismatch -> unified
+//     refusal.
+//   zlib_compress (level 1) candidate for segment
+//     base chunks and journal payloads (delta>4096);
+//     zlib_uncompress(body, orig_len) exact-length.
+//   MD5: Digest.string(plain) terminator, Digest.
+//     string(delta) journal prefix; incremental
+//     md5_init/update/final for streaming, with
+//     whole-buffer fallback when unavailable.
+//   CSPRNG is random_bytes above (RAND_bytes stub).
+// OCaml dlopens libcrypto/libz lazily on first sealed
+// use (phase 220); any provider should keep that
+// shape. Session/IO bodies (open_session, reseal,
+// append+fsync, attach_mount) are not translated in
+// this batch; their decision/framing shapes above
+// are the contract they will sit on.

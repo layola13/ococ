@@ -10,6 +10,11 @@
 // export-sqlite fall through to the hook, or the exact
 // standalone refusal when no hook is registered).
 //
+// Batch 2 adds the dispatch execution plan,
+// success output lines, convert-hook/pragma plans
+// and the fts-helper pure shapes (gate, exe
+// candidates, idle parse, apply-op dispatch).
+//
 // Gaps (later batches, need S1/S3/S6 modules):
 // - Executing the commands: integrity_check, recover,
 //   truncate_invalid_tail, dump, import, backup,
@@ -434,4 +439,624 @@ pub fn run_error_message(kind: &str, msg: &str) -> String {
             .to_string(),
         _ => msg.to_string(),
     }
+}
+
+// ---- batch 2: dispatch execution plan ----
+// classify (batch 1) decides the command; this
+// layer is the pure plan the executor drives:
+// which backend owns it, the exact success output
+// shape, and the exit-code rule. File/daemon/sealed
+// execution itself stays with S1/S3/S6.
+
+#[derive(Drop)]
+pub enum Backend {
+    // Duck_db file APIs (S1).
+    DbFile,
+    // Duck_serve daemon (S3).
+    Serve,
+    // Duck_sealed (S6).
+    Sealed,
+    // Duck_convert hook (convert.rt).
+    ConvertHook,
+    // No backend: help/usage/unknown.
+    Local,
+}
+
+#[derive(Drop)]
+pub struct ExecPlan {
+    pub backend: Backend,
+    // Canonical command name ("help"/"usage"/
+    // "unknown" for the local shapes).
+    pub command: &'static str,
+    // True when stdout carries a success line/report
+    // (dump-to-stdout and pragma lines included).
+    pub prints_output: bool,
+    // Exit on classified error is always 1 with an
+    // "Error: <message>" stderr line; this is the
+    // success exit (integrity/pragma may still
+    // return 1 on a not-ok report).
+    pub success_exit: i32,
+}
+
+fn plan(
+    backend: Backend,
+    command: &'static str,
+    prints_output: bool,
+) -> ExecPlan {
+    ExecPlan {
+        backend,
+        command,
+        prints_output,
+        success_exit: 0,
+    }
+}
+
+pub fn dispatch_plan(action: &Action) -> ExecPlan {
+    match action {
+        Action::Help => plan(Backend::Local, "help", true),
+        Action::Usage => ExecPlan {
+            backend: Backend::Local,
+            command: "usage",
+            prints_output: true,
+            success_exit: 1,
+        },
+        Action::UnknownCommand => ExecPlan {
+            backend: Backend::Local,
+            command: "unknown",
+            prints_output: true,
+            success_exit: 1,
+        },
+        Action::IntegrityCheck(_) => {
+            plan(Backend::DbFile, "integrity-check", true)
+        }
+        Action::Recover(_, _) => {
+            plan(Backend::DbFile, "recover", true)
+        }
+        Action::TruncateInvalidTail(_) => {
+            plan(Backend::DbFile, "truncate-invalid-tail", true)
+        }
+        Action::Dump(_, _) => {
+            plan(Backend::DbFile, "dump", true)
+        }
+        Action::Import(_, _) => {
+            plan(Backend::DbFile, "import", true)
+        }
+        Action::ConvertHook(_, _) => {
+            plan(Backend::ConvertHook, "convert", true)
+        }
+        Action::Backup(_, _) => {
+            plan(Backend::DbFile, "backup", true)
+        }
+        Action::Vacuum(_) => {
+            plan(Backend::DbFile, "vacuum", true)
+        }
+        Action::Checkpoint(_, _) => {
+            plan(Backend::DbFile, "checkpoint", true)
+        }
+        Action::Pragma(_, _, _) => {
+            plan(Backend::DbFile, "pragma", true)
+        }
+        Action::Analyze(_, _) => {
+            plan(Backend::DbFile, "analyze", true)
+        }
+        Action::Reindex(_, _) => {
+            plan(Backend::DbFile, "reindex", true)
+        }
+        Action::FtsServe(_, _) => {
+            plan(Backend::Serve, "fts-serve", false)
+        }
+        Action::Serve(_, _, _) => {
+            plan(Backend::Serve, "serve", false)
+        }
+        Action::Stop(_) => plan(Backend::Serve, "stop", true),
+        Action::Seal(_, _) => {
+            plan(Backend::Sealed, "seal", true)
+        }
+        Action::Unseal(_, _) => {
+            plan(Backend::Sealed, "unseal", true)
+        }
+        Action::SealedInfo(_) => {
+            plan(Backend::Sealed, "sealed-info", true)
+        }
+    }
+}
+
+// analyze/reindex are load -> op -> save -> print:
+// a save error surfaces after the op succeeded and
+// nothing prints. Every other DbFile command is a
+// single file-API call then its report line.
+pub fn plan_steps(action: &Action) -> Vec<&'static str> {
+    match action {
+        Action::Analyze(_, _) => {
+            vec!["load", "analyze", "save", "print-stats"]
+        }
+        Action::Reindex(_, _) => {
+            vec!["load", "reindex", "save", "print-report"]
+        }
+        Action::Dump(_, Some(_)) => {
+            vec!["dump", "write-atomic"]
+        }
+        Action::Dump(_, None) => vec!["dump", "print"],
+        Action::Pragma(_, _, _) => {
+            vec!["parse-spec", "pragma-file", "print-lines"]
+        }
+        Action::ConvertHook(_, _) => vec!["convert-hook"],
+        Action::Serve(_, _, _) => vec!["serve"],
+        Action::FtsServe(_, _) => vec!["fts-serve"],
+        Action::Help => vec!["print-help"],
+        Action::Usage => vec!["print-help-stderr"],
+        Action::UnknownCommand => {
+            vec!["print-unknown", "print-help-stderr"]
+        }
+        _ => vec!["call", "print-report"],
+    }
+}
+
+// Success output lines, verbatim Printf shapes.
+// Report structs themselves are S1/S6; the counts
+// are passed in.
+pub fn recover_line(rows_recovered: i64, dst: &str) -> String {
+    format!("recovered {} rows into {}", rows_recovered, dst)
+}
+
+pub fn truncate_invalid_tail_line(
+    dropped: i64,
+    path: &str,
+) -> String {
+    format!(
+        "truncated {} complete-invalid tail bytes from {}",
+        dropped, path
+    )
+}
+
+pub fn import_line(tables: i64, rows: i64, dst: &str) -> String {
+    format!("imported {} tables {} rows into {}", tables, rows, dst)
+}
+
+pub fn backup_line(
+    tables: i64,
+    rows: i64,
+    bytes: i64,
+    dst: &str,
+) -> String {
+    format!(
+        "backup {} tables {} rows {} bytes into {}",
+        tables, rows, bytes, dst
+    )
+}
+
+pub fn vacuum_line(
+    tables: i64,
+    rows: i64,
+    before: i64,
+    after: i64,
+    reclaimed: i64,
+) -> String {
+    format!(
+        "vacuum {} tables {} rows {} -> {} bytes (reclaimed {})",
+        tables, rows, before, after, reclaimed
+    )
+}
+
+pub fn checkpoint_line(
+    busy: i64,
+    frames: i64,
+    checkpointed: i64,
+) -> String {
+    format!("{}|{}|{}", busy, frames, checkpointed)
+}
+
+// analyze stat line: table|index-name rows distinct
+// nulls (index_name itself is S1).
+pub fn analyze_stat_line(
+    table: &str,
+    index_name: &str,
+    rows: i64,
+    distinct: i64,
+    nulls: i64,
+) -> String {
+    format!(
+        "{}|{} {} {} {}",
+        table, index_name, rows, distinct, nulls
+    )
+}
+
+pub fn reindex_line(indexes: i64, rows: i64) -> String {
+    format!("reindexed {} indexes {} rows", indexes, rows)
+}
+
+pub fn stop_line(db: &str) -> String {
+    format!("stopped daemon for {}", db)
+}
+
+// seal/unseal default dst = src (in-place atomic
+// rewrite); mode defaults to machine.
+pub fn seal_dst(src: &str, dst: Option<&str>) -> String {
+    dst.unwrap_or(src).to_string()
+}
+
+pub fn seal_line(src: &str, mode: &str) -> String {
+    format!("sealed {} mode={}", src, mode)
+}
+
+pub fn unseal_line(src: &str) -> String {
+    format!("unsealed {}", src)
+}
+
+pub fn sealed_info_plaintext_line(bytes: i64) -> String {
+    format!("plaintext bytes={}", bytes)
+}
+
+#[derive(Drop)]
+pub struct SealedInfo {
+    pub mode: String,
+    pub iters: i64,
+    pub frames: i64,
+    pub compressed: i64,
+    pub bytes: i64,
+    pub journal_frames: i64,
+    pub journal_bytes: i64,
+    pub torn_bytes: i64,
+}
+
+pub fn sealed_info_line(info: &SealedInfo) -> String {
+    format!(
+        "sealed mode={} iters={} frames={} compressed={} bytes={} journal_frames={} journal_bytes={} torn_bytes={}",
+        info.mode,
+        info.iters,
+        info.frames,
+        info.compressed,
+        info.bytes,
+        info.journal_frames,
+        info.journal_bytes,
+        info.torn_bytes
+    )
+}
+
+// integrity-check exit: report ok -> 0, else 1
+// (the report lines print either way).
+pub fn integrity_exit_code(report_ok: bool) -> i32 {
+    if report_ok {
+        0
+    } else {
+        1
+    }
+}
+
+// pragma plan: extra tokens after spec+arg are
+// usage (exit 1, help to stderr) before any file
+// access; otherwise pragma_file then the integrity
+// exit rule (pragma_exit_code, batch 1).
+#[derive(Drop)]
+pub enum PragmaPlan {
+    Usage,
+    Run,
+}
+
+pub fn pragma_plan(spec: &PragmaSpec) -> PragmaPlan {
+    if spec.extra.is_empty() {
+        PragmaPlan::Run
+    } else {
+        PragmaPlan::Usage
+    }
+}
+
+// Convert-hook plan: no hook registered (standalone
+// duck) is the exact refusal; a hook returning None
+// is usage; Some(code) is the exit code as-is.
+#[derive(Drop)]
+pub enum ConvertHookPlan {
+    RefuseStandalone,
+    Usage,
+    Exit(i32),
+}
+
+pub fn convert_hook_plan(
+    hook_registered: bool,
+    hook_result: Option<i32>,
+) -> ConvertHookPlan {
+    if !hook_registered {
+        ConvertHookPlan::RefuseStandalone
+    } else {
+        match hook_result {
+            Some(code) => ConvertHookPlan::Exit(code),
+            None => ConvertHookPlan::Usage,
+        }
+    }
+}
+
+// serve constants: max_clients unbounded,
+// max_concurrent 128, signal handlers installed.
+pub const SERVE_MAX_CONCURRENT: i64 = 128;
+
+// run() exception plan: every caught shape is
+// "Error: <message>" + exit 1 (error_line /
+// run_error_message carry the text).
+pub fn run_exception_exit() -> i32 {
+    1
+}
+
+// ---- fts helper pure shapes (duck_cli 271-1078) ----
+// The helper process/socket execution is S3/std IO;
+// delegation gating, exe candidates, idle parsing
+// and the apply-op dispatch are pure.
+
+pub fn fts_helper_socket(db_path: &str) -> String {
+    format!("{}.fts.sock", db_path)
+}
+
+// OPENCODE_DUCK_FTS_HELPER=off disables (env_is_off
+// shape: trimmed/lowercased exactly "off").
+pub fn fts_helper_enabled(env_value: Option<&str>) -> bool {
+    match env_value {
+        Some(v) => v.trim().to_lowercase() != "off",
+        None => true,
+    }
+}
+
+// OPENCODE_DUCK_FTS_HELPER_IDLE_MS: >0 caps at
+// 86_400_000ms, 0 = never (None), invalid/absent =
+// 10s default.
+pub fn fts_helper_idle_s(env_value: Option<&str>) -> Option<f64> {
+    match env_value {
+        Some(raw) => match parse_ocaml_int(raw.trim()) {
+            Some(ms) if ms > 0 => {
+                Some((ms.min(86_400_000) as f64) / 1000.0)
+            }
+            Some(0) => None,
+            _ => Some(10.0),
+        },
+        None => Some(10.0),
+    }
+}
+
+fn cli_dirname(path: &str) -> String {
+    match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    }
+}
+
+fn cli_join(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+// fts_helper_exe candidates in probe order; an env
+// override counts only when it exists. exists[] is
+// the injected probe per candidate.
+pub fn fts_helper_exe_candidates(
+    self_exe: &str,
+    env_exe: Option<&str>,
+) -> Vec<String> {
+    let dir = cli_dirname(self_exe);
+    let mut out: Vec<String> = Vec::new();
+    if let Some(exe) = env_exe {
+        if !exe.is_empty() {
+            out.push(exe.to_string());
+        }
+    }
+    out.push(cli_join(&dir, "duck"));
+    out.push(cli_join(&dir, "duck_main.exe"));
+    out.push(cli_join(
+        &cli_join(&cli_dirname(&dir), "bin"),
+        "duck_main.exe",
+    ));
+    out.push(self_exe.to_string());
+    out
+}
+
+pub fn fts_helper_exe_pick(
+    candidates: &[String],
+    exists: &[bool],
+) -> Option<String> {
+    let mut i = 0usize;
+    while i < candidates.len() && i < exists.len() {
+        if exists[i] {
+            return Some(candidates[i].clone());
+        }
+        i += 1;
+    }
+    None
+}
+
+// Delegation gate (fts_helper_call): build_wait
+// with nothing pending falls back; disabled helper
+// falls back; dirty (unacked) state falls back
+// except prewarm/build_begin/build_wait; overlap
+// off refuses build_begin. A refused build_wait
+// must still release the held mutex and drop the
+// connection (executor duty, flagged here).
+#[derive(Drop)]
+pub enum FtsHelperGate {
+    Delegate,
+    FallbackInProcess,
+    FallbackReleaseWait,
+}
+
+pub fn fts_helper_gate(
+    op: &str,
+    enabled: bool,
+    dirty: bool,
+    build_pending: bool,
+    overlap_off: bool,
+) -> FtsHelperGate {
+    let prewarm = op == "fts_prewarm";
+    let build_begin = op == "fts_build_begin";
+    let build_wait = op == "fts_build_wait";
+    if build_wait && !build_pending {
+        return FtsHelperGate::FallbackInProcess;
+    }
+    if !enabled
+        || (!prewarm && !build_begin && !build_wait && dirty)
+        || (build_begin && overlap_off)
+    {
+        if build_wait {
+            FtsHelperGate::FallbackReleaseWait
+        } else {
+            FtsHelperGate::FallbackInProcess
+        }
+    } else {
+        FtsHelperGate::Delegate
+    }
+}
+
+// Wire op: build_begin writes fts_build without
+// reading the reply; build_wait writes
+// fts_refresh_deferred and drains both replies
+// (refresh reply authoritative).
+pub fn fts_helper_wire_op(op: &str) -> &str {
+    match op {
+        "fts_build_begin" => "fts_build",
+        "fts_build_wait" => "fts_refresh_deferred",
+        other => other,
+    }
+}
+
+// Prewarm with no helper reachable is still Ok []
+// (failure indistinguishable from no prewarm);
+// every other transport failure falls back.
+pub fn fts_helper_no_fd_result(op: &str) -> Option<Vec<String>> {
+    if op == "fts_prewarm" {
+        Some(Vec::new())
+    } else {
+        None
+    }
+}
+
+// Helper reply frame: [id; "ok"; payload...] or
+// [id; "err"; kind; message; ...], id must match;
+// anything else (incl. connection lost) falls back.
+#[derive(Drop)]
+pub enum HelperReply {
+    OkPayload(Vec<String>),
+    ErrKind(String, String),
+    Fallback,
+}
+
+pub fn helper_reply(frame: Option<&[String]>, want_id: &str) -> HelperReply {
+    match frame {
+        Some(fields) if fields.len() >= 2 && fields[0] == want_id => {
+            if fields[1] == "ok" {
+                HelperReply::OkPayload(fields[2..].to_vec())
+            } else if fields[1] == "err" && fields.len() >= 4 {
+                HelperReply::ErrKind(
+                    fields[2].clone(),
+                    fields[3].clone(),
+                )
+            } else {
+                HelperReply::Fallback
+            }
+        }
+        _ => HelperReply::Fallback,
+    }
+}
+
+// fts_apply_mgr dispatch (helper-side op table):
+// exact op/arity match, limit defaults to 1000,
+// bad limit / bad snippet|highlight args are the
+// verbatim other-errors, else unknown op.
+#[derive(Drop)]
+pub enum FtsApplyPlan {
+    Ping,
+    List,
+    Search { limit: i64, bm25: bool, weights: Option<String> },
+    Snippet,
+    Highlight,
+    Stats,
+    Refresh,
+    Build,
+    RefreshDeferred,
+    Error(String),
+}
+
+pub fn fts_apply_plan(op: &str, args: &[String]) -> FtsApplyPlan {
+    let search = |bm25: bool| -> FtsApplyPlan {
+        if args.len() == 2 {
+            FtsApplyPlan::Search {
+                limit: 1000,
+                bm25,
+                weights: None,
+            }
+        } else if args.len() == 3 || args.len() == 4 {
+            match parse_ocaml_int(&args[2]) {
+                Some(limit) => FtsApplyPlan::Search {
+                    limit,
+                    bm25,
+                    weights: if args.len() == 4 {
+                        Some(args[3].clone())
+                    } else {
+                        None
+                    },
+                },
+                None => FtsApplyPlan::Error(format!(
+                    "bad fts limit: {}",
+                    args[2]
+                )),
+            }
+        } else {
+            FtsApplyPlan::Error(format!("unknown op: {}", op))
+        }
+    };
+    match op {
+        "ping" if args.is_empty() => FtsApplyPlan::Ping,
+        "fts_list" if args.is_empty() => FtsApplyPlan::List,
+        "fts_search" => search(false),
+        "fts_bm25" => search(true),
+        "fts_snippet" if args.len() == 8 => {
+            if parse_ocaml_int(&args[2]).is_some()
+                && parse_ocaml_int(&args[3]).is_some()
+                && parse_ocaml_int(&args[7]).is_some()
+            {
+                FtsApplyPlan::Snippet
+            } else {
+                FtsApplyPlan::Error(
+                    "bad fts snippet arguments".to_string(),
+                )
+            }
+        }
+        "fts_highlight" if args.len() == 6 => {
+            if parse_ocaml_int(&args[2]).is_some()
+                && parse_ocaml_int(&args[3]).is_some()
+            {
+                FtsApplyPlan::Highlight
+            } else {
+                FtsApplyPlan::Error(
+                    "bad fts highlight arguments".to_string(),
+                )
+            }
+        }
+        "fts_stats" if args.len() == 1 => FtsApplyPlan::Stats,
+        "fts_refresh" if args.len() == 1 => {
+            FtsApplyPlan::Refresh
+        }
+        "fts_build" if args.len() == 4 => FtsApplyPlan::Build,
+        "fts_refresh_deferred" if args.len() == 1 => {
+            FtsApplyPlan::RefreshDeferred
+        }
+        _ => {
+            FtsApplyPlan::Error(format!("unknown op: {}", op))
+        }
+    }
+}
+
+// ping answer and fts_list payload shape.
+pub fn fts_ping_payload() -> Vec<String> {
+    vec!["pong".to_string()]
+}
+
+pub fn fts_list_payload(
+    defs: &[(String, String, String)],
+) -> Vec<String> {
+    let mut out = vec![defs.len().to_string()];
+    for (name, table, column) in defs.iter() {
+        out.push(name.clone());
+        out.push(table.clone());
+        out.push(column.clone());
+    }
+    out
 }

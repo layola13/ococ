@@ -2,6 +2,7 @@ pub mod backend;
 pub mod cli;
 pub mod client;
 pub mod convert;
+pub mod db_engine;
 pub mod db_format;
 pub mod domain;
 pub mod fts;

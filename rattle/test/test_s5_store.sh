@@ -274,6 +274,275 @@ pub fn main() {
         "raw SQL removed-backend error",
     );
 
+    // ---- batch 2: backend state plans ----
+    t(error_kind_name(ErrorKind::LockTimeout) == "lock-timeout", "kind name lock-timeout");
+    t(is_storage_failure(ErrorKind::Corrupt) && !is_storage_failure(ErrorKind::Other),
+        "storage failure = kind != other");
+    t(init_classified_error("x".to_string()).kind == ErrorKind::Other, "init error is other");
+    t(lock_timeout_error("/d.lock", 250).message
+        == format!("lock /d.lock timed out after 250 ms{}(OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS)", " ".repeat(21)),
+        "lock timeout 21-space verbatim");
+    let mut cell = ExplicitDuck::new();
+    cell.note(true);
+    t(cell.env_error(Some("sqlite")).is_none(), "explicit cell beats env sqlite");
+    cell.note(false);
+    t(cell.env_error(Some("sqlite")).is_some(), "note overwrites, not OR");
+    let err = resolve_startup(&args(&["--db", "sqlite"]), Some("bogus")).unwrap_err();
+    t(err.contains("sqlite backend was removed"), "extract error before env error");
+    let (rest, explicit) = resolve_startup(&args(&["--db", "duck", "serve"]), Some("sqlite")).unwrap();
+    t(rest == args(&["serve"]) && explicit, "startup explicit duck ok");
+
+    // init plan: fresh, existing, failing, duplicate index
+    let plan = plan_init(&[], &[], None);
+    t(plan.error.is_none() && plan.actions.len() == 33 + 42, "init plan 33 tables + 42 indexes");
+    t(matches!(&plan.actions[0], InitAction::InitTable { table: "kv", already_existed: false, .. }),
+        "init starts kv fresh");
+    t(matches!(&plan.actions[33], InitAction::DeclareDomainIndex { table: "kv", column: "key" }),
+        "domain indexes after tables");
+    let existing: Vec<(&str, &[&str])> = vec![("kv", &["key", "value"][..])];
+    let plan = plan_init(&existing, &[("kv", "key")], None);
+    t(matches!(&plan.actions[0], InitAction::InitTable { already_existed: true, .. }),
+        "existing table init in place");
+    t(matches!(&plan.actions[33], InitAction::SkipDuplicateDomainIndex { table: "kv", .. }),
+        "duplicate domain index skipped");
+    let plan = plan_init(&[], &[], Some(("session_v2_init", "boom")));
+    t(plan.error.as_ref().unwrap().message == "boom" && plan.actions.len() == 6,
+        "init failure short-circuits at session_v2 (7th entry)");
+    let bad_existing: Vec<(&str, &[&str])> = vec![("kv", &["value"][..])];
+    let plan = plan_init(&bad_existing, &[], None);
+    t(plan.error.as_ref().unwrap().message == "no such column: kv.key",
+        "existing table missing index column errors");
+
+    // make_state / persist / reload / with_duck / transaction
+    let stat = StatKey { inode: 7, size: 100, mtime_ms: 5 };
+    let (mut st, line) = plan_make_state("kv", Some("/x.duck"), InitialLock::Acquired,
+        LoadOutcome::Loaded { stat: Some(stat) });
+    t(line.is_none() && !st.is_broken() && st.known_stat == Some(stat), "make_state loaded under lock");
+    let (st2, _) = plan_make_state("kv", Some("/x.duck"),
+        InitialLock::Failed(lock_timeout_error("/x.duck.lock", 10)),
+        LoadOutcome::Loaded { stat: Some(stat) });
+    t(st2.known_stat.is_none() && st2.last_error.is_some() && !st2.is_broken(),
+        "initial lock failure: unlocked load, known_stat none, last kept");
+    let (st3, line) = plan_make_state("kv", Some("/x.duck"), InitialLock::Acquired,
+        LoadOutcome::Failed(classified(ErrorKind::Corrupt, "bad segment".to_string())));
+    t(st3.is_broken() && st3.broken_kind == Some(ErrorKind::Corrupt)
+        && line.unwrap().contains("reads will miss and writes are dropped (file left untouched)"),
+        "corrupt load broken, file untouched");
+    t(plan_state_lookup(Some("/x.duck"), &["/x.duck"], 1, &[]) == StateLookup::ReuseFileState,
+        "one state per file");
+    t(plan_state_lookup(None, &[], 2, &[1]) == StateLookup::CreateMemoryState,
+        "memory state per token");
+    t(plan_persist("kv", &mut st, Ok(Some(stat))) == PersistAction::Saved, "persist saved");
+    st.txn_depth = 1;
+    t(plan_persist("kv", &mut st, Ok(None)) == PersistAction::DeferredDirty && st.txn_dirty,
+        "persist deferred in txn");
+    st.txn_depth = 0;
+    match plan_persist("kv", &mut st, Err(classified(ErrorKind::Io, "enospc".to_string()))) {
+        PersistAction::Failed { stderr } => t(stderr == "kv duck backend: persist failed: enospc",
+            "persist failure stderr, broken unchanged"),
+        _ => t(false, "persist failure shape"),
+    }
+    t(!st.is_broken() && st.last_error.is_some(), "persist failure does not break state");
+    let stat2 = StatKey { inode: 7, size: 120, mtime_ms: 6 };
+    t(!reload_needed(&st, st.known_stat) && reload_needed(&st, Some(stat2)), "reload on stat change only");
+    t(plan_reload("kv", &mut st, Some(stat2), LoadOutcome::Loaded { stat: Some(stat2) })
+        == ReloadAction::Reloaded && st.last_error.is_none(), "reload clears last error");
+    let plan = plan_with_duck("kv", &mut st, 42, Ok(()));
+    t(plan.mode == WithDuckMode::FileLocked && st.lock_depth == 1, "with_duck file locked");
+    let plan2 = plan_with_duck("kv", &mut st, 42, Err(lock_io_error("/x.lock", "busy")));
+    t(plan2.mode == WithDuckMode::Reentrant { depth: 2 }, "with_duck reentrant, lock not retaken");
+    plan_with_duck_finish(&mut st, &plan2);
+    plan_with_duck_finish(&mut st, &plan);
+    t(st.lock_owner.is_none() && st.lock_depth == 0, "with_duck finish releases");
+    let plan = plan_with_duck("kv", &mut st, 43,
+        Err(classified(ErrorKind::LockTimeout, "timed out".to_string())));
+    t(st.is_broken(), "lock refused: temporarily broken during f");
+    plan_with_duck_finish(&mut st, &plan);
+    t(!st.is_broken() && st.last_error.is_some(), "lock refused: broken restored, last kept");
+    t(plan_transaction(&mut st, Ok(()), TxnBody::Returned { dirty: true }, Ok(()))
+        == TxnAction::Committed { persist_once: true }, "txn commit persists once when dirty");
+    t(plan_transaction(&mut st, Ok(()), TxnBody::Raised, Ok(())) == TxnAction::RolledBackReraise
+        && st.txn_depth == 0, "txn exception rolls back and reraises");
+    st.txn_depth = 1;
+    t(plan_transaction(&mut st, Ok(()), TxnBody::Returned { dirty: false }, Ok(()))
+        == TxnAction::JoinedNested, "nested txn joins");
+    st.txn_depth = 0;
+    t(matches!(plan_transaction(&mut st, Err(classified(ErrorKind::Other, "sp".to_string())),
+        TxnBody::Returned { dirty: false }, Ok(())), TxnAction::SavepointFailed(_)),
+        "savepoint failure surfaces");
+    t(plan_lock_attempt("/d.lock", None, true, None, 0) == LockAttempt::Acquired,
+        "no timeout blocks, never busy-errors");
+    t(plan_lock_attempt("/d.lock", Some(100), true, Some("busy"), 50)
+        == LockAttempt::Retry { sleep_ms: 5 }, "lock retry sleeps min(5,remaining)");
+    t(matches!(plan_lock_attempt("/d.lock", Some(100), true, Some("busy"), 0),
+        LockAttempt::Refused(e) if e.kind == ErrorKind::LockTimeout), "lock deadline timeout kind");
+    t(plan_lock_file("/d.lock", true, "", false, 100)
+        == LockFileAction::RetryReplaced { retries_left: 99 }, "replaced lock inode retries");
+    t(matches!(plan_lock_file("/d.lock", false, "not regular", true, 100),
+        LockFileAction::Refused(_)), "non-regular lock name refused");
+
+    // ---- batch 2: open / import / schema plans ----
+    t(dirname_of("/a/b/opencode.db") == "/a/b" && dirname_of("opencode.db") == "."
+        && dirname_of("/opencode.db") == "/", "dirname shapes");
+    let steps = plan_mkdir_p("/a/b/c", &["/a"]);
+    t(steps.len() == 2 && steps[0].path == "/a/b" && steps[1].path == "/a/b/c"
+        && steps[0].mode == 0o755, "mkdir_p parent-first 0755");
+    t(plan_mkdir_p(".", &[]).is_empty() && plan_mkdir_p("/a", &["/a"]).is_empty(),
+        "mkdir_p stops at dot/existing");
+    t(import_affinity("INTEGER") == ImportAffinity::Integer
+        && import_affinity("varchar(9)") == ImportAffinity::Text
+        && import_affinity("") == ImportAffinity::Blob
+        && import_affinity("double precision") == ImportAffinity::Real
+        && import_affinity("numeric") == ImportAffinity::Numeric
+        && import_affinity("bigint text") == ImportAffinity::Integer, "affinity order INT first");
+    t(import_cell(ImportAffinity::Integer, &ImportValue::Text("42".to_string())) == DuckCell::Int(42),
+        "integer affinity parses text");
+    t(import_cell(ImportAffinity::Integer, &ImportValue::Text("x".to_string()))
+        == DuckCell::Text("x".to_string()), "integer affinity unparsable stays text");
+    t(import_cell(ImportAffinity::Text, &ImportValue::Int(7)) == DuckCell::Text("7".to_string()),
+        "text affinity int becomes text");
+    t(import_cell(ImportAffinity::Real, &ImportValue::Float(1.5)) == DuckCell::Text("1.5".to_string()),
+        "float %.17g short");
+    t(format_g17(0.1) == "0.10000000000000001", "float %.17g exact");
+    t(format_g17(1e20) == "1e+20" && format_g17(0.00001) == "1.0000000000000001e-05",
+        "float %.17g scientific");
+    t(import_cell(ImportAffinity::Blob, &ImportValue::Null) == DuckCell::Null, "null stays null");
+
+    let kv_input = ImportTableInput {
+        table: "kv", present: true, virtual_module: None,
+        sqlite_columns: vec![("key".to_string(), "text".to_string()),
+                             ("value".to_string(), "text".to_string())],
+        duck_columns: Some(vec!["key".to_string(), "value".to_string(), "extra".to_string()]),
+        scan_error: None, row_count: 3, import_error: None,
+    };
+    let plan = plan_import_legacy(None, None, &[kv_input], false, "/x/opencode.db", None);
+    t(plan.error.is_none() && plan.total_rows == 3 && plan.save_attempted && plan.tables.len() == 33,
+        "import folds all 33 in full_tables order, missing skipped");
+    match &plan.tables.iter().find(|p| p.table == "kv").unwrap().action {
+        Some(ImportTableAction::Import { column_plan, .. }) =>
+            t(column_plan.len() == 3 && column_plan[2].is_none(), "missing sqlite column imports NULL"),
+        _ => t(false, "kv import action"),
+    }
+    let virt = ImportTableInput {
+        table: "event", present: true, virtual_module: Some("fts5".to_string()),
+        sqlite_columns: vec![], duck_columns: Some(vec!["id".to_string()]),
+        scan_error: None, row_count: 0, import_error: None,
+    };
+    let plan = plan_import_legacy(None, None, &[virt], false, "/x.db", None);
+    t(plan.error.unwrap() == "duck import event: virtual table (module fts5) not read"
+        && !plan.save_attempted, "virtual table refused, no save");
+    let plan = plan_import_legacy(Some("no such table: kv"), None, &[], false, "/x.db", None);
+    t(plan.error.unwrap() == "duck import init: no such table: kv", "import init prefix");
+    let plan = plan_import_legacy(None, None, &[], true, "/x.db", None);
+    t(plan.error.unwrap().contains("changed during read") && !plan.save_attempted,
+        "digest change aborts before save");
+    let plan = plan_import_legacy(None, None, &[], false, "/x.db", Some("enospc"));
+    t(plan.error.unwrap() == "duck import save: enospc" && plan.save_attempted, "import save prefix");
+    t(import_decision(&DaemonSwitch::Auto, "/x.db", None, false, true, 10)
+        == ImportDecision::SkipDaemonOwnsFile, "auto daemon owns file, client skips import");
+    t(matches!(import_decision(&DaemonSwitch::Embedded, "/x.db", None, false, true, 10),
+        ImportDecision::Run { .. }), "embedded first start imports");
+    t(import_decision(&DaemonSwitch::Embedded, ":memory:", Some("/y.duck"), false, true, 10)
+        == ImportDecision::SkipMemoryOrEmpty, "memory skips import even with duck path override");
+    t(import_decision(&DaemonSwitch::Embedded, "/x.db", None, true, true, 10)
+        == ImportDecision::SkipDuckFileExists, "existing duck file skips import");
+    let (err, remove) = import_outcome(Err("bad".to_string()), "/x.db", "/x.db.duck").unwrap_err();
+    t(remove && error_to_string(&err) == "bad", "import failure removes partial duck file");
+
+    let open = plan_open_store(&OpenInputs {
+        path: "/a/b/opencode.db".to_string(), explicit_duck: false,
+        env_backend: None, daemon_raw: None, duck_path_raw: None,
+        duck_exists: false, legacy_exists: true, legacy_size: 10,
+    }).unwrap();
+    t(open.steps.contains(&OpenStep::SkipImportDaemonOwnsFile)
+        && open.steps.contains(&OpenStep::MkdirParent { dir: "/a/b".to_string() })
+        && open.cache_capacity == 16 && !open.media_blob, "open auto: skip import, mkdir, defaults");
+    let open = plan_open_store(&OpenInputs {
+        path: ":memory:".to_string(), explicit_duck: false,
+        env_backend: None, daemon_raw: Some("off".to_string()), duck_path_raw: None,
+        duck_exists: false, legacy_exists: false, legacy_size: 0,
+    }).unwrap();
+    t(open.steps.contains(&OpenStep::MaybeImport)
+        && !open.steps.iter().any(|s| matches!(s, OpenStep::MkdirParent { .. })),
+        "open memory embedded: import gate, no mkdir");
+    let err = plan_open_store(&OpenInputs {
+        path: "/x.db".to_string(), explicit_duck: false,
+        env_backend: Some("sqlite".to_string()), daemon_raw: None, duck_path_raw: None,
+        duck_exists: false, legacy_exists: false, legacy_size: 0,
+    }).unwrap_err();
+    t(error_to_string(&err).contains("sqlite backend was removed"), "open refuses env sqlite");
+    let startup = plan_startup(&args(&["serve"]), None, None, Some("off"),
+        "/x/opencode.db", None, Some("250")).unwrap();
+    t(startup.auto_socket.as_deref() == Some("/x/opencode.db.duck.sock")
+        && startup.reader_env_off && startup.lock_timeout_ms == Some(250)
+        && !startup.import_allowed, "startup full form auto");
+    t(plan_startup(&args(&["serve"]), None, None, None, ":memory:", None, None)
+        .unwrap_err().contains("no embedded fallback"), "startup auto memory refused, no fallback");
+    let schema = plan_schema_create(&["kv"]);
+    t(schema.len() == 33 + 42 + 38, "schema plan 33 init + 42 domain + 38 reference");
+    t(matches!(&schema[0], SchemaStep::InitTable { table: "kv", already_existed: true, .. }),
+        "schema init order is init_tables order");
+    t(matches!(&schema[75], SchemaStep::SchemaIndexReferenceOnly { .. }),
+        "schema indexes reference-only after domain indexes");
+
+    // ---- batch 2: dispatch table + error mapping ----
+    t(STORE_OPS.len() >= 70, "dispatch table covers store ops");
+    for entry in STORE_OPS {
+        t(STORE_OPS.iter().filter(|o| o.name == entry.name).count() == 1, "op name unique");
+    }
+    t(matches!(dispatch_decision("save_session", &DaemonSwitch::Auto),
+        Dispatch::Daemon { client_shape: "daemon_txn", .. }), "save_session daemon txn");
+    t(matches!(dispatch_decision("save_session", &DaemonSwitch::Embedded),
+        Dispatch::Embedded { body: "save_session_embedded" }), "save_session embedded when off");
+    t(matches!(dispatch_decision("credential_get",
+        &DaemonSwitch::ExplicitSocket("/s.sock".to_string())), Dispatch::Daemon { .. }),
+        "explicit socket daemon, no embedded fallback");
+    t(dispatch_decision("exec", &DaemonSwitch::Auto) == Dispatch::RemovedBackend,
+        "raw SQL removed on every switch");
+    t(dispatch_decision("close", &DaemonSwitch::Auto) == Dispatch::Noop, "close noop");
+    t(matches!(dispatch_decision("set_media_blob", &DaemonSwitch::Auto), Dispatch::LocalOnly { .. }),
+        "media blob local only");
+    t(dispatch_decision("nope", &DaemonSwitch::Auto) == Dispatch::UnknownOp, "unknown op");
+    t(matches!(exists_dispatch("session_v2", &DaemonSwitch::Auto), Dispatch::Daemon { .. })
+        && exists_dispatch("kv", &DaemonSwitch::Auto) == Dispatch::RemovedBackend,
+        "exists only project/workspace/session_v2 dispatch");
+    let (err, log) = map_classified_error("session_v2", ErrorFace::Read, false,
+        ErrorKind::Corrupt, "bad segment", "list");
+    t(error_to_string(&err) == "bad segment"
+        && log.unwrap() == "session_v2 duck backend: list failed: bad segment",
+        "read error SqliteError + stderr");
+    let (err, log) = map_classified_error("session_v2", ErrorFace::Write, false,
+        ErrorKind::Other, "fk violation", "put");
+    t(matches!(err, StoreError::Invalid(_)) && log.is_none(),
+        "write caller-shape Invalid, silent");
+    let (_, log) = map_classified_error("session_message", ErrorFace::Write, true,
+        ErrorKind::Io, "enospc", "append");
+    t(log.unwrap() == "session_message duck daemon: append failed: enospc",
+        "write storage failure logs daemon wording");
+    let (_, log) = map_classified_error("credential", ErrorFace::Write, false,
+        ErrorKind::Other, "duplicate", "create");
+    t(log.is_some(), "credential write logs even caller-shape");
+    t(plain_shape_stderr("instruction", false, PlainShape::UnitWriteDropped, "entries", "x")
+        == "instruction duck backend: entries dropped: x", "unit write dropped wording");
+    t(plain_shape_stderr("instruction", false, PlainShape::PreflightRefused, "values save", "x")
+        == "instruction duck backend: values save refused: x", "preflight refused wording");
+    t(broken_decision("credential", ErrorFace::Read, PlainShape::ReadDefault)
+        == BrokenDecision::Error(StoreError::SqliteError("credential duck backend broken".to_string())),
+        "credential broken SqliteError");
+    t(broken_decision("instruction", ErrorFace::Read, PlainShape::ReadDefault)
+        == BrokenDecision::DefaultSilently, "instruction broken read defaults silently");
+    t(broken_decision("session_v2", ErrorFace::Write, PlainShape::ReadDefault)
+        == BrokenDecision::Error(StoreError::Invalid("session_v2 duck backend broken".to_string())),
+        "session_v2 broken write Invalid");
+    t(broken_decision("instruction", ErrorFace::Write, PlainShape::PreflightRefused)
+        == BrokenDecision::PreflightPasses, "broken preflight passes to unit noop");
+    let (err, log) = transaction_error(true, "unreachable");
+    t(error_to_string(&err) == "unreachable"
+        && log.unwrap() == "transaction duck daemon: refused: unreachable",
+        "daemon transaction identify refusal");
+    t(error_to_string(&unknown_session_v2_column_error()) == "unknown session_v2 column",
+        "unknown column refusal");
+
     println!("s5-store checks: {} ok", n);
     println!(
         "declarations: full_tables={} table_inits={} domain_indexes={} schema_indexes={}",
@@ -301,5 +570,11 @@ if [ -f ../lib/sqlite_store.ml ]; then
   [ "$(grep -c 'CREATE TABLE IF NOT EXISTS' ../lib/sqlite_store.ml)" = 33 ]
   [ "$(grep -cE 'CREATE (UNIQUE )?INDEX IF NOT EXISTS' ../lib/sqlite_store.ml)" = 38 ]
   echo "ocaml reference counts: tables=33 schema_indexes=38 (match)"
+  # Batch-2 differential anchors: daemon dispatch sites and
+  # backend init chain length in the OCaml reference.
+  dispatch_sites="$(grep -c 'Duck_client.socket ()' ../lib/sqlite_store.ml)"
+  [ "$dispatch_sites" = 59 ]
+  [ "$(grep -c 'let\* () = Duck_' ../lib/duck_backend.ml)" = 34 ]
+  echo "ocaml reference counts: dispatch_sites=$dispatch_sites init_chain=34 (33 tables + domain indexes)"
 fi
 echo "test_s5_store: ok"

@@ -12,6 +12,9 @@
 // import; tables/rows/indexes/blob_cells for export;
 // never cell content).
 //
+// Batch 2 adds the import/export step plans,
+// hook-registration split and report totals.
+//
 // Gaps: the conversion itself -- Sqlite_file.
 // import_to_duck_classified / write_sqlite_file_
 // with_options_classified / write_options_of_sqlite_
@@ -113,4 +116,178 @@ pub fn export_report_line(report: &ExportReport) -> String {
         "export-sqlite tables={} rows={} indexes={} blob_cells={}",
         report.tables, report.rows, report.indexes, report.blob_cells
     )
+}
+
+// ---- batch 2: conversion plan + report shape ----
+// The step order and exit shapes of duck_convert.ml
+// as pure plans; Sqlite_file / Duck_db execution is
+// S1/S5. Counts only in reports, never cell content.
+
+// Import steps: refuse existing dst BEFORE reading
+// the source; import; save; print report; exit 0.
+// Any classified error is "Error: <message>", exit 1,
+// and no report prints.
+#[derive(Drop)]
+pub enum ImportStep {
+    RefuseTargetExists,
+    ImportSource,
+    SaveTarget,
+    PrintReport,
+    ClassifiedExit,
+}
+
+pub fn import_plan(dst_exists: bool) -> Vec<ImportStep> {
+    if dst_exists {
+        vec![ImportStep::RefuseTargetExists]
+    } else {
+        vec![
+            ImportStep::ImportSource,
+            ImportStep::SaveTarget,
+            ImportStep::PrintReport,
+        ]
+    }
+}
+
+// Export steps: refuse existing dst; load source;
+// resolve write options (schema-from file when
+// given, else no options); write; print report.
+#[derive(Drop)]
+pub enum ExportStep {
+    RefuseTargetExists,
+    LoadSource,
+    OptionsFromSchema,
+    NoOptions,
+    WriteTarget,
+    PrintReport,
+    ClassifiedExit,
+}
+
+pub fn export_plan(
+    dst_exists: bool,
+    schema_from: Option<&str>,
+) -> Vec<ExportStep> {
+    if dst_exists {
+        vec![ExportStep::RefuseTargetExists]
+    } else if schema_from.is_some() {
+        vec![
+            ExportStep::LoadSource,
+            ExportStep::OptionsFromSchema,
+            ExportStep::WriteTarget,
+            ExportStep::PrintReport,
+        ]
+    } else {
+        vec![
+            ExportStep::LoadSource,
+            ExportStep::NoOptions,
+            ExportStep::WriteTarget,
+            ExportStep::PrintReport,
+        ]
+    }
+}
+
+// Step outcome machine shared by both directions:
+// a classified error at any step stops the plan
+// with the classified exit; success advances.
+#[derive(Drop)]
+pub enum ConvertStepOutcome {
+    Advance,
+    ClassifiedExit,
+    RefuseExit,
+    DoneExit0,
+}
+
+pub fn convert_step_outcome(
+    step_ok: bool,
+    is_last: bool,
+) -> ConvertStepOutcome {
+    if !step_ok {
+        ConvertStepOutcome::ClassifiedExit
+    } else if is_last {
+        ConvertStepOutcome::DoneExit0
+    } else {
+        ConvertStepOutcome::Advance
+    }
+}
+
+pub fn convert_error_line(message: &str) -> String {
+    format!("Error: {}", message)
+}
+
+pub fn convert_error_exit() -> i32 {
+    1
+}
+
+pub fn convert_success_exit() -> i32 {
+    0
+}
+
+// Hook registration split (phase 276): only the
+// opencode binary registers; the standalone duck
+// binary deliberately does not (RSS), so cli falls
+// to the exact refusal there.
+#[derive(Drop)]
+pub enum HookRegistration {
+    Registered,
+    StandaloneAbsent,
+}
+
+pub fn hook_registration(
+    in_opencode_binary: bool,
+) -> HookRegistration {
+    if in_opencode_binary {
+        HookRegistration::Registered
+    } else {
+        HookRegistration::StandaloneAbsent
+    }
+}
+
+// Dispatch + plan combined: NoMatch is the hook
+// returning None (cli usage); a matched command
+// carries its step plan.
+#[derive(Drop)]
+pub enum ConvertPlan {
+    Import(Vec<ImportStep>),
+    Export(Vec<ExportStep>),
+    NoMatch,
+}
+
+pub fn convert_plan(
+    command: &str,
+    args: &[String],
+    dst_exists: bool,
+) -> ConvertPlan {
+    match convert_dispatch(command, args) {
+        ConvertAction::ImportSqlite(_, _) => {
+            ConvertPlan::Import(import_plan(dst_exists))
+        }
+        ConvertAction::ExportSqlite(_, _, schema) => {
+            ConvertPlan::Export(export_plan(
+                dst_exists,
+                schema.as_deref(),
+            ))
+        }
+        ConvertAction::NoMatch => ConvertPlan::NoMatch,
+    }
+}
+
+// Report totals (the printed lines are batch 1).
+pub fn import_total_rows(report: &ImportReport) -> i64 {
+    report.imported.iter().map(|(_, n)| *n).sum()
+}
+
+pub fn import_table_count(report: &ImportReport) -> usize {
+    report.imported.len()
+}
+
+// Per-table lines are NOT printed by OCaml (only
+// the header + skipped lines); this shape exists
+// for callers that need the breakdown counts.
+pub fn import_table_lines(
+    report: &ImportReport,
+) -> Vec<String> {
+    report
+        .imported
+        .iter()
+        .map(|(name, rows)| format!("{} rows={}", name, rows))
+        .collect()
 }

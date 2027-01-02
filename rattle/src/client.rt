@@ -35,16 +35,19 @@
 //   "no such table: X" message), connect result
 //   mapping (Wrong_db/Connect_failed pass through).
 //
+// Batch 2 adds the session/retry/error state
+// machines, ensure_auto + reader-routing plans,
+// spawn-env/exe resolution, FTS + attach/qualified
+// request constructors and reply decoders, txn and
+// table-creation retry plans -- all pure decisions
+// over injected outcomes, no socket IO.
+//
 // Gaps (later batches):
-// - All IO/state: cached connection + mutex, connect/
-//   hello/identify (S3 Duck_serve), ensure_auto spawn
-//   + spawn lock + wait_ready polling, daemon exe
-//   resolution, reader worker routing/generation
-//   tokens, with_txn execution, fold_rows streaming,
-//   FTS helpers (fts_search/bm25/snippet/highlight/
-//   create/drop/list/stats payloads), attach/detach/
-//   qualified ops, embedded twins. Their op names and
-//   arg shapes land with the transport batch.
+// - Socket/process IO itself (see io_gap_registry
+//   at the end: connect/hello/identify, frame call,
+//   call_stream, spawn, lockf, kill/waitpid, stat/
+//   read generation, env reads, mutex, at_exit).
+//   Embedded twins need S1/S6 bodies.
 // - bounded_echo in bad-cell messages (S3): here the
 //   field is echoed whole; S3's bound must be applied
 //   at integration so a huge bad field cannot flood
@@ -224,7 +227,8 @@ pub fn explicit_socket_guard(sock: &str) -> Result<String, ClassifiedError> {
 pub fn auto_timeout_ms(env_value: Option<&str>) -> i64 {
     match env_value {
         Some(v) => match parse_int64(v.trim()) {
-            Some(n) if n >= 0 => {
+            // env_ms_capped: only ms > 0 counts
+            Some(n) if n > 0 => {
                 if n > 600_000 {
                     600_000
                 } else {
@@ -703,4 +707,1745 @@ pub fn list_key_hashes_of_payload(
         i += 1;
     }
     Ok((total, out))
+}
+
+// ---- batch 2: session / retry / error state ----
+
+// Cached connection identity: one conn per
+// (socket, expected duck file), serialised behind
+// the client mutex (IO gap). The plan layer owns
+// the bookkeeping OCaml keeps in refs: conn cache,
+// spawned daemons, write generation, reader worker
+// + disabled triple + route record.
+#[derive(Drop)]
+pub struct Session {
+    pub conn_sock: Option<String>,
+    pub conn_expected: Option<String>,
+    pub spawned: Vec<(String, i64)>,
+    pub write_generation: i64,
+    pub reader_file: Option<String>,
+    pub reader_sock: Option<String>,
+    pub reader_pid: Option<i64>,
+    pub reader_generation: Option<String>,
+    pub reader_disabled: Option<(String, String, String)>,
+    pub reader_route: String,
+}
+
+pub fn new_session() -> Session {
+    Session {
+        conn_sock: None,
+        conn_expected: None,
+        spawned: Vec::new(),
+        write_generation: 0,
+        reader_file: None,
+        reader_sock: None,
+        reader_pid: None,
+        reader_generation: None,
+        reader_disabled: None,
+        reader_route: "undecided".to_string(),
+    }
+}
+
+// with_client_locked cache test: hit only when both
+// socket and expected file match exactly.
+pub fn cache_hit(
+    session: &Session,
+    sock: &str,
+    expected: Option<&str>,
+) -> bool {
+    match (&session.conn_sock, &session.conn_expected) {
+        (Some(s), e) => {
+            s == sock && e.as_deref() == expected
+        }
+        _ => false,
+    }
+}
+
+pub fn cache_store(
+    session: &mut Session,
+    sock: &str,
+    expected: Option<&str>,
+) {
+    session.conn_sock = Some(sock.to_string());
+    session.conn_expected =
+        expected.map(|e| e.to_string());
+}
+
+// drop_locked: forget the cache (close is IO).
+pub fn cache_drop(session: &mut Session) {
+    session.conn_sock = None;
+    session.conn_expected = None;
+}
+
+// disconnect: drop conn + reader worker, clear the
+// disabled triple, route record back to undecided
+// (reader_disconnect_hook, phase 228).
+pub fn disconnect(session: &mut Session) {
+    cache_drop(session);
+    stop_reader_worker(session);
+    session.reader_disabled = None;
+    session.reader_route = "undecided".to_string();
+}
+
+pub fn stop_reader_worker(session: &mut Session) {
+    session.reader_file = None;
+    session.reader_sock = None;
+    session.reader_pid = None;
+    session.reader_generation = None;
+}
+
+// note_write: every acked non-snapshot call (and
+// batch / txn commit) bumps the generation counter.
+pub fn note_write(session: &mut Session) {
+    session.write_generation += 1;
+}
+
+// call() routing: snapshot ops try the reader first
+// (None = fall to daemon, no write note either way);
+// everything else goes to the daemon and an Ok
+// notes a write. Errors never note.
+#[derive(Drop)]
+pub enum CallRoute {
+    ReaderFirst,
+    DaemonNoteWriteOnOk,
+}
+
+pub fn call_route(op: &str, args: &[String]) -> CallRoute {
+    if snapshot_op(op, args) {
+        CallRoute::ReaderFirst
+    } else {
+        CallRoute::DaemonNoteWriteOnOk
+    }
+}
+
+pub fn call_outcome_notes_write(
+    route: &CallRoute,
+    ok: bool,
+) -> bool {
+    matches!(route, CallRoute::DaemonNoteWriteOnOk) && ok
+}
+
+// batch(): always daemon (call_daemon), Ok notes.
+pub fn batch_notes_write(ok: bool) -> bool {
+    ok
+}
+
+// One with_client_locked attempt outcome, as the
+// state machine the executor drives: resolve ->
+// connect (cache or fresh) -> call -> classify.
+// RetryOnce re-enters with retried=true; a second
+// idle-close drops and surfaces (classify_call_error).
+#[derive(Drop)]
+pub enum AttemptStep {
+    // Fresh connect needed (cache miss: drop first).
+    ConnectFresh,
+    // Reuse the cached connection.
+    UseCached,
+    // Idle-close before retry: drop, attempt(true).
+    DropAndRetry,
+    // Drop cache, surface this error.
+    DropAndSurface,
+    // Surface, keep cache.
+    Surface,
+    // Ok payload.
+    Done,
+}
+
+pub fn attempt_connect_step(
+    session: &Session,
+    sock: &str,
+    expected: Option<&str>,
+) -> AttemptStep {
+    if cache_hit(session, sock, expected) {
+        AttemptStep::UseCached
+    } else {
+        AttemptStep::ConnectFresh
+    }
+}
+
+pub fn attempt_result_step(
+    result: &Result<Vec<String>, ClassifiedError>,
+    already_retried: bool,
+) -> AttemptStep {
+    match result {
+        Ok(_) => AttemptStep::Done,
+        Err(e) => match classify_call_error(e, already_retried) {
+            ErrorAction::RetryOnce => AttemptStep::DropAndRetry,
+            ErrorAction::DropAndSurface => {
+                AttemptStep::DropAndSurface
+            }
+            ErrorAction::Surface => AttemptStep::Surface,
+        },
+    }
+}
+
+// Client-side exception classification inside the
+// call: OOM / stack / unix error become classified
+// errors, then the same ErrorAction table applies
+// (OOM drops, stack surfaces keeping the conn,
+// unix io drops).
+#[derive(Drop)]
+pub enum ClientFault {
+    OutOfMemory,
+    StackOverflow,
+    UnixError(String),
+}
+
+pub fn fault_error(
+    fault: &ClientFault,
+    sock: &str,
+) -> ClassifiedError {
+    match fault {
+        ClientFault::OutOfMemory => client_oom_error(),
+        ClientFault::StackOverflow => client_stack_error(),
+        ClientFault::UnixError(msg) => {
+            connection_lost_error(sock, msg)
+        }
+    }
+}
+
+// with_table_creation / list_rows / get_row parity:
+// only the exact no-such-table error creates the
+// table and retries the original op exactly once;
+// a create error surfaces; the retry result (even
+// another no-such-table) surfaces as-is.
+#[derive(Drop)]
+pub enum TableCreationStep {
+    Done,
+    CreateThenRetry,
+    Surface,
+}
+
+pub fn table_creation_step(
+    result: &Result<Vec<String>, ClassifiedError>,
+    table: &str,
+    already_created: bool,
+) -> TableCreationStep {
+    match result {
+        Ok(_) => TableCreationStep::Done,
+        Err(e)
+            if !already_created && is_no_such_table(e, table) =>
+        {
+            TableCreationStep::CreateThenRetry
+        }
+        Err(_) => TableCreationStep::Surface,
+    }
+}
+
+// with_txn plan: begin immediate; body Ok -> commit
+// (Ok notes a write, commit error surfaces, no
+// rollback attempt); body Error -> rollback, surface
+// body error; body exception -> rollback, re-raise.
+// Begin error surfaces before the body runs. The
+// client mutex is held throughout (IO gap), and the
+// inner call is call_locked -- never reader-routed.
+#[derive(Drop)]
+pub enum TxnStep {
+    RunBody,
+    Commit,
+    RollbackSurface,
+    RollbackRaise,
+    SurfaceBeginError,
+    DoneNoteWrite,
+    SurfaceCommitError,
+}
+
+pub fn txn_begin_step(begin_ok: bool) -> TxnStep {
+    if begin_ok {
+        TxnStep::RunBody
+    } else {
+        TxnStep::SurfaceBeginError
+    }
+}
+
+pub fn txn_body_step(body: &str) -> TxnStep {
+    match body {
+        "ok" => TxnStep::Commit,
+        "raise" => TxnStep::RollbackRaise,
+        _ => TxnStep::RollbackSurface,
+    }
+}
+
+pub fn txn_commit_step(commit_ok: bool) -> TxnStep {
+    if commit_ok {
+        TxnStep::DoneNoteWrite
+    } else {
+        TxnStep::SurfaceCommitError
+    }
+}
+
+// apply_ops: empty ops never reach the daemon.
+pub fn apply_ops_short_circuits(ops: &[Request]) -> bool {
+    ops.is_empty()
+}
+
+// fk parent pre-check plan: no parent columns is
+// the FK error itself; otherwise row_get on the
+// first parent column, present = Ok, absent = FK
+// error, classified error passes through.
+pub fn fk_error(table: &str, column: &str, parent: &str) -> ClassifiedError {
+    other_error(&format!(
+        "FOREIGN KEY constraint failed: {}.{} -> {}",
+        table, column, parent
+    ))
+}
+
+#[derive(Drop)]
+pub enum FkStep {
+    FkError,
+    CheckParent(String),
+    Ok,
+    Surface,
+}
+
+pub fn fk_plan(parent_columns: &[String]) -> FkStep {
+    if parent_columns.is_empty() {
+        FkStep::FkError
+    } else {
+        FkStep::CheckParent(parent_columns[0].clone())
+    }
+}
+
+pub fn fk_result_step(
+    result: &Result<Option<Vec<Cell>>, ClassifiedError>,
+) -> FkStep {
+    match result {
+        Ok(Some(_)) => FkStep::Ok,
+        Ok(None) => FkStep::FkError,
+        Err(_) => FkStep::Surface,
+    }
+}
+
+// ---- ensure_auto / wait_ready / spawn plans ----
+
+// Poll cadence and bounds (seconds unless ms).
+pub const POLL_SLEEP_MS: i64 = 10;
+pub const REAP_DEADLINE_S: f64 = 2.0;
+pub const READER_WAIT_S: f64 = 5.0;
+pub const SPAWN_LOCK_EXTRA_S: f64 = 5.0;
+
+// wait_ready decision at one poll: Connected done,
+// Wrong_db refused at once (never waited out),
+// Connect_failed + child exited = fail fast,
+// past deadline = timeout error, else sleep+poll.
+#[derive(Drop)]
+pub enum WaitReadyStep {
+    Ready,
+    RefuseWrongDb,
+    ChildExited,
+    TimedOut,
+    PollAgain,
+}
+
+pub fn wait_ready_step(
+    outcome: &str,
+    child_exited: bool,
+    now_s: f64,
+    deadline_s: f64,
+) -> WaitReadyStep {
+    match outcome {
+        "connected" => WaitReadyStep::Ready,
+        "wrong_db" => WaitReadyStep::RefuseWrongDb,
+        _ => {
+            if child_exited {
+                WaitReadyStep::ChildExited
+            } else if now_s >= deadline_s {
+                WaitReadyStep::TimedOut
+            } else {
+                WaitReadyStep::PollAgain
+            }
+        }
+    }
+}
+
+pub fn wait_ready_child_exited_error(
+    sock: &str,
+    expected: Option<&str>,
+) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "auto daemon for {} exited during startup (see {}.daemon.log; no embedded fallback)",
+            sock,
+            expected.unwrap_or(sock)
+        ),
+    )
+}
+
+pub fn wait_ready_timeout_error(
+    sock: &str,
+    timeout_ms: i64,
+    connect_message: &str,
+) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "auto daemon at {} not ready within {} ms: {} (no embedded fallback)",
+            sock, timeout_ms, connect_message
+        ),
+    )
+}
+
+// ensure_auto stages, in order. Lock wait deadline
+// is timeout + 5s; on lock timeout one last connect
+// decides. Spawn failure and wait_ready failure
+// clean up only a pid this process spawned.
+#[derive(Drop)]
+pub enum EnsureAutoStep {
+    ReuseConnected,
+    RefuseWrongDb,
+    TakeSpawnLock,
+    LockOpenFailed,
+    RecheckUnderLock,
+    LastConnectDecides,
+    Spawn,
+    WaitReady,
+    CleanupSpawnedAndSurface,
+    Surface,
+}
+
+pub fn ensure_auto_probe_step(outcome: &str) -> EnsureAutoStep {
+    match outcome {
+        "connected" => EnsureAutoStep::ReuseConnected,
+        "wrong_db" => EnsureAutoStep::RefuseWrongDb,
+        _ => EnsureAutoStep::TakeSpawnLock,
+    }
+}
+
+pub fn ensure_auto_lock_step(
+    lock_open: bool,
+    lock_taken: bool,
+    now_s: f64,
+    deadline_s: f64,
+) -> EnsureAutoStep {
+    if !lock_open {
+        EnsureAutoStep::LockOpenFailed
+    } else if lock_taken {
+        EnsureAutoStep::RecheckUnderLock
+    } else if now_s >= deadline_s {
+        EnsureAutoStep::LastConnectDecides
+    } else {
+        EnsureAutoStep::TakeSpawnLock
+    }
+}
+
+pub fn spawn_lock_path(sock: &str) -> String {
+    format!("{}.spawn.lock", sock)
+}
+
+pub fn spawn_lock_error(lock_path: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "cannot open auto daemon spawn lock {} (no embedded fallback)",
+            lock_path
+        ),
+    )
+}
+
+pub fn daemon_log_path(duck_file: &str) -> String {
+    format!("{}.daemon.log", duck_file)
+}
+
+pub fn reader_log_path(duck_file: &str) -> String {
+    format!("{}.reader.log", duck_file)
+}
+
+// Spawned bookkeeping: register on spawn, remove on
+// reap / failed readiness / stop. Reused daemons
+// are never registered and never killed.
+pub fn spawned_register(
+    session: &mut Session,
+    sock: &str,
+    pid: i64,
+) {
+    session.spawned.insert(0, (sock.to_string(), pid));
+}
+
+pub fn spawned_remove_pid(session: &mut Session, pid: i64) {
+    session.spawned.retain(|(_, p)| *p != pid);
+}
+
+pub fn spawned_remove_sock(session: &mut Session, sock: &str) {
+    session.spawned.retain(|(s, _)| s != sock);
+}
+
+// stop_auto_daemons plan: SIGTERM + bounded reap
+// per spawned pid, list cleared first. Reap polls
+// 10ms to a 2s deadline, escalates to SIGKILL once,
+// then gives up (zombie bound stated in OCaml).
+#[derive(Drop)]
+pub enum ReapStep {
+    Done,
+    PollAgain,
+    EscalateKill,
+    GiveUp,
+}
+
+pub fn reap_step(
+    exited: bool,
+    now_s: f64,
+    deadline_s: f64,
+    escalated: bool,
+) -> ReapStep {
+    if exited {
+        ReapStep::Done
+    } else if now_s >= deadline_s {
+        if escalated {
+            ReapStep::GiveUp
+        } else {
+            ReapStep::EscalateKill
+        }
+    } else {
+        ReapStep::PollAgain
+    }
+}
+
+// child_exited / reader_worker_dead: ECHILD (the
+// reaper already collected it) counts as dead.
+pub fn child_exited_step(wait: &str) -> bool {
+    wait != "running"
+}
+
+// ---- spawn env / exe resolution (pure shapes) ----
+
+fn env_key_is(kv: &str, key: &str) -> bool {
+    kv.starts_with(key)
+        && kv.as_bytes().get(key.len()) == Some(&b'=')
+}
+
+// spawn_env: pin DAEMON=off, clear the superseded
+// DEFAULT, inject the 60s idle default unless the
+// operator set it, pass everything else through
+// (sealed factors travel by env, never argv).
+// Input/output are "KEY=value" strings; values are
+// never inspected beyond the three routing keys.
+pub fn spawn_env(environ: &[String]) -> Vec<String> {
+    let idle_set = environ
+        .iter()
+        .any(|kv| env_key_is(kv, "OPENCODE_DUCK_DAEMON_IDLE_MS"));
+    let mut out: Vec<String> =
+        vec!["OPENCODE_DUCK_DAEMON=off".to_string()];
+    out.push("OPENCODE_DUCK_DAEMON_DEFAULT=".to_string());
+    if !idle_set {
+        out.push("OPENCODE_DUCK_DAEMON_IDLE_MS=60000".to_string());
+    }
+    for kv in environ.iter() {
+        if !env_key_is(kv, "OPENCODE_DUCK_DAEMON")
+            && !env_key_is(kv, "OPENCODE_DUCK_DAEMON_DEFAULT")
+        {
+            out.push(kv.clone());
+        }
+    }
+    out
+}
+
+#[derive(Drop)]
+pub enum DaemonExeSource {
+    EnvExe,
+    StandaloneSibling,
+    SelfFallback,
+}
+
+pub fn daemon_exe_source_to_string(
+    source: &DaemonExeSource,
+) -> &'static str {
+    match source {
+        DaemonExeSource::EnvExe => "env-exe",
+        DaemonExeSource::StandaloneSibling => {
+            "standalone-sibling"
+        }
+        DaemonExeSource::SelfFallback => "self-fallback",
+    }
+}
+
+pub fn standalone_duck_name(win32: bool) -> &'static str {
+    if win32 {
+        "duck.exe"
+    } else {
+        "duck"
+    }
+}
+
+pub fn standalone_reader_name(win32: bool) -> &'static str {
+    if win32 {
+        "duck-reader.exe"
+    } else {
+        "duck-reader"
+    }
+}
+
+fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    }
+}
+
+fn join_path(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+// resolve_daemon_exe_for: env override wins (argv
+// [exe duck serve]), else an executable standalone
+// sibling ([duck serve]), else self fallback
+// ([self duck serve]). sibling_executable is the
+// injected stat/access probe (IO gap).
+pub fn resolve_daemon_exe_for(
+    self_exe: &str,
+    env_exe: Option<&str>,
+    sibling_executable: bool,
+    win32: bool,
+) -> (String, Vec<String>, DaemonExeSource) {
+    match env_exe {
+        Some(path) if !path.is_empty() => (
+            path.to_string(),
+            vec![
+                path.to_string(),
+                "duck".to_string(),
+                "serve".to_string(),
+            ],
+            DaemonExeSource::EnvExe,
+        ),
+        _ => {
+            let sibling = join_path(
+                &dirname(self_exe),
+                standalone_duck_name(win32),
+            );
+            if sibling_executable {
+                let argv =
+                    vec![sibling.clone(), "serve".to_string()];
+                (
+                    sibling,
+                    argv,
+                    DaemonExeSource::StandaloneSibling,
+                )
+            } else {
+                (
+                    self_exe.to_string(),
+                    vec![
+                        self_exe.to_string(),
+                        "duck".to_string(),
+                        "serve".to_string(),
+                    ],
+                    DaemonExeSource::SelfFallback,
+                )
+            }
+        }
+    }
+}
+
+// resolve_reader_exe_for: env override, else
+// executable duck-reader sibling, else None (the
+// caller falls back to the daemon, recorded).
+pub fn resolve_reader_exe_for(
+    self_exe: &str,
+    env_exe: Option<&str>,
+    sibling_executable: bool,
+    win32: bool,
+) -> Option<String> {
+    match env_exe {
+        Some(path) if !path.is_empty() => {
+            Some(path.to_string())
+        }
+        _ => {
+            if sibling_executable {
+                Some(join_path(
+                    &dirname(self_exe),
+                    standalone_reader_name(win32),
+                ))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// spawn_default argv + daemon-log note (written
+// before exec; the choice is never silent).
+pub fn spawn_argv(
+    argv_prefix: &[String],
+    duck_file: &str,
+    sock: &str,
+) -> Vec<String> {
+    let mut argv = argv_prefix.to_vec();
+    argv.push(duck_file.to_string());
+    argv.push(sock.to_string());
+    argv
+}
+
+pub fn spawn_log_note(
+    source: &DaemonExeSource,
+    exe: &str,
+    self_exe: &str,
+    win32: bool,
+) -> String {
+    match source {
+        DaemonExeSource::SelfFallback => format!(
+            "duck daemon: standalone {} not found beside {}; falling back to self duck serve ({})\n",
+            standalone_duck_name(win32),
+            self_exe,
+            exe
+        ),
+        DaemonExeSource::StandaloneSibling => format!(
+            "duck daemon: standalone {} ({})\n",
+            exe,
+            daemon_exe_source_to_string(source)
+        ),
+        DaemonExeSource::EnvExe => format!(
+            "duck daemon: OPENCODE_DUCK_DAEMON_EXE {} ({})\n",
+            exe,
+            daemon_exe_source_to_string(source)
+        ),
+    }
+}
+
+pub fn spawn_error_message(exe: &str, os_message: &str) -> String {
+    format!("cannot spawn daemon {}: {}", exe, os_message)
+}
+
+// Reader spawn argv: [exe serve file sock].
+pub fn reader_spawn_argv(
+    exe: &str,
+    file: &str,
+    sock: &str,
+) -> Vec<String> {
+    vec![
+        exe.to_string(),
+        "serve".to_string(),
+        file.to_string(),
+        sock.to_string(),
+    ]
+}
+
+// ---- reader routing state machine (phase 228) ----
+
+// Generation token: "ino:size:mtime%.6f:digest"
+// (head+tail 64B digest; ctime excluded on purpose).
+// Absent file and unreadable digest have fixed
+// spellings; a torn read only forces a reload.
+pub fn format_generation(
+    ino: i64,
+    size: i64,
+    mtime_s: f64,
+    digest_hex: &str,
+) -> String {
+    format!("{}:{}:{:.6}:{}", ino, size, mtime_s, digest_hex)
+}
+
+pub const GENERATION_ABSENT: &str = "absent";
+pub const GENERATION_MEMORY: &str = "memory";
+pub const GENERATION_UNREADABLE: &str = "unreadable";
+
+// Sealed check is the 8-byte DUCKDB8 magic; a sealed
+// file never routes to the reader.
+pub fn is_sealed_magic(head: &[u8]) -> bool {
+    head == b"DUCKDB8\n"
+}
+
+// env_is_off shape: trimmed, lowercased, exactly
+// "off" (Duck_db.env_keyword).
+pub fn env_value_is_off(value: Option<&str>) -> bool {
+    match value {
+        Some(v) => v.trim().to_lowercase() == "off",
+        None => false,
+    }
+}
+
+// Reader socket: beside the file per process, or
+// temp-dir scratch keyed by pid + file hash when
+// the beside path overflows sun_path (100). The
+// hash hex is injected (Digest is S1/lookup MD5).
+pub fn reader_socket_path(
+    file: &str,
+    pid: i64,
+    temp_dir: &str,
+    file_hash_hex: &str,
+) -> String {
+    let beside = format!("{}.reader.{}.sock", file, pid);
+    if beside.len() <= 100 {
+        beside
+    } else {
+        join_path(
+            temp_dir,
+            &format!(
+                "duck-reader-{}-{}.sock",
+                pid, file_hash_hex
+            ),
+        )
+    }
+}
+
+// ensure_reader decision. Inputs are the injected
+// probes (worker liveness, env, sealed, exe,
+// disabled triple); Error reasons in OCaml are the
+// fallback strings paired with route records.
+#[derive(Drop)]
+pub enum ReaderEnsureStep {
+    ReuseWorker,
+    ReloadWorker,
+    SpawnWorker,
+    FallbackEnvOff,
+    FallbackSealed,
+    FallbackReaderMissing,
+    FallbackPreviouslyFailed,
+    FallbackSocketTooLong,
+}
+
+pub fn reader_ensure_step(
+    session: &Session,
+    file: &str,
+    generation: &str,
+    worker_dead: bool,
+    reader_env_off: bool,
+    sealed: bool,
+    exe: Option<&str>,
+    sock_len: usize,
+) -> ReaderEnsureStep {
+    let same_file =
+        session.reader_file.as_deref() == Some(file);
+    if same_file
+        && session.reader_generation.as_deref()
+            == Some(generation)
+        && !worker_dead
+        && session.reader_pid.is_some()
+    {
+        return ReaderEnsureStep::ReuseWorker;
+    }
+    if same_file
+        && session.reader_pid.is_some()
+        && !worker_dead
+        && !reader_env_off
+        && !sealed
+    {
+        // Reload in place; failure falls to spawn.
+        return ReaderEnsureStep::ReloadWorker;
+    }
+    if reader_env_off {
+        return ReaderEnsureStep::FallbackEnvOff;
+    }
+    if sealed {
+        return ReaderEnsureStep::FallbackSealed;
+    }
+    match exe {
+        None => ReaderEnsureStep::FallbackReaderMissing,
+        Some(exe) => {
+            if let Some((f, e, g)) = &session.reader_disabled {
+                if f == file && e == exe && g == generation {
+                    return ReaderEnsureStep::FallbackPreviouslyFailed;
+                }
+            }
+            if sock_len > 100 {
+                ReaderEnsureStep::FallbackSocketTooLong
+            } else {
+                ReaderEnsureStep::SpawnWorker
+            }
+        }
+    }
+}
+
+// Route-record lines (reader_route_state + the
+// .reader.log append on change only).
+pub fn reader_route_record_line(decision: &str) -> String {
+    format!("duck reader route: {}\n", decision)
+}
+
+pub fn record_reader_route(
+    session: &mut Session,
+    decision: &str,
+) -> bool {
+    // true = changed, caller appends the log line.
+    if session.reader_route != decision {
+        session.reader_route = decision.to_string();
+        true
+    } else {
+        false
+    }
+}
+
+pub fn route_daemon_explicit_socket() -> &'static str {
+    "daemon (explicit socket never routes to reader)"
+}
+
+pub fn route_daemon_env_off() -> &'static str {
+    "daemon (OPENCODE_DUCK_READER=off)"
+}
+
+pub fn route_daemon_sealed() -> &'static str {
+    "daemon (sealed file never routes to reader)"
+}
+
+pub fn route_daemon_reader_missing() -> &'static str {
+    "daemon (duck-reader not found; fallback)"
+}
+
+pub fn route_daemon_socket_too_long() -> &'static str {
+    "daemon (reader socket path too long; fallback)"
+}
+
+pub fn route_daemon_missing_table() -> &'static str {
+    "daemon (missing table; schema init is daemon-side, reader retries at next generation)"
+}
+
+pub fn route_daemon_missing_table_fold() -> &'static str {
+    "daemon (missing table fold; schema init is daemon-side, reader retries at next generation)"
+}
+
+pub fn route_reader_reloaded(pid: i64, generation: &str) -> String {
+    format!("reader (pid {} reloaded, generation {})", pid, generation)
+}
+
+pub fn route_reader_spawned(exe: &str, generation: &str) -> String {
+    format!("reader ({}, generation {})", exe, generation)
+}
+
+pub fn route_reader_lost() -> &'static str {
+    "reader worker lost (crash or idle exit); restarting once"
+}
+
+pub fn route_reader_lost_fold() -> &'static str {
+    "reader worker lost during fold; restarting once"
+}
+
+pub fn route_daemon_crashed_twice() -> &'static str {
+    "daemon (reader worker crashed twice; fallback)"
+}
+
+pub fn route_daemon_crashed_twice_fold() -> &'static str {
+    "daemon (reader worker crashed twice during fold; fallback)"
+}
+
+pub fn route_daemon_spawn_failed(msg: &str) -> String {
+    format!("daemon (reader spawn failed: {}; fallback)", msg)
+}
+
+pub fn route_daemon_handshake_failed(msg: &str) -> String {
+    format!(
+        "daemon (reader handshake failed: {}; fallback)",
+        msg
+    )
+}
+
+// reader_call_locked outcome machine: Answered is
+// the answer (classified errors included), except
+// the no-such-table prefix, which falls back so
+// daemon-side schema init runs and disables the
+// reader until the generation moves. Transport io
+// failure restarts once, then falls back.
+#[derive(Drop)]
+pub enum ReaderCallStep {
+    Answered,
+    FallbackMissingTable,
+    Fallback,
+    RestartOnce,
+    FallbackCrashedTwice,
+    NotRoutable,
+}
+
+pub fn reader_call_routable(
+    sock: &str,
+    file: Option<&str>,
+) -> bool {
+    is_auto(sock) && file.is_some()
+}
+
+pub fn is_no_such_table_prefix(message: &str) -> bool {
+    message.starts_with("no such table: ")
+}
+
+pub fn reader_attempt_step(
+    outcome: &str,
+    message: &str,
+    already_restarted: bool,
+) -> ReaderCallStep {
+    match outcome {
+        "answered" => {
+            if is_no_such_table_prefix(message) {
+                ReaderCallStep::FallbackMissingTable
+            } else {
+                ReaderCallStep::Answered
+            }
+        }
+        "fallback" => ReaderCallStep::Fallback,
+        // transport io failure ("crashed")
+        _ => {
+            if already_restarted {
+                ReaderCallStep::FallbackCrashedTwice
+            } else {
+                ReaderCallStep::RestartOnce
+            }
+        }
+    }
+}
+
+// fold_rows negotiation: missing table creates and
+// re-streams once; unknown stream op (old daemon)
+// falls back to list_rows + fold; a classified
+// error after chunks surfaces with the prefix
+// already folded (never re-folded).
+#[derive(Drop)]
+pub enum FoldStep {
+    Done,
+    CreateTableThenRestream,
+    FallbackListFold,
+    Surface,
+}
+
+pub fn fold_result_step(
+    result: &Result<Vec<String>, ClassifiedError>,
+    table: &str,
+    stream_op: &str,
+    already_created: bool,
+) -> FoldStep {
+    match result {
+        Ok(_) => FoldStep::Done,
+        Err(e) if is_no_such_table(e, table) && !already_created => {
+            FoldStep::CreateTableThenRestream
+        }
+        Err(e)
+            if e.message
+                == format!("unknown op: {}", stream_op) =>
+        {
+            FoldStep::FallbackListFold
+        }
+        Err(_) => FoldStep::Surface,
+    }
+}
+
+// Reader fold crash gate: transport failure only
+// restarts/falls back when zero rows were folded.
+pub fn reader_fold_crash_restarts(
+    kind_is_io: bool,
+    folded: i64,
+) -> bool {
+    kind_is_io && folded == 0
+}
+
+// stop_daemon plan: no file-backed store is an
+// explicit error; otherwise before=drop cache,
+// after=forget spawned entry for the socket, and
+// shutdown is sent only after identify proves the
+// daemon serves exactly this file (S3 core).
+pub fn stop_daemon_no_file_error() -> ClassifiedError {
+    other_error("no file-backed store, no auto daemon to stop")
+}
+
+pub fn stop_daemon_bookkeeping(
+    session: &mut Session,
+    sock: &str,
+) {
+    cache_drop(session);
+    spawned_remove_sock(session, sock);
+}
+
+// ---- FTS thin-client requests / decoders ----
+
+fn malformed_fts() -> ClassifiedError {
+    other_error("malformed fts reply")
+}
+
+pub fn fts_search_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+) -> Request {
+    request(
+        "fts_search",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+        ],
+    )
+}
+
+pub fn fts_bm25_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+) -> Request {
+    request(
+        "fts_bm25",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+        ],
+    )
+}
+
+pub fn fts_create_request(
+    name: &str,
+    table: &str,
+    column: &str,
+) -> Request {
+    request(
+        "fts_create",
+        vec![
+            name.to_string(),
+            table.to_string(),
+            column.to_string(),
+        ],
+    )
+}
+
+pub fn fts_create_columns_request(
+    name: &str,
+    table: &str,
+    columns: &[String],
+) -> Request {
+    fts_create_request(name, table, &columns.join(","))
+}
+
+pub fn fts_create_tokenizer_request(
+    name: &str,
+    table: &str,
+    column: &str,
+    tokenizer: &str,
+) -> Request {
+    request(
+        "fts_create",
+        vec![
+            name.to_string(),
+            table.to_string(),
+            column.to_string(),
+            tokenizer.to_string(),
+        ],
+    )
+}
+
+pub fn fts_create_columns_tokenizer_request(
+    name: &str,
+    table: &str,
+    columns: &[String],
+    tokenizer: &str,
+) -> Request {
+    fts_create_tokenizer_request(
+        name,
+        table,
+        &columns.join(","),
+        tokenizer,
+    )
+}
+
+// OCaml Printf "%.17g" for one weight: 17
+// significant digits, trailing zeros stripped,
+// fixed notation for exponent in [-4, 17).
+pub fn render_g17(w: f64) -> String {
+    if w == 0.0 {
+        return if w.is_sign_negative() {
+            "-0".to_string()
+        } else {
+            "0".to_string()
+        };
+    }
+    if !w.is_finite() {
+        return if w.is_nan() {
+            "nan".to_string()
+        } else if w > 0.0 {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    // 17 significant digits via scientific form.
+    let sci = format!("{:.16e}", w);
+    let (mant, exp) = match sci.split_once('e') {
+        Some((m, e)) => (m.to_string(), parse_int64(e).unwrap_or(0)),
+        None => (sci, 0),
+    };
+    let neg = mant.starts_with('-');
+    let digits: String = mant
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    let sign = if neg { "-" } else { "" };
+    if exp < -4 || exp >= 17 {
+        let frac = if digits.len() > 1 {
+            format!(".{}", &digits[1..])
+        } else {
+            String::new()
+        };
+        format!(
+            "{}{}{}e{}{:02}",
+            sign,
+            &digits[..1],
+            frac,
+            if exp < 0 { "-" } else { "+" },
+            exp.abs()
+        )
+    } else if exp >= 0 {
+        let int_len = (exp + 1) as usize;
+        if digits.len() <= int_len {
+            let mut s = format!("{}{}", sign, digits);
+            while s.len() - sign.len() < int_len {
+                s.push('0');
+            }
+            s
+        } else {
+            format!(
+                "{}{}.{}",
+                sign,
+                &digits[..int_len],
+                &digits[int_len..]
+            )
+        }
+    } else {
+        let mut frac = String::new();
+        let mut i = 0i64;
+        while i < -exp - 1 {
+            frac.push('0');
+            i += 1;
+        }
+        format!("{}0.{}{}", sign, frac, digits)
+    }
+}
+
+pub fn fts_weights_arg(weights: &[f64]) -> String {
+    weights
+        .iter()
+        .map(|w| render_g17(*w))
+        .collect::<Vec<String>>()
+        .join(",")
+}
+
+pub fn fts_search_weights_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &[f64],
+) -> Request {
+    request(
+        "fts_search",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+            fts_weights_arg(weights),
+        ],
+    )
+}
+
+pub fn fts_bm25_weights_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &[f64],
+) -> Request {
+    request(
+        "fts_bm25",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+            fts_weights_arg(weights),
+        ],
+    )
+}
+
+pub fn fts_snippet_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+    col: i64,
+    open_mark: &str,
+    close_mark: &str,
+    ellipsis: &str,
+    tokens: i64,
+) -> Request {
+    request(
+        "fts_snippet",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+            col.to_string(),
+            open_mark.to_string(),
+            close_mark.to_string(),
+            ellipsis.to_string(),
+            tokens.to_string(),
+        ],
+    )
+}
+
+pub fn fts_highlight_request(
+    name: &str,
+    query: &str,
+    limit: i64,
+    col: i64,
+    open_mark: &str,
+    close_mark: &str,
+) -> Request {
+    request(
+        "fts_highlight",
+        vec![
+            name.to_string(),
+            query.to_string(),
+            limit.to_string(),
+            col.to_string(),
+            open_mark.to_string(),
+            close_mark.to_string(),
+        ],
+    )
+}
+
+pub fn fts_drop_request(name: &str) -> Request {
+    request("fts_drop", vec![name.to_string()])
+}
+
+pub fn fts_list_request() -> Request {
+    request("fts_list", Vec::new())
+}
+
+pub fn fts_stats_request(name: &str) -> Request {
+    request("fts_stats", vec![name.to_string()])
+}
+
+fn parse_score(s: &str) -> Option<f64> {
+    // OCaml float_of_string_opt shapes on the wire:
+    // decimal / exponent / inf / nan spellings from
+    // string_of_float-style rendering.
+    match s {
+        "inf" | "infinity" => Some(f64::INFINITY),
+        "-inf" | "-infinity" => Some(f64::NEG_INFINITY),
+        "nan" => Some(f64::NAN),
+        _ => s.parse::<f64>().ok(),
+    }
+}
+
+// fts_hits_of_payload: [n; ncols; (score; cells)...]
+pub fn fts_hits_of_payload(
+    payload: &[String],
+) -> Result<Vec<(f64, Vec<Cell>)>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed_fts());
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    let (n, ncols) = match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n >= 0
+                && ncols >= 0
+                && payload.len() - 2
+                    == (n as usize) * (ncols as usize + 1) =>
+        {
+            (n as usize, ncols as usize)
+        }
+        _ => return Err(malformed_fts()),
+    };
+    let mut out: Vec<(f64, Vec<Cell>)> = Vec::new();
+    let mut pos = 2usize;
+    let mut i = 0usize;
+    while i < n {
+        let score = match parse_score(&payload[pos]) {
+            Some(s) => s,
+            None => return Err(malformed_fts()),
+        };
+        let cells =
+            cells_of_fields(&payload[pos + 1..pos + 1 + ncols])?;
+        out.push((score, cells));
+        pos += ncols + 1;
+        i += 1;
+    }
+    Ok(out)
+}
+
+// fts_text_hits_of_payload:
+// [n; ncols; (score; cells; text)...]
+pub fn fts_text_hits_of_payload(
+    payload: &[String],
+) -> Result<Vec<(f64, Vec<Cell>, String)>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed_fts());
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    let (n, ncols) = match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n >= 0
+                && ncols >= 0
+                && payload.len() - 2
+                    == (n as usize) * (ncols as usize + 2) =>
+        {
+            (n as usize, ncols as usize)
+        }
+        _ => return Err(malformed_fts()),
+    };
+    let mut out: Vec<(f64, Vec<Cell>, String)> = Vec::new();
+    let mut pos = 2usize;
+    let mut i = 0usize;
+    while i < n {
+        let score = match parse_score(&payload[pos]) {
+            Some(s) => s,
+            None => return Err(malformed_fts()),
+        };
+        let cells =
+            cells_of_fields(&payload[pos + 1..pos + 1 + ncols])?;
+        let text = payload[pos + 1 + ncols].clone();
+        out.push((score, cells, text));
+        pos += ncols + 2;
+        i += 1;
+    }
+    Ok(out)
+}
+
+// fts_drop reply: exactly one count field.
+pub fn fts_drop_of_payload(
+    payload: &[String],
+) -> Result<i64, ClassifiedError> {
+    match count_of_payload(payload) {
+        Some(n) => Ok(n),
+        None => Err(malformed_fts()),
+    }
+}
+
+// fts_list reply: [n; (name; table; column)...]
+pub fn fts_list_of_payload(
+    payload: &[String],
+) -> Result<Vec<(String, String, String)>, ClassifiedError> {
+    if payload.is_empty() {
+        return Err(malformed_fts());
+    }
+    match parse_int64(&payload[0]) {
+        Some(n)
+            if n >= 0
+                && payload.len() - 1 == (n as usize) * 3 =>
+        {
+            let mut out: Vec<(String, String, String)> =
+                Vec::new();
+            let mut i = 0usize;
+            while i < n as usize {
+                let base = 1 + i * 3;
+                out.push((
+                    payload[base].clone(),
+                    payload[base + 1].clone(),
+                    payload[base + 2].clone(),
+                ));
+                i += 1;
+            }
+            Ok(out)
+        }
+        _ => Err(malformed_fts()),
+    }
+}
+
+#[derive(Drop)]
+pub struct FtsStats {
+    pub docs: i64,
+    pub terms: i64,
+    pub last_added: i64,
+    pub last_removed: i64,
+    pub source: String,
+    pub persisted: bool,
+    // Tokenizer spec string as sent; None = the
+    // pre-206 six-field payload, which OCaml reads
+    // as the legacy explicit-rd2 unicode61 (S2 owns
+    // tokenizer parsing, phase 215).
+    pub tokenizer_spec: Option<String>,
+}
+
+// fts_stats reply: [docs; terms; added; removed;
+// source; persisted01; tokenizer?]
+pub fn fts_stats_of_payload(
+    payload: &[String],
+) -> Result<FtsStats, ClassifiedError> {
+    if payload.len() != 6 && payload.len() != 7 {
+        return Err(malformed_fts());
+    }
+    let docs = parse_int64(&payload[0]);
+    let terms = parse_int64(&payload[1]);
+    let added = parse_int64(&payload[2]);
+    let removed = parse_int64(&payload[3]);
+    match (docs, terms, added, removed) {
+        (Some(docs), Some(terms), Some(last_added), Some(last_removed)) => {
+            Ok(FtsStats {
+                docs,
+                terms,
+                last_added,
+                last_removed,
+                source: payload[4].clone(),
+                persisted: payload[5] == "1",
+                tokenizer_spec: if payload.len() == 7 {
+                    Some(payload[6].clone())
+                } else {
+                    None
+                },
+            })
+        }
+        _ => Err(malformed_fts()),
+    }
+}
+
+// ---- attach / qualified requests + decoders ----
+
+fn malformed_attach() -> ClassifiedError {
+    other_error("malformed attach reply")
+}
+
+// attach absolutizes a relative path against the
+// client cwd (the daemon's cwd differs); the
+// embedded twin takes the path as given. POSIX
+// shape here; Windows drive identity is a std gap.
+pub fn attach_path(cwd: &str, path: &str) -> String {
+    if path.starts_with('/') {
+        path.to_string()
+    } else {
+        join_path(cwd, path)
+    }
+}
+
+pub fn attach_request(
+    cwd: &str,
+    name: &str,
+    path: &str,
+    read_only: bool,
+) -> Request {
+    request(
+        "attach",
+        vec![
+            name.to_string(),
+            attach_path(cwd, path),
+            if read_only { "ro" } else { "rw" }.to_string(),
+        ],
+    )
+}
+
+pub fn detach_request(name: &str) -> Request {
+    request("detach", vec![name.to_string()])
+}
+
+pub fn attached_request() -> Request {
+    request("attached", Vec::new())
+}
+
+pub fn save_schema_request(name: &str) -> Request {
+    request("save_schema", vec![name.to_string()])
+}
+
+pub fn create_table_qualified_request(
+    qualified: &str,
+    columns: &[String],
+) -> Request {
+    let mut args = vec![qualified.to_string()];
+    args.extend(columns.iter().cloned());
+    request("create_table_qualified", args)
+}
+
+pub fn put_qualified_op(
+    qualified: &str,
+    cells: &[Cell],
+) -> Request {
+    let mut args = vec![qualified.to_string()];
+    for cell in cells.iter() {
+        args.push(cell_to_field(cell));
+    }
+    request("row_put_qualified", args)
+}
+
+pub fn list_rows_qualified_request(qualified: &str) -> Request {
+    request(
+        "row_list_qualified",
+        vec![qualified.to_string()],
+    )
+}
+
+pub fn get_row_qualified_request(
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Request {
+    let mut args =
+        vec![qualified.to_string(), pairs.len().to_string()];
+    for (col, cell) in pairs.iter() {
+        args.push(col.clone());
+        args.push(cell_to_field(cell));
+    }
+    request("row_get_qualified", args)
+}
+
+pub fn replace_qualified_op(
+    qualified: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) -> Request {
+    let mut args =
+        vec![qualified.to_string(), key_cols.len().to_string()];
+    args.extend(key_cols.iter().cloned());
+    for cell in cells.iter() {
+        args.push(cell_to_field(cell));
+    }
+    request("row_replace_qualified", args)
+}
+
+pub fn delete_keys_qualified_op(
+    qualified: &str,
+    pairs: &[(String, Cell)],
+) -> Request {
+    let mut args =
+        vec![qualified.to_string(), pairs.len().to_string()];
+    for (col, cell) in pairs.iter() {
+        args.push(col.clone());
+        args.push(cell_to_field(cell));
+    }
+    request("row_delete_keys_qualified", args)
+}
+
+pub fn delete_qualified_op(
+    qualified: &str,
+    key_column: &str,
+    key: &Cell,
+) -> Request {
+    request(
+        "row_delete_qualified",
+        vec![
+            qualified.to_string(),
+            key_column.to_string(),
+            cell_to_field(key),
+        ],
+    )
+}
+
+// Empty-payload ack check (attach/detach/save_schema
+// / qualified writes).
+pub fn empty_of_payload(
+    payload: &[String],
+) -> Result<(), ClassifiedError> {
+    if payload.is_empty() {
+        Ok(())
+    } else {
+        Err(malformed_attach())
+    }
+}
+
+// attached reply: [n; (name; path; ro01)...]
+pub fn attached_of_payload(
+    payload: &[String],
+) -> Result<Vec<(String, String, bool)>, ClassifiedError> {
+    if payload.is_empty() {
+        return Err(malformed_attach());
+    }
+    match parse_int64(&payload[0]) {
+        Some(n)
+            if n >= 0
+                && payload.len() - 1 == (n as usize) * 3 =>
+        {
+            let mut out: Vec<(String, String, bool)> =
+                Vec::new();
+            let mut i = 0usize;
+            while i < n as usize {
+                let base = 1 + i * 3;
+                out.push((
+                    payload[base].clone(),
+                    payload[base + 1].clone(),
+                    payload[base + 2] == "1",
+                ));
+                i += 1;
+            }
+            Ok(out)
+        }
+        _ => Err(malformed_attach()),
+    }
+}
+
+// Qualified get decode: row_get shape, but the
+// malformed class is attach's.
+pub fn get_row_qualified_of_payload(
+    payload: &[String],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    if payload.len() == 1 && payload[0] == "0" {
+        return Ok(None);
+    }
+    if payload.len() >= 2 && payload[0] == "1" {
+        if let Some(ncols) = parse_int64(&payload[1]) {
+            if ncols >= 0 && payload.len() - 2 == ncols as usize {
+                return Ok(Some(cells_of_fields(&payload[2..])?));
+            }
+        }
+    }
+    Err(malformed_attach())
+}
+
+// count_reply for qualified deletes.
+pub fn count_reply_of_payload(
+    payload: &[String],
+) -> Result<i64, ClassifiedError> {
+    match count_of_payload(payload) {
+        Some(n) => Ok(n),
+        None => Err(malformed_attach()),
+    }
+}
+
+// ---- socket / process IO gap registry ----
+// Shapes only (batch rule): the executor that owns
+// these is S3 serve + std unix coverage. Each entry
+// is (name, signature shape, OCaml call site).
+pub fn io_gap_registry() -> Vec<(&'static str, &'static str)> {
+    vec![
+        (
+            "connect_tagged",
+            "(sock, expected) -> Connected|WrongDb|ConnectFailed; hello+identify gate (Duck_serve)",
+        ),
+        (
+            "serve_call",
+            "(client, op, args) -> Result<payload>; one frame each way, idle-close frame distinct",
+        ),
+        (
+            "serve_call_stream",
+            "(client, op, args, init, fold) -> Result<acc>; bounded chunk frames",
+        ),
+        (
+            "close_client",
+            "(client) -> (); Unix_error swallowed at drop",
+        ),
+        (
+            "spawn_process_env",
+            "(exe, argv, env, devnull, log, log) -> pid; create_process_env",
+        ),
+        (
+            "spawn_lock",
+            "(lock_path) -> fd; O_RDWR|O_CREAT 0600, regular-file check, lockf F_TLOCK poll",
+        ),
+        (
+            "kill_waitpid",
+            "(pid, SIGTERM|SIGKILL), waitpid WNOHANG; ECHILD = dead",
+        ),
+        (
+            "reap_async_thread",
+            "(pid, cleanup) -> (); thread create failure degrades, never raw",
+        ),
+        (
+            "file_generation_probe",
+            "(file) -> stat + head/tail 64B read + MD5 hex",
+        ),
+        (
+            "sealed_magic_probe",
+            "(file) -> first 8 bytes == DUCKDB8\\n",
+        ),
+        (
+            "env_reads",
+            "OPENCODE_DUCK_DAEMON{,_EXE,_AUTO_TIMEOUT_MS,_IDLE_MS}, OPENCODE_DUCK_READER{,_EXE} per call",
+        ),
+        (
+            "mutex_at_exit",
+            "one client mutex serialises calls; at_exit stops spawned daemons + reader",
+        ),
+        (
+            "unlink_stale_socket",
+            "(sock) -> bool; reader socket cleanup",
+        ),
+        (
+            "log_append",
+            "(path) -> fd; daemon/reader log, append, best effort",
+        ),
+        (
+            "sigpipe_ignore",
+            "SIGPIPE ignored process-wide at module init",
+        ),
+    ]
 }

@@ -1,5 +1,20 @@
-// S4 domain shard, copy batch 1: direct translation of
-// lib/duck_domain.ml (6762 lines, phase362) first slice.
+// S4 domain shard, copy batch 1 + batch 2: direct
+// translation of lib/duck_domain.ml (6762 lines, phase362).
+// Batch 2 (below, "batch 2" section): op-body pure logic
+// over an in-memory row set (MemDb): kv upsert timestamp
+// preservation / prefix scan / batch set+delete,
+// event_sequence claim/append/foreign-owner refusal/
+// release/only_raise upsert, sync_rows classification +
+// apply, generic row CRUD + FK dispatch判定 (registry,
+// check_row, check_parent_key, cascade/set-null, domain
+// fk_* early checks), savepoint partial-rollback semantics
+// (phase353 pinned shape). kv/event_sequence/sync/FK/
+// savepoint bodies live in lib/duck_db.ml in OCaml (core),
+// translated here per batch-2 assignment; error strings
+// verbatim. Still gaps: journal/persistence/materialize,
+// classified error kinds (message only), index streaming,
+// the 428 per-table record codecs/op bodies beyond the
+// generic shapes, attached schemas, change feed.
 //
 // Translated in this batch:
 // - The 33 known tables (name + column names, column order)
@@ -896,6 +911,1602 @@ pub fn sync_classify(
     })
 }
 
+
+// ---- batch 2: op-body pure logic over in-memory rows ----
+
+pub const MAX_ROWS: usize = 262144;
+pub const MAX_COLUMNS: usize = 40;
+pub const MAX_TABLES: usize = 40;
+pub const MAX_NAME_BYTES: usize = 63;
+pub const MAX_ROW_BYTES: usize = 256 * 1024 * 1024 - 4096;
+
+// check_cells (duck_db.ml): per-cell bound first (in cell
+// order), row bound at the end; sizes Text len+5, Int 9,
+// Null 1.
+pub fn check_cells(cells: &Vec<Cell>) -> Result<(), String> {
+    let mut acc: usize = 0;
+    let mut i: usize = 0;
+    while i < cells.len() {
+        match &cells[i] {
+            Cell::Text(s) => {
+                if s.len() > MAX_CELL_BYTES {
+                    let mut m = String::from("cell over ");
+                    m.push_str(&MAX_CELL_BYTES.to_string());
+                    m.push_str(" bytes");
+                    return Err(m);
+                }
+                acc += s.len() + 5;
+            }
+            Cell::Int(_) => acc += 9,
+            Cell::Null => acc += 1,
+        }
+        i += 1;
+    }
+    if acc > MAX_ROW_BYTES {
+        let mut m = String::from("row over ");
+        m.push_str(&MAX_ROW_BYTES.to_string());
+        m.push_str(" bytes");
+        return Err(m);
+    }
+    Ok(())
+}
+
+#[derive(Drop)]
+pub struct MemTable {
+    pub name: String,
+    pub columns: Vec<String>,
+    // Observable (select_all) order = insertion order.
+    // OCaml keeps rows newest-first internally and reverses
+    // on read; only the observable order is copied.
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Drop)]
+pub struct Savepoint {
+    pub name: String,
+    pub tables: Vec<MemTable>,
+    pub indexes: Vec<(String, String)>,
+}
+
+// In-memory carrier for the pure logic. Persistence,
+// journal, lazy materialize and classified error kinds
+// are S1/core gaps; messages are the historical strings.
+#[derive(Drop)]
+pub struct MemDb {
+    pub tables: Vec<MemTable>,
+    pub indexes: Vec<(String, String)>,
+    pub fk_suspend_depth: i64,
+    pub fk_connection_off: bool,
+    // Oldest first; nearest savepoint is the last match.
+    pub savepoints: Vec<Savepoint>,
+}
+
+fn clone_table(t: &MemTable) -> MemTable {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let mut i: usize = 0;
+    while i < t.rows.len() {
+        rows.push(clone_row(&t.rows[i]));
+        i += 1;
+    }
+    MemTable {
+        name: t.name.clone(),
+        columns: t.columns.clone(),
+        rows,
+    }
+}
+
+fn clone_tables(ts: &Vec<MemTable>) -> Vec<MemTable> {
+    let mut out: Vec<MemTable> = Vec::new();
+    let mut i: usize = 0;
+    while i < ts.len() {
+        out.push(clone_table(&ts[i]));
+        i += 1;
+    }
+    out
+}
+
+fn no_such_table(name: &str) -> String {
+    let mut m = String::from("no such table: ");
+    m.push_str(name);
+    m
+}
+
+impl MemDb {
+    pub fn new() -> MemDb {
+        MemDb {
+            tables: Vec::new(),
+            indexes: Vec::new(),
+            fk_suspend_depth: 0,
+            fk_connection_off: false,
+            savepoints: Vec::new(),
+        }
+    }
+
+    pub fn table_index(&self, name: &str) -> Option<usize> {
+        let mut i: usize = 0;
+        while i < self.tables.len() {
+            if self.tables[i].name == name {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    pub fn column_index(
+        &self,
+        table: &str,
+        column: &str,
+    ) -> Option<usize> {
+        match self.table_index(table) {
+            None => None,
+            Some(ti) => {
+                let mut i: usize = 0;
+                while i < self.tables[ti].columns.len() {
+                    if self.tables[ti].columns[i] == column {
+                        return Some(i);
+                    }
+                    i += 1;
+                }
+                None
+            }
+        }
+    }
+
+    // create_table_classified checks, in OCaml order.
+    pub fn create_table(
+        &mut self,
+        name: &str,
+        columns: &Vec<String>,
+    ) -> Result<(), String> {
+        if name.len() > MAX_NAME_BYTES {
+            let mut m = String::from("table name over ");
+            m.push_str(&MAX_NAME_BYTES.to_string());
+            m.push_str(" bytes");
+            return Err(m);
+        }
+        if columns.len() > MAX_COLUMNS {
+            let mut m = String::from("over ");
+            m.push_str(&MAX_COLUMNS.to_string());
+            m.push_str(" columns");
+            return Err(m);
+        }
+        let mut i: usize = 0;
+        while i < columns.len() {
+            let mut j: usize = i + 1;
+            while j < columns.len() {
+                if columns[i] == columns[j] {
+                    return Err(String::from(
+                        "duplicate column name",
+                    ));
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        if self.table_index(name).is_some() {
+            let mut m = String::from("table exists: ");
+            m.push_str(name);
+            return Err(m);
+        }
+        if self.tables.len() >= MAX_TABLES {
+            let mut m = String::from("over ");
+            m.push_str(&MAX_TABLES.to_string());
+            m.push_str(" tables");
+            return Err(m);
+        }
+        self.tables.push(MemTable {
+            name: String::from(name),
+            columns: columns.clone(),
+            rows: Vec::new(),
+        });
+        Ok(())
+    }
+
+    // *_init shape: create, already-existing is Ok.
+    pub fn init_table(
+        &mut self,
+        name: &str,
+        columns: &Vec<String>,
+    ) -> Result<(), String> {
+        match self.create_table(name, columns) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if self.table_index(name).is_some() {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            }
+        }
+    }
+
+    pub fn declare_index(&mut self, table: &str, column: &str) {
+        let mut i: usize = 0;
+        while i < self.indexes.len() {
+            if self.indexes[i].0 == table
+                && self.indexes[i].1 == column
+            {
+                return;
+            }
+            i += 1;
+        }
+        self.indexes
+            .push((String::from(table), String::from(column)));
+    }
+
+    pub fn has_index(&self, table: &str, column: &str) -> bool {
+        let mut i: usize = 0;
+        while i < self.indexes.len() {
+            if self.indexes[i].0 == table
+                && self.indexes[i].1 == column
+            {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    pub fn select_all(
+        &self,
+        name: &str,
+    ) -> Result<Vec<Vec<Cell>>, String> {
+        match self.table_index(name) {
+            None => Err(no_such_table(name)),
+            Some(ti) => {
+                let mut out: Vec<Vec<Cell>> = Vec::new();
+                let mut i: usize = 0;
+                while i < self.tables[ti].rows.len() {
+                    out.push(clone_row(&self.tables[ti].rows[i]));
+                    i += 1;
+                }
+                Ok(out)
+            }
+        }
+    }
+
+    pub fn row_count(&self, name: &str) -> usize {
+        match self.table_index(name) {
+            None => 0,
+            Some(ti) => self.tables[ti].rows.len(),
+        }
+    }
+
+    // insert_classified: no-table, width, capacity, then
+    // check_cells + FK row check; appends (observable end).
+    pub fn insert_row(
+        &mut self,
+        name: &str,
+        cells: &Vec<Cell>,
+    ) -> Result<(), String> {
+        let ti = match self.table_index(name) {
+            None => return Err(no_such_table(name)),
+            Some(ti) => ti,
+        };
+        if cells.len() != self.tables[ti].columns.len() {
+            return Err(String::from("column count mismatch"));
+        }
+        if self.tables[ti].rows.len() >= MAX_ROWS {
+            let mut m = String::from("over ");
+            m.push_str(&MAX_ROWS.to_string());
+            m.push_str(" rows");
+            return Err(m);
+        }
+        check_cells(cells)?;
+        self.fk_check_row(name, None, cells)?;
+        let row = clone_row(cells);
+        self.tables[ti].rows.push(row);
+        Ok(())
+    }
+
+    // First row whose column `col` equals `value`.
+    pub fn get_by_key(
+        &self,
+        name: &str,
+        col: usize,
+        value: &Cell,
+    ) -> Option<Vec<Cell>> {
+        let ti = self.table_index(name)?;
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if col < row.len()
+                && compare_cell(&row[col], value) == 0
+            {
+                return Some(clone_row(row));
+            }
+            i += 1;
+        }
+        None
+    }
+
+    pub fn exists_by_key(
+        &self,
+        name: &str,
+        col: usize,
+        value: &Cell,
+    ) -> bool {
+        self.get_by_key(name, col, value).is_some()
+    }
+
+    // delete_where with an equality predicate on one
+    // column; FK ON DELETE actions run on removed rows.
+    // Returns rows removed from `name` itself.
+    pub fn delete_where_eq(
+        &mut self,
+        name: &str,
+        col: usize,
+        value: &Cell,
+    ) -> Result<usize, String> {
+        let ti = match self.table_index(name) {
+            None => return Err(no_such_table(name)),
+            Some(ti) => ti,
+        };
+        let mut removed: Vec<Vec<Cell>> = Vec::new();
+        let mut kept: Vec<Vec<Cell>> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = clone_row(&self.tables[ti].rows[i]);
+            if col < row.len()
+                && compare_cell(&row[col], value) == 0
+            {
+                removed.push(row);
+            } else {
+                kept.push(row);
+            }
+            i += 1;
+        }
+        let n = removed.len();
+        self.tables[ti].rows = kept;
+        self.fk_cascade(name, &removed)?;
+        Ok(n)
+    }
+
+    // p15_delete shape: bool = any row removed.
+    pub fn delete_by_key(
+        &mut self,
+        name: &str,
+        col: usize,
+        value: &Cell,
+    ) -> Result<bool, String> {
+        Ok(self.delete_where_eq(name, col, value)? > 0)
+    }
+
+    // map_rows_journal pure core: replace every row whose
+    // `col` equals `value` with `new_row`, in place; FK
+    // checks (child + parent-key) on every changed row
+    // run before anything is written.
+    pub fn update_where_eq(
+        &mut self,
+        name: &str,
+        col: usize,
+        value: &Cell,
+        new_row: &Vec<Cell>,
+    ) -> Result<usize, String> {
+        let ti = match self.table_index(name) {
+            None => return Err(no_such_table(name)),
+            Some(ti) => ti,
+        };
+        let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let old = clone_row(&self.tables[ti].rows[i]);
+            if col < old.len()
+                && compare_cell(&old[col], value) == 0
+            {
+                pairs.push((old, clone_row(new_row)));
+            } else {
+                let same = clone_row(&old);
+                pairs.push((old, same));
+            }
+            i += 1;
+        }
+        let mut changed: usize = 0;
+        i = 0;
+        while i < pairs.len() {
+            if !row_equal(&pairs[i].0, &pairs[i].1) {
+                changed += 1;
+                self.fk_check_row(
+                    name,
+                    Some(&pairs[i].0),
+                    &pairs[i].1,
+                )?;
+                self.fk_check_parent_key(
+                    name,
+                    &pairs[i].0,
+                    &pairs[i].1,
+                )?;
+            }
+            i += 1;
+        }
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        i = 0;
+        while i < pairs.len() {
+            rows.push(clone_row(&pairs[i].1));
+            i += 1;
+        }
+        self.tables[ti].rows = rows;
+        Ok(changed)
+    }
+
+    // p15_put: INSERT OR REPLACE by key column; validate
+    // first so a rejected replace keeps the old row.
+    // Existing key replaces in place (all matches, as
+    // map_rows), absent key inserts at the end.
+    pub fn put_by_key(
+        &mut self,
+        name: &str,
+        col: usize,
+        cells: &Vec<Cell>,
+    ) -> Result<(), String> {
+        check_cells(cells)?;
+        let ti = match self.table_index(name) {
+            None => return Err(no_such_table(name)),
+            Some(ti) => ti,
+        };
+        let key = clone_cell(&cells[col]);
+        if self.exists_by_key(name, col, &key) {
+            self.update_where_eq(name, col, &key, cells)?;
+            Ok(())
+        } else {
+            self.insert_row(name, cells)
+        }
+    }
+
+    // p15_insert: UNIQUE refusal when the key exists.
+    pub fn insert_unique(
+        &mut self,
+        name: &str,
+        col: usize,
+        cells: &Vec<Cell>,
+        what: &str,
+    ) -> Result<(), String> {
+        check_cells(cells)?;
+        if self.table_index(name).is_none() {
+            return Err(no_such_table(name));
+        }
+        let key = clone_cell(&cells[col]);
+        if self.exists_by_key(name, col, &key) {
+            let mut m =
+                String::from("UNIQUE constraint failed: ");
+            m.push_str(what);
+            return Err(m);
+        }
+        self.insert_row(name, cells)
+    }
+}
+
+
+// ---- FK dispatch (fk_registry, duck_db.ml) ----
+
+#[derive(Drop)]
+pub struct FkDef {
+    pub child: &'static str,
+    pub column: &'static str,
+    pub parent: &'static str,
+    pub parent_column: &'static str,
+    // "cascade" | "set_null" (Fk_cascade | Fk_set_null)
+    pub on_delete: &'static str,
+}
+
+pub fn fk_registry() -> Vec<FkDef> {
+    vec![
+        FkDef { child: "account_state", column: "active_account_id", parent: "account", parent_column: "id", on_delete: "set_null" },
+        FkDef { child: "codemode_repl_blob_ref", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "codemode_repl_session", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "env_secret", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "event", column: "aggregate_id", parent: "event_sequence", parent_column: "aggregate_id", on_delete: "cascade" },
+        FkDef { child: "permission", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "project_directory", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "blob_ref_v2", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "blob_ref_v2", column: "blob_id", parent: "blob_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "instruction_entry", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "instruction_state", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "blob_ref", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "blob_ref", column: "hash", parent: "blob", parent_column: "hash", on_delete: "cascade" },
+        FkDef { child: "session_asset", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "session_asset", column: "blob_id", parent: "blob_v2", parent_column: "id", on_delete: "set_null" },
+        FkDef { child: "session_inbox", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "session_message", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "session_part", column: "message_id", parent: "session_message", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "session_part", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "session_v2", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
+        FkDef { child: "worktree", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
+    ]
+}
+
+// Dispatch判定: the registry entry governing
+// (child table, column), if any.
+pub fn fk_dispatch(child: &str, column: &str) -> Option<FkDef> {
+    let reg = fk_registry();
+    let mut i: usize = 0;
+    while i < reg.len() {
+        if reg[i].child == child && reg[i].column == column {
+            return Some(FkDef {
+                child: reg[i].child,
+                column: reg[i].column,
+                parent: reg[i].parent,
+                parent_column: reg[i].parent_column,
+                on_delete: reg[i].on_delete,
+            });
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn fk_error(table: &str, column: &str, parent: &str) -> String {
+    let mut m = String::from("FOREIGN KEY constraint failed: ");
+    m.push_str(table);
+    m.push_str(".");
+    m.push_str(column);
+    m.push_str(" -> ");
+    m.push_str(parent);
+    m
+}
+
+impl MemDb {
+    pub fn fk_suspended(&self) -> bool {
+        self.fk_suspend_depth > 0 || self.fk_connection_off
+    }
+
+    // fk_parent_exists: missing parent table -> false;
+    // missing parent column -> true.
+    pub fn fk_parent_exists(
+        &self,
+        fk: &FkDef,
+        value: &Cell,
+    ) -> bool {
+        let ti = match self.table_index(fk.parent) {
+            None => return false,
+            Some(ti) => ti,
+        };
+        let ci = match self.column_index(fk.parent, fk.parent_column)
+        {
+            None => return true,
+            Some(ci) => ci,
+        };
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if ci < row.len()
+                && compare_cell(&row[ci], value) == 0
+            {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    // fk_check_row: insert (old None) checks every FK
+    // cell; update checks only changed FK cells. Null
+    // and missing column/table shapes pass.
+    pub fn fk_check_row(
+        &self,
+        table: &str,
+        old: Option<&Vec<Cell>>,
+        row: &Vec<Cell>,
+    ) -> Result<(), String> {
+        if self.fk_suspended() {
+            return Ok(());
+        }
+        let reg = fk_registry();
+        let mut i: usize = 0;
+        while i < reg.len() {
+            let fk = &reg[i];
+            if fk.child == table {
+                if let Some(ci) =
+                    self.column_index(table, fk.column)
+                {
+                    let value = if ci < row.len() {
+                        Some(clone_cell(&row[ci]))
+                    } else {
+                        None
+                    };
+                    let changed = match old {
+                        None => true,
+                        Some(o) => {
+                            let ov = if ci < o.len() {
+                                Some(clone_cell(&o[ci]))
+                            } else {
+                                None
+                            };
+                            match (&ov, &value) {
+                                (None, None) => false,
+                                (Some(a), Some(b)) => {
+                                    compare_cell(a, b) != 0
+                                }
+                                _ => true,
+                            }
+                        }
+                    };
+                    if changed {
+                        if let Some(v) = value {
+                            match v {
+                                Cell::Null => {}
+                                _ => {
+                                    if !self
+                                        .fk_parent_exists(fk, &v)
+                                    {
+                                        return Err(fk_error(
+                                            table, fk.column,
+                                            fk.parent,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    // fk_check_parent_key (ON UPDATE NO ACTION): a parent
+    // key change is rejected while child rows reference
+    // the old (non-Null) key.
+    pub fn fk_check_parent_key(
+        &self,
+        table: &str,
+        old: &Vec<Cell>,
+        row: &Vec<Cell>,
+    ) -> Result<(), String> {
+        if self.fk_suspended() {
+            return Ok(());
+        }
+        let reg = fk_registry();
+        let mut i: usize = 0;
+        while i < reg.len() {
+            let fk = &reg[i];
+            if fk.parent == table {
+                if let Some(pi) =
+                    self.column_index(table, fk.parent_column)
+                {
+                    let ov = if pi < old.len() {
+                        Some(clone_cell(&old[pi]))
+                    } else {
+                        None
+                    };
+                    let nv = if pi < row.len() {
+                        Some(clone_cell(&row[pi]))
+                    } else {
+                        None
+                    };
+                    let same = match (&ov, &nv) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => {
+                            compare_cell(a, b) == 0
+                        }
+                        _ => false,
+                    };
+                    if !same {
+                        if let Some(v) = ov {
+                            match v {
+                                Cell::Null => {}
+                                _ => {
+                                    if let Some(cti) = self
+                                        .table_index(fk.child)
+                                    {
+                                        if let Some(ci) = self
+                                            .column_index(
+                                                fk.child,
+                                                fk.column,
+                                            )
+                                        {
+                                            let mut j: usize = 0;
+                                            while j < self.tables
+                                                [cti]
+                                                .rows
+                                                .len()
+                                            {
+                                                let r = &self
+                                                    .tables[cti]
+                                                    .rows[j];
+                                                if ci < r.len()
+                                                    && compare_cell(
+                                                        &r[ci], &v,
+                                                    ) == 0
+                                                {
+                                                    return Err(
+                                                        fk_error(
+                                                            fk.child,
+                                                            fk.column,
+                                                            fk.parent,
+                                                        ),
+                                                    );
+                                                }
+                                                j += 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    // fk_cascade: ON DELETE CASCADE / SET NULL for
+    // removed parent rows, recursively. Idempotent.
+    pub fn fk_cascade(
+        &mut self,
+        parent_name: &str,
+        removed: &Vec<Vec<Cell>>,
+    ) -> Result<(), String> {
+        if removed.is_empty() || self.fk_suspended() {
+            return Ok(());
+        }
+        let reg = fk_registry();
+        let mut i: usize = 0;
+        while i < reg.len() {
+            let fk = FkDef {
+                child: reg[i].child,
+                column: reg[i].column,
+                parent: reg[i].parent,
+                parent_column: reg[i].parent_column,
+                on_delete: reg[i].on_delete,
+            };
+            if fk.parent == parent_name {
+                let pi = self
+                    .column_index(parent_name, fk.parent_column);
+                let cti = self.table_index(fk.child);
+                if let (Some(pi), Some(cti)) = (pi, cti) {
+                    if let Some(ci) =
+                        self.column_index(fk.child, fk.column)
+                    {
+                        let mut keys: Vec<Cell> = Vec::new();
+                        let mut j: usize = 0;
+                        while j < removed.len() {
+                            if pi < removed[j].len() {
+                                match &removed[j][pi] {
+                                    Cell::Null => {}
+                                    v => keys
+                                        .push(clone_cell(v)),
+                                }
+                            }
+                            j += 1;
+                        }
+                        if !keys.is_empty() {
+                            if fk.on_delete == "cascade" {
+                                let mut gone: Vec<Vec<Cell>> =
+                                    Vec::new();
+                                let mut kept: Vec<Vec<Cell>> =
+                                    Vec::new();
+                                j = 0;
+                                while j
+                                    < self.tables[cti].rows.len()
+                                {
+                                    let row = clone_row(
+                                        &self.tables[cti].rows[j],
+                                    );
+                                    let mut hit = false;
+                                    if ci < row.len() {
+                                        let mut k: usize = 0;
+                                        while k < keys.len() {
+                                            if compare_cell(
+                                                &row[ci], &keys[k],
+                                            ) == 0
+                                            {
+                                                hit = true;
+                                            }
+                                            k += 1;
+                                        }
+                                    }
+                                    if hit {
+                                        gone.push(row);
+                                    } else {
+                                        kept.push(row);
+                                    }
+                                    j += 1;
+                                }
+                                if !gone.is_empty() {
+                                    self.tables[cti].rows = kept;
+                                    let child = fk.child;
+                                    self.fk_cascade(
+                                        child, &gone,
+                                    )?;
+                                }
+                            } else {
+                                // set_null
+                                j = 0;
+                                while j
+                                    < self.tables[cti].rows.len()
+                                {
+                                    let mut hit = false;
+                                    if ci
+                                        < self.tables[cti].rows[j]
+                                            .len()
+                                    {
+                                        let mut k: usize = 0;
+                                        while k < keys.len() {
+                                            if compare_cell(
+                                                &self.tables[cti]
+                                                    .rows[j][ci],
+                                                &keys[k],
+                                            ) == 0
+                                            {
+                                                hit = true;
+                                            }
+                                            k += 1;
+                                        }
+                                    }
+                                    if hit {
+                                        self.tables[cti].rows[j]
+                                            [ci] = Cell::Null;
+                                    }
+                                    j += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    // Domain fk_* early checks (duck_domain.ml): same
+    // message, raised before the write is attempted.
+    pub fn fk_early(
+        &self,
+        child_table: &str,
+        child_column: &str,
+        parent_table: &str,
+        parent_col: usize,
+        id: &str,
+    ) -> Result<(), String> {
+        let v = Cell::Text(String::from(id));
+        if self.exists_by_key(parent_table, parent_col, &v) {
+            Ok(())
+        } else {
+            Err(fk_error(child_table, child_column, parent_table))
+        }
+    }
+
+    pub fn fk_project(
+        &self,
+        table: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        self.fk_early(table, "project_id", "project", 0, id)
+    }
+    pub fn fk_session(
+        &self,
+        table: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        self.fk_early(table, "session_id", "session_v2", 0, id)
+    }
+    pub fn fk_message(
+        &self,
+        table: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        self.fk_early(table, "message_id", "session_message", 0, id)
+    }
+    pub fn fk_blob(
+        &self,
+        table: &str,
+        hash: &str,
+    ) -> Result<(), String> {
+        self.fk_early(table, "hash", "blob", 0, hash)
+    }
+    pub fn fk_blob_v2(
+        &self,
+        table: &str,
+        id: &str,
+    ) -> Result<(), String> {
+        self.fk_early(table, "blob_id", "blob_v2", 0, id)
+    }
+    pub fn fk_event_sequence(
+        &self,
+        aggregate_id: &str,
+    ) -> Result<(), String> {
+        self.fk_early(
+            "event",
+            "aggregate_id",
+            "event_sequence",
+            0,
+            aggregate_id,
+        )
+    }
+    pub fn fk_account(&self, id: &str) -> Result<(), String> {
+        self.fk_early(
+            "account_state",
+            "active_account_id",
+            "account",
+            0,
+            id,
+        )
+    }
+}
+
+
+// ---- kv (duck_db.ml kv_*; phase73/49/50 shapes) ----
+
+fn str_vec(items: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < items.len() {
+        out.push(String::from(items[i]));
+        i += 1;
+    }
+    out
+}
+
+fn text_cell(s: &str) -> Cell {
+    Cell::Text(String::from(s))
+}
+
+impl MemDb {
+    pub fn kv_init(&mut self) -> Result<(), String> {
+        self.init_table(
+            "kv",
+            &str_vec(&[
+                "key",
+                "value",
+                "time_created",
+                "time_updated",
+            ]),
+        )
+    }
+
+    // kv_get: historical form swallows failures as None.
+    pub fn kv_get(&self, key: &str) -> Option<String> {
+        let ti = self.table_index("kv")?;
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if row.len() == 4 {
+                if let (Cell::Text(k), Cell::Text(v)) =
+                    (&row[0], &row[1])
+                {
+                    if k == key {
+                        return Some(v.clone());
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    // kv_set: validate first; an update preserves
+    // time_created and bumps only time_updated (phase73).
+    // OCaml delete+insert: the updated row moves to the
+    // observable end. Existing row without an Int
+    // time_created defaults created to now_ms.
+    pub fn kv_set(
+        &mut self,
+        now_ms: i64,
+        key: &str,
+        value: &str,
+    ) -> Result<(), String> {
+        check_cells(&vec![text_cell(key), text_cell(value)])?;
+        let mut existing_created: Option<i64> = None;
+        if let Some(ti) = self.table_index("kv") {
+            let mut i: usize = 0;
+            while i < self.tables[ti].rows.len() {
+                let row = &self.tables[ti].rows[i];
+                if row.len() == 4 {
+                    if let (Cell::Text(k), Cell::Int(c)) =
+                        (&row[0], &row[2])
+                    {
+                        if k == key && existing_created.is_none() {
+                            existing_created = Some(*c);
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+        if self.kv_get(key).is_some() {
+            let created = match existing_created {
+                Some(c) => c,
+                None => now_ms,
+            };
+            self.delete_where_eq("kv", 0, &text_cell(key))?;
+            self.insert_row(
+                "kv",
+                &vec![
+                    text_cell(key),
+                    text_cell(value),
+                    Cell::Int(created),
+                    Cell::Int(now_ms),
+                ],
+            )
+        } else {
+            self.insert_row(
+                "kv",
+                &vec![
+                    text_cell(key),
+                    text_cell(value),
+                    Cell::Int(now_ms),
+                    Cell::Int(now_ms),
+                ],
+            )
+        }
+    }
+
+    // kv_set_many (phase49): sequential kv_set in list
+    // order (duplicate keys last-wins, phase360), except
+    // failure is all-or-nothing: every pair validated and
+    // net-new-key capacity checked before any change.
+    // Empty batch is Ok and touches nothing (even with
+    // no kv table).
+    pub fn kv_set_many(
+        &mut self,
+        now_ms: i64,
+        pairs: &Vec<(String, String)>,
+    ) -> Result<(), String> {
+        if pairs.is_empty() {
+            return Ok(());
+        }
+        let mut i: usize = 0;
+        while i < pairs.len() {
+            check_cells(&vec![
+                text_cell(&pairs[i].0),
+                text_cell(&pairs[i].1),
+            ])?;
+            i += 1;
+        }
+        let rows = self.select_all("kv")?;
+        let mut existing: Vec<String> = Vec::new();
+        i = 0;
+        while i < rows.len() {
+            if !rows[i].is_empty() {
+                if let Cell::Text(k) = &rows[i][0] {
+                    existing.push(k.clone());
+                }
+            }
+            i += 1;
+        }
+        let mut new_keys: Vec<String> = Vec::new();
+        i = 0;
+        while i < pairs.len() {
+            let key = &pairs[i].0;
+            if !existing.contains(key)
+                && !new_keys.contains(key)
+            {
+                new_keys.push(key.clone());
+            }
+            i += 1;
+        }
+        if rows.len() + new_keys.len() > MAX_ROWS {
+            let mut m = String::from("over ");
+            m.push_str(&MAX_ROWS.to_string());
+            m.push_str(" rows");
+            return Err(m);
+        }
+        i = 0;
+        while i < pairs.len() {
+            self.kv_set(now_ms, &pairs[i].0, &pairs[i].1)?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    pub fn kv_delete(
+        &mut self,
+        key: &str,
+    ) -> Result<usize, String> {
+        self.delete_where_eq("kv", 0, &text_cell(key))
+    }
+
+    // kv_delete_many (phase50): sequential deletes,
+    // missing keys no-ops, duplicates delete once;
+    // empty batch Ok(0) even without a kv table, else a
+    // missing table errors before any change.
+    pub fn kv_delete_many(
+        &mut self,
+        keys: &Vec<String>,
+    ) -> Result<usize, String> {
+        if keys.is_empty() {
+            return Ok(0);
+        }
+        self.select_all("kv")?;
+        let mut acc: usize = 0;
+        let mut i: usize = 0;
+        while i < keys.len() {
+            acc += self.kv_delete(&keys[i])?;
+            i += 1;
+        }
+        Ok(acc)
+    }
+
+    // kv_scan_prefix: (key, value) sorted by key;
+    // historical form swallows failures as [].
+    pub fn kv_scan_prefix(
+        &self,
+        prefix: &str,
+    ) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        if let Some(ti) = self.table_index("kv") {
+            let mut i: usize = 0;
+            while i < self.tables[ti].rows.len() {
+                let row = &self.tables[ti].rows[i];
+                if row.len() == 4 {
+                    if let (Cell::Text(k), Cell::Text(v)) =
+                        (&row[0], &row[1])
+                    {
+                        if k.starts_with(prefix) {
+                            out.push((k.clone(), v.clone()));
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+        out.sort();
+        out
+    }
+
+    // kv_rows: (key, value, created, updated) in
+    // observable order; failures swallowed as [].
+    pub fn kv_rows(&self) -> Vec<(String, String, i64, i64)> {
+        let mut out: Vec<(String, String, i64, i64)> = Vec::new();
+        if let Some(ti) = self.table_index("kv") {
+            let mut i: usize = 0;
+            while i < self.tables[ti].rows.len() {
+                let row = &self.tables[ti].rows[i];
+                if row.len() == 4 {
+                    if let (
+                        Cell::Text(k),
+                        Cell::Text(v),
+                        Cell::Int(c),
+                        Cell::Int(u),
+                    ) = (&row[0], &row[1], &row[2], &row[3])
+                    {
+                        out.push((k.clone(), v.clone(), *c, *u));
+                    }
+                }
+                i += 1;
+            }
+        }
+        out
+    }
+}
+
+// ---- event_sequence (duck_db.ml; phase357 shape) ----
+
+impl MemDb {
+    pub fn event_sequence_init(&mut self) -> Result<(), String> {
+        self.init_table(
+            "event_sequence",
+            &str_vec(&["aggregate_id", "seq", "owner_id"]),
+        )
+    }
+
+    // (seq, owner); owner non-Text reads as None.
+    pub fn event_sequence_get(
+        &self,
+        aggregate_id: &str,
+    ) -> Option<(i64, Option<String>)> {
+        let ti = self.table_index("event_sequence")?;
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if row.len() == 3 {
+                if let (Cell::Text(k), Cell::Int(seq)) =
+                    (&row[0], &row[1])
+                {
+                    if k == aggregate_id {
+                        let owner = match &row[2] {
+                            Cell::Text(s) => Some(s.clone()),
+                            _ => None,
+                        };
+                        return Some((*seq, owner));
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    // event_sequence_put: replace in place (all matches)
+    // or insert; no cell validation in OCaml.
+    pub fn event_sequence_put(
+        &mut self,
+        aggregate_id: &str,
+        seq: i64,
+        owner: Option<&str>,
+    ) -> Result<(), String> {
+        if self.table_index("event_sequence").is_none() {
+            return Err(no_such_table("event_sequence"));
+        }
+        let row = vec![
+            text_cell(aggregate_id),
+            Cell::Int(seq),
+            match owner {
+                Some(s) => text_cell(s),
+                None => Cell::Null,
+            },
+        ];
+        if self.exists_by_key(
+            "event_sequence",
+            0,
+            &text_cell(aggregate_id),
+        ) {
+            self.update_where_eq(
+                "event_sequence",
+                0,
+                &text_cell(aggregate_id),
+                &row,
+            )?;
+            Ok(())
+        } else {
+            self.insert_row("event_sequence", &row)
+        }
+    }
+
+    // claim: succeeds iff unclaimed (seq -1), ownerless
+    // (seq kept), or already ours; foreign owner -> false
+    // with no write.
+    pub fn event_sequence_claim(
+        &mut self,
+        aggregate_id: &str,
+        owner: &str,
+    ) -> Result<bool, String> {
+        check_cells(&vec![
+            text_cell(aggregate_id),
+            text_cell(owner),
+        ])?;
+        match self.event_sequence_get(aggregate_id) {
+            None => {
+                self.event_sequence_put(
+                    aggregate_id,
+                    -1,
+                    Some(owner),
+                )?;
+                Ok(true)
+            }
+            Some((seq, None)) => {
+                self.event_sequence_put(
+                    aggregate_id,
+                    seq,
+                    Some(owner),
+                )?;
+                Ok(true)
+            }
+            Some((_, Some(current))) => Ok(current == owner),
+        }
+    }
+
+    // release: only the current owner releases (seq
+    // kept, owner cleared); anything else false.
+    pub fn event_sequence_release(
+        &mut self,
+        aggregate_id: &str,
+        owner: &str,
+    ) -> Result<bool, String> {
+        match self.event_sequence_get(aggregate_id) {
+            Some((seq, Some(current))) if current == owner => {
+                self.event_sequence_put(aggregate_id, seq, None)?;
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    // append: first seq 0; foreign owner blocks with
+    // "event_sequence owned by <current>", seq unchanged;
+    // ownerless rows adopt the owner; without owner the
+    // stored owner is preserved.
+    pub fn event_sequence_append(
+        &mut self,
+        aggregate_id: &str,
+        owner: Option<&str>,
+    ) -> Result<i64, String> {
+        let mut cells = vec![text_cell(aggregate_id)];
+        if let Some(s) = owner {
+            cells.push(text_cell(s));
+        }
+        check_cells(&cells)?;
+        match self.event_sequence_get(aggregate_id) {
+            None => {
+                self.event_sequence_put(aggregate_id, 0, owner)?;
+                Ok(0)
+            }
+            Some((_, Some(current)))
+                if owner.is_some()
+                    && owner != Some(current.as_str()) =>
+            {
+                let mut m =
+                    String::from("event_sequence owned by ");
+                m.push_str(&current);
+                Err(m)
+            }
+            Some((seq, current)) => {
+                let next = seq + 1;
+                let owner2: Option<String> = match owner {
+                    Some(s) => Some(String::from(s)),
+                    None => current,
+                };
+                self.event_sequence_put(
+                    aggregate_id,
+                    next,
+                    owner2.as_deref(),
+                )?;
+                Ok(next)
+            }
+        }
+    }
+
+    // upsert (v1 migration): set/raise seq, clear owner.
+    // only_raise keeps max(current, seq) when a row
+    // exists; absent row inserts seq either way.
+    pub fn event_sequence_upsert(
+        &mut self,
+        aggregate_id: &str,
+        seq: i64,
+        only_raise: bool,
+    ) -> Result<(), String> {
+        let seq2 = match self.event_sequence_get(aggregate_id) {
+            Some((current, _)) if only_raise => {
+                if current > seq {
+                    current
+                } else {
+                    seq
+                }
+            }
+            _ => seq,
+        };
+        self.event_sequence_put(aggregate_id, seq2, None)
+    }
+}
+
+// ---- sync_rows apply (classification in batch 1) ----
+
+impl MemDb {
+    // sync_rows_gen preconditions + apply: no table, no
+    // key column, no declared index errors verbatim, in
+    // that order, before candidate validation. Apply
+    // installs the classified final rows (deletes
+    // removed, modified in place, added appended);
+    // journal/FK-cascade-on-sync-delete is a core gap.
+    pub fn sync_apply(
+        &mut self,
+        table: &str,
+        key_column: &str,
+        candidates: &Vec<Vec<Cell>>,
+        full: bool,
+    ) -> Result<ChangeSet, String> {
+        let ti = match self.table_index(table) {
+            None => return Err(no_such_table(table)),
+            Some(ti) => ti,
+        };
+        let col = match self.column_index(table, key_column) {
+            None => {
+                let mut m = String::from("no such column: ");
+                m.push_str(table);
+                m.push_str(".");
+                m.push_str(key_column);
+                return Err(m);
+            }
+            Some(col) => col,
+        };
+        if !self.has_index(table, key_column) {
+            let mut m = String::from("no declared index on ");
+            m.push_str(table);
+            m.push_str(".");
+            m.push_str(key_column);
+            m.push_str(
+                " (create_index first; change detection never \
+                 scans rows)",
+            );
+            return Err(m);
+        }
+        let n_cols = self.tables[ti].columns.len();
+        let existing = self.select_all(table)?;
+        let cs = sync_classify(
+            table, n_cols, col, &existing, candidates, full,
+        )?;
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        let mut i: usize = 0;
+        while i < cs.final_rows.len() {
+            rows.push(clone_row(&cs.final_rows[i]));
+            i += 1;
+        }
+        self.tables[ti].rows = rows;
+        Ok(cs)
+    }
+
+    pub fn sync_rows(
+        &mut self,
+        table: &str,
+        key_column: &str,
+        candidates: &Vec<Vec<Cell>>,
+    ) -> Result<ChangeSet, String> {
+        self.sync_apply(table, key_column, candidates, true)
+    }
+
+    pub fn upsert_changed_rows(
+        &mut self,
+        table: &str,
+        key_column: &str,
+        candidates: &Vec<Vec<Cell>>,
+    ) -> Result<ChangeSet, String> {
+        self.sync_apply(table, key_column, candidates, false)
+    }
+}
+
+// ---- savepoints (phase166/209; phase353 pinned) ----
+
+impl MemDb {
+    pub fn in_transaction(&self) -> bool {
+        !self.savepoints.is_empty()
+    }
+
+    // User savepoint names, outermost first; internal
+    // NUL-prefixed names are not user savepoints.
+    pub fn savepoint_names(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.savepoints.len() {
+            let n = &self.savepoints[i].name;
+            if n.is_empty() || !n.starts_with('\x00') {
+                out.push(n.clone());
+            }
+            i += 1;
+        }
+        out
+    }
+
+    fn capture(&self, name: &str) -> Savepoint {
+        Savepoint {
+            name: String::from(name),
+            tables: clone_tables(&self.tables),
+            indexes: self.indexes.clone(),
+        }
+    }
+
+    // Nearest (last) savepoint of name, case-insensitive.
+    fn find_savepoint(&self, name: &str) -> Option<usize> {
+        let wanted = name.to_ascii_lowercase();
+        let mut i = self.savepoints.len();
+        while i > 0 {
+            i -= 1;
+            if self.savepoints[i].name.to_ascii_lowercase()
+                == wanted
+            {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    pub fn savepoint(
+        &mut self,
+        name: &str,
+    ) -> Result<(), String> {
+        if name.is_empty() {
+            return Err(String::from(
+                "savepoint name must not be empty",
+            ));
+        }
+        let sp = self.capture(name);
+        self.savepoints.push(sp);
+        Ok(())
+    }
+
+    // rollback_to: restore nearest savepoint, keep it and
+    // everything outside it, discard inner ones; the
+    // savepoint can be rolled back to repeatedly.
+    // Snapshot is re-cloned on restore so later writes
+    // cannot reach into it.
+    pub fn rollback_to(
+        &mut self,
+        name: &str,
+    ) -> Result<(), String> {
+        if name.is_empty() {
+            return Err(String::from(
+                "savepoint name must not be empty",
+            ));
+        }
+        match self.find_savepoint(name) {
+            None => {
+                let mut m =
+                    String::from("no such savepoint: ");
+                m.push_str(name);
+                Err(m)
+            }
+            Some(idx) => {
+                self.tables =
+                    clone_tables(&self.savepoints[idx].tables);
+                self.indexes =
+                    self.savepoints[idx].indexes.clone();
+                self.savepoints.truncate(idx + 1);
+                Ok(())
+            }
+        }
+    }
+
+    // release: drop nearest savepoint and every inner
+    // one, merging work outward; releasing the outermost
+    // ends the transaction (no persist; explicit save
+    // stays a core concern).
+    pub fn release(&mut self, name: &str) -> Result<(), String> {
+        if name.is_empty() {
+            return Err(String::from(
+                "savepoint name must not be empty",
+            ));
+        }
+        match self.find_savepoint(name) {
+            None => {
+                let mut m =
+                    String::from("no such savepoint: ");
+                m.push_str(name);
+                Err(m)
+            }
+            Some(idx) => {
+                self.savepoints.truncate(idx);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn begin_transaction(&mut self) -> Result<(), String> {
+        if !self.savepoints.is_empty() {
+            return Err(String::from(
+                "cannot start a transaction within a transaction",
+            ));
+        }
+        let sp = self.capture("\x00duck-txn");
+        self.savepoints.push(sp);
+        Ok(())
+    }
+
+    pub fn commit_transaction(&mut self) -> Result<(), String> {
+        if self.savepoints.is_empty() {
+            return Err(String::from(
+                "cannot commit - no transaction is active",
+            ));
+        }
+        self.savepoints.clear();
+        Ok(())
+    }
+
+    pub fn rollback_transaction(&mut self) -> Result<(), String> {
+        if self.savepoints.is_empty() {
+            return Err(String::from(
+                "cannot rollback - no transaction is active",
+            ));
+        }
+        self.tables = clone_tables(&self.savepoints[0].tables);
+        self.indexes = self.savepoints[0].indexes.clone();
+        self.savepoints.clear();
+        Ok(())
+    }
+
+    // Persist writers refuse mid-transaction (phase166).
+    pub fn persist_refused(
+        &self,
+        verb: &str,
+    ) -> Result<(), String> {
+        if self.savepoints.is_empty() {
+            Ok(())
+        } else {
+            let mut m = String::from(verb);
+            m.push_str(
+                ": cannot persist while a savepoint transaction \
+                 is active (release the outermost savepoint \
+                 first)",
+            );
+            Err(m)
+        }
+    }
+}
+
 // ---- synthetic self-test (shard test entry) ----
 
 fn key_list(keys: &Vec<Cell>) -> String {
@@ -1108,5 +2719,479 @@ pub fn main() {
         ),
         Err(e) => println!("deleted_order err {}", e),
     }
+
+    // ---- batch 2 synthetic checks ----
+    let mut checks: usize = 0;
+    let mut failed: usize = 0;
+    // kv: phase354/360 timestamp preservation.
+    let mut db = MemDb::new();
+    db.kv_init().unwrap();
+    db.kv_set(1000, "a", "va1").unwrap();
+    db.kv_set_many(
+        2000,
+        &vec![
+            (String::from("a"), String::from("va2")),
+            (String::from("b"), String::from("vb1")),
+            (String::from("a"), String::from("va3")),
+            (String::from("c"), String::from("vc1")),
+        ],
+    )
+    .unwrap();
+    let mut kv_final: Vec<String> = Vec::new();
+    let rows = db.kv_rows();
+    let mut i: usize = 0;
+    while i < rows.len() {
+        kv_final.push(format!(
+            "{}={}:{}:{}",
+            rows[i].0, rows[i].1, rows[i].2, rows[i].3
+        ));
+        i += 1;
+    }
+    kv_final.sort();
+    println!("kv_many {}", kv_final.join(","));
+    checks += 1;
+    if kv_final.join(",")
+        != "a=va3:1000:2000,b=vb1:2000:2000,c=vc1:2000:2000"
+    {
+        failed += 1;
+    }
+    // prefix scan sorted; batch delete dup+missing.
+    db.kv_set(3000, "app/x", "1").unwrap();
+    db.kv_set(3000, "app/y", "2").unwrap();
+    db.kv_set(3000, "apple", "3").unwrap();
+    let scan = db.kv_scan_prefix("app/");
+    println!(
+        "kv_scan {}={} {}={}",
+        scan[0].0, scan[0].1, scan[1].0, scan[1].1
+    );
+    checks += 1;
+    if scan.len() != 2 {
+        failed += 1;
+    }
+    let deleted = db
+        .kv_delete_many(&vec![
+            String::from("b"),
+            String::from("missing"),
+            String::from("b"),
+            String::from("c"),
+        ])
+        .unwrap();
+    println!("kv_delete_many {}", deleted);
+    checks += 1;
+    if deleted != 2 || db.kv_get("a").is_none() {
+        failed += 1;
+    }
+    // empty batches touch nothing, even without table.
+    let mut bare = MemDb::new();
+    let e1 = bare.kv_set_many(1, &Vec::new()).is_ok();
+    let e2 = bare.kv_delete_many(&Vec::new()).unwrap();
+    println!("kv_empty {} {}", e1, e2);
+    checks += 1;
+    if !e1 || e2 != 0 {
+        failed += 1;
+    }
+    // event_sequence: phase357 claim/append/foreign/release.
+    let mut db = MemDb::new();
+    db.event_sequence_init().unwrap();
+    let c1 = db.event_sequence_claim("agg", "alice").unwrap();
+    let a1 = db
+        .event_sequence_append("agg", Some("alice"))
+        .unwrap();
+    let a2 = db
+        .event_sequence_append("agg", Some("alice"))
+        .unwrap();
+    let foreign = db.event_sequence_append("agg", Some("bob"));
+    let claim_bob = db.event_sequence_claim("agg", "bob").unwrap();
+    let rel_bob = db.event_sequence_release("agg", "bob").unwrap();
+    let rel_alice =
+        db.event_sequence_release("agg", "alice").unwrap();
+    let a3 = db.event_sequence_append("agg", Some("bob")).unwrap();
+    println!(
+        "event claim={} seq={} {} foreign={} claim_bob={} rel={} {} next={}",
+        c1,
+        a1,
+        a2,
+        match &foreign {
+            Ok(v) => v.to_string(),
+            Err(e) => e.clone(),
+        },
+        claim_bob,
+        rel_bob,
+        rel_alice,
+        a3
+    );
+    checks += 1;
+    if !(c1 && a1 == 0 && a2 == 1 && !claim_bob && !rel_bob
+        && rel_alice && a3 == 2)
+    {
+        failed += 1;
+    }
+    // only_raise: raise, no lower, owner cleared; absent.
+    db.event_sequence_upsert("agg", 1, true).unwrap();
+    let g = db.event_sequence_get("agg").unwrap();
+    db.event_sequence_upsert("agg", 5, true).unwrap();
+    db.event_sequence_upsert("agg", 3, false).unwrap();
+    db.event_sequence_upsert("new", 7, true).unwrap();
+    let g2 = db.event_sequence_get("agg").unwrap();
+    let g3 = db.event_sequence_get("new").unwrap();
+    println!(
+        "event_upsert kept={} owner_none={} set={} new={}",
+        g.0,
+        g.1.is_none(),
+        g2.0,
+        g3.0
+    );
+    checks += 1;
+    if !(g.0 == 2 && g.1.is_none() && g2.0 == 3 && g3.0 == 7) {
+        failed += 1;
+    }
+    // append without owner preserves stored owner.
+    db.event_sequence_claim("agg", "carol").unwrap();
+    let a4 = db.event_sequence_append("agg", None).unwrap();
+    let g4 = db.event_sequence_get("agg").unwrap();
+    println!("event_append_noowner {} {}", a4, g4.1.unwrap());
+    checks += 1;
+    if a4 != 4 {
+        failed += 1;
+    }
+    // generic CRUD + FK dispatch/cascade/set-null.
+    let mut db = MemDb::new();
+    for t in known_schema() {
+        db.init_table(t.name, &str_vec(t.columns)).unwrap();
+    }
+    println!("fk_registry {}", fk_registry().len());
+    checks += 1;
+    if fk_registry().len() != 21 {
+        failed += 1;
+    }
+    let d = fk_dispatch("session_part", "message_id").unwrap();
+    println!(
+        "fk_dispatch {} {} {}",
+        d.parent, d.parent_column, d.on_delete
+    );
+    checks += 1;
+    // orphan child refused verbatim; Null FK passes.
+    let orphan = db.insert_row(
+        "permission",
+        &vec![
+            text_cell("p1"),
+            text_cell("nope"),
+            Cell::Null,
+            Cell::Null,
+            Cell::Int(0),
+            Cell::Int(0),
+        ],
+    );
+    println!(
+        "fk_orphan {}",
+        match &orphan {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        }
+    );
+    checks += 1;
+    if orphan.is_ok() {
+        failed += 1;
+    }
+    db.insert_row(
+        "project",
+        &vec![
+            text_cell("pr1"),
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Int(0),
+            Cell::Int(0),
+            Cell::Null,
+            Cell::Int(0),
+            Cell::Int(0),
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+        ],
+    )
+    .unwrap();
+    db.insert_row(
+        "permission",
+        &vec![
+            text_cell("p1"),
+            text_cell("pr1"),
+            Cell::Null,
+            Cell::Null,
+            Cell::Int(0),
+            Cell::Int(0),
+        ],
+    )
+    .unwrap();
+    // parent key change while referenced refused.
+    let mut renamed = db
+        .get_by_key("project", 0, &text_cell("pr1"))
+        .unwrap();
+    renamed[0] = text_cell("pr2");
+    let pk = db.update_where_eq(
+        "project",
+        0,
+        &text_cell("pr1"),
+        &renamed,
+    );
+    println!(
+        "fk_parent_key {}",
+        match &pk {
+            Ok(v) => v.to_string(),
+            Err(e) => e.clone(),
+        }
+    );
+    checks += 1;
+    if pk.is_ok() || db.row_count("project") != 1 {
+        failed += 1;
+    }
+    // cascade delete project -> permission gone.
+    let n = db
+        .delete_where_eq("project", 0, &text_cell("pr1"))
+        .unwrap();
+    println!(
+        "fk_cascade removed={} permission={}",
+        n,
+        db.row_count("permission")
+    );
+    checks += 1;
+    if n != 1 || db.row_count("permission") != 0 {
+        failed += 1;
+    }
+    // set_null: account delete nulls account_state.
+    db.insert_row(
+        "account",
+        &vec![
+            text_cell("ac1"),
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Null,
+            Cell::Int(0),
+            Cell::Int(0),
+        ],
+    )
+    .unwrap();
+    db.insert_row(
+        "account_state",
+        &vec![Cell::Int(1), text_cell("ac1"), Cell::Null],
+    )
+    .unwrap();
+    db.delete_where_eq("account", 0, &text_cell("ac1"))
+        .unwrap();
+    let st = db.select_all("account_state").unwrap();
+    println!(
+        "fk_set_null {}",
+        match &st[0][1] {
+            Cell::Null => "null",
+            _ => "other",
+        }
+    );
+    checks += 1;
+    if !matches!(st[0][1], Cell::Null) {
+        failed += 1;
+    }
+    // put_by_key replace in place; insert_unique refusal.
+    let mut db = MemDb::new();
+    db.create_table("defs", &str_vec(&["id", "v"])).unwrap();
+    db.put_by_key("defs", 0, &text_row("a", 1)).unwrap();
+    db.put_by_key("defs", 0, &text_row("b", 2)).unwrap();
+    db.put_by_key("defs", 0, &text_row("a", 9)).unwrap();
+    let dup = db.insert_unique(
+        "defs",
+        0,
+        &text_row("a", 3),
+        "defs.id",
+    );
+    let all = db.select_all("defs").unwrap();
+    println!(
+        "crud_put {}:{} {}:{} dup={}",
+        key_list(&vec![clone_cell(&all[0][0])]),
+        match &all[0][1] {
+            Cell::Int(v) => *v,
+            _ => -1,
+        },
+        key_list(&vec![clone_cell(&all[1][0])]),
+        match &all[1][1] {
+            Cell::Int(v) => *v,
+            _ => -1,
+        },
+        match &dup {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        }
+    );
+    checks += 1;
+    if all.len() != 2 || dup.is_ok() {
+        failed += 1;
+    }
+    // sync apply preconditions + phase358/362 shapes.
+    let no_index = db.sync_rows("defs", "id", &candidates);
+    println!(
+        "sync_no_index {}",
+        match &no_index {
+            Ok(_) => String::from("ok"),
+            Err(e) => e.clone(),
+        }
+    );
+    checks += 1;
+    if no_index.is_ok() {
+        failed += 1;
+    }
+    let mut db = MemDb::new();
+    db.create_table("defs", &str_vec(&["id", "v"])).unwrap();
+    db.declare_index("defs", "id");
+    let mut i: usize = 0;
+    while i < existing.len() {
+        db.insert_row("defs", &existing[i]).unwrap();
+        i += 1;
+    }
+    let cs = db.sync_rows("defs", "id", &candidates).unwrap();
+    let applied = db.select_all("defs").unwrap();
+    println!(
+        "sync_apply added={} modified={} deleted={} unchanged={} rows={}",
+        key_list(&cs.added_keys),
+        key_list(&cs.modified_keys),
+        key_list(&cs.deleted_keys),
+        cs.unchanged_count,
+        applied.len()
+    );
+    checks += 1;
+    if applied.len() != 4 {
+        failed += 1;
+    }
+    // duplicate candidate: whole batch atomic (phase362).
+    let dup_cand2: Vec<Vec<Cell>> = vec![
+        text_row("b", 21),
+        text_row("d", 4),
+        text_row("b", 22),
+    ];
+    let before = db.select_all("defs").unwrap();
+    let dup_sync = db.upsert_changed_rows("defs", "id", &dup_cand2);
+    let after = db.select_all("defs").unwrap();
+    println!(
+        "sync_dup_atomic err={} rows={} same={}",
+        match &dup_sync {
+            Ok(_) => String::from("ok"),
+            Err(e) => e.clone(),
+        },
+        after.len(),
+        before.len() == after.len()
+            && row_equal(&before[1], &after[1])
+    );
+    checks += 1;
+    if dup_sync.is_ok() || after.len() != 4 {
+        failed += 1;
+    }
+    // savepoint phase353 shape: nested a/b, inner delete
+    // rolled back, same-name shadow, outer rollback
+    // discards released inner work.
+    let mut db = MemDb::new();
+    db.create_table("t", &str_vec(&["id", "v"])).unwrap();
+    db.insert_row("t", &vec![Cell::Int(1), Cell::Int(10)])
+        .unwrap();
+    db.insert_row("t", &vec![Cell::Int(2), Cell::Int(20)])
+        .unwrap();
+    db.insert_row("t", &vec![Cell::Int(3), Cell::Int(30)])
+        .unwrap();
+    let snap = |db: &MemDb| -> String {
+        let rows = db.select_all("t").unwrap();
+        let mut parts: Vec<String> = Vec::new();
+        let mut i: usize = 0;
+        while i < rows.len() {
+            parts.push(format!(
+                "{}:{}",
+                match &rows[i][0] {
+                    Cell::Int(v) => *v,
+                    _ => -1,
+                },
+                match &rows[i][1] {
+                    Cell::Int(v) => *v,
+                    _ => -1,
+                }
+            ));
+            i += 1;
+        }
+        parts.join(",")
+    };
+    db.savepoint("a").unwrap();
+    db.savepoint("b").unwrap();
+    db.delete_where_eq("t", 0, &Cell::Int(2)).unwrap();
+    db.rollback_to("b").unwrap();
+    let s1 = snap(&db);
+    db.release("b").unwrap();
+    db.insert_row("t", &vec![Cell::Int(5), Cell::Int(50)])
+        .unwrap();
+    db.savepoint("a").unwrap();
+    db.delete_where_eq("t", 0, &Cell::Int(3)).unwrap();
+    db.delete_where_eq("t", 0, &Cell::Int(5)).unwrap();
+    db.rollback_to("A").unwrap();
+    let s2 = snap(&db);
+    db.release("a").unwrap();
+    db.rollback_to("a").unwrap();
+    let s3 = snap(&db);
+    db.insert_row("t", &vec![Cell::Int(7), Cell::Int(70)])
+        .unwrap();
+    db.release("a").unwrap();
+    let s4 = snap(&db);
+    println!("savepoint {}|{}|{}|{}", s1, s2, s3, s4);
+    checks += 1;
+    if s1 != "1:10,2:20,3:30"
+        || s2 != "1:10,2:20,3:30,5:50"
+        || s3 != "1:10,2:20,3:30"
+        || s4 != "1:10,2:20,3:30,7:70"
+    {
+        failed += 1;
+    }
+    // savepoint errors + begin/commit/rollback + persist.
+    let unknown = db.rollback_to("nope");
+    let empty = db.savepoint("");
+    db.begin_transaction().unwrap();
+    let nested = db.begin_transaction();
+    let persist = db.persist_refused("save");
+    db.insert_row("t", &vec![Cell::Int(9), Cell::Int(90)])
+        .unwrap();
+    db.rollback_transaction().unwrap();
+    let s5 = snap(&db);
+    let commit_none = db.commit_transaction();
+    println!(
+        "savepoint_err {}|{}|{}|{} final={} commit={}",
+        match &unknown {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        },
+        match &empty {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        },
+        match &nested {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        },
+        match &persist {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        },
+        s5,
+        match &commit_none {
+            Ok(()) => String::from("ok"),
+            Err(e) => e.clone(),
+        }
+    );
+    checks += 1;
+    if unknown.is_ok()
+        || empty.is_ok()
+        || nested.is_ok()
+        || persist.is_ok()
+        || commit_none.is_ok()
+        || s5 != "1:10,2:20,3:30,7:70"
+        || db.in_transaction()
+    {
+        failed += 1;
+    }
+    println!("batch2 checks {} failed {}", checks, failed);
     println!("domain self-test done");
 }

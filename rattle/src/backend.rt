@@ -181,7 +181,7 @@ pub fn file_of(db_path: &str, raw_duck_path: Option<&str>) -> Option<String> {
 
 // OCaml int_of_string_opt shapes: optional sign, decimal /
 // 0x hex / 0o octal / 0b binary, underscores between digits.
-fn parse_ocaml_int(raw: &str) -> Option<i64> {
+pub fn parse_ocaml_int(raw: &str) -> Option<i64> {
     let s = raw.trim();
     if s.is_empty() {
         return None;
@@ -373,4 +373,726 @@ pub fn plan_domain_indexes(
         fresh.push((idx.table, idx.column));
     }
     Ok(fresh)
+}
+
+// ============================================================
+// Batch 2: backend state / dispatch plans (pure logic carrier;
+// no engine, no file, no lock is actually taken here). Direct
+// translation of the decision structure of duck_backend.ml
+// state, make_state, state_of, persist, reload, with_duck,
+// transaction, take_lock/with_file_lock and init_tables.
+// The S1 engine bodies and real IO stay gaps; every plan below
+// pins the observable state transition, error kind, stderr
+// wording and short-circuit order the OCaml code produces.
+// ============================================================
+
+// ---- classified errors (phase 71; kind names are S1's) ----
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum ErrorKind {
+    Corrupt,
+    LockTimeout,
+    Io,
+    Unsupported,
+    Other,
+}
+
+pub fn error_kind_name(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::Corrupt => "corrupt",
+        ErrorKind::LockTimeout => "lock-timeout",
+        ErrorKind::Io => "io",
+        ErrorKind::Unsupported => "unsupported",
+        ErrorKind::Other => "other",
+    }
+}
+
+// Storage failures (corrupt/io/lock-timeout/unsupported)
+// report to stderr in the store families; caller-shape
+// refusals (Other: FK, duplicate id, cell bound, column
+// count) keep their historical silent wording.
+pub fn is_storage_failure(kind: ErrorKind) -> bool {
+    kind != ErrorKind::Other
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub struct ClassifiedError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+pub fn classified(kind: ErrorKind, message: String) -> ClassifiedError {
+    ClassifiedError { kind, message }
+}
+
+// init_tables failures are in-memory schema setup on an
+// already-loaded db: Other, never guessed corrupt/io.
+pub fn init_classified_error(message: String) -> ClassifiedError {
+    classified(ErrorKind::Other, message)
+}
+
+pub fn lock_io_error(lock_path: &str, os_message: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::Io,
+        format!("lock {} failed: {}", lock_path, os_message),
+    )
+}
+
+// The 21-space run before the parenthesis is literal in the
+// OCaml source string; keep it byte-identical.
+pub fn lock_timeout_error(lock_path: &str, timeout_ms: i64) -> ClassifiedError {
+    classified(
+        ErrorKind::LockTimeout,
+        format!(
+            "lock {} timed out after {} ms                     (OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS)",
+            lock_path, timeout_ms
+        ),
+    )
+}
+
+pub fn lock_replaced_error(lock_path: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::Io,
+        format!("lock {} replaced under us repeatedly", lock_path),
+    )
+}
+
+pub fn lock_path_of(path: &str) -> String {
+    format!("{}.lock", path)
+}
+
+// ---- explicit-duck cell + startup resolution order ----
+
+// Phase 199 narrow flag as an explicit carrier: extract_db_arg
+// reports it, Cli records it via note_explicit_duck (overwrite,
+// not OR), env_error reads it at open_store time.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct ExplicitDuck {
+    pub value: bool,
+}
+
+impl ExplicitDuck {
+    pub fn new() -> ExplicitDuck {
+        ExplicitDuck { value: false }
+    }
+    pub fn note(&mut self, explicit: bool) {
+        self.value = explicit;
+    }
+    pub fn env_error(&self, raw_backend: Option<&str>) -> Option<String> {
+        env_error_of(self.value, raw_backend)
+    }
+}
+
+// Cli order: extract_db_arg first (its sqlite/unknown/missing
+// error fires before any env check), then env_error at open.
+// Returns (remaining args, explicit_duck) or the first error.
+pub fn resolve_startup(
+    args: &[String],
+    raw_backend: Option<&str>,
+) -> Result<(Vec<String>, bool), String> {
+    let (rest, explicit) = extract_db_arg(args)?;
+    match env_error_of(explicit, raw_backend) {
+        Some(e) => Err(e),
+        None => Ok((rest, explicit)),
+    }
+}
+
+// ---- init plan: 33 tables in init_tables order, then indexes ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum InitAction {
+    // One init_tables entry; already_existed tables are
+    // re-initialised in place (create-if-missing inside the
+    // S4/S1 init body), never dropped or recreated.
+    InitTable {
+        table: &'static str,
+        init_fn: &'static str,
+        owner: &'static str,
+        already_existed: bool,
+    },
+    DeclareDomainIndex {
+        table: &'static str,
+        column: &'static str,
+    },
+    // Duplicate domain-index declaration on reload: no-op,
+    // but only after the table/column existence checks.
+    SkipDuplicateDomainIndex {
+        table: &'static str,
+        column: &'static str,
+    },
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct InitPlan {
+    // Actions applied before the error, in order (the OCaml
+    // Result.bind chain keeps earlier inits applied in memory
+    // and stops at the first failure).
+    pub actions: Vec<InitAction>,
+    pub error: Option<ClassifiedError>,
+}
+
+// Pure fold of init_tables + init_domain_indexes.
+// [existing] = tables already in the loaded db (name ->
+// columns); [already] = domain indexes already declared;
+// [failing_init] = init_fn name whose body returns Error
+// with [failing_message] (synthetic stand-in for the S1/S4
+// body), or None when every init succeeds.
+pub fn plan_init(
+    existing: &[(&str, &[&str])],
+    already: &[(&str, &str)],
+    failing_init: Option<(&str, &str)>,
+) -> InitPlan {
+    let mut actions: Vec<InitAction> = Vec::new();
+    // Columns available to the index fold: existing tables
+    // plus every table the init chain has (re)created. A
+    // freshly created table carries its schema columns,
+    // which by construction include its domain-index
+    // columns; model that by unioning declared index
+    // columns for created tables.
+    let mut catalog: Vec<(&str, Vec<&str>)> = existing
+        .iter()
+        .map(|(name, cols)| (*name, cols.to_vec()))
+        .collect();
+    for entry in TABLE_INITS {
+        if let Some((name, message)) = failing_init {
+            if name == entry.init_fn {
+                return InitPlan {
+                    actions,
+                    error: Some(init_classified_error(message.to_string())),
+                };
+            }
+        }
+        let already_existed = catalog.iter().any(|(n, _)| *n == entry.table);
+        actions.push(InitAction::InitTable {
+            table: entry.table,
+            init_fn: entry.init_fn,
+            owner: entry.owner,
+            already_existed,
+        });
+        if !already_existed {
+            let cols: Vec<&str> = DOMAIN_INDEXES
+                .iter()
+                .filter(|i| i.table == entry.table)
+                .map(|i| i.column)
+                .collect();
+            catalog.push((entry.table, cols));
+        }
+    }
+    // init_domain_indexes fold, declaration order, with the
+    // batch-1 existence-then-duplicate rule.
+    let catalog_refs: Vec<(&str, &[&str])> =
+        catalog.iter().map(|(n, c)| (*n, c.as_slice())).collect();
+    let mut declared: Vec<(&str, &str)> = already.to_vec();
+    for idx in DOMAIN_INDEXES {
+        let cols = catalog_refs
+            .iter()
+            .find(|(n, _)| *n == idx.table)
+            .map(|(_, c)| *c);
+        let columns = match cols {
+            Some(c) => c,
+            None => {
+                return InitPlan {
+                    actions,
+                    error: Some(init_classified_error(format!(
+                        "no such table: {}",
+                        idx.table
+                    ))),
+                }
+            }
+        };
+        if !columns.contains(&idx.column) {
+            return InitPlan {
+                actions,
+                error: Some(init_classified_error(format!(
+                    "no such column: {}.{}",
+                    idx.table, idx.column
+                ))),
+            };
+        }
+        if declared.contains(&(idx.table, idx.column)) {
+            actions.push(InitAction::SkipDuplicateDomainIndex {
+                table: idx.table,
+                column: idx.column,
+            });
+        } else {
+            declared.push((idx.table, idx.column));
+            actions.push(InitAction::DeclareDomainIndex {
+                table: idx.table,
+                column: idx.column,
+            });
+        }
+    }
+    InitPlan { actions, error: None }
+}
+
+// ---- backend state plan (state record, phases 36/71/171) ----
+
+// (inode, size, mtime) identity of the loaded file bytes.
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub struct StatKey {
+    pub inode: u64,
+    pub size: u64,
+    pub mtime_ms: i64,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct StatePlan {
+    pub file: Option<String>,
+    pub broken: Option<String>,
+    pub broken_kind: Option<ErrorKind>,
+    pub last_error: Option<ClassifiedError>,
+    pub known_stat: Option<StatKey>,
+    pub lock_owner: Option<u64>,
+    pub lock_depth: u32,
+    pub txn_depth: u32,
+    pub txn_dirty: bool,
+}
+
+impl StatePlan {
+    pub fn is_broken(&self) -> bool {
+        self.broken.is_some()
+    }
+    // broken_error / last_error accessors (phase 71).
+    pub fn broken_error(&self) -> Option<ClassifiedError> {
+        match (&self.broken, self.broken_kind) {
+            (Some(m), Some(k)) => Some(classified(k, m.clone())),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LoadOutcome {
+    // open_file + init_tables succeeded; stat of the bytes
+    // actually loaded (None when the file vanished).
+    Loaded { stat: Option<StatKey> },
+    Failed(ClassifiedError),
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum InitialLock {
+    // :memory: state: no file, no lock.
+    NotApplicable,
+    Acquired,
+    // Lock could not be taken: load still runs unlocked,
+    // known_stat stays None, failure kept in last_error.
+    Failed(ClassifiedError),
+}
+
+// make_state decision. Returns the state plus the stderr
+// line printed on load failure (label-prefixed, verbatim).
+pub fn plan_make_state(
+    label: &str,
+    file: Option<&str>,
+    lock: InitialLock,
+    load: LoadOutcome,
+) -> (StatePlan, Option<String>) {
+    let (known_stat, lock_error) = match &lock {
+        InitialLock::Acquired => match &load {
+            LoadOutcome::Loaded { stat } => (*stat, None),
+            LoadOutcome::Failed(_) => (None, None),
+        },
+        InitialLock::Failed(e) => (None, Some(e.clone())),
+        InitialLock::NotApplicable => (None, None),
+    };
+    match load {
+        LoadOutcome::Loaded { .. } => (
+            StatePlan {
+                file: file.map(|s| s.to_string()),
+                broken: None,
+                broken_kind: None,
+                last_error: lock_error,
+                known_stat,
+                lock_owner: None,
+                lock_depth: 0,
+                txn_depth: 0,
+                txn_dirty: false,
+            },
+            None,
+        ),
+        LoadOutcome::Failed(e) => {
+            // Corrupt/unreadable file is never silently
+            // emptied: empty in-memory db, broken set, file
+            // left untouched, load error replaces any lock
+            // error in last_error.
+            let line = format!(
+                "{} duck backend: {}; reads will miss and writes are dropped (file left untouched)",
+                label, e.message
+            );
+            (
+                StatePlan {
+                    file: file.map(|s| s.to_string()),
+                    broken: Some(e.message.clone()),
+                    broken_kind: Some(e.kind),
+                    last_error: Some(e),
+                    known_stat: None,
+                    lock_owner: None,
+                    lock_depth: 0,
+                    txn_depth: 0,
+                    txn_dirty: false,
+                },
+                Some(line),
+            )
+        }
+    }
+}
+
+// state_of registry decision: one state per duck file path
+// (exact string), :memory: states keyed by token identity.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum StateLookup {
+    ReuseFileState,
+    CreateFileState,
+    ReuseMemoryState,
+    CreateMemoryState,
+}
+
+pub fn plan_state_lookup(
+    file: Option<&str>,
+    existing_files: &[&str],
+    token_id: u64,
+    existing_tokens: &[u64],
+) -> StateLookup {
+    match file {
+        Some(path) => {
+            if existing_files.contains(&path) {
+                StateLookup::ReuseFileState
+            } else {
+                StateLookup::CreateFileState
+            }
+        }
+        None => {
+            if existing_tokens.contains(&token_id) {
+                StateLookup::ReuseMemoryState
+            } else {
+                StateLookup::CreateMemoryState
+            }
+        }
+    }
+}
+
+// ---- persist / reload decisions ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum PersistAction {
+    // Inside a transaction: only mark dirty, commit
+    // persists exactly once (phase 171).
+    DeferredDirty,
+    // :memory: or broken: nothing reaches disk.
+    Noop,
+    Saved,
+    // Save failed: last_error set, stderr line, broken
+    // unchanged (a later persist may still succeed).
+    Failed { stderr: String },
+}
+
+pub fn plan_persist(
+    label: &str,
+    state: &mut StatePlan,
+    save: Result<Option<StatKey>, ClassifiedError>,
+) -> PersistAction {
+    if state.txn_depth > 0 {
+        state.txn_dirty = true;
+        return PersistAction::DeferredDirty;
+    }
+    if state.file.is_none() || state.is_broken() {
+        return PersistAction::Noop;
+    }
+    match save {
+        Ok(stat) => {
+            state.known_stat = stat;
+            state.last_error = None;
+            PersistAction::Saved
+        }
+        Err(e) => {
+            let line = format!("{} duck backend: persist failed: {}", label, e.message);
+            state.last_error = Some(e);
+            PersistAction::Failed { stderr: line }
+        }
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ReloadAction {
+    // :memory:, broken, or (inode,size,mtime) unchanged:
+    // reload under the lock is skipped (phase 7).
+    Skipped,
+    Reloaded,
+    // Reload failed: state becomes broken, file untouched.
+    BecameBroken { stderr: String },
+}
+
+pub fn reload_needed(state: &StatePlan, current_stat: Option<StatKey>) -> bool {
+    state.file.is_some() && !state.is_broken() && current_stat != state.known_stat
+}
+
+pub fn plan_reload(
+    label: &str,
+    state: &mut StatePlan,
+    current_stat: Option<StatKey>,
+    load: LoadOutcome,
+) -> ReloadAction {
+    if !reload_needed(state, current_stat) {
+        return ReloadAction::Skipped;
+    }
+    match load {
+        LoadOutcome::Loaded { stat } => {
+            state.known_stat = stat;
+            state.last_error = None;
+            ReloadAction::Reloaded
+        }
+        LoadOutcome::Failed(e) => {
+            let line = format!(
+                "{} duck backend: {}; reads will miss and writes are dropped (file left untouched)",
+                label, e.message
+            );
+            state.broken = Some(e.message.clone());
+            state.broken_kind = Some(e.kind);
+            state.last_error = Some(e);
+            ReloadAction::BecameBroken { stderr: line }
+        }
+    }
+}
+
+// ---- with_duck decision (mutex recursion + file lock) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum WithDuckMode {
+    // Owning thread re-enters: depth+1, no mutex, no file
+    // lock, no reload (phase 171).
+    Reentrant { depth: u32 },
+    // :memory: state under the state mutex only.
+    Memory,
+    // File lock held; reload-if-changed runs before f.
+    FileLocked,
+    // Lock refused: f still runs, but with broken
+    // temporarily set (when it was clear) so callers turn
+    // it into read-miss / write-drop; restored afterwards,
+    // last_error kept. Never run unlocked for real.
+    FileLockRefused {
+        temporarily_broken: bool,
+        stderr: String,
+    },
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct WithDuckPlan {
+    pub mode: WithDuckMode,
+    // Broken state to restore on exit (lock-refused path).
+    pub saved_broken: Option<String>,
+    pub saved_broken_kind: Option<ErrorKind>,
+}
+
+// [lock] is the with_file_lock outcome for file states
+// (ignored for reentrant/memory). Mutates owner/depth and,
+// on refusal, last_error + temporary broken.
+pub fn plan_with_duck(
+    label: &str,
+    state: &mut StatePlan,
+    me: u64,
+    lock: Result<(), ClassifiedError>,
+) -> WithDuckPlan {
+    if state.lock_owner == Some(me) {
+        state.lock_depth += 1;
+        return WithDuckPlan {
+            mode: WithDuckMode::Reentrant { depth: state.lock_depth },
+            saved_broken: None,
+            saved_broken_kind: None,
+        };
+    }
+    state.lock_owner = Some(me);
+    state.lock_depth = 1;
+    if state.file.is_none() {
+        return WithDuckPlan {
+            mode: WithDuckMode::Memory,
+            saved_broken: None,
+            saved_broken_kind: None,
+        };
+    }
+    match lock {
+        Ok(()) => WithDuckPlan {
+            mode: WithDuckMode::FileLocked,
+            saved_broken: None,
+            saved_broken_kind: None,
+        },
+        Err(e) => {
+            let line = format!("{} duck backend: {}; operation refused", label, e.message);
+            state.last_error = Some(e.clone());
+            let saved_broken = state.broken.clone();
+            let saved_broken_kind = state.broken_kind;
+            let temporarily_broken = saved_broken.is_none();
+            if temporarily_broken {
+                state.broken = Some(e.message.clone());
+                state.broken_kind = Some(e.kind);
+            }
+            WithDuckPlan {
+                mode: WithDuckMode::FileLockRefused {
+                    temporarily_broken,
+                    stderr: line,
+                },
+                saved_broken,
+                saved_broken_kind,
+            }
+        }
+    }
+}
+
+pub fn plan_with_duck_finish(state: &mut StatePlan, plan: &WithDuckPlan) {
+    match &plan.mode {
+        WithDuckMode::Reentrant { .. } => {
+            state.lock_depth -= 1;
+        }
+        WithDuckMode::FileLockRefused { .. } => {
+            state.broken = plan.saved_broken.clone();
+            state.broken_kind = plan.saved_broken_kind;
+            state.lock_owner = None;
+            state.lock_depth = 0;
+        }
+        _ => {
+            state.lock_owner = None;
+            state.lock_depth = 0;
+        }
+    }
+}
+
+// ---- transaction plan (savepoint wrapper, phase 171) ----
+
+pub const TRANSACTION_SAVEPOINT: &str = "__duck_backend_transaction__";
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum TxnBody {
+    // Callback returned; dirty = a persist was deferred.
+    Returned { dirty: bool },
+    // Callback raised: rollback to savepoint, release,
+    // re-raise, nothing written to disk.
+    Raised,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum TxnAction {
+    // Nested transaction joins the open one: inner
+    // exception caught by the outer callback does not
+    // roll inner writes back.
+    JoinedNested,
+    SavepointFailed(ClassifiedError),
+    // Release ok; persist once iff dirty.
+    Committed { persist_once: bool },
+    // Release failed: error surfaces, no persist even
+    // when dirty; txn fields already reset.
+    ReleaseFailed(ClassifiedError),
+    RolledBackReraise,
+}
+
+pub fn plan_transaction(
+    state: &mut StatePlan,
+    savepoint: Result<(), ClassifiedError>,
+    body: TxnBody,
+    release: Result<(), ClassifiedError>,
+) -> TxnAction {
+    if state.txn_depth > 0 {
+        return TxnAction::JoinedNested;
+    }
+    if let Err(e) = savepoint {
+        return TxnAction::SavepointFailed(e);
+    }
+    state.txn_depth = 1;
+    state.txn_dirty = false;
+    match body {
+        TxnBody::Raised => {
+            state.txn_depth = 0;
+            state.txn_dirty = false;
+            TxnAction::RolledBackReraise
+        }
+        TxnBody::Returned { dirty } => {
+            state.txn_depth = 0;
+            state.txn_dirty = false;
+            match release {
+                Ok(()) => TxnAction::Committed { persist_once: dirty },
+                Err(e) => TxnAction::ReleaseFailed(e),
+            }
+        }
+    }
+}
+
+// ---- advisory lock decisions (take_lock / with_file_lock) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LockAttempt {
+    Acquired,
+    // F_TLOCK contender (EAGAIN/EACCES) with a timeout:
+    // sleep min(5ms, remaining) and retry.
+    Retry { sleep_ms: i64 },
+    Refused(ClassifiedError),
+}
+
+// One take_lock attempt. Without a timeout the OCaml code
+// blocks in F_LOCK: busy is never an outcome, only acquire
+// or an Io refusal. With a timeout, busy retries until the
+// monotonic deadline, then LockTimeout.
+pub fn plan_lock_attempt(
+    lock_path: &str,
+    timeout_ms: Option<i64>,
+    busy: bool,
+    os_error: Option<&str>,
+    remaining_ms: i64,
+) -> LockAttempt {
+    if let Some(msg) = os_error {
+        if !(busy && timeout_ms.is_some()) {
+            return LockAttempt::Refused(lock_io_error(lock_path, msg));
+        }
+    }
+    if !busy {
+        return LockAttempt::Acquired;
+    }
+    match timeout_ms {
+        None => LockAttempt::Acquired, // blocking F_LOCK waits
+        Some(ms) => {
+            if remaining_ms <= 0 {
+                LockAttempt::Refused(lock_timeout_error(lock_path, ms))
+            } else {
+                LockAttempt::Retry {
+                    sleep_ms: if remaining_ms < 5 { remaining_ms } else { 5 },
+                }
+            }
+        }
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LockFileAction {
+    Proceed,
+    // Lock path was deleted/replaced under us (phase 302):
+    // retry against the current path inode, bounded.
+    RetryReplaced { retries_left: u32 },
+    Refused(ClassifiedError),
+}
+
+pub const LOCK_REPLACE_RETRIES: u32 = 100;
+
+// with_file_lock guards: non-regular lock name (FIFO/device,
+// phase 298) is named, never lockf'd; after taking the lock
+// the path must still name the held inode.
+pub fn plan_lock_file(
+    lock_path: &str,
+    is_regular: bool,
+    not_regular_message: &str,
+    path_names_held: bool,
+    retries_left: u32,
+) -> LockFileAction {
+    if !is_regular {
+        return LockFileAction::Refused(classified(
+            ErrorKind::Io,
+            not_regular_message.to_string(),
+        ));
+    }
+    let _ = lock_path;
+    if path_names_held {
+        LockFileAction::Proceed
+    } else if retries_left > 0 {
+        LockFileAction::RetryReplaced {
+            retries_left: retries_left - 1,
+        }
+    } else {
+        LockFileAction::Refused(lock_replaced_error(lock_path))
+    }
 }

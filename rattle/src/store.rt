@@ -94,7 +94,7 @@ use crate::backend;
 
 // ---- error surface (sqlite_store.ml head) ----
 
-#[derive(Drop)]
+#[derive(Drop, PartialEq, Eq, Debug)]
 pub enum StoreError {
     SqliteError(String),
     NotFound(String),
@@ -418,3 +418,961 @@ pub const FOLD_WORKER_LOST_REASON: &str =
     "reader worker lost during fold; restarting once";
 pub const FOLD_CRASHED_TWICE_REASON: &str =
     "daemon (reader worker crashed twice during fold; fallback)";
+
+// ============================================================
+// Batch 2: store dispatch plans/state (pure logic carrier;
+// no daemon is contacted, no file is touched). Direct
+// translation of open_store / maybe_import_legacy /
+// import_legacy_to_duck / mkdir_p, the per-op daemon-vs-
+// embedded dispatch table, the 33-table declaration-to-
+// create plan, and the classified-error -> StoreError
+// mapping of lib/sqlite_store.ml. Family bodies still need
+// S1/S3/S4/S7; this batch pins which body each op selects,
+// in which order open/import/schema steps run, and how
+// every error class surfaces. No sqlite fallback anywhere:
+// removed-backend stubs and import-only sqlite reading are
+// pinned as such.
+// ============================================================
+
+// ---- Filename.dirname / mkdir_p plan ----
+
+// OCaml Filename.dirname for the shapes open_store meets.
+pub fn dirname_of(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    match trimmed.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => trimmed[..i].to_string(),
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct MkdirStep {
+    pub path: String,
+    pub mode: u32,
+    // Parent-directory fsync after mkdir, best-effort
+    // (phase 217); EEXIST is swallowed, other mkdir
+    // errors propagate out of open_store.
+    pub parent_fsync_best_effort: bool,
+    pub eexist_swallowed: bool,
+}
+
+// mkdir_p recursion: "" / "." / existing path stop the
+// climb; ancestors are created parent-first, mode 0o755.
+pub fn plan_mkdir_p(dir: &str, existing: &[&str]) -> Vec<MkdirStep> {
+    let mut steps: Vec<MkdirStep> = Vec::new();
+    let mut cur = dir.to_string();
+    let mut chain: Vec<String> = Vec::new();
+    loop {
+        if cur.is_empty() || cur == "." || existing.contains(&cur.as_str()) {
+            break;
+        }
+        chain.push(cur.clone());
+        let parent = dirname_of(&cur);
+        if parent == cur {
+            break;
+        }
+        cur = parent;
+    }
+    chain.reverse();
+    for path in chain {
+        steps.push(MkdirStep {
+            path,
+            mode: 0o755,
+            parent_fsync_best_effort: true,
+            eexist_swallowed: true,
+        });
+    }
+    steps
+}
+
+// ---- legacy stock import: affinity + cell conversion ----
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum ImportAffinity {
+    Integer,
+    Text,
+    Blob,
+    Real,
+    Numeric,
+}
+
+// Sqlite affinity by declared-type substring, in OCaml
+// order: INT, then CHAR/CLOB/TEXT, then BLOB-or-empty,
+// then REAL/FLOA/DOUB, else numeric (phase 53).
+pub fn import_affinity(declared: &str) -> ImportAffinity {
+    let upper = declared.to_ascii_uppercase();
+    if upper.contains("INT") {
+        ImportAffinity::Integer
+    } else if upper.contains("CHAR") || upper.contains("CLOB") || upper.contains("TEXT") {
+        ImportAffinity::Text
+    } else if declared.is_empty() || upper.contains("BLOB") {
+        ImportAffinity::Blob
+    } else if upper.contains("REAL") || upper.contains("FLOA") || upper.contains("DOUB") {
+        ImportAffinity::Real
+    } else {
+        ImportAffinity::Numeric
+    }
+}
+
+#[derive(Drop, PartialEq, Debug, Clone)]
+pub enum ImportValue {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Blob(String),
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
+pub enum DuckCell {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+// OCaml Printf "%.17g": 17 significant digits, %g style
+// (scientific outside exponent range [-4, 17)).
+pub fn format_g17(f: f64) -> String {
+    if f.is_nan() {
+        return "nan".to_string();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "inf".to_string() } else { "-inf".to_string() };
+    }
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0".to_string() } else { "0".to_string() };
+    }
+    let sci = format!("{:.16e}", f); // d.dddddddddddddddde<exp>
+    let (mantissa, exp_str) = sci.split_once('e').unwrap();
+    let exp: i32 = exp_str.parse().unwrap();
+    let sign = if mantissa.starts_with('-') { "-" } else { "" };
+    let digits: String = mantissa
+        .trim_start_matches('-')
+        .chars()
+        .filter(|c| *c != '.')
+        .collect();
+    let digits = digits.trim_end_matches('0');
+    let digits = if digits.is_empty() { "0" } else { digits };
+    if (-4..17).contains(&exp) {
+        // Fixed notation with the point after exp+1 digits.
+        let point = exp + 1;
+        if point <= 0 {
+            format!("{}0.{}{}", sign, "0".repeat((-point) as usize), digits)
+        } else if (point as usize) >= digits.len() {
+            format!(
+                "{}{}{}",
+                sign,
+                digits,
+                "0".repeat(point as usize - digits.len())
+            )
+        } else {
+            format!(
+                "{}{}.{}",
+                sign,
+                &digits[..point as usize],
+                &digits[point as usize..]
+            )
+        }
+    } else {
+        let mant = if digits.len() == 1 {
+            digits.to_string()
+        } else {
+            format!("{}.{}", &digits[..1], &digits[1..])
+        };
+        format!(
+            "{}{}e{}{:02}",
+            sign,
+            mant,
+            if exp < 0 { "-" } else { "+" },
+            exp.abs()
+        )
+    }
+}
+
+// import_cell: only the integer affinity changes the duck
+// cell shape; everything else lands as Text (floats %.17g,
+// bit-exact through float_of_string), NULL stays NULL.
+pub fn import_cell(affinity: ImportAffinity, value: &ImportValue) -> DuckCell {
+    match value {
+        ImportValue::Null => DuckCell::Null,
+        ImportValue::Int(i) => match affinity {
+            ImportAffinity::Integer => DuckCell::Int(*i),
+            _ => DuckCell::Text(format!("{}", i)),
+        },
+        ImportValue::Float(f) => DuckCell::Text(format_g17(*f)),
+        ImportValue::Text(s) | ImportValue::Blob(s) => match affinity {
+            ImportAffinity::Integer => match backend::parse_ocaml_int(s) {
+                Some(n) => DuckCell::Int(n),
+                None => DuckCell::Text(s.clone()),
+            },
+            _ => DuckCell::Text(s.clone()),
+        },
+    }
+}
+
+// ---- legacy import plan (import_legacy_to_duck) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct ImportTableInput {
+    pub table: &'static str,
+    // Present in the sqlite image (with_tables list).
+    pub present: bool,
+    // Virtual-table module name when ti_virtual.
+    pub virtual_module: Option<String>,
+    // (column, declared type) in sqlite order.
+    pub sqlite_columns: Vec<(String, String)>,
+    // Duck-side columns; None = table_columns miss.
+    pub duck_columns: Option<Vec<String>>,
+    pub scan_error: Option<String>,
+    pub row_count: u64,
+    pub import_error: Option<String>,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ImportTableAction {
+    SkipMissingTable,
+    SkipNoDuckColumns,
+    SkipNoSharedColumns,
+    Import {
+        shared_columns: Vec<String>,
+        // Per duck column: sqlite index + affinity, or
+        // None = column the sqlite schema lacks -> NULL.
+        column_plan: Vec<Option<(usize, ImportAffinity)>>,
+        rows: u64,
+    },
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct ImportTablePlan {
+    pub table: &'static str,
+    pub action: Option<ImportTableAction>,
+    pub error: Option<String>,
+}
+
+pub fn plan_import_table(input: &ImportTableInput) -> ImportTablePlan {
+    let table = input.table;
+    if !input.present {
+        return ImportTablePlan {
+            table,
+            action: Some(ImportTableAction::SkipMissingTable),
+            error: None,
+        };
+    }
+    let duck_columns = match &input.duck_columns {
+        None => {
+            return ImportTablePlan {
+                table,
+                action: Some(ImportTableAction::SkipNoDuckColumns),
+                error: None,
+            }
+        }
+        Some(c) => c,
+    };
+    if let Some(module) = &input.virtual_module {
+        return ImportTablePlan {
+            table,
+            action: None,
+            error: Some(format!(
+                "duck import {}: virtual table (module {}) not read",
+                table, module
+            )),
+        };
+    }
+    let shared: Vec<String> = duck_columns
+        .iter()
+        .filter(|c| input.sqlite_columns.iter().any(|(n, _)| n == *c))
+        .cloned()
+        .collect();
+    if shared.is_empty() {
+        return ImportTablePlan {
+            table,
+            action: Some(ImportTableAction::SkipNoSharedColumns),
+            error: None,
+        };
+    }
+    if let Some(msg) = &input.scan_error {
+        return ImportTablePlan {
+            table,
+            action: None,
+            error: Some(format!("duck import {}: {}", table, msg)),
+        };
+    }
+    let column_plan: Vec<Option<(usize, ImportAffinity)>> = duck_columns
+        .iter()
+        .map(|column| {
+            input
+                .sqlite_columns
+                .iter()
+                .position(|(n, _)| n == column)
+                .map(|index| {
+                    let declared = &input.sqlite_columns[index].1;
+                    (index, import_affinity(declared))
+                })
+        })
+        .collect();
+    if let Some(msg) = &input.import_error {
+        return ImportTablePlan {
+            table,
+            action: None,
+            error: Some(format!("duck import {}: {}", table, msg)),
+        };
+    }
+    ImportTablePlan {
+        table,
+        action: Some(ImportTableAction::Import {
+            shared_columns: shared,
+            column_plan,
+            rows: input.row_count,
+        }),
+        error: None,
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct ImportLegacyPlan {
+    // Per-table plans in full_tables order, stopping at
+    // the first error (fold short-circuits).
+    pub tables: Vec<ImportTablePlan>,
+    pub total_rows: u64,
+    pub error: Option<String>,
+    // Duck file save attempted only when every table
+    // imported and the sqlite (+wal) digest is unchanged.
+    pub save_attempted: bool,
+}
+
+// Whole import: init_tables on a fresh in-memory duck
+// first ("duck import init: "), one image load for all 33
+// tables (file-level refusal "duck import: "), digest
+// re-check, then save ("duck import save: "). Inputs may
+// arrive in any order; the fold follows full_tables.
+pub fn plan_import_legacy(
+    init_error: Option<&str>,
+    image_error: Option<&str>,
+    inputs: &[ImportTableInput],
+    digest_changed: bool,
+    path: &str,
+    save_error: Option<&str>,
+) -> ImportLegacyPlan {
+    if let Some(msg) = init_error {
+        return ImportLegacyPlan {
+            tables: Vec::new(),
+            total_rows: 0,
+            error: Some(format!("duck import init: {}", msg)),
+            save_attempted: false,
+        };
+    }
+    if let Some(msg) = image_error {
+        return ImportLegacyPlan {
+            tables: Vec::new(),
+            total_rows: 0,
+            error: Some(format!("duck import: {}", msg)),
+            save_attempted: false,
+        };
+    }
+    let mut tables: Vec<ImportTablePlan> = Vec::new();
+    let mut total: u64 = 0;
+    for name in FULL_TABLES {
+        let input = inputs.iter().find(|i| i.table == *name);
+        let plan = match input {
+            Some(i) => plan_import_table(i),
+            None => ImportTablePlan {
+                table: name,
+                action: Some(ImportTableAction::SkipMissingTable),
+                error: None,
+            },
+        };
+        if let Some(ImportTableAction::Import { rows, .. }) = &plan.action {
+            total += rows;
+        }
+        let failed = plan.error.clone();
+        tables.push(plan);
+        if let Some(e) = failed {
+            return ImportLegacyPlan {
+                tables,
+                total_rows: total,
+                error: Some(e),
+                save_attempted: false,
+            };
+        }
+    }
+    if digest_changed {
+        return ImportLegacyPlan {
+            tables,
+            total_rows: total,
+            error: Some(format!(
+                "duck import aborted: sqlite file changed during read: {}",
+                path
+            )),
+            save_attempted: false,
+        };
+    }
+    match save_error {
+        Some(msg) => ImportLegacyPlan {
+            tables,
+            total_rows: total,
+            error: Some(format!("duck import save: {}", msg)),
+            save_attempted: true,
+        },
+        None => ImportLegacyPlan {
+            tables,
+            total_rows: total,
+            error: None,
+            save_attempted: true,
+        },
+    }
+}
+
+// maybe_import_legacy gate + outcome mapping.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ImportDecision {
+    // Daemon (auto or explicit socket) owns the duck file;
+    // the client must not import into it (phase 189).
+    SkipDaemonOwnsFile,
+    SkipMemoryOrEmpty,
+    SkipNoDuckFile,
+    SkipDuckFileExists,
+    SkipLegacyMissing,
+    SkipLegacyEmpty,
+    Run { path: String, duck_path: String },
+}
+
+pub fn import_decision(
+    switch: &DaemonSwitch,
+    path: &str,
+    raw_duck_path: Option<&str>,
+    duck_exists: bool,
+    legacy_exists: bool,
+    legacy_size: u64,
+) -> ImportDecision {
+    if !matches!(switch, DaemonSwitch::Embedded) {
+        return ImportDecision::SkipDaemonOwnsFile;
+    }
+    if path == ":memory:" || path.is_empty() {
+        return ImportDecision::SkipMemoryOrEmpty;
+    }
+    match backend::file_of(path, raw_duck_path) {
+        None => ImportDecision::SkipNoDuckFile,
+        Some(duck_path) => {
+            if duck_exists {
+                ImportDecision::SkipDuckFileExists
+            } else if !legacy_exists {
+                ImportDecision::SkipLegacyMissing
+            } else if legacy_size == 0 {
+                ImportDecision::SkipLegacyEmpty
+            } else {
+                ImportDecision::Run {
+                    path: path.to_string(),
+                    duck_path,
+                }
+            }
+        }
+    }
+}
+
+// Success: stderr line verbatim. Failure: partial duck
+// file removed, SqliteError surfaces from open_store.
+pub fn import_outcome(
+    result: Result<u64, String>,
+    path: &str,
+    duck_path: &str,
+) -> Result<String, (StoreError, bool)> {
+    match result {
+        Ok(rows) => Ok(format!(
+            "duck-db: imported {} legacy rows from {} into {} (sqlite file unchanged and read-only; duck is the only backend since phase 175)",
+            rows, path, duck_path
+        )),
+        Err(msg) => Err((StoreError::SqliteError(msg), true)),
+    }
+}
+
+// ---- open_store plan ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum OpenStep {
+    // sqlite3/schema parameters are ignored (phase 175).
+    IgnoreParams,
+    SigpipeIgnore,
+    EnvCheck,
+    MaybeImport,
+    SkipImportDaemonOwnsFile,
+    // mkdir_p(dirname(path)); runs AFTER the import step,
+    // only for file-backed paths.
+    MkdirParent { dir: String },
+    ConstructStore,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct OpenInputs {
+    pub path: String,
+    pub explicit_duck: bool,
+    pub env_backend: Option<String>,
+    pub daemon_raw: Option<String>,
+    pub duck_path_raw: Option<String>,
+    pub duck_exists: bool,
+    pub legacy_exists: bool,
+    pub legacy_size: u64,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct OpenPlan {
+    pub steps: Vec<OpenStep>,
+    pub switch: DaemonSwitch,
+    pub duck_file: Option<String>,
+    pub import: ImportDecision,
+    // Store record defaults at construction.
+    pub media_blob: bool,
+    pub blob_dir: Option<String>,
+    pub in_transaction: bool,
+    pub cache_capacity: u32,
+    pub duck_save_storage_failed: bool,
+}
+
+// open_store sequence: SIGPIPE ignore, env_error refusal
+// (SqliteError, before import/mkdir), stock import unless
+// a daemon socket owns the file, mkdir parent, construct.
+// The sqlite file is never created or chmodded here.
+pub fn plan_open_store(inputs: &OpenInputs) -> Result<OpenPlan, StoreError> {
+    let switch = daemon_switch_of(inputs.daemon_raw.as_deref());
+    if let Some(message) =
+        backend::env_error_of(inputs.explicit_duck, inputs.env_backend.as_deref())
+    {
+        return Err(StoreError::SqliteError(message));
+    }
+    let import = import_decision(
+        &switch,
+        &inputs.path,
+        inputs.duck_path_raw.as_deref(),
+        inputs.duck_exists,
+        inputs.legacy_exists,
+        inputs.legacy_size,
+    );
+    let mut steps = vec![
+        OpenStep::IgnoreParams,
+        OpenStep::SigpipeIgnore,
+        OpenStep::EnvCheck,
+    ];
+    if matches!(import, ImportDecision::SkipDaemonOwnsFile) {
+        steps.push(OpenStep::SkipImportDaemonOwnsFile);
+    } else {
+        steps.push(OpenStep::MaybeImport);
+    }
+    if inputs.path != ":memory:" && !inputs.path.is_empty() {
+        steps.push(OpenStep::MkdirParent {
+            dir: dirname_of(&inputs.path),
+        });
+    }
+    steps.push(OpenStep::ConstructStore);
+    Ok(OpenPlan {
+        steps,
+        switch,
+        duck_file: backend::file_of(&inputs.path, inputs.duck_path_raw.as_deref()),
+        import,
+        media_blob: false,
+        blob_dir: None,
+        in_transaction: false,
+        cache_capacity: 16,
+        duck_save_storage_failed: false,
+    })
+}
+
+// Full --db/env startup form: Cli extract, env backend,
+// daemon switch, duck file, auto socket, reader switch,
+// lock timeout -- resolved in OCaml read order. Auto
+// daemon on a :memory: store or an over-long socket path
+// is an explicit error, never an embedded fallback; the
+// reader switch only ever downgrades snapshot reads to
+// the daemon. OPENCODE_DUCK_DAEMON_DEFAULT is inert.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct StartupPlan {
+    pub remaining_args: Vec<String>,
+    pub explicit_duck: bool,
+    pub switch: DaemonSwitch,
+    pub duck_file: Option<String>,
+    pub auto_socket: Option<String>,
+    pub reader_env_off: bool,
+    pub lock_timeout_ms: Option<i64>,
+    pub import_allowed: bool,
+}
+
+pub fn plan_startup(
+    args: &[String],
+    env_backend: Option<&str>,
+    daemon_raw: Option<&str>,
+    reader_raw: Option<&str>,
+    db_path: &str,
+    duck_path_raw: Option<&str>,
+    lock_timeout_raw: Option<&str>,
+) -> Result<StartupPlan, String> {
+    let (remaining_args, explicit_duck) = backend::resolve_startup(args, env_backend)?;
+    let switch = daemon_switch_of(daemon_raw);
+    let duck_file = backend::file_of(db_path, duck_path_raw);
+    let auto_socket = match &switch {
+        DaemonSwitch::Auto => Some(auto_socket_of(duck_file.as_deref())?.1),
+        _ => None,
+    };
+    Ok(StartupPlan {
+        remaining_args,
+        explicit_duck,
+        import_allowed: matches!(switch, DaemonSwitch::Embedded),
+        switch,
+        duck_file,
+        auto_socket,
+        reader_env_off: backend::env_is_off_value(reader_raw),
+        lock_timeout_ms: backend::lock_timeout_ms_of(lock_timeout_raw),
+    })
+}
+
+// ---- 33-table declaration -> create plan ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum SchemaStep {
+    // init_tables order (backend::TABLE_INITS), not
+    // full_tables order; existing tables initialise in
+    // place.
+    InitTable {
+        table: &'static str,
+        init_fn: &'static str,
+        owner: &'static str,
+        already_existed: bool,
+    },
+    DeclareDomainIndex {
+        table: &'static str,
+        column: &'static str,
+    },
+    // schema_sql CREATE INDEX declarations are reference
+    // DDL only since phase 175: listed, never executed
+    // against duck (domain indexes are the live set).
+    SchemaIndexReferenceOnly { name: &'static str },
+}
+
+pub fn plan_schema_create(existing_tables: &[&str]) -> Vec<SchemaStep> {
+    let mut steps: Vec<SchemaStep> = Vec::new();
+    for entry in backend::TABLE_INITS {
+        steps.push(SchemaStep::InitTable {
+            table: entry.table,
+            init_fn: entry.init_fn,
+            owner: entry.owner,
+            already_existed: existing_tables.contains(&entry.table),
+        });
+    }
+    for idx in backend::DOMAIN_INDEXES {
+        steps.push(SchemaStep::DeclareDomainIndex {
+            table: idx.table,
+            column: idx.column,
+        });
+    }
+    for idx in SCHEMA_INDEXES {
+        steps.push(SchemaStep::SchemaIndexReferenceOnly { name: idx.name });
+    }
+    steps
+}
+
+// ---- per-op dispatch table (daemon vs embedded) ----
+//
+// Every public store op selects its body by
+// Duck_client.socket(): Some (auto/explicit daemon) runs
+// the daemon composite, None (OPENCODE_DUCK_DAEMON=off)
+// runs the embedded Duck_backend body. There is no third
+// body and no sqlite fallback; a daemon failure never
+// falls back to embedded (explicit error / historical
+// plain shape instead). Inner snapshot reads of a daemon
+// composite may still reader-route per route_decision;
+// writes, apply batches and transactions are daemon-only.
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum OpKind {
+    Read,
+    Write,
+    UnitWrite,
+    Probe,
+    LocalOnly,
+    Removed,
+    Noop,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct StoreOp {
+    pub name: &'static str,
+    pub family: &'static str,
+    pub kind: OpKind,
+    pub daemon_body: &'static str,
+    pub embedded_body: &'static str,
+    // Dominant Duck_client shape on the daemon path.
+    pub client_shape: &'static str,
+}
+
+const fn op(
+    name: &'static str,
+    family: &'static str,
+    kind: OpKind,
+    daemon_body: &'static str,
+    embedded_body: &'static str,
+    client_shape: &'static str,
+) -> StoreOp {
+    StoreOp {
+        name,
+        family,
+        kind,
+        daemon_body,
+        embedded_body,
+        client_shape,
+    }
+}
+
+pub const STORE_OPS: &[StoreOp] = &[
+    op("close", "store", OpKind::Noop, "close", "close", "none"),
+    op("exec", "store", OpKind::Removed, "backend_removed_error", "backend_removed_error", "none"),
+    op("query", "store", OpKind::Removed, "backend_removed_error", "backend_removed_error", "none"),
+    op("query_one", "store", OpKind::Removed, "backend_removed_error", "backend_removed_error", "none"),
+    op("exists", "store", OpKind::Probe, "daemon_session_exists/project/workspace row_get", "classified exists probe", "row_get"),
+    op("set_media_blob", "store", OpKind::LocalOnly, "set_media_blob", "set_media_blob", "none"),
+    op("blob_dir_of", "store", OpKind::LocalOnly, "blob_dir_of", "blob_dir_of", "none"),
+    op("instruction_entry_rows", "instruction", OpKind::Read, "instruction_daemon_entry_rows", "instruction_entry_rows_embedded", "row_list"),
+    op("instruction_entry_put_row", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_entry_put_row_embedded", "apply_ops"),
+    op("instruction_entries_copy_rows", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_entries_copy_rows_embedded", "apply_ops"),
+    op("instruction_state_get_row", "instruction", OpKind::Read, "instruction_daemon_state_get", "instruction_state_get_row_embedded", "row_get"),
+    op("instruction_state_save_current_row", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_state_save_current_row_embedded", "apply_ops"),
+    op("instruction_state_advance_row", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_state_advance_row_embedded", "apply_ops"),
+    op("instruction_state_insert_ignore_row", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_state_insert_ignore_row_embedded", "apply_ops"),
+    op("instruction_blob_get_row", "instruction", OpKind::Read, "instruction_daemon_blob_get", "instruction_blob_get_row_embedded", "row_get"),
+    op("instruction_blob_put_row", "instruction", OpKind::UnitWrite, "daemon txn apply", "instruction_blob_put_row_embedded", "apply_ops"),
+    op("instruction_entries", "instruction", OpKind::Read, "instruction_entry_rows", "instruction_entry_rows", "row_list"),
+    op("instruction_entry_put", "instruction", OpKind::UnitWrite, "instruction_entry_put_row", "instruction_entry_put_row", "apply_ops"),
+    op("instruction_values_load", "instruction", OpKind::Read, "instruction_state_get_row+blob_get", "instruction_state_get_row+blob_get", "row_get"),
+    op("instruction_values_save", "instruction", OpKind::UnitWrite, "daemon txn blob+state ops", "preflight+blob_put+state_save", "apply_ops"),
+    op("instruction_advance_epoch", "instruction", OpKind::UnitWrite, "instruction_state_advance_row", "instruction_state_advance_row", "apply_ops"),
+    op("instruction_at", "instruction", OpKind::Read, "daemon entry rows", "embedded entry rows", "row_list"),
+    op("instruction_fork_seed", "instruction", OpKind::UnitWrite, "daemon txn copy ops", "embedded copy rows", "apply_ops"),
+    op("instruction_epoch_start", "instruction", OpKind::Read, "instruction_state_get_row", "instruction_state_get_row", "row_get"),
+    op("instruction_advance_epoch_current", "instruction", OpKind::UnitWrite, "daemon seq read+advance", "embedded seq read+advance", "row_get+apply_ops"),
+    op("release_blob_files", "blob", OpKind::UnitWrite, "daemon release ops", "release_blob_files_embedded", "apply_ops"),
+    op("upsert_project", "project", OpKind::Write, "daemon txn apply", "upsert_project_embedded", "apply_ops"),
+    op("get_project", "project", OpKind::Read, "daemon_project_rows", "get_project_embedded", "row_list"),
+    op("put_session", "session_v2", OpKind::Write, "put_session_daemon", "put_session_duck", "apply_ops"),
+    op("touch_session", "session_v2", OpKind::Write, "daemon txn apply", "embedded touch", "apply_ops"),
+    op("list_session_assets", "session_asset", OpKind::Read, "daemon_asset_rows", "list_session_assets_embedded", "row_list"),
+    op("all_session_assets", "session_asset", OpKind::Read, "duck_session_assets", "duck_session_assets", "row_list"),
+    op("append_message", "session_message", OpKind::Write, "append_message_daemon", "append_message_embedded", "daemon_txn"),
+    op("messages", "session_message", OpKind::Read, "messages_daemon", "messages_embedded", "row_list"),
+    op("get_message", "session_message", OpKind::Read, "daemon message rows", "get_message_embedded", "row_list"),
+    op("update_message", "session_message", OpKind::Write, "update_message_daemon", "update_message_embedded", "daemon_txn"),
+    op("delete_message", "session_message", OpKind::Write, "delete_message_daemon", "delete_message_embedded", "daemon_txn"),
+    op("save_session", "session_message", OpKind::Write, "save_session_daemon", "save_session_embedded", "daemon_txn"),
+    op("get_session", "session_v2", OpKind::Read, "duck_session_row daemon", "duck_session_row embedded", "row_get"),
+    op("get_session_metadata", "session_v2", OpKind::Read, "duck_session_row", "duck_session_row", "row_get"),
+    op("list_sessions", "session_v2", OpKind::Read, "daemon_session_rows", "embedded session rows", "row_list"),
+    op("session_v2_update_columns", "session_v2", OpKind::Write, "daemon txn apply", "embedded update", "apply_ops"),
+    op("session_v2_location_rows", "session_v2", OpKind::Read, "daemon_session_rows", "embedded session rows", "row_list"),
+    op("children", "session_v2", OpKind::Read, "list_sessions", "list_sessions", "row_list"),
+    op("create_session", "session_v2", OpKind::Write, "get_session+exists+put_session", "get_session+exists+put_session", "row_get+apply_ops"),
+    op("remove_session", "session_v2", OpKind::Write, "remove_session_daemon", "remove_session_embedded", "daemon_txn"),
+    op("delete_session", "session_v2", OpKind::Write, "remove_session_daemon", "remove_session_embedded", "daemon_txn"),
+    op("credential_all", "credential", OpKind::Read, "credential_daemon_rows", "credential_all_embedded", "row_list"),
+    op("credential_list", "credential", OpKind::Read, "credential_daemon_rows", "credential_list_embedded", "row_list"),
+    op("credential_get", "credential", OpKind::Read, "credential_daemon_rows", "credential_get_embedded", "row_list"),
+    op("credential_active", "credential", OpKind::Read, "credential_daemon_rows", "credential_active_embedded", "row_list"),
+    op("credential_create", "credential", OpKind::Write, "credential_daemon_apply", "credential_create_embedded", "apply_ops"),
+    op("credential_activate", "credential", OpKind::Write, "credential_daemon_apply", "credential_activate_embedded", "apply_ops"),
+    op("credential_update", "credential", OpKind::Write, "credential_daemon_apply", "credential_update_embedded", "apply_ops"),
+    op("credential_remove", "credential", OpKind::Write, "credential_daemon_apply", "credential_remove_embedded", "apply_ops"),
+    op("transaction", "store", OpKind::Write, "identify probe, inner daemon txns", "Duck_backend.transaction", "identify"),
+    op("worktree_list", "worktree", OpKind::Read, "daemon_worktree_rows", "embedded worktree rows", "row_list"),
+    op("worktree_find", "worktree", OpKind::Read, "daemon_worktree_rows", "embedded worktree rows", "row_list"),
+    op("worktree_create", "worktree", OpKind::Write, "daemon txn apply", "embedded create", "apply_ops"),
+    op("worktree_remove", "worktree", OpKind::Write, "daemon txn apply", "embedded remove", "apply_ops"),
+    op("event_latest_seq", "event", OpKind::Read, "daemon_event_rows", "event_latest_seq_embedded", "row_list"),
+    op("event_append_owned", "event", OpKind::Write, "daemon txn apply", "event_append_owned_embedded", "apply_ops"),
+    op("event_append", "event", OpKind::Write, "event_append_owned", "event_append_owned", "apply_ops"),
+    op("event_log_read", "event", OpKind::Read, "daemon_event_rows", "event_log_read_embedded", "row_list"),
+    op("event_scan_type", "event", OpKind::Read, "daemon_event_rows", "event_scan_type_embedded", "row_list"),
+    op("message_seq", "session_message", OpKind::Read, "daemon message rows", "message_seq_embedded", "row_list"),
+    op("session_unchecked_message_ids", "session_asset", OpKind::Read, "duck_decoded_messages daemon", "duck_decoded_messages embedded", "row_list"),
+    op("catch_up_session_assets", "session_asset", OpKind::Write, "duck_session_assets_classified daemon", "duck_session_assets_classified embedded", "row_list+apply_ops"),
+    op("stats_main_usage", "stats", OpKind::Read, "stats_duck_read daemon", "stats_duck_read embedded", "row_list"),
+    op("stats_activity", "stats", OpKind::Read, "stats_duck_read daemon", "stats_duck_read embedded", "row_list"),
+    op("stats_models", "stats", OpKind::Read, "stats_duck_read daemon", "stats_duck_read embedded", "row_list"),
+    op("stats_tools", "stats", OpKind::Read, "stats_duck_read daemon", "stats_duck_read embedded", "row_list"),
+    op("stats_compaction_usage", "stats", OpKind::Read, "stats_duck_read daemon", "stats_duck_read embedded", "row_list"),
+];
+
+pub fn store_op(name: &str) -> Option<&'static StoreOp> {
+    STORE_OPS.iter().find(|o| o.name == name)
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum Dispatch {
+    Embedded { body: &'static str },
+    Daemon { body: &'static str, client_shape: &'static str },
+    RemovedBackend,
+    LocalOnly { body: &'static str },
+    Noop,
+    UnknownOp,
+}
+
+// exists is the one table-shaped dispatch: project,
+// workspace and session_v2 probe duck; any other table
+// falls into the removed raw-SQL query_one.
+pub fn exists_dispatch(table: &str, switch: &DaemonSwitch) -> Dispatch {
+    if table == "project" || table == "workspace" || table == "session_v2" {
+        dispatch_decision("exists", switch)
+    } else {
+        Dispatch::RemovedBackend
+    }
+}
+
+pub fn dispatch_decision(name: &str, switch: &DaemonSwitch) -> Dispatch {
+    let entry = match store_op(name) {
+        Some(e) => e,
+        None => return Dispatch::UnknownOp,
+    };
+    match entry.kind {
+        OpKind::Removed => Dispatch::RemovedBackend,
+        OpKind::Noop => Dispatch::Noop,
+        OpKind::LocalOnly => Dispatch::LocalOnly { body: entry.embedded_body },
+        _ => match switch {
+            DaemonSwitch::Embedded => Dispatch::Embedded {
+                body: entry.embedded_body,
+            },
+            DaemonSwitch::Auto | DaemonSwitch::ExplicitSocket(_) => Dispatch::Daemon {
+                body: entry.daemon_body,
+                client_shape: entry.client_shape,
+            },
+        },
+    }
+}
+
+// ---- classified-error -> StoreError mapping ----
+//
+// Read faces: SqliteError(message) + stderr always
+// ("<family> duck backend|daemon: <label> failed: <msg>").
+// Write faces: Invalid(message) + stderr only for storage
+// failures (kind != Other); caller-shape refusals stay
+// silent. Credential writes are the exception: stderr
+// always. Plain-shape faces (instruction/event reads, unit
+// writes, exists probes) keep their historical default
+// and log instead of erroring; broken state short-circuits
+// per family below, never as a silent empty success on
+// the classified faces.
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum ErrorFace {
+    Read,
+    Write,
+}
+
+pub fn map_classified_error(
+    family: &str,
+    face: ErrorFace,
+    via_daemon: bool,
+    kind: backend::ErrorKind,
+    message: &str,
+    label: &str,
+) -> (StoreError, Option<String>) {
+    let where_ = if via_daemon { "duck daemon" } else { "duck backend" };
+    let line = format!("{} {}: {} failed: {}", family, where_, label, message);
+    match face {
+        ErrorFace::Read => (StoreError::SqliteError(message.to_string()), Some(line)),
+        ErrorFace::Write => {
+            let log = family == "credential" || backend::is_storage_failure(kind);
+            (
+                StoreError::Invalid(message.to_string()),
+                if log { Some(line) } else { None },
+            )
+        }
+    }
+}
+
+// Plain-shape wording: reads "failed", unit writes
+// "dropped", preflight refusals "refused" (instruction
+// family verbatim; event reads share "failed").
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum PlainShape {
+    ReadDefault,
+    UnitWriteDropped,
+    PreflightRefused,
+    ExistsProbeFalse,
+}
+
+pub fn plain_shape_stderr(
+    family: &str,
+    via_daemon: bool,
+    shape: PlainShape,
+    label: &str,
+    message: &str,
+) -> String {
+    let where_ = if via_daemon { "duck daemon" } else { "duck backend" };
+    let verb = match shape {
+        PlainShape::ReadDefault | PlainShape::ExistsProbeFalse => "failed",
+        PlainShape::UnitWriteDropped => "dropped",
+        PlainShape::PreflightRefused => "refused",
+    };
+    format!("{} {}: {} {}: {}", family, where_, label, verb, message)
+}
+
+// Broken-state short-circuit per family/face.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum BrokenDecision {
+    // Historical plain shape, no stderr (instruction/event
+    // reads, asset/message list reads, exists=false is
+    // ExistsFalse below).
+    DefaultSilently,
+    ExistsFalse,
+    UnitNoop,
+    // Preflight on a broken backend reports "pass" so the
+    // unit writes keep their silent no-op.
+    PreflightPasses,
+    Error(StoreError),
+}
+
+pub fn broken_decision(family: &str, face: ErrorFace, shape: PlainShape) -> BrokenDecision {
+    match shape {
+        PlainShape::ExistsProbeFalse => return BrokenDecision::ExistsFalse,
+        PlainShape::PreflightRefused => return BrokenDecision::PreflightPasses,
+        PlainShape::UnitWriteDropped => return BrokenDecision::UnitNoop,
+        PlainShape::ReadDefault => {}
+    }
+    match (family, face) {
+        ("credential", _) => BrokenDecision::Error(StoreError::SqliteError(
+            "credential duck backend broken".to_string(),
+        )),
+        ("project", ErrorFace::Write) => BrokenDecision::Error(StoreError::SqliteError(
+            "project duck backend broken".to_string(),
+        )),
+        ("session_v2", ErrorFace::Write) => BrokenDecision::Error(StoreError::Invalid(
+            "session_v2 duck backend broken".to_string(),
+        )),
+        (_, ErrorFace::Write) => BrokenDecision::Error(StoreError::Invalid(
+            "duck backend broken".to_string(),
+        )),
+        // Classified read faces error through
+        // map_classified_error, not the broken shortcut;
+        // plain reads (instruction/event/asset/message
+        // lists, get_project/session) default silently.
+        (_, ErrorFace::Read) => BrokenDecision::DefaultSilently,
+    }
+}
+
+// Transaction wrapper mapping: daemon path probes
+// identify first (unreachable/wrong-db = SqliteError,
+// callback does not run, no cross-call rollback);
+// embedded path savepoint failure = SqliteError.
+pub fn transaction_error(via_daemon: bool, message: &str) -> (StoreError, Option<String>) {
+    if via_daemon {
+        (
+            StoreError::SqliteError(message.to_string()),
+            Some(format!("transaction duck daemon: refused: {}", message)),
+        )
+    } else {
+        (StoreError::SqliteError(message.to_string()), None)
+    }
+}
+
+// session_v2_update_columns caller-shape refusal, checked
+// before any dispatch.
+pub fn unknown_session_v2_column_error() -> StoreError {
+    StoreError::Invalid("unknown session_v2 column".to_string())
+}

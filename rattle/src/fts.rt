@@ -1,5 +1,5 @@
-// S2 FTS shard, copy batch 1: direct translation of
-// lib/duck_fts.ml (10344 lines, phase362) core slice.
+// S2 FTS shard, copy batches 1-2: direct translation
+// of lib/duck_fts.ml (10344 lines, phase362) core slice.
 // Semantic equivalence first, no improvements
 // (docs/RATTLE-PORT.md). OCaml is the oracle, read-only.
 //
@@ -46,24 +46,51 @@
 //   and empty corpus -> no hits, sort by (score, ord),
 //   bad weight / no such column errors
 //
+// Batch 2 adds:
+// - tokenizer_of_string / spec_words (categories and
+//   override validation shapes included)
+// - unicode61-family tokenization with the phase-202
+//   CJK unigram/bigram layer (token cp ranges and
+//   dropped marks copied from Duck_tokenizer via the
+//   S6 shard; dedup against tokenizer.rt at
+//   integration, since this file also builds as a
+//   standalone crate in its test). Non-ASCII folding
+//   (diacritics) and porter stemming still do NOT
+//   match OCaml; categories/tokenchars/separators
+//   options are parsed but not applied; trigram
+//   still falls back to the ascii tokenizer.
+// - lane64/lane128 digests, row doc keys
+//   (hex lane128 framing + occurrence), fingerprint
+// - incremental sync_index / refresh_docs /
+//   compact_dids: key diff, added/removed only,
+//   ord refresh in place, last_added/last_removed
+// - DUCKFTS6 sidecar blob + file encode/decode
+//   byte-identical to encode_index_blob / persist
+//   (single-index order; OCaml persist iterates a
+//   hashtable, so multi-index order is unspecified
+//   there and caller order here), trust-stat field
+//   and preencoded-trust patch, lane64 checksum
+//   (pre-255 MD5 checksum form not verified here)
+// - packed sidecar form: packed_create validation
+//   over sidecar bytes (heap copy, no mmap/SIGBUS
+//   guard), sorted directory binary search, prefix
+//   range, single-leaf packed_search with the same
+//   gate as OCaml (other shapes return None for the
+//   caller fallback), entries decoded on demand
+//
 // Gaps (later batches, not redesigned here):
-// - unicode61/porter/trigram tokenization proper:
-//   Duck_tokenizer tables (S6 tokenizer shard) plus
-//   CJK unigram/bigram emission and porter stemming.
-//   Until S6 lands, tokenize_with falls back to the
-//   ascii tokenizer for every tokenizer kind, so
-//   non-ASCII folding, diacritics, CJK substring and
-//   stemming do NOT yet match OCaml. ASCII corpora
-//   under unicode61 tokenize identically (underscore
-//   separates, case folds) except tokenchars /
-//   categories options.
-// - tokenizer spec parsing (tokenizer_of_string),
-//   registry tables _duck_fts/_duck_fts_tok, manager,
-//   sync/incremental diff vs source rows, doc keys
-//   (lane128 digest), fingerprint, trust stat
-// - sidecar persistence DUCKFTS6 encode/decode, lazy
-//   postings, packed sidecar + helper delegation
-//   (packed_*), demote/idle, stats/refresh/create/drop
+// - non-ASCII fold tables, porter stemming, trigram
+//   tokenization, categories/override application
+// - registry tables _duck_fts/_duck_fts_tok, manager,
+//   ensure/stats/create/drop, helper delegation,
+//   demote/idle, sidecar file I/O + atomic persist,
+//   streaming/incremental row-feed sync shapes
+// - lazy postings state on a decoded index: decode
+//   here materializes every token, so a crafted
+//   blob with bad entry bytes fails the whole
+//   decode where OCaml decodes the directory and
+//   answers that token absent on first use. Blobs
+//   our own encoder wrote are unaffected.
 // - snippet/highlight marks rendering (occurrences
 //   are computed; mark accumulation is not ported)
 // - posting_cell packed encoding, scratch pooling,
@@ -85,7 +112,7 @@ pub const NEVER_TERM: &str = "\0";
 
 // ---- tokenizer type (duck_fts.ml:350) ----
 
-#[derive(Drop, Clone)]
+#[derive(Drop, Clone, PartialEq)]
 pub struct Unicode61Options {
     pub remove_diacritics: i64,
     pub categories: Option<Vec<String>>,
@@ -93,7 +120,7 @@ pub struct Unicode61Options {
     pub overrides: Vec<(bool, String)>,
 }
 
-#[derive(Drop, Clone)]
+#[derive(Drop, Clone, PartialEq)]
 pub enum Tokenizer {
     Unicode61,
     Porter,
@@ -306,7 +333,7 @@ pub fn doc_len_units(t: &Tokenizer, tokens: &Vec<String>) -> i64 {
     units
 }
 
-// ---- tokenization (ascii exact; others S6 gap) ----
+// ---- tokenization (ascii exact; u61 + CJK batch 2) ----
 
 // (token, lo, hi) byte spans, duck_fts.ml:1097.
 pub fn tokenize_spans_ascii(text: &str) -> Vec<(String, usize, usize)> {
@@ -345,15 +372,316 @@ pub fn tokenize_spans_ascii(text: &str) -> Vec<(String, usize, usize)> {
     tokens
 }
 
+const FTS_TOKEN_RANGES: &[(u32, u32)] = &[
+    (0x30, 0x39), (0x41, 0x5a), (0x61, 0x7a), (0xaa, 0xaa), (0xb2, 0xb3), (0xb5, 0xb5),
+    (0xb9, 0xba), (0xbc, 0xbe), (0xc0, 0xd6), (0xd8, 0xf6), (0xf8, 0x2c1), (0x2c6, 0x2d1),
+    (0x2e0, 0x2e4), (0x2ec, 0x2ec), (0x2ee, 0x2ee), (0x300, 0x304), (0x306, 0x30c), (0x30f, 0x30f),
+    (0x311, 0x311), (0x31b, 0x31b), (0x323, 0x328), (0x32d, 0x32e), (0x330, 0x331), (0x370, 0x374),
+    (0x376, 0x37d), (0x37f, 0x383), (0x386, 0x386), (0x388, 0x3f5), (0x3f7, 0x481), (0x48a, 0x559),
+    (0x560, 0x588), (0x58b, 0x58e), (0x590, 0x590), (0x5c8, 0x5f2), (0x5f5, 0x5ff), (0x605, 0x605),
+    (0x61c, 0x61d), (0x620, 0x64a), (0x660, 0x669), (0x66e, 0x66f), (0x671, 0x6d3), (0x6d5, 0x6d5),
+    (0x6e5, 0x6e6), (0x6ee, 0x6fc), (0x6ff, 0x6ff), (0x70e, 0x70e), (0x710, 0x710), (0x712, 0x72f),
+    (0x74b, 0x7a5), (0x7b1, 0x7ea), (0x7f4, 0x7f5), (0x7fa, 0x815), (0x81a, 0x81a), (0x824, 0x824),
+    (0x828, 0x828), (0x82e, 0x82f), (0x83f, 0x858), (0x85c, 0x85d), (0x85f, 0x8e3), (0x8ff, 0x8ff),
+    (0x904, 0x939), (0x93d, 0x93d), (0x950, 0x950), (0x958, 0x961), (0x966, 0x96f), (0x971, 0x980),
+    (0x984, 0x9bb), (0x9bd, 0x9bd), (0x9c5, 0x9c6), (0x9c9, 0x9ca), (0x9ce, 0x9d6), (0x9d8, 0x9e1),
+    (0x9e4, 0x9f1), (0x9f4, 0x9f9), (0x9fc, 0xa00), (0xa04, 0xa3b), (0xa3d, 0xa3d), (0xa43, 0xa46),
+    (0xa49, 0xa4a), (0xa4e, 0xa50), (0xa52, 0xa6f), (0xa72, 0xa74), (0xa76, 0xa80), (0xa84, 0xabb),
+    (0xabd, 0xabd), (0xac6, 0xac6), (0xaca, 0xaca), (0xace, 0xae1), (0xae4, 0xaef), (0xaf2, 0xb00),
+    (0xb04, 0xb3b), (0xb3d, 0xb3d), (0xb45, 0xb46), (0xb49, 0xb4a), (0xb4e, 0xb55), (0xb58, 0xb61),
+    (0xb64, 0xb6f), (0xb71, 0xb81), (0xb83, 0xbbd), (0xbc3, 0xbc5), (0xbc9, 0xbc9), (0xbce, 0xbd6),
+    (0xbd8, 0xbf2), (0xbfb, 0xc00), (0xc04, 0xc3d), (0xc45, 0xc45), (0xc49, 0xc49), (0xc4e, 0xc54),
+    (0xc57, 0xc61), (0xc64, 0xc7e), (0xc80, 0xc81), (0xc84, 0xcbb), (0xcbd, 0xcbd), (0xcc5, 0xcc5),
+    (0xcc9, 0xcc9), (0xcce, 0xcd4), (0xcd7, 0xce1), (0xce4, 0xd01), (0xd04, 0xd3d), (0xd45, 0xd45),
+    (0xd49, 0xd49), (0xd4e, 0xd56), (0xd58, 0xd61), (0xd64, 0xd78), (0xd7a, 0xd81), (0xd84, 0xdc9),
+    (0xdcb, 0xdce), (0xdd5, 0xdd5), (0xdd7, 0xdd7), (0xde0, 0xdf1), (0xdf5, 0xe30), (0xe32, 0xe33),
+    (0xe3b, 0xe3e), (0xe40, 0xe46), (0xe50, 0xe59), (0xe5c, 0xeb0), (0xeb2, 0xeb3), (0xeba, 0xeba),
+    (0xebd, 0xec7), (0xece, 0xf00), (0xf20, 0xf33), (0xf40, 0xf70), (0xf88, 0xf8c), (0xf98, 0xf98),
+    (0xfbd, 0xfbd), (0xfcd, 0xfcd), (0xfdb, 0x102a), (0x103f, 0x1049), (0x1050, 0x1055), (0x105a, 0x105d),
+    (0x1061, 0x1061), (0x1065, 0x1066), (0x106e, 0x1070), (0x1075, 0x1081), (0x108e, 0x108e), (0x1090, 0x1099),
+    (0x10a0, 0x10fa), (0x10fc, 0x135c), (0x1369, 0x138f), (0x139a, 0x13ff), (0x1401, 0x166c), (0x166f, 0x167f),
+    (0x1681, 0x169a), (0x169d, 0x16ea), (0x16ee, 0x1711), (0x1715, 0x1731), (0x1737, 0x1751), (0x1754, 0x1771),
+    (0x1774, 0x17b3), (0x17d7, 0x17d7), (0x17dc, 0x17dc), (0x17de, 0x17ff), (0x180f, 0x18a8), (0x18aa, 0x191f),
+    (0x192c, 0x192f), (0x193c, 0x193f), (0x1941, 0x1943), (0x1946, 0x19af), (0x19c1, 0x19c7), (0x19ca, 0x19dd),
+    (0x1a00, 0x1a16), (0x1a1c, 0x1a1d), (0x1a20, 0x1a54), (0x1a5f, 0x1a5f), (0x1a7d, 0x1a7e), (0x1a80, 0x1a9f),
+    (0x1aa7, 0x1aa7), (0x1aae, 0x1aff), (0x1b05, 0x1b33), (0x1b45, 0x1b59), (0x1b7d, 0x1b7f), (0x1b83, 0x1ba0),
+    (0x1bae, 0x1be5), (0x1bf4, 0x1bfb), (0x1c00, 0x1c23), (0x1c38, 0x1c3a), (0x1c40, 0x1c7d), (0x1c80, 0x1cbf),
+    (0x1cc8, 0x1ccf), (0x1ce9, 0x1cec), (0x1cee, 0x1cf1), (0x1cf5, 0x1dbf), (0x1de7, 0x1dfb), (0x1e00, 0x1fbc),
+    (0x1fbe, 0x1fbe), (0x1fc2, 0x1fcc), (0x1fd0, 0x1fdc), (0x1fe0, 0x1fec), (0x1ff0, 0x1ffc), (0x1fff, 0x1fff),
+    (0x2065, 0x2069), (0x2070, 0x2079), (0x207f, 0x2089), (0x208f, 0x209f), (0x20ba, 0x20cf), (0x20f1, 0x20ff),
+    (0x2102, 0x2102), (0x2107, 0x2107), (0x210a, 0x2113), (0x2115, 0x2115), (0x2119, 0x211d), (0x2124, 0x2124),
+    (0x2126, 0x2126), (0x2128, 0x2128), (0x212a, 0x212d), (0x212f, 0x2139), (0x213c, 0x213f), (0x2145, 0x2149),
+    (0x214e, 0x214e), (0x2150, 0x218f), (0x23f4, 0x23ff), (0x2427, 0x243f), (0x244b, 0x249b), (0x24ea, 0x24ff),
+    (0x2700, 0x2700), (0x2776, 0x2793), (0x2b4d, 0x2b4f), (0x2b5a, 0x2ce4), (0x2ceb, 0x2cee), (0x2cf2, 0x2cf8),
+    (0x2cfd, 0x2cfd), (0x2d00, 0x2d6f), (0x2d71, 0x2d7e), (0x2d80, 0x2ddf), (0x2e2f, 0x2e2f), (0x2e3c, 0x2e7f),
+    (0x2e9a, 0x2e9a), (0x2ef4, 0x2eff), (0x2fd6, 0x2fef), (0x2ffc, 0x2fff), (0x3005, 0x3007), (0x3021, 0x3029),
+    (0x3031, 0x3035), (0x3038, 0x303c), (0x3040, 0x3098), (0x309d, 0x309f), (0x30a1, 0x30fa), (0x30fc, 0x318f),
+    (0x3192, 0x3195), (0x31a0, 0x31bf), (0x31e4, 0x31ff), (0x321f, 0x3229), (0x3248, 0x324f), (0x3251, 0x325f),
+    (0x3280, 0x3289), (0x32b1, 0x32bf), (0x32ff, 0x32ff), (0x3400, 0x4dbf), (0x4e00, 0xa48f), (0xa4c7, 0xa4fd),
+    (0xa500, 0xa60c), (0xa610, 0xa66e), (0xa67f, 0xa69e), (0xa6a0, 0xa6ef), (0xa6f8, 0xa6ff), (0xa717, 0xa71f),
+    (0xa722, 0xa788), (0xa78b, 0xa801), (0xa803, 0xa805), (0xa807, 0xa80a), (0xa80c, 0xa822), (0xa82c, 0xa835),
+    (0xa83a, 0xa873), (0xa878, 0xa87f), (0xa882, 0xa8b3), (0xa8c5, 0xa8cd), (0xa8d0, 0xa8df), (0xa8f2, 0xa8f7),
+    (0xa8fb, 0xa925), (0xa930, 0xa946), (0xa954, 0xa95e), (0xa960, 0xa97f), (0xa984, 0xa9b2), (0xa9ce, 0xa9dd),
+    (0xa9e0, 0xaa28), (0xaa37, 0xaa42), (0xaa44, 0xaa4b), (0xaa4e, 0xaa5b), (0xaa60, 0xaa76), (0xaa7a, 0xaa7a),
+    (0xaa7c, 0xaaaf), (0xaab1, 0xaab1), (0xaab5, 0xaab6), (0xaab9, 0xaabd), (0xaac0, 0xaac0), (0xaac2, 0xaadd),
+    (0xaae0, 0xaaea), (0xaaf2, 0xaaf4), (0xaaf7, 0xabe2), (0xabee, 0xd7ff), (0xe000, 0xfb1d), (0xfb1f, 0xfb28),
+    (0xfb2a, 0xfbb1), (0xfbc2, 0xfd3d), (0xfd40, 0xfdfb), (0xfdfe, 0xfdff), (0xfe1a, 0xfe1f), (0xfe27, 0xfe2f),
+    (0xfe53, 0xfe53), (0xfe67, 0xfe67), (0xfe6c, 0xfefe), (0xff00, 0xff00), (0xff10, 0xff19), (0xff21, 0xff3a),
+    (0xff41, 0xff5a), (0xff66, 0xffdf), (0xffe7, 0xffe7), (0xffef, 0xfff8), (0x10000, 0x100ff), (0x10103, 0x10136),
+    (0x10140, 0x10178), (0x1018a, 0x1018f), (0x1019c, 0x101cf), (0x101fe, 0x1039e), (0x103a0, 0x103cf), (0x103d1, 0x10856),
+    (0x10858, 0x1091e), (0x10920, 0x1093e), (0x10940, 0x10a00), (0x10a04, 0x10a04), (0x10a07, 0x10a0b), (0x10a10, 0x10a37),
+    (0x10a3b, 0x10a3e), (0x10a40, 0x10a4f), (0x10a59, 0x10a7e), (0x10a80, 0x10b38), (0x10b40, 0x10fff), (0x11003, 0x11037),
+    (0x1104e, 0x1107f), (0x11083, 0x110af), (0x110c2, 0x110ff), (0x11103, 0x11126), (0x11135, 0x1113f), (0x11144, 0x1117f),
+    (0x11183, 0x111b2), (0x111c1, 0x111c4), (0x111c9, 0x116aa), (0x116b8, 0x1246f), (0x12474, 0x16f50), (0x16f7f, 0x16f8e),
+    (0x16f93, 0x1cfff), (0x1d0f6, 0x1d0ff), (0x1d127, 0x1d128), (0x1d1de, 0x1d1ff), (0x1d246, 0x1d2ff), (0x1d357, 0x1d6c0),
+    (0x1d6c2, 0x1d6da), (0x1d6dc, 0x1d6fa), (0x1d6fc, 0x1d714), (0x1d716, 0x1d734), (0x1d736, 0x1d74e), (0x1d750, 0x1d76e),
+    (0x1d770, 0x1d788), (0x1d78a, 0x1d7a8), (0x1d7aa, 0x1d7c2), (0x1d7c4, 0x1eeef), (0x1eef2, 0x1efff), (0x1f02c, 0x1f02f),
+    (0x1f094, 0x1f09f), (0x1f0af, 0x1f0b0), (0x1f0bf, 0x1f0c0), (0x1f0d0, 0x1f0d0), (0x1f0e0, 0x1f10f), (0x1f12f, 0x1f12f),
+    (0x1f16c, 0x1f16f), (0x1f19b, 0x1f1e5), (0x1f203, 0x1f20f), (0x1f23b, 0x1f23f), (0x1f249, 0x1f24f), (0x1f252, 0x1f2ff),
+    (0x1f321, 0x1f32f), (0x1f336, 0x1f336), (0x1f37d, 0x1f37f), (0x1f394, 0x1f39f), (0x1f3c5, 0x1f3c5), (0x1f3cb, 0x1f3df),
+    (0x1f3f1, 0x1f3ff), (0x1f43f, 0x1f43f), (0x1f441, 0x1f441), (0x1f4f8, 0x1f4f8), (0x1f4fd, 0x1f4ff), (0x1f53e, 0x1f53f),
+    (0x1f544, 0x1f54f), (0x1f568, 0x1f5fa), (0x1f641, 0x1f644), (0x1f650, 0x1f67f), (0x1f6c6, 0x1f6ff), (0x1f774, 0x2ffff),
+];
+
+const FTS_DROPPED_MARKS: &[u32] = &[
+    0x300, 0x301, 0x302, 0x303, 0x304, 0x306, 0x307, 0x308,
+    0x309, 0x30a, 0x30b, 0x30c, 0x30f, 0x311, 0x31b, 0x323,
+    0x324, 0x325, 0x326, 0x327, 0x328, 0x32d, 0x32e, 0x330,
+    0x331,
+];
+
+
+// ---- unicode61-family tokenization + CJK layer ----
+// Token cp ranges / dropped marks are
+// Duck_tokenizer.fts_token_ranges /
+// fts_dropped_marks, copied via the S6 shard
+// (tokenizer.rt) because this file also builds as a
+// standalone crate; dedup at integration.
+// fts_is_token_cp: ASCII alnum fast path, cp >=
+// 0x30000 token except tags/variation plane
+// 0xE0000..0xE0FFF, else table lookup. Folding is
+// ASCII-only here (non-ASCII fold tables are the
+// S6 gap), so e.g. an accented word keeps its
+// accents where OCaml rd1 folds them; the CJK
+// layer, classification, dropped marks (rd >= 1)
+// and ASCII shapes match.
+
+fn fts_in_ranges(cp: u32) -> bool {
+    let mut lo: i64 = 0;
+    let mut hi: i64 = FTS_TOKEN_RANGES.len() as i64 - 1;
+    while lo <= hi {
+        let mid = ((lo + hi) / 2) as usize;
+        let (a, b) = FTS_TOKEN_RANGES[mid];
+        if cp < a {
+            hi = mid as i64 - 1;
+        } else if cp > b {
+            lo = mid as i64 + 1;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn fts_is_token_cp(cp: u32) -> bool {
+    if cp < 128 {
+        (cp >= 0x30 && cp <= 0x39)
+            || (cp >= 0x41 && cp <= 0x5a)
+            || (cp >= 0x61 && cp <= 0x7a)
+    } else if cp >= 0x30000 {
+        !(cp >= 0xe0000 && cp <= 0xe0fff)
+    } else {
+        fts_in_ranges(cp)
+    }
+}
+
+pub fn fts_is_dropped_mark(cp: u32) -> bool {
+    if cp < 0x300 || cp > 0x331 {
+        return false;
+    }
+    FTS_DROPPED_MARKS.contains(&cp)
+}
+
+// Duck_tokenizer.fts_utf8_decode: permissive
+// sqlite decoder; cp = u32::MAX stands for OCaml
+// -1 (separator). See tokenizer.rt for the bound.
+pub fn fts_utf8_decode(s: &[u8], i: usize) -> (u32, usize) {
+    let n = s.len();
+    let b0 = s[i] as u32;
+    if b0 < 0x80 {
+        return (b0, 1);
+    }
+    if b0 < 0xc0 || b0 >= 0xfe {
+        return (u32::MAX, 1);
+    }
+    let init = if b0 < 0xe0 {
+        b0 & 0x1f
+    } else if b0 < 0xf0 {
+        b0 & 0x0f
+    } else if b0 < 0xf8 {
+        b0 & 0x07
+    } else if b0 < 0xfc {
+        b0 & 0x03
+    } else {
+        b0 & 0x01
+    };
+    let mut cp: u32 = init;
+    let mut j: usize = i + 1;
+    while j < n && (s[j] as u32) & 0xc0 == 0x80 {
+        cp = (cp << 6) | ((s[j] as u32) & 0x3f);
+        j += 1;
+    }
+    if cp < 0x80
+        || (cp >= 0xd800 && cp <= 0xdfff)
+        || cp == 0xfffe
+        || cp == 0xffff
+    {
+        (u32::MAX, j - i)
+    } else {
+        (cp, j - i)
+    }
+}
+
+pub fn fts_utf8_encode(out: &mut Vec<u8>, cp: u32) {
+    if cp < 0x80 {
+        out.push(cp as u8);
+    } else if cp < 0x800 {
+        out.push((0xc0 | (cp >> 6)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        out.push((0xe0 | (cp >> 12)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        out.push((0xf0 | ((cp >> 18) & 0x07)) as u8);
+        out.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    }
+}
+
+fn string_of_cps(cps: &[u32]) -> String {
+    let mut bytes: Vec<u8> = Vec::new();
+    for cp in cps {
+        fts_utf8_encode(&mut bytes, *cp);
+    }
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
+fn flush_word(tokens: &mut Vec<String>, word: &mut Vec<u32>) {
+    if !word.is_empty() {
+        tokens.push(string_of_cps(word));
+        word.clear();
+    }
+}
+
+// Interleaved unigrams/bigrams: c1, c1c2, c2, ... cn
+// (phase 202). This is the documented superset
+// deviation vs sqlite unicode61, which keeps a
+// spaceless CJK run as one token: substring and
+// single-char queries match inside the run here.
+// A chunk is one CJK cp plus any rd0 marks that
+// attached to it (OCaml run chunks).
+fn flush_cjk(
+    tokens: &mut Vec<String>,
+    cjk: &mut Vec<Vec<u32>>,
+) {
+    let mut i: usize = 0;
+    while i < cjk.len() {
+        tokens.push(string_of_cps(&cjk[i]));
+        if i + 1 < cjk.len() {
+            let mut bi = cjk[i].clone();
+            bi.extend_from_slice(&cjk[i + 1]);
+            tokens.push(string_of_cps(&bi));
+        }
+        i += 1;
+    }
+    cjk.clear();
+}
+
+// tokenize_u61_gen emission order (spans dropped):
+// a non-CJK token-cp run is one word token, a CJK
+// run emits uni/bigram interleaved, a dropped mark
+// attaches to a word/CJK chunk in progress (kept
+// only under rd0) and is a separator standing
+// alone (categories shape is a gap), invalid UTF-8
+// is a separator resyncing after the sequence.
+// Categories/tokenchars/separators options and
+// non-ASCII folding are not applied (S6 gap).
+pub fn tokenize_u61(rd: i64, text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut tokens: Vec<String> = Vec::new();
+    let mut word: Vec<u32> = Vec::new();
+    let mut cjk: Vec<Vec<u32>> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let (cp, len) = fts_utf8_decode(bytes, i);
+        i += len;
+        if cp == u32::MAX {
+            flush_word(&mut tokens, &mut word);
+            flush_cjk(&mut tokens, &mut cjk);
+            continue;
+        }
+        if fts_is_dropped_mark(cp) {
+            if !word.is_empty() {
+                if rd == 0 {
+                    word.push(cp);
+                }
+            } else if !cjk.is_empty() {
+                if rd == 0 {
+                    let last = cjk.len() - 1;
+                    cjk[last].push(cp);
+                }
+            } else {
+                flush_word(&mut tokens, &mut word);
+                flush_cjk(&mut tokens, &mut cjk);
+            }
+            continue;
+        }
+        if !fts_is_token_cp(cp) {
+            flush_word(&mut tokens, &mut word);
+            flush_cjk(&mut tokens, &mut cjk);
+            continue;
+        }
+        if is_cjk(cp as i64) {
+            flush_word(&mut tokens, &mut word);
+            cjk.push(vec![cp]);
+        } else {
+            flush_cjk(&mut tokens, &mut cjk);
+            word.push(if cp >= 0x41 && cp <= 0x5a {
+                cp + 32
+            } else {
+                cp
+            });
+        }
+    }
+    flush_word(&mut tokens, &mut word);
+    flush_cjk(&mut tokens, &mut cjk);
+    tokens
+}
+
+fn u61_rd(t: &Tokenizer) -> Option<i64> {
+    match t {
+        Tokenizer::Unicode61 | Tokenizer::Porter => Some(1),
+        Tokenizer::Unicode61Opts(_, opts) => {
+            Some(opts.remove_diacritics)
+        }
+        Tokenizer::Ascii | Tokenizer::Trigram(_, _) => None,
+    }
+}
+
 pub fn tokenize_with(t: &Tokenizer, text: &str) -> Vec<String> {
-    // GAP: unicode61/porter/trigram proper is S6
-    // (Duck_tokenizer). Ascii shape stands in for all
-    // kinds in this batch; see file header.
-    let _ = t;
-    tokenize_spans_ascii(text)
-        .into_iter()
-        .map(|(tok, _, _)| tok)
-        .collect()
+    // Porter stemming and trigram shapes are still
+    // gaps: porter word tokens pass through unstemmed
+    // (CJK tokens are never stemmed in OCaml either),
+    // trigram falls back to the ascii tokenizer.
+    match u61_rd(t) {
+        Some(rd) => tokenize_u61(rd, text),
+        None => tokenize_spans_ascii(text)
+            .into_iter()
+            .map(|(tok, _, _)| tok)
+            .collect(),
+    }
 }
 
 // ---- query types (duck_fts.ml:1405) ----
@@ -1083,7 +1411,7 @@ pub struct Posting {
     pub positions: Vec<u32>,
 }
 
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Doc {
     pub key: String,
     pub did: u32,
@@ -1106,6 +1434,14 @@ pub struct Index {
     pub next_did: u32,
     pub total_len: i64,
     pub n_docs: i64,
+    // ordered row-key fingerprint (fingerprint_of);
+    // empty until first sync / sidecar decode
+    pub fingerprint: String,
+    // (ino, size, mtime, ctime) of the db file the
+    // sidecar was persisted against, when known
+    pub trust_stat: Option<(u64, u64, f64, f64)>,
+    pub last_added: i64,
+    pub last_removed: i64,
 }
 
 pub fn empty_index(
@@ -1124,6 +1460,10 @@ pub fn empty_index(
         next_did: 0,
         total_len: 0,
         n_docs: 0,
+        fingerprint: String::new(),
+        trust_stat: None,
+        last_added: 0,
+        last_removed: 0,
     }
 }
 
@@ -1209,8 +1549,16 @@ pub fn remove_doc(idx: &mut Index, did: u32) -> bool {
     idx.total_len -= doc.len;
     idx.n_docs -= 1;
     for term in &doc.terms {
-        if let Some(entries) = idx.postings.get_mut(term) {
-            entries.retain(|e| e.did != did);
+        let now_empty = match idx.postings.get_mut(term) {
+            Some(entries) => {
+                entries.retain(|e| e.did != did);
+                entries.is_empty()
+            }
+            None => false,
+        };
+        // OCaml remove_doc drops the cell at count 0
+        if now_empty {
+            idx.postings.remove(term);
         }
     }
     true
@@ -1919,6 +2267,1675 @@ pub fn search(
     evaluate_index(idx, table_columns, query, limit, &Vec::new())
 }
 
+
+// ---- batch 2: tokenizer spec, digests, sync,
+// ---- sidecar codec, packed form ----
+
+// ---- tokenizer_of_string (duck_fts.ml:461) ----
+
+fn constructor_error() -> String {
+    "error in tokenizer constructor".to_string()
+}
+
+// Spec words: bare words and single-quoted values.
+// A quoted value must close and be followed by
+// whitespace or the end; a quote inside a bare word
+// is a constructor error. (word, was_quoted) pairs.
+pub fn spec_words(
+    spec: &str,
+) -> Result<Vec<(String, bool)>, String> {
+    let b = spec.as_bytes();
+    let n = b.len();
+    let is_ws = |c: u8| c == b' ' || c == b'\t';
+    let mut acc: Vec<(String, bool)> = Vec::new();
+    let mut i: usize = 0;
+    while i < n {
+        if is_ws(b[i]) {
+            i += 1;
+        } else if b[i] == b'\'' {
+            let mut j = i + 1;
+            while j < n && b[j] != b'\'' {
+                j += 1;
+            }
+            if j >= n {
+                return Err(constructor_error());
+            }
+            if j + 1 < n && !is_ws(b[j + 1]) {
+                return Err(constructor_error());
+            }
+            acc.push((spec[i + 1..j].to_string(), true));
+            i = j + 1;
+        } else {
+            let mut j = i;
+            while j < n && !is_ws(b[j]) {
+                j += 1;
+            }
+            let word = &spec[i..j];
+            if word.contains('\'') || word.contains('"') {
+                return Err(constructor_error());
+            }
+            acc.push((word.to_string(), false));
+            i = j;
+        }
+    }
+    Ok(acc)
+}
+
+// Duck_tokenizer.fts_categories_entry_ok: entry is
+// two chars; a known major class restricts the
+// minor char (or '*'), an unknown major passes.
+fn categories_entry_ok(entry: &str) -> bool {
+    let b = entry.as_bytes();
+    if b.len() != 2 {
+        return false;
+    }
+    let subs: Option<&str> = match b[0] {
+        b'C' => Some("cfnos"),
+        b'L' => Some("lmotuC"),
+        b'M' => Some("cen"),
+        b'N' => Some("dlo"),
+        b'P' => Some("cdefios"),
+        b'S' => Some("ckmo"),
+        b'Z' => Some("lps"),
+        _ => None,
+    };
+    match subs {
+        None => true,
+        Some(subs) => {
+            b[1] == b'*' || subs.as_bytes().contains(&b[1])
+        }
+    }
+}
+
+// Duck_tokenizer.fts_override_chars_ok.
+fn override_chars_ok(s: &str) -> bool {
+    !s.contains('\'') && !s.contains('"') && !s.contains('\0')
+}
+
+fn parse_categories(value: &str) -> Result<Vec<String>, String> {
+    if value.contains('\n') || value.contains('\r') {
+        return Err(constructor_error());
+    }
+    let mut acc: Vec<String> = Vec::new();
+    for word in value.split(|c| c == ' ' || c == '\t') {
+        if word.is_empty() {
+            continue;
+        }
+        if word.len() < 2 {
+            return Err(constructor_error());
+        }
+        let entry = word[..2].to_string();
+        if categories_entry_ok(&entry) {
+            acc.push(entry);
+        } else {
+            return Err(constructor_error());
+        }
+    }
+    Ok(acc)
+}
+
+fn parse_u61_options(
+    porter: bool,
+    options: &[(String, bool)],
+) -> Result<Tokenizer, String> {
+    let mut rd: i64 = 1;
+    let mut categories: Option<Vec<String>> = None;
+    let mut overrides: Vec<(bool, String)> = Vec::new();
+    let mut i: usize = 0;
+    while i < options.len() {
+        if i + 1 >= options.len() {
+            return Err(constructor_error());
+        }
+        let (name, name_quoted) = &options[i];
+        let (value, value_quoted) = &options[i + 1];
+        if *name_quoted {
+            return Err(constructor_error());
+        }
+        match name.to_lowercase().as_str() {
+            "remove_diacritics" if !value_quoted => {
+                rd = match value.as_str() {
+                    "0" => 0,
+                    "1" => 1,
+                    "2" => 2,
+                    _ => return Err(constructor_error()),
+                };
+            }
+            "categories" if *value_quoted => {
+                categories = Some(parse_categories(value)?);
+            }
+            "tokenchars" | "separators" if *value_quoted => {
+                if !override_chars_ok(value) {
+                    return Err(constructor_error());
+                }
+                overrides.push((
+                    name.to_lowercase() == "tokenchars",
+                    value.clone(),
+                ));
+            }
+            _ => return Err(constructor_error()),
+        }
+        i += 2;
+    }
+    let overrides: Vec<(bool, String)> = overrides
+        .into_iter()
+        .filter(|(_, chars)| !chars.is_empty())
+        .collect();
+    if rd == 1 && categories.is_none() && overrides.is_empty() {
+        Ok(if porter {
+            Tokenizer::Porter
+        } else {
+            Tokenizer::Unicode61
+        })
+    } else {
+        Ok(Tokenizer::Unicode61Opts(
+            porter,
+            Unicode61Options {
+                remove_diacritics: rd,
+                categories,
+                overrides,
+            },
+        ))
+    }
+}
+
+pub fn tokenizer_of_string(
+    spec: &str,
+) -> Result<Tokenizer, String> {
+    let words = spec_words(spec)?;
+    if words.is_empty() {
+        return Err(constructor_error());
+    }
+    let lower = |w: &(String, bool)| -> String {
+        if w.1 {
+            w.0.clone()
+        } else {
+            w.0.to_lowercase()
+        }
+    };
+    let first = lower(&words[0]);
+    if words[0].1 {
+        return Err(format!("no such tokenizer: {}", words[0].0));
+    }
+    match first.as_str() {
+        "porter" => {
+            if words.len() == 1 {
+                return Ok(Tokenizer::Porter);
+            }
+            if words[1].1 {
+                return Err(constructor_error());
+            }
+            match lower(&words[1]).as_str() {
+                "unicode61" => parse_u61_options(true, &words[2..]),
+                "ascii" | "trigram" => Err(format!(
+                    "unsupported fts tokenizer: porter {}",
+                    lower(&words[1])
+                )),
+                _ => Err(constructor_error()),
+            }
+        }
+        "unicode61" => parse_u61_options(false, &words[1..]),
+        "ascii" => {
+            if words.len() == 1 {
+                Ok(Tokenizer::Ascii)
+            } else {
+                Err(constructor_error())
+            }
+        }
+        "trigram" => {
+            let mut case_sensitive = false;
+            let mut rd: i64 = 0;
+            let options = &words[1..];
+            let mut i: usize = 0;
+            while i < options.len() {
+                if i + 1 >= options.len()
+                    || options[i].1
+                    || options[i + 1].1
+                {
+                    return Err(constructor_error());
+                }
+                match options[i].0.to_lowercase().as_str() {
+                    "case_sensitive" => {
+                        case_sensitive =
+                            match options[i + 1].0.as_str() {
+                                "0" => false,
+                                "1" => true,
+                                _ => {
+                                    return Err(
+                                        constructor_error()
+                                    )
+                                }
+                            };
+                    }
+                    "remove_diacritics" => {
+                        rd = match options[i + 1].0.as_str() {
+                            "0" => 0,
+                            "1" => 1,
+                            "2" => 2,
+                            _ => return Err(constructor_error()),
+                        };
+                    }
+                    _ => return Err(constructor_error()),
+                }
+                i += 2;
+            }
+            if case_sensitive && rd >= 1 {
+                Err(constructor_error())
+            } else {
+                Ok(Tokenizer::Trigram(case_sensitive, rd))
+            }
+        }
+        _ => Err(format!("no such tokenizer: {}", words[0].0)),
+    }
+}
+
+// ---- lane64 / lane128 digests ----
+// Four-lane FNV-1a shapes from duck_stubs.c
+// (ocaml_duck_lane64 / ocaml_duck_lane128); the
+// lane64 half is S1's db_format form, copied here
+// for the standalone-crate build and deduped at
+// integration. Corruption checks, not MACs.
+
+const LANE64_PRIME: u64 = 0x100000001b3;
+const LANE128_PRIME2: u64 = 0xff51afd7ed558ccd;
+
+fn load_le64(data: &[u8], pos: usize) -> u64 {
+    let mut w: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        w |= (data[pos + i] as u64) << (8 * (i as u32));
+        i += 1;
+    }
+    w
+}
+
+pub fn lane64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
+    let mut h0: u64 = 0xcbf29ce484222325;
+    let mut h1: u64 = 0x9e3779b97f4a7c15;
+    let mut h2: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut h3: u64 = 0x165667b19e3779f9;
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i))
+            .wrapping_mul(LANE64_PRIME);
+        h1 = (h1 ^ load_le64(data, pos + i + 8))
+            .wrapping_mul(LANE64_PRIME);
+        h2 = (h2 ^ load_le64(data, pos + i + 16))
+            .wrapping_mul(LANE64_PRIME);
+        h3 = (h3 ^ load_le64(data, pos + i + 24))
+            .wrapping_mul(LANE64_PRIME);
+        i += 32;
+    }
+    while i + 8 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i))
+            .wrapping_mul(LANE64_PRIME);
+        i += 8;
+    }
+    while i < len {
+        h0 = (h0 ^ (data[pos + i] as u64))
+            .wrapping_mul(LANE64_PRIME);
+        i += 1;
+    }
+    let mut h = (h0 ^ h1).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h2).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h3).wrapping_mul(LANE64_PRIME);
+    h ^ (len as u64)
+}
+
+pub fn lane64(data: &[u8]) -> u64 {
+    lane64_sub(data, 0, data.len())
+}
+
+// 16-byte digest, big-endian per half.
+pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> [u8; 16] {
+    let mut h0: u64 = 0xcbf29ce484222325;
+    let mut h1: u64 = 0x9e3779b97f4a7c15;
+    let mut h2: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut h3: u64 = 0x165667b19e3779f9;
+    let mut g0: u64 = 0x84222325cbf29ce4;
+    let mut g1: u64 = 0x9fb21c651e98df25;
+    let mut g2: u64 = 0x9e3779b185ebca87;
+    let mut g3: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        let w0 = load_le64(data, pos + i);
+        let w1 = load_le64(data, pos + i + 8);
+        let w2 = load_le64(data, pos + i + 16);
+        let w3 = load_le64(data, pos + i + 24);
+        h0 = (h0 ^ w0).wrapping_mul(LANE64_PRIME);
+        h1 = (h1 ^ w1).wrapping_mul(LANE64_PRIME);
+        h2 = (h2 ^ w2).wrapping_mul(LANE64_PRIME);
+        h3 = (h3 ^ w3).wrapping_mul(LANE64_PRIME);
+        g0 = (g0 ^ w0).wrapping_mul(LANE128_PRIME2);
+        g1 = (g1 ^ w1).wrapping_mul(LANE128_PRIME2);
+        g2 = (g2 ^ w2).wrapping_mul(LANE128_PRIME2);
+        g3 = (g3 ^ w3).wrapping_mul(LANE128_PRIME2);
+        i += 32;
+    }
+    while i + 8 <= len {
+        let w = load_le64(data, pos + i);
+        h0 = (h0 ^ w).wrapping_mul(LANE64_PRIME);
+        g0 = (g0 ^ w).wrapping_mul(LANE128_PRIME2);
+        i += 8;
+    }
+    while i < len {
+        let b = data[pos + i] as u64;
+        h0 = (h0 ^ b).wrapping_mul(LANE64_PRIME);
+        g0 = (g0 ^ b).wrapping_mul(LANE128_PRIME2);
+        i += 1;
+    }
+    let mut h = (h0 ^ h1).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h2).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h3).wrapping_mul(LANE64_PRIME);
+    h ^= len as u64;
+    let mut g = (g0 ^ g1).wrapping_mul(LANE128_PRIME2);
+    g = (g ^ g2).wrapping_mul(LANE128_PRIME2);
+    g = (g ^ g3).wrapping_mul(LANE128_PRIME2);
+    g ^= (len as u64).wrapping_mul(LANE64_PRIME);
+    let mut out = [0u8; 16];
+    let mut k: usize = 0;
+    while k < 8 {
+        out[k] = (h >> (56 - 8 * (k as u32))) as u8;
+        out[8 + k] = (g >> (56 - 8 * (k as u32))) as u8;
+        k += 1;
+    }
+    out
+}
+
+pub fn hex_of_bytes(data: &[u8]) -> String {
+    let mut s = String::new();
+    for b in data {
+        s.push_str(&format!("{:02x}", b));
+    }
+    s
+}
+
+// ---- row doc keys / fingerprint ----
+
+// Duck_db.cell shapes the FTS key framing sees.
+#[derive(Drop, Clone, PartialEq)]
+pub enum Cell {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+// Row key framing (duck_fts.ml row_key_framing_write):
+// Null "N;", Int "I<decimal>;", Text "T<len>:<bytes>;".
+pub fn row_key_framing(row: &[Cell]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for cell in row {
+        match cell {
+            Cell::Null => out.extend_from_slice(b"N;"),
+            Cell::Int(i) => {
+                out.push(b'I');
+                out.extend_from_slice(format!("{}", i).as_bytes());
+                out.push(b';');
+            }
+            Cell::Text(s) => {
+                out.push(b'T');
+                out.extend_from_slice(
+                    format!("{}", s.len()).as_bytes(),
+                );
+                out.push(b':');
+                out.extend_from_slice(s.as_bytes());
+                out.push(b';');
+            }
+        }
+    }
+    out
+}
+
+pub fn row_key_digest(row: &[Cell]) -> [u8; 16] {
+    let framing = row_key_framing(row);
+    lane128_sub(&framing, 0, framing.len())
+}
+
+// hex(digest) ^ "#" ^ occ (key_of_digest).
+pub fn key_of_digest(digest: &[u8; 16], occ: i64) -> String {
+    format!("{}#{}", hex_of_bytes(digest), occ)
+}
+
+pub fn row_key_base(row: &[Cell]) -> String {
+    hex_of_bytes(&row_key_digest(row))
+}
+
+// (key, ord, row) with occurrence suffixes, so
+// identical duplicate rows are distinct docs and
+// any cell change is a remove+add.
+pub fn keyed_rows(
+    rows: &Vec<Vec<Cell>>,
+) -> Vec<(String, u32, Vec<Cell>)> {
+    let mut seen: Vec<([u8; 16], i64)> = Vec::new();
+    let mut out: Vec<(String, u32, Vec<Cell>)> = Vec::new();
+    for (ord, row) in rows.iter().enumerate() {
+        let digest = row_key_digest(row);
+        let mut occ: i64 = 0;
+        let mut found = false;
+        for entry in seen.iter_mut() {
+            if entry.0 == digest {
+                occ = entry.1;
+                entry.1 += 1;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            seen.push((digest, 1));
+        }
+        out.push((
+            key_of_digest(&digest, occ),
+            ord as u32,
+            row.clone(),
+        ));
+    }
+    out
+}
+
+// fingerprint_of: lane128 hex over
+// version \0 tokenizer \0 table (\0 column)*
+// (\0 key)* in row order.
+pub fn fingerprint_of(
+    table: &str,
+    columns: &[String],
+    tokenizer: &Tokenizer,
+    keys: &[String],
+) -> String {
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice(TOKENIZER_VERSION.as_bytes());
+    buf.push(0);
+    buf.extend_from_slice(
+        string_of_tokenizer(tokenizer).as_bytes(),
+    );
+    buf.push(0);
+    buf.extend_from_slice(table.as_bytes());
+    for column in columns {
+        buf.push(0);
+        buf.extend_from_slice(column.as_bytes());
+    }
+    for key in keys {
+        buf.push(0);
+        buf.extend_from_slice(key.as_bytes());
+    }
+    hex_of_bytes(&lane128_sub(&buf, 0, buf.len()))
+}
+
+pub fn cell_text(row: &[Cell], col_idx: usize) -> String {
+    match row.get(col_idx) {
+        Some(Cell::Text(s)) => s.clone(),
+        Some(Cell::Int(i)) => format!("{}", i),
+        _ => String::new(),
+    }
+}
+
+// ---- incremental sync / refresh / compact ----
+
+fn doc_did_by_key(idx: &Index, key: &str) -> Option<u32> {
+    for slot in &idx.docs {
+        if let Some(doc) = slot {
+            if doc.key == key {
+                return Some(doc.did);
+            }
+        }
+    }
+    None
+}
+
+// compact_dids: renumber densely when the id space
+// is sparse (next_did > 1024 and > 4*(n_docs+16)).
+// Docs keep did order; orphan posting ids (damaged
+// sidecar) get fresh ids after the docs, preserving
+// df. No-op below the threshold.
+pub fn compact_dids(idx: &mut Index) {
+    if idx.next_did <= 1024
+        || (idx.next_did as i64) <= 4 * (idx.n_docs + 16)
+    {
+        return;
+    }
+    let mut remap: Vec<i64> = vec![-1; idx.next_did as usize];
+    let mut next: u32 = 0;
+    let mut docs: Vec<Option<Doc>> = Vec::new();
+    for slot in idx.docs.iter() {
+        if let Some(doc) = slot {
+            let mut doc = doc.clone();
+            remap[doc.did as usize] = next as i64;
+            doc.did = next;
+            next += 1;
+            docs.push(Some(doc));
+        }
+    }
+    for entries in idx.postings.values_mut() {
+        for entry in entries.iter_mut() {
+            let old = entry.did as usize;
+            if old < remap.len() && remap[old] >= 0 {
+                entry.did = remap[old] as u32;
+            } else {
+                if old < remap.len() {
+                    remap[old] = next as i64;
+                }
+                entry.did = next;
+                next += 1;
+            }
+        }
+    }
+    while (docs.len() as u32) < next {
+        docs.push(None);
+    }
+    idx.docs = docs;
+    idx.next_did = next;
+}
+
+// sync_index_keyed: diff live keyed rows against
+// indexed docs, apply only added/removed, refresh
+// ordinals of survivors in place. Returns whether
+// postings changed. last_added/last_removed only
+// move on a changing sync. The fingerprint is
+// rewritten every sync.
+pub fn sync_index_keyed(
+    idx: &mut Index,
+    keyed: &Vec<(String, u32, Vec<Cell>)>,
+    col_idxs: &[usize],
+) -> bool {
+    let live: Vec<&str> =
+        keyed.iter().map(|(k, _, _)| k.as_str()).collect();
+    let mut removed: Vec<u32> = Vec::new();
+    for slot in &idx.docs {
+        if let Some(doc) = slot {
+            if !live.contains(&doc.key.as_str()) {
+                removed.push(doc.did);
+            }
+        }
+    }
+    let n_removed = removed.len() as i64;
+    for did in removed {
+        remove_doc(idx, did);
+    }
+    let mut added: i64 = 0;
+    for (key, ord, row) in keyed {
+        match doc_did_by_key(idx, key) {
+            Some(did) => {
+                if let Some(Some(doc)) =
+                    idx.docs.get_mut(did as usize)
+                {
+                    doc.ord = *ord;
+                }
+            }
+            None => {
+                added += 1;
+                let texts: Vec<String> = col_idxs
+                    .iter()
+                    .map(|c| cell_text(row, *c))
+                    .collect();
+                add_doc(idx, key, *ord, &texts);
+            }
+        }
+    }
+    if added > 0 || n_removed > 0 {
+        idx.last_added = added;
+        idx.last_removed = n_removed;
+    }
+    let keys: Vec<String> =
+        keyed.iter().map(|(k, _, _)| k.clone()).collect();
+    idx.fingerprint = fingerprint_of(
+        &idx.table.clone(),
+        &idx.columns.clone(),
+        &idx.tokenizer.clone(),
+        &keys,
+    );
+    compact_dids(idx);
+    added > 0 || n_removed > 0
+}
+
+pub fn sync_index(
+    idx: &mut Index,
+    rows: &Vec<Vec<Cell>>,
+    col_idxs: &[usize],
+) -> bool {
+    sync_index_keyed(idx, &keyed_rows(rows), col_idxs)
+}
+
+// refresh_docs: fingerprint already matched, only
+// ordinals refresh. False (caller full-syncs) when
+// counts disagree or a keyed row has no doc; the
+// walk stops at the first miss, as List.for_all.
+pub fn refresh_docs(
+    idx: &mut Index,
+    keyed: &Vec<(String, u32, Vec<Cell>)>,
+) -> bool {
+    if idx.n_docs != keyed.len() as i64 {
+        return false;
+    }
+    for (key, ord, _) in keyed {
+        match doc_did_by_key(idx, key) {
+            Some(did) => {
+                if let Some(Some(doc)) =
+                    idx.docs.get_mut(did as usize)
+                {
+                    doc.ord = *ord;
+                }
+            }
+            None => return false,
+        }
+    }
+    true
+}
+
+// ---- DUCKFTS6 sidecar codec (phase 254) ----
+// Blob layout (unsigned LEB128 unless noted):
+// table, column count + columns, tokenizer string,
+// fingerprint, trust stat (flag byte; ino/size
+// varints, mtime/ctime 8-byte LE float bits),
+// doc-slot count, per slot present byte and, when
+// present, doc key (flag 0 raw string, flag 1 =
+// 16 digest bytes + occurrence varint), token
+// length, ordinal; token count (sorted), per token
+// string, entries byte length, entries: entry
+// count, per entry did, per-column segment count,
+// per segment column, position count, positions
+// first-absolute then deltas.
+
+pub type TrustStat = (u64, u64, f64, f64);
+
+fn put_varint(out: &mut Vec<u8>, mut n: u64) {
+    loop {
+        if n < 128 {
+            out.push(n as u8);
+            return;
+        }
+        out.push(((n & 127) | 128) as u8);
+        n >>= 7;
+    }
+}
+
+fn put_str(out: &mut Vec<u8>, s: &str) {
+    put_varint(out, s.len() as u64);
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn put_f64_le(out: &mut Vec<u8>, f: f64) {
+    let bits = f.to_bits();
+    let mut i: u32 = 0;
+    while i < 8 {
+        out.push((bits >> (8 * i)) as u8);
+        i += 1;
+    }
+}
+
+fn hex_val(c: u8) -> i64 {
+    if c >= b'0' && c <= b'9' {
+        (c - b'0') as i64
+    } else if c >= b'a' && c <= b'f' {
+        (c - b'a') as i64 + 10
+    } else {
+        -1
+    }
+}
+
+// put_key / bw_key: compact form is exactly a
+// 32-char lowercase hex digest, '#', canonical
+// non-negative decimal occurrence (no leading zero
+// unless "0", at most 18 digits).
+fn put_key(out: &mut Vec<u8>, key: &str) {
+    let b = key.as_bytes();
+    let n = b.len();
+    let mut occ: Option<u64> = None;
+    if n >= 34 && b[32] == b'#' {
+        let mut valid = true;
+        let mut i: usize = 0;
+        while i < 32 {
+            if hex_val(b[i]) < 0 {
+                valid = false;
+            }
+            i += 1;
+        }
+        if n > 34 && b[33] == b'0' {
+            valid = false;
+        }
+        if n - 33 > 18 {
+            valid = false;
+        }
+        let mut v: u64 = 0;
+        let mut i: usize = 33;
+        while i < n {
+            let c = b[i];
+            if c < b'0' || c > b'9' {
+                valid = false;
+            } else {
+                v = v * 10 + (c - b'0') as u64;
+            }
+            i += 1;
+        }
+        if valid {
+            occ = Some(v);
+        }
+    }
+    match occ {
+        Some(v) => {
+            out.push(1);
+            let mut i: usize = 0;
+            while i < 16 {
+                out.push(
+                    ((hex_val(b[2 * i]) << 4)
+                        | hex_val(b[2 * i + 1]))
+                        as u8,
+                );
+                i += 1;
+            }
+            put_varint(out, v);
+        }
+        None => {
+            out.push(0);
+            put_str(out, key);
+        }
+    }
+}
+
+fn put_trust(out: &mut Vec<u8>, trust: &Option<TrustStat>) {
+    match trust {
+        None => out.push(0),
+        Some((ino, size, mtime, ctime)) => {
+            out.push(1);
+            put_varint(out, *ino);
+            put_varint(out, *size);
+            put_f64_le(out, *mtime);
+            put_f64_le(out, *ctime);
+        }
+    }
+}
+
+// encode_index_blob_gen: also returns the trust
+// field (offset, length) for the preencode patch.
+// Tokens with no entries are skipped: OCaml never
+// holds an empty posting cell (remove drops it).
+pub fn encode_index_blob_gen(
+    idx: &Index,
+) -> (Vec<u8>, usize, usize) {
+    let mut out: Vec<u8> = Vec::new();
+    put_str(&mut out, &idx.table);
+    put_varint(&mut out, idx.columns.len() as u64);
+    for column in &idx.columns {
+        put_str(&mut out, column);
+    }
+    put_str(&mut out, &string_of_tokenizer(&idx.tokenizer));
+    put_str(&mut out, &idx.fingerprint);
+    let trust_off = out.len();
+    put_trust(&mut out, &idx.trust_stat);
+    let trust_len = out.len() - trust_off;
+    put_varint(&mut out, idx.next_did as u64);
+    let mut did: u32 = 0;
+    while did < idx.next_did {
+        match idx.docs.get(did as usize) {
+            Some(Some(doc)) => {
+                out.push(1);
+                put_key(&mut out, &doc.key);
+                put_varint(&mut out, doc.len as u64);
+                put_varint(&mut out, doc.ord as u64);
+            }
+            _ => out.push(0),
+        }
+        did += 1;
+    }
+    let mut tokens: Vec<&String> = idx
+        .postings
+        .iter()
+        .filter(|(_, entries)| !entries.is_empty())
+        .map(|(token, _)| token)
+        .collect();
+    tokens.sort();
+    put_varint(&mut out, tokens.len() as u64);
+    for token in tokens {
+        put_str(&mut out, token);
+        let entries = &idx.postings[token];
+        // group segments by did, first-appearance
+        // order for dids and segments alike (the
+        // OCaml posting-cell entry order)
+        let mut dids: Vec<u32> = Vec::new();
+        for entry in entries {
+            if !dids.contains(&entry.did) {
+                dids.push(entry.did);
+            }
+        }
+        let mut body: Vec<u8> = Vec::new();
+        put_varint(&mut body, dids.len() as u64);
+        for entry_did in &dids {
+            put_varint(&mut body, *entry_did as u64);
+            let segs: Vec<&Posting> = entries
+                .iter()
+                .filter(|e| e.did == *entry_did)
+                .collect();
+            put_varint(&mut body, segs.len() as u64);
+            for seg in segs {
+                put_varint(&mut body, seg.col as u64);
+                put_varint(
+                    &mut body,
+                    seg.positions.len() as u64,
+                );
+                let mut prev: i64 = 0;
+                for (i, pos) in seg.positions.iter().enumerate() {
+                    let v = if i == 0 {
+                        *pos as i64
+                    } else {
+                        *pos as i64 - prev
+                    };
+                    put_varint(&mut body, v as u64);
+                    prev = *pos as i64;
+                }
+            }
+        }
+        put_varint(&mut out, body.len() as u64);
+        out.extend_from_slice(&body);
+    }
+    (out, trust_off, trust_len)
+}
+
+pub fn encode_index_blob(idx: &Index) -> Vec<u8> {
+    encode_index_blob_gen(idx).0
+}
+
+// patch_preencoded_trust: false when the new field
+// does not fit the reserved length exactly.
+pub fn patch_preencoded_trust(
+    blob: &mut Vec<u8>,
+    trust_off: usize,
+    trust_len: usize,
+    trust: &Option<TrustStat>,
+) -> bool {
+    let mut field: Vec<u8> = Vec::new();
+    put_trust(&mut field, trust);
+    if field.len() != trust_len
+        || trust_off + trust_len > blob.len()
+    {
+        return false;
+    }
+    blob[trust_off..trust_off + trust_len]
+        .copy_from_slice(&field);
+    true
+}
+
+// Bounds-checked blob cursor; None is Sidecar_bad.
+#[derive(Drop)]
+struct Cursor<'a> {
+    raw: &'a [u8],
+    pos: usize,
+    end: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn byte(&mut self) -> Option<u8> {
+        if self.pos >= self.end {
+            return None;
+        }
+        let b = self.raw[self.pos];
+        self.pos += 1;
+        Some(b)
+    }
+    // bc_varint: at most 9 bytes (shift < 63), value
+    // fits the OCaml 63-bit int.
+    fn varint(&mut self) -> Option<u64> {
+        let mut shift: u32 = 0;
+        let mut acc: u64 = 0;
+        loop {
+            if shift >= 63 {
+                return None;
+            }
+            let b = self.byte()?;
+            acc |= ((b & 127) as u64) << shift;
+            if b & 128 == 0 {
+                return Some(acc);
+            }
+            shift += 7;
+        }
+    }
+    fn bytes(&mut self, n: usize) -> Option<&'a [u8]> {
+        if self.pos + n > self.end {
+            return None;
+        }
+        let s = &self.raw[self.pos..self.pos + n];
+        self.pos += n;
+        Some(s)
+    }
+    fn string(&mut self) -> Option<String> {
+        let n = self.varint()? as usize;
+        let raw = self.bytes(n)?;
+        // OCaml keeps arbitrary bytes; a non-UTF-8
+        // field is a crafted-cache bound here (our
+        // encoder only writes UTF-8 strings)
+        String::from_utf8(raw.to_vec()).ok()
+    }
+    fn f64_le(&mut self) -> Option<f64> {
+        let raw = self.bytes(8)?;
+        let mut bits: u64 = 0;
+        let mut i: usize = 0;
+        while i < 8 {
+            bits |= (raw[i] as u64) << (8 * (i as u32));
+            i += 1;
+        }
+        Some(f64::from_bits(bits))
+    }
+    fn key(&mut self) -> Option<String> {
+        match self.byte()? {
+            0 => self.string(),
+            1 => {
+                let raw = self.bytes(16)?.to_vec();
+                let occ = self.varint()?;
+                Some(format!("{}#{}", hex_of_bytes(&raw), occ))
+            }
+            _ => None,
+        }
+    }
+    fn trust(&mut self) -> Option<Option<TrustStat>> {
+        match self.byte()? {
+            0 => Some(None),
+            1 => {
+                let ino = self.varint()?;
+                let size = self.varint()?;
+                let mtime = self.f64_le()?;
+                let ctime = self.f64_le()?;
+                Some(Some((ino, size, mtime, ctime)))
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(Drop, Clone)]
+pub struct SidecarMeta {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub tokenizer: String,
+    pub fingerprint: String,
+    pub trust_stat: Option<TrustStat>,
+}
+
+// One token's entries at [off] in [raw], bounded by
+// [end]. Validations mirror decode_lazy_entries
+// (did < n_slots, duplicate did refused, segments
+// <= 64, col < max(1, n_cols), position count
+// bounded by remaining bytes, deltas >= 1 after the
+// first). [exact_end] is the packed form's extra
+// pos == ent_end check; the lazy form ignores
+// trailing entry bytes.
+fn decode_entries(
+    raw: &[u8],
+    off: usize,
+    end: usize,
+    blob_len: usize,
+    n_slots: u64,
+    n_cols: usize,
+    exact_end: bool,
+) -> Option<Vec<Posting>> {
+    let mut cur = Cursor {
+        raw,
+        pos: off,
+        end,
+    };
+    let n_entries = cur.varint()?;
+    if n_entries > blob_len as u64 {
+        return None;
+    }
+    let mut out: Vec<Posting> = Vec::new();
+    let mut seen_dids: Vec<u32> = Vec::new();
+    let mut e: u64 = 0;
+    while e < n_entries {
+        let did = cur.varint()?;
+        if did >= n_slots || did > u32::MAX as u64 {
+            return None;
+        }
+        if seen_dids.contains(&(did as u32)) {
+            return None;
+        }
+        seen_dids.push(did as u32);
+        let n_per_col = cur.varint()?;
+        if n_per_col > 64 {
+            return None;
+        }
+        let mut s: u64 = 0;
+        while s < n_per_col {
+            let col = cur.varint()?;
+            if col >= (n_cols.max(1)) as u64
+                || col > u32::MAX as u64
+            {
+                return None;
+            }
+            let n_pos = cur.varint()?;
+            if n_pos > (end - cur.pos) as u64
+                || n_pos > blob_len as u64
+            {
+                return None;
+            }
+            let mut positions: Vec<u32> = Vec::new();
+            let mut prev: u64 = 0;
+            let mut i: u64 = 0;
+            while i < n_pos {
+                let delta = cur.varint()?;
+                let p = if i == 0 {
+                    delta
+                } else {
+                    if delta < 1 {
+                        return None;
+                    }
+                    prev + delta
+                };
+                if p > u32::MAX as u64 {
+                    return None;
+                }
+                positions.push(p as u32);
+                prev = p;
+                i += 1;
+            }
+            out.push(Posting {
+                did: did as u32,
+                col: col as u32,
+                positions,
+            });
+            s += 1;
+        }
+        e += 1;
+    }
+    if exact_end && cur.pos != end {
+        return None;
+    }
+    Some(out)
+}
+
+// decode_index_blob, materialized: directory scan
+// with duplicate token/key refusal (an unsorted
+// pre-255 directory still decodes), then every
+// token's entries. None on any inconsistency.
+pub fn decode_index_blob(
+    name: &str,
+    blob: &[u8],
+) -> Option<(SidecarMeta, Index)> {
+    let blob_len = blob.len();
+    let bounded = |n: u64| -> Option<u64> {
+        if n > blob_len as u64 {
+            None
+        } else {
+            Some(n)
+        }
+    };
+    let mut cur = Cursor {
+        raw: blob,
+        pos: 0,
+        end: blob_len,
+    };
+    let table = cur.string()?;
+    let n_cols = bounded(cur.varint()?)?;
+    if n_cols > 64 {
+        return None;
+    }
+    let mut columns: Vec<String> = Vec::new();
+    let mut i: u64 = 0;
+    while i < n_cols {
+        columns.push(cur.string()?);
+        i += 1;
+    }
+    let tokenizer_s = cur.string()?;
+    let fingerprint = cur.string()?;
+    let trust_stat = cur.trust()?;
+    let tokenizer = tokenizer_of_string(&tokenizer_s).ok()?;
+    let n_slots = bounded(cur.varint()?)?;
+    let mut idx = empty_index(
+        name,
+        &table,
+        columns.clone(),
+        tokenizer,
+    );
+    let mut keys: Vec<String> = Vec::new();
+    let mut did: u64 = 0;
+    while did < n_slots {
+        match cur.byte()? {
+            0 => idx.docs.push(None),
+            1 => {
+                let key = cur.key()?;
+                let len = cur.varint()?;
+                let ord = cur.varint()?;
+                if keys.contains(&key) {
+                    return None;
+                }
+                keys.push(key.clone());
+                idx.docs.push(Some(Doc {
+                    key,
+                    did: did as u32,
+                    ord: ord as u32,
+                    len: len as i64,
+                    terms: Vec::new(),
+                }));
+                idx.n_docs += 1;
+                idx.total_len += len as i64;
+            }
+            _ => return None,
+        }
+        did += 1;
+    }
+    idx.next_did = n_slots as u32;
+    let n_tokens = bounded(cur.varint()?)?;
+    // directory first (offsets only), exact end
+    let mut dir: Vec<(String, usize, usize)> = Vec::new();
+    let mut t: u64 = 0;
+    while t < n_tokens {
+        let token = cur.string()?;
+        let entries_len = cur.varint()? as usize;
+        if cur.pos + entries_len > cur.end {
+            return None;
+        }
+        if dir.iter().any(|(tok, _, _)| *tok == token) {
+            return None;
+        }
+        dir.push((token, cur.pos, entries_len));
+        cur.pos += entries_len;
+        t += 1;
+    }
+    if cur.pos != cur.end {
+        return None;
+    }
+    for (token, off, entries_len) in dir {
+        let entries = decode_entries(
+            blob,
+            off,
+            off + entries_len,
+            blob_len,
+            n_slots,
+            n_cols as usize,
+            false,
+        )?;
+        for entry in &entries {
+            if let Some(Some(doc)) =
+                idx.docs.get_mut(entry.did as usize)
+            {
+                if !doc.terms.contains(&token) {
+                    doc.terms.push(token.clone());
+                }
+            }
+        }
+        idx.postings.insert(token, entries);
+    }
+    idx.fingerprint = fingerprint.clone();
+    idx.trust_stat = trust_stat;
+    Some((
+        SidecarMeta {
+            table,
+            columns,
+            tokenizer: tokenizer_s,
+            fingerprint,
+            trust_stat,
+        },
+        idx,
+    ))
+}
+
+// sidecar_checksum: 32 hex chars, lane and
+// lane ^ golden gamma.
+pub fn sidecar_checksum(payload: &[u8]) -> String {
+    let lane = lane64(payload);
+    format!(
+        "{:016x}{:016x}",
+        lane,
+        lane ^ 0x9e3779b97f4a7c15
+    )
+}
+
+// Whole sidecar file bytes (persist shape):
+// magic, checksum, newline, payload = index count,
+// per index name + blob length + blob. OCaml
+// iterates a hashtable for the directory order;
+// here it is the caller's order.
+pub fn encode_sidecar(
+    indexes: &Vec<(&str, &Index)>,
+) -> Vec<u8> {
+    let mut payload: Vec<u8> = Vec::new();
+    put_varint(&mut payload, indexes.len() as u64);
+    for (name, idx) in indexes {
+        let blob = encode_index_blob(idx);
+        put_str(&mut payload, name);
+        put_varint(&mut payload, blob.len() as u64);
+        payload.extend_from_slice(&blob);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(SIDECAR_MAGIC.as_bytes());
+    out.extend_from_slice(sidecar_checksum(&payload).as_bytes());
+    out.push(b'\n');
+    out.extend_from_slice(&payload);
+    out
+}
+
+// load_sidecar directory parse: magic, lane64
+// checksum (the pre-255 MD5 field form is not
+// verified here), count <= 1024, exact end.
+// Returns (name, blob) slices as owned bytes.
+pub fn decode_sidecar(
+    raw: &[u8],
+) -> Option<Vec<(String, Vec<u8>)>> {
+    let header_len = SIDECAR_MAGIC.len() + 32 + 1;
+    if raw.len() <= header_len
+        || raw.len() > MAX_SIDECAR_BYTES
+        || &raw[..SIDECAR_MAGIC.len()]
+            != SIDECAR_MAGIC.as_bytes()
+    {
+        return None;
+    }
+    let digest =
+        String::from_utf8(raw[SIDECAR_MAGIC.len()..header_len - 1].to_vec())
+            .ok()?;
+    if sidecar_checksum(&raw[header_len..]) != digest {
+        return None;
+    }
+    let mut cur = Cursor {
+        raw,
+        pos: header_len,
+        end: raw.len(),
+    };
+    let n = cur.varint()?;
+    if n > 1024 {
+        return None;
+    }
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut i: u64 = 0;
+    while i < n {
+        let name = cur.string()?;
+        let blob_len = cur.varint()? as usize;
+        let blob = cur.bytes(blob_len)?.to_vec();
+        // a repeated name replaces, as Hashtbl.replace
+        out.retain(|(n2, _)| *n2 != name);
+        out.push((name, blob));
+        i += 1;
+    }
+    if cur.pos != cur.end {
+        return None;
+    }
+    Some(out)
+}
+
+// ---- packed sidecar form (phase 271) ----
+// Heap copy of the sidecar bytes instead of the
+// mmap + SIGBUS guard (std gap); validation and
+// search gates mirror packed_create/packed_search.
+
+#[derive(Drop)]
+pub struct PackedIndex {
+    pub name: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub tokenizer: Tokenizer,
+    pub trust_stat: Option<TrustStat>,
+    pub n_slots: u32,
+    pub n_docs: i64,
+    pub total_len: i64,
+    // per did: -1 absent, else doc length / ordinal
+    pub doc_len: Vec<i64>,
+    pub doc_ord: Vec<i64>,
+    // sorted token directory into raw
+    pub tok_off: Vec<usize>,
+    pub tok_len: Vec<usize>,
+    pub ent_off: Vec<usize>,
+    pub ent_len: Vec<usize>,
+    pub blob_off: usize,
+    pub blob_len: usize,
+    pub raw: Vec<u8>,
+}
+
+// expect: (table, columns, tokenizer, trust) the
+// caller requires; None requires a trust stat to
+// be present. Any doubt is None (caller fallback).
+pub fn packed_create(
+    raw: Vec<u8>,
+    name: &str,
+    expect: &Option<(String, Vec<String>, Tokenizer, TrustStat)>,
+) -> Option<PackedIndex> {
+    let size = raw.len();
+    let header_len = SIDECAR_MAGIC.len() + 32 + 1;
+    if size <= SIDECAR_MAGIC.len() + 33
+        || size > MAX_SIDECAR_BYTES
+        || &raw[..SIDECAR_MAGIC.len()]
+            != SIDECAR_MAGIC.as_bytes()
+    {
+        return None;
+    }
+    // index directory: name -> blob slice
+    let mut cur = Cursor {
+        raw: &raw,
+        pos: header_len,
+        end: size,
+    };
+    let n_indexes = cur.varint()?;
+    if n_indexes > 1024 {
+        return None;
+    }
+    let mut blob: Option<(usize, usize)> = None;
+    let mut i: u64 = 0;
+    while i < n_indexes {
+        let iname = cur.string()?;
+        let blob_len = cur.varint()? as usize;
+        if cur.pos + blob_len > size {
+            return None;
+        }
+        if iname == name {
+            blob = Some((cur.pos, blob_len));
+        }
+        cur.pos += blob_len;
+        i += 1;
+    }
+    if cur.pos != size {
+        return None;
+    }
+    let (blob_off, blob_len) = blob?;
+    let blob_end = blob_off + blob_len;
+    let mut cur = Cursor {
+        raw: &raw,
+        pos: blob_off,
+        end: blob_end,
+    };
+    let table = cur.string()?;
+    let n_cols = cur.varint()?;
+    if n_cols > 64 {
+        return None;
+    }
+    let mut columns: Vec<String> = Vec::new();
+    let mut i: u64 = 0;
+    while i < n_cols {
+        columns.push(cur.string()?);
+        i += 1;
+    }
+    let tokenizer_s = cur.string()?;
+    let _fingerprint = cur.string()?;
+    let trust_stat = cur.trust()?;
+    let tokenizer = tokenizer_of_string(&tokenizer_s).ok()?;
+    let expect_ok = match expect {
+        None => trust_stat.is_some(),
+        Some((etable, ecolumns, etokenizer, etrust)) => {
+            table == *etable
+                && columns == *ecolumns
+                && tokenizer == *etokenizer
+                && trust_stat == Some(*etrust)
+        }
+    };
+    if !expect_ok {
+        return None;
+    }
+    // checksum over the payload (lane64 form only;
+    // the pre-255 MD5 field falls back in OCaml too)
+    let digest = String::from_utf8(
+        raw[SIDECAR_MAGIC.len()..header_len - 1].to_vec(),
+    )
+    .ok()?;
+    if sidecar_checksum(&raw[header_len..]) != digest {
+        return None;
+    }
+    let bounded = |n: u64| -> Option<u64> {
+        if n > blob_len as u64 {
+            None
+        } else {
+            Some(n)
+        }
+    };
+    let n_slots = bounded(cur.varint()?)?;
+    let mut doc_len: Vec<i64> = vec![-1; n_slots as usize];
+    let mut doc_ord: Vec<i64> = vec![0; n_slots as usize];
+    let mut ord_seen: Vec<bool> = vec![false; n_slots as usize];
+    let mut n_docs: i64 = 0;
+    let mut total_len: i64 = 0;
+    let mut did: u64 = 0;
+    while did < n_slots {
+        match cur.byte()? {
+            0 => {}
+            1 => {
+                let _key = cur.key()?;
+                let len = bounded(cur.varint()?)?;
+                let ord = bounded(cur.varint()?)?;
+                if ord >= n_slots || ord_seen[ord as usize] {
+                    return None;
+                }
+                ord_seen[ord as usize] = true;
+                doc_len[did as usize] = len as i64;
+                doc_ord[did as usize] = ord as i64;
+                n_docs += 1;
+                total_len += len as i64;
+            }
+            _ => return None,
+        }
+        did += 1;
+    }
+    let n_tokens = bounded(cur.varint()?)?;
+    let mut tok_off: Vec<usize> = Vec::new();
+    let mut tok_len: Vec<usize> = Vec::new();
+    let mut ent_off: Vec<usize> = Vec::new();
+    let mut ent_len: Vec<usize> = Vec::new();
+    let mut t: u64 = 0;
+    while t < n_tokens {
+        let len = cur.varint()? as usize;
+        if cur.pos + len > blob_end {
+            return None;
+        }
+        tok_off.push(cur.pos);
+        tok_len.push(len);
+        cur.pos += len;
+        let elen = cur.varint()? as usize;
+        if cur.pos + elen > blob_end {
+            return None;
+        }
+        ent_off.push(cur.pos);
+        ent_len.push(elen);
+        cur.pos += elen;
+        if t > 0 {
+            // packed directory must be strictly
+            // sorted (decode_index_blob is laxer)
+            let prev = &raw[tok_off[(t - 1) as usize]
+                ..tok_off[(t - 1) as usize]
+                    + tok_len[(t - 1) as usize]];
+            let here = &raw[tok_off[t as usize]
+                ..tok_off[t as usize] + tok_len[t as usize]];
+            if here <= prev {
+                return None;
+            }
+        }
+        t += 1;
+    }
+    if cur.pos != blob_end {
+        return None;
+    }
+    Some(PackedIndex {
+        name: name.to_string(),
+        table,
+        columns,
+        tokenizer,
+        trust_stat,
+        n_slots: n_slots as u32,
+        n_docs,
+        total_len,
+        doc_len,
+        doc_ord,
+        tok_off,
+        tok_len,
+        ent_off,
+        ent_len,
+        blob_off,
+        blob_len,
+        raw,
+    })
+}
+
+pub fn packed_doc_len(pk: &PackedIndex, did: u32) -> i64 {
+    pk.doc_len[did as usize]
+}
+
+pub fn packed_doc_ord(pk: &PackedIndex, did: u32) -> i64 {
+    pk.doc_ord[did as usize]
+}
+
+fn packed_token_bytes<'a>(
+    pk: &'a PackedIndex,
+    i: usize,
+) -> &'a [u8] {
+    &pk.raw[pk.tok_off[i]..pk.tok_off[i] + pk.tok_len[i]]
+}
+
+// Directory lookup by binary search.
+pub fn packed_token_index(
+    pk: &PackedIndex,
+    token: &str,
+) -> Option<usize> {
+    let mut lo: usize = 0;
+    let mut hi: usize = pk.tok_off.len();
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if packed_token_bytes(pk, mid) < token.as_bytes() {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < pk.tok_off.len()
+        && packed_token_bytes(pk, lo) == token.as_bytes()
+    {
+        Some(lo)
+    } else {
+        None
+    }
+}
+
+// [first, last) directory range with the prefix.
+pub fn packed_prefix_range(
+    pk: &PackedIndex,
+    prefix: &str,
+) -> (usize, usize) {
+    let mut lo: usize = 0;
+    let mut hi: usize = pk.tok_off.len();
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if packed_token_bytes(pk, mid) < prefix.as_bytes() {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let first = lo;
+    let mut last = first;
+    while last < pk.tok_off.len()
+        && packed_token_bytes(pk, last)
+            .starts_with(prefix.as_bytes())
+    {
+        last += 1;
+    }
+    (first, last)
+}
+
+// packed_search gate: single leaf only (a
+// multi-token prefix phrase is excluded), bad
+// weights and syntax errors are None for the
+// caller fallback, as in OCaml. Entries for the
+// leaf's tokens decode on demand into a sparse
+// index sharing the packed doc lengths/ordinals,
+// so tf/df/bm25/(score, ord) order are the decoded
+// semantics exactly; malformed entries are None.
+pub fn packed_search(
+    pk: &PackedIndex,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Option<Result<Vec<Hit>, String>> {
+    if weights.iter().any(|w| w.is_nan() || w.is_infinite()) {
+        return None;
+    }
+    let parsed = parse_query(&pk.tokenizer, query).ok()?;
+    let leaf = match &parsed {
+        Query::Leaf(leaf, _) => leaf,
+        _ => return None,
+    };
+    if let Leaf::Phrase(tokens, true) = leaf {
+        if tokens.len() >= 2 {
+            return None;
+        }
+    }
+    if limit <= 0 || pk.n_docs == 0 {
+        return Some(Ok(Vec::new()));
+    }
+    // tokens whose entries this leaf touches
+    let mut want: Vec<String> = Vec::new();
+    match leaf {
+        Leaf::Term(token) => want.push(token.clone()),
+        Leaf::Prefix(prefix) => {
+            let (first, last) = packed_prefix_range(pk, prefix);
+            let mut i = first;
+            while i < last {
+                want.push(
+                    String::from_utf8(
+                        packed_token_bytes(pk, i).to_vec(),
+                    )
+                    .ok()?,
+                );
+                i += 1;
+            }
+        }
+        Leaf::Phrase(tokens, prefix_last) => {
+            if tokens.len() == 1 && *prefix_last {
+                let (first, last) =
+                    packed_prefix_range(pk, &tokens[0]);
+                let mut i = first;
+                while i < last {
+                    want.push(
+                        String::from_utf8(
+                            packed_token_bytes(pk, i).to_vec(),
+                        )
+                        .ok()?,
+                    );
+                    i += 1;
+                }
+            } else {
+                for token in tokens {
+                    if !want.contains(token) {
+                        want.push(token.clone());
+                    }
+                }
+            }
+        }
+    }
+    let mut idx = empty_index(
+        &pk.name,
+        &pk.table,
+        pk.columns.clone(),
+        pk.tokenizer.clone(),
+    );
+    idx.next_did = pk.n_slots;
+    idx.n_docs = pk.n_docs;
+    idx.total_len = pk.total_len;
+    let mut did: u32 = 0;
+    while did < pk.n_slots {
+        if pk.doc_len[did as usize] < 0 {
+            idx.docs.push(None);
+        } else {
+            idx.docs.push(Some(Doc {
+                key: String::new(),
+                did,
+                ord: pk.doc_ord[did as usize] as u32,
+                len: pk.doc_len[did as usize],
+                terms: Vec::new(),
+            }));
+        }
+        did += 1;
+    }
+    for token in want {
+        if let Some(ti) = packed_token_index(pk, &token) {
+            let entries = decode_entries(
+                &pk.raw,
+                pk.ent_off[ti],
+                pk.ent_off[ti] + pk.ent_len[ti],
+                pk.blob_len,
+                pk.n_slots as u64,
+                pk.columns.len(),
+                true,
+            )?;
+            idx.postings.insert(token, entries);
+        }
+    }
+    Some(evaluate_index(
+        &idx,
+        table_columns,
+        query,
+        limit,
+        weights,
+    ))
+}
+
 // ---- synthetic self-test (batch 1) ----
 // Hand-computed expectations: 5 docs, single column.
 //   d0 "alpha beta beta"        len 12 units
@@ -2167,8 +4184,1183 @@ pub fn selftest() -> i64 {
     fails
 }
 
+
+// ---- synthetic self-test (batch 2) ----
+// CJK expectations are the phase-202 pinned shapes;
+// sidecar/packed/sync checks are roundtrip and
+// rebuild-equivalence over synthetic corpora. The
+// shell test additionally diffs printed lines
+// against sqlite FTS5 and, when the OCaml duck
+// binary is present, against a real OCaml sidecar.
+
+fn check2(
+    name: &str,
+    ok: bool,
+    checks: &mut i64,
+    fails: &mut i64,
+) {
+    *checks += 1;
+    if ok {
+        println!("ok {}", name);
+    } else {
+        println!("FAIL {}", name);
+        *fails += 1;
+    }
+}
+
+fn toks(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| s.to_string()).collect()
+}
+
+fn hits_eq(a: &Vec<Hit>, b: &Vec<Hit>) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b.iter()).all(|(x, y)| {
+            x.ord == y.ord && approx(x.score, y.score)
+        })
+}
+
+fn ords_of(
+    idx: &Index,
+    cols: &Vec<String>,
+    query: &str,
+) -> Vec<u32> {
+    match search(idx, cols, query, 100) {
+        Ok(hits) => hit_ords(&hits),
+        Err(_) => vec![u32::MAX],
+    }
+}
+
+// Canonical postings by ordinal (did-independent):
+// sorted (token, ord, col, positions) lines.
+fn canonical_postings(idx: &Index) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for (token, entries) in &idx.postings {
+        for entry in entries {
+            let ord = match idx.docs.get(entry.did as usize) {
+                Some(Some(doc)) => doc.ord as i64,
+                _ => -1,
+            };
+            lines.push(format!(
+                "{} {} {} {:?}",
+                token, ord, entry.col, entry.positions
+            ));
+        }
+    }
+    lines.sort();
+    lines
+}
+
+fn text_row(cells: &[&str]) -> Vec<Cell> {
+    cells
+        .iter()
+        .map(|s| Cell::Text(s.to_string()))
+        .collect()
+}
+
+pub fn selftest2() -> i64 {
+    let mut checks: i64 = 0;
+    let mut fails: i64 = 0;
+    let cols = vec!["body".to_string()];
+
+    // -- tokenizer spec parsing --
+    check2(
+        "spec bare forms",
+        tokenizer_of_string("unicode61")
+            == Ok(Tokenizer::Unicode61)
+            && tokenizer_of_string("porter")
+                == Ok(Tokenizer::Porter)
+            && tokenizer_of_string("ascii")
+                == Ok(Tokenizer::Ascii)
+            && tokenizer_of_string(
+                "unicode61 remove_diacritics 1"
+            ) == Ok(Tokenizer::Unicode61)
+            && tokenizer_of_string(
+                "porter unicode61 remove_diacritics 1"
+            ) == Ok(Tokenizer::Porter),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "spec rd2 stays opts + roundtrip",
+        tokenizer_of_string("unicode61 remove_diacritics 2")
+            == Ok(legacy_unicode61())
+            && string_of_tokenizer(&legacy_unicode61())
+                == "unicode61 remove_diacritics 2"
+            && tokenizer_of_string(
+                &string_of_tokenizer(&legacy_porter())
+            ) == Ok(legacy_porter()),
+        &mut checks,
+        &mut fails,
+    );
+    let opts_tok = tokenizer_of_string(
+        "unicode61 categories 'L* N*' tokenchars '-_' separators '+'",
+    )
+    .unwrap();
+    check2(
+        "spec categories/overrides roundtrip",
+        tokenizer_of_string(&string_of_tokenizer(&opts_tok))
+            == Ok(opts_tok.clone())
+            && string_of_tokenizer(&opts_tok)
+                == "unicode61 remove_diacritics 1 categories 'L* N*' tokenchars '-_' separators '+'",
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "spec trigram",
+        tokenizer_of_string("trigram")
+            == Ok(Tokenizer::Trigram(false, 0))
+            && tokenizer_of_string(
+                "trigram case_sensitive 1"
+            ) == Ok(Tokenizer::Trigram(true, 0))
+            && tokenizer_of_string(
+                "trigram remove_diacritics 2"
+            ) == Ok(Tokenizer::Trigram(false, 2))
+            && tokenizer_of_string(
+                "trigram case_sensitive 1 remove_diacritics 1"
+            )
+            .is_err(),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "spec errors",
+        tokenizer_of_string("").is_err()
+            && tokenizer_of_string("nope")
+                == Err("no such tokenizer: nope".to_string())
+            && tokenizer_of_string("porter ascii")
+                == Err(
+                    "unsupported fts tokenizer: porter ascii"
+                        .to_string()
+                )
+            && tokenizer_of_string(
+                "unicode61 remove_diacritics 3"
+            )
+            .is_err()
+            && tokenizer_of_string("unicode61 categories 'L'")
+                .is_err()
+            && tokenizer_of_string("unicode61 categories 'Lx'")
+                .is_err()
+            && tokenizer_of_string("ascii remove_diacritics 1")
+                .is_err(),
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- CJK tokenization (phase 202 shapes) --
+    let u61 = Tokenizer::Unicode61;
+    check2(
+        "cjk tokenize interleaved",
+        tokenize_with(&u61, "中文搜索")
+            == toks(&["中", "中文", "文", "文搜", "搜", "搜索", "索"]),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "cjk tokenize boundaries",
+        tokenize_with(&u61, "a中b") == toks(&["a", "中", "b"])
+            && tokenize_with(&u61, "한국어")
+                == toks(&["한", "한국", "국", "국어", "어"])
+            && tokenize_with(&u61, "東京スカイ")
+                == toks(&[
+                    "東", "東京", "京", "京ス", "ス", "スカ",
+                    "カ", "カイ", "イ"
+                ])
+            && tokenize_with(&u61, "中。") == toks(&["中"])
+            && tokenize_with(&u61, "hello,world! foo_bar")
+                == toks(&["hello", "world", "foo", "bar"])
+            && tokenize_with(&u61, "") == Vec::<String>::new()
+            && tokenize_with(&u61, "!!! ")
+                == Vec::<String>::new(),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "combining mark dropped rd1",
+        tokenize_with(&u61, "cafe\u{301}") == toks(&["cafe"]),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "ascii tokenizer keeps cjk run whole",
+        tokenize_with(&Tokenizer::Ascii, "中文搜索")
+            == toks(&["中文搜索"]),
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- CJK corpus queries (phase 202 corpus) --
+    let bodies = [
+        "中文搜索数据库系统",
+        "数据库索引与查询优化",
+        "the café serves crème brûlée daily",
+        "cafe racer motorcycles and coffee",
+        "東京スカイツリーと浅草寺",
+        "한국어 검색 엔진 테스트",
+        "naïve façade señor über cool",
+        "mixed 中文 and english 数据库 text",
+        "搜索",
+        "中",
+        "Zürich Hauptbahnhof trains",
+        "her résumé lists jobs",
+        "resume writing tips daily",
+        "cafe\u{301} combining mark form",
+        "ΑΘΉΝΑ city guide",
+        "straße in berlin",
+        "søren æther notes",
+    ];
+    let mut cjk_idx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    for (ord, body) in bodies.iter().enumerate() {
+        add_doc(
+            &mut cjk_idx,
+            &format!("c{:02}", ord + 1),
+            ord as u32,
+            &vec![body.to_string()],
+        );
+    }
+    let cjk_cases: Vec<(&str, Vec<u32>)> = vec![
+        ("搜索", vec![0, 8]),
+        ("中", vec![0, 9, 7]),
+        ("数据", vec![0, 1, 7]),
+        ("数据库", vec![0, 1, 7]),
+        ("\"中文搜索\"", vec![0]),
+        ("\"搜索数据库\"", vec![0]),
+        ("\"中文 数据库\"", vec![]),
+        ("東京", vec![4]),
+        ("スカイ", vec![4]),
+        ("浅草", vec![4]),
+        ("검색", vec![5]),
+        ("한국", vec![5]),
+        ("한", vec![5]),
+        ("中文 english", vec![7]),
+        ("优化", vec![1]),
+        ("搜*", vec![0, 8]),
+        ("搜寻", vec![]),
+        ("文数", vec![]),
+        ("english", vec![7]),
+    ];
+    for (query, want) in &cjk_cases {
+        check2(
+            &format!("cjk query {}", query),
+            ords_of(&cjk_idx, &cols, query) == *want,
+            &mut checks,
+            &mut fails,
+        );
+    }
+    check2(
+        "cjk doc len quarter units",
+        cjk_idx.docs[0].as_ref().unwrap().len == 4
+            && cjk_idx.docs[7].as_ref().unwrap().len == 24
+            && cjk_idx.docs[9].as_ref().unwrap().len == 4,
+        &mut checks,
+        &mut fails,
+    );
+    // Superset deviation pinned: the implicit-AND
+    // uni/bigram leaves match a doc holding the
+    // bigrams non-consecutively, where sqlite (one
+    // token per run) and the phrase form both miss.
+    let mut sup =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    add_doc(&mut sup, "s0", 0, &vec!["数据 x 据库".to_string()]);
+    add_doc(&mut sup, "s1", 1, &vec!["搜 x 索".to_string()]);
+    add_doc(&mut sup, "s2", 2, &vec!["数据库".to_string()]);
+    check2(
+        "cjk superset and-leaves vs phrase",
+        ords_of(&sup, &cols, "数据库") == vec![2, 0]
+            && ords_of(&sup, &cols, "\"数据库\"") == vec![2]
+            && ords_of(&sup, &cols, "搜索").is_empty(),
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- phrase/prefix/boolean boundaries --
+    let mut bidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let bdocs = [
+        "alpha beta gamma",
+        "alpha gamma beta",
+        "beta alpha",
+        "alpha alpha alpha",
+        "alphabet soup",
+        "gamma delta",
+        "",
+        "alpha",
+    ];
+    for (ord, body) in bdocs.iter().enumerate() {
+        add_doc(
+            &mut bidx,
+            &format!("b{}", ord),
+            ord as u32,
+            &vec![body.to_string()],
+        );
+    }
+    check2(
+        "phrase order matters",
+        ords_of(&bidx, &cols, "\"alpha beta\"") == vec![0]
+            && ords_of(&bidx, &cols, "\"beta alpha\"")
+                == vec![2],
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "phrase overlapping occurrences",
+        {
+            let hits =
+                search(&bidx, &cols, "\"alpha alpha\"", 10)
+                    .unwrap();
+            hits.len() == 1 && hits[0].ord == 3
+        },
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "prefix boundaries",
+        ords_of(&bidx, &cols, "alpha*").contains(&4)
+            && ords_of(&bidx, &cols, "alphab*") == vec![4]
+            && ords_of(&bidx, &cols, "alphabetx*").is_empty()
+            && ords_of(&bidx, &cols, "ALP*")
+                == ords_of(&bidx, &cols, "alp*"),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "boolean precedence and not chain",
+        ords_of(&bidx, &cols, "delta OR alpha AND beta")
+            == ords_of(&bidx, &cols, "delta OR (alpha AND beta)")
+            && ords_of(&bidx, &cols, "alpha NOT beta NOT gamma")
+                == vec![3, 7],
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "or nonmatching branch adds nothing",
+        {
+            let a = search(&bidx, &cols, "delta", 10).unwrap();
+            let b = search(&bidx, &cols, "delta OR omega", 10)
+                .unwrap();
+            hits_eq(&a, &b)
+        },
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "not rhs adds nothing",
+        {
+            let a = search(&bidx, &cols, "alpha", 10).unwrap();
+            let b =
+                search(&bidx, &cols, "alpha NOT omega", 10)
+                    .unwrap();
+            hits_eq(&a, &b)
+        },
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "near distance boundary",
+        ords_of(&bidx, &cols, "NEAR(alpha gamma, 1)")
+            .contains(&0)
+            && !ords_of(&bidx, &cols, "NEAR(alpha gamma, 0)")
+                .contains(&0)
+            // the same occurrence may serve repeated
+            // NEAR leaves (OCaml near_participating_tf),
+            // so a single alpha already matches
+            && ords_of(&bidx, &cols, "NEAR(alpha alpha, 0)")
+                .contains(&7),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "initial phrase and prefix",
+        ords_of(&bidx, &cols, "^\"alpha beta\"") == vec![0]
+            && ords_of(&bidx, &cols, "^alphab*") == vec![4]
+            && ords_of(&bidx, &cols, "^beta") == vec![2],
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "empty doc counts, limit negative",
+        bidx.n_docs == 8
+            && search(&bidx, &cols, "alpha", -1)
+                .unwrap()
+                .is_empty(),
+        &mut checks,
+        &mut fails,
+    );
+    // idf floor: alpha in 5 of 8 docs, raw idf < 0
+    check2(
+        "idf floor at 1e-6",
+        {
+            let hits =
+                search(&bidx, &cols, "alpha", 10).unwrap();
+            hits.iter().all(|h| h.score < 0.0
+                && h.score > -0.00001)
+        },
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- bm25 weights / ordering --
+    let cols2 = vec!["title".to_string(), "body".to_string()];
+    let mut widx = empty_index(
+        "ft2",
+        "docs",
+        cols2.clone(),
+        u61.clone(),
+    );
+    add_doc(
+        &mut widx,
+        "w0",
+        0,
+        &vec!["alpha".to_string(), "filler words here".to_string()],
+    );
+    add_doc(
+        &mut widx,
+        "w1",
+        1,
+        &vec!["filler".to_string(), "alpha alpha".to_string()],
+    );
+    add_doc(
+        &mut widx,
+        "w2",
+        2,
+        &vec!["other".to_string(), "nothing".to_string()],
+    );
+    add_doc(
+        &mut widx,
+        "w3",
+        3,
+        &vec!["plain".to_string(), "filler text".to_string()],
+    );
+    add_doc(
+        &mut widx,
+        "w4",
+        4,
+        &vec!["simple".to_string(), "more filler".to_string()],
+    );
+    check2(
+        "weights flip ranking",
+        {
+            let title_heavy = search_weighted(
+                &widx,
+                &cols2,
+                "alpha",
+                10,
+                &vec![10.0, 0.1],
+            )
+            .unwrap();
+            let body_heavy = search_weighted(
+                &widx,
+                &cols2,
+                "alpha",
+                10,
+                &vec![0.1, 10.0],
+            )
+            .unwrap();
+            hit_ords(&title_heavy) == vec![0, 1]
+                && hit_ords(&body_heavy) == vec![1, 0]
+        },
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "weights missing=1 extra ignored zero/negative",
+        {
+            let plain =
+                search(&widx, &cols2, "alpha", 10).unwrap();
+            let extra = search_weighted(
+                &widx,
+                &cols2,
+                "alpha",
+                10,
+                &vec![1.0, 1.0, 99.0],
+            )
+            .unwrap();
+            let zero = search_weighted(
+                &widx,
+                &cols2,
+                "alpha",
+                10,
+                &vec![0.0, 0.0],
+            )
+            .unwrap();
+            hits_eq(&plain, &extra)
+                && zero.len() == 2
+                && zero.iter().all(|h| h.score == 0.0)
+                && search_weighted(
+                    &widx,
+                    &cols2,
+                    "alpha",
+                    10,
+                    &vec![f64::INFINITY],
+                )
+                .is_err()
+        },
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "filter unindexed column and case",
+        {
+            let table_cols = vec![
+                "id".to_string(),
+                "title".to_string(),
+                "body".to_string(),
+            ];
+            ords_of(&widx, &table_cols, "id: alpha").is_empty()
+                && ords_of(&widx, &table_cols, "TITLE: alpha")
+                    == vec![0]
+                && ords_of(
+                    &widx,
+                    &table_cols,
+                    "-{title body}: alpha",
+                )
+                .is_empty()
+        },
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- incremental sync / delta / refresh --
+    let rows0 = vec![
+        text_row(&["k0", "alpha beta beta"]),
+        text_row(&["k1", "alpha gamma"]),
+        text_row(&["k2", "beta gamma gamma gamma"]),
+        text_row(&["k3", "delta"]),
+        text_row(&["k4", "epsilon zeta"]),
+    ];
+    let mut sidx =
+        empty_index("docs_fts", "docs", cols.clone(), u61.clone());
+    let changed = sync_index(&mut sidx, &rows0, &[1]);
+    check2(
+        "sync initial build",
+        changed
+            && sidx.n_docs == 5
+            && sidx.last_added == 5
+            && sidx.last_removed == 0
+            && sidx.fingerprint.len() == 32,
+        &mut checks,
+        &mut fails,
+    );
+    let fp0 = sidx.fingerprint.clone();
+    check2(
+        "sync no-change keeps last_*",
+        !sync_index(&mut sidx, &rows0, &[1])
+            && sidx.last_added == 5
+            && sidx.fingerprint == fp0,
+        &mut checks,
+        &mut fails,
+    );
+    // modify k1, delete k3, add k5, duplicate k4 row
+    let rows1 = vec![
+        text_row(&["k0", "alpha beta beta"]),
+        text_row(&["k1", "alpha alpha omega"]),
+        text_row(&["k2", "beta gamma gamma gamma"]),
+        text_row(&["k4", "epsilon zeta"]),
+        text_row(&["k4", "epsilon zeta"]),
+        text_row(&["k5", "omega zeta"]),
+    ];
+    let changed = sync_index(&mut sidx, &rows1, &[1]);
+    check2(
+        "sync delta counts",
+        changed
+            && sidx.n_docs == 6
+            && sidx.last_added == 3
+            && sidx.last_removed == 2
+            && sidx.fingerprint != fp0,
+        &mut checks,
+        &mut fails,
+    );
+    // rebuild equivalence after the delta
+    let mut rebuilt =
+        empty_index("docs_fts", "docs", cols.clone(), u61.clone());
+    sync_index(&mut rebuilt, &rows1, &[1]);
+    let battery = [
+        "alpha",
+        "beta",
+        "gamma",
+        "omega",
+        "zeta",
+        "\"epsilon zeta\"",
+        "alpha OR delta",
+        "zeta NOT omega",
+        "eps*",
+        "NEAR(alpha omega, 2)",
+    ];
+    let mut equiv = sidx.n_docs == rebuilt.n_docs
+        && sidx.total_len == rebuilt.total_len
+        && canonical_postings(&sidx)
+            == canonical_postings(&rebuilt);
+    for q in battery {
+        let a = search(&sidx, &cols, q, 100).unwrap();
+        let b = search(&rebuilt, &cols, q, 100).unwrap();
+        if !hits_eq(&a, &b) {
+            equiv = false;
+        }
+    }
+    check2(
+        "sync delta equals rebuild",
+        equiv,
+        &mut checks,
+        &mut fails,
+    );
+    // reorder only: no posting change, ords refresh,
+    // tie order follows ord
+    let mut rows2 = rows1.clone();
+    rows2.reverse();
+    check2(
+        "sync reorder only",
+        !sync_index(&mut sidx, &rows2, &[1])
+            && sidx.last_added == 3,
+        &mut checks,
+        &mut fails,
+    );
+    let mut rebuilt2 =
+        empty_index("docs_fts", "docs", cols.clone(), u61.clone());
+    sync_index(&mut rebuilt2, &rows2, &[1]);
+    check2(
+        "sync reorder equals rebuild",
+        canonical_postings(&sidx)
+            == canonical_postings(&rebuilt2)
+            && hits_eq(
+                &search(&sidx, &cols, "zeta", 100).unwrap(),
+                &search(&rebuilt2, &cols, "zeta", 100).unwrap(),
+            ),
+        &mut checks,
+        &mut fails,
+    );
+    // refresh_docs gate
+    check2(
+        "refresh_docs ok and miss",
+        refresh_docs(&mut sidx, &keyed_rows(&rows2))
+            && !refresh_docs(&mut sidx, &keyed_rows(&rows0)),
+        &mut checks,
+        &mut fails,
+    );
+    // doc keys: duplicate rows get occ 0/1, cell
+    // types frame distinctly
+    let dup_keys = keyed_rows(&vec![
+        text_row(&["k4", "epsilon zeta"]),
+        text_row(&["k4", "epsilon zeta"]),
+    ]);
+    check2(
+        "doc keys occurrence + framing",
+        dup_keys[0].0.ends_with("#0")
+            && dup_keys[1].0.ends_with("#1")
+            && dup_keys[0].0[..32] == dup_keys[1].0[..32]
+            && row_key_base(&vec![Cell::Int(1)])
+                != row_key_base(&vec![Cell::Text(
+                    "1".to_string()
+                )])
+            && row_key_base(&vec![Cell::Null])
+                != row_key_base(&vec![Cell::Text(
+                    String::new()
+                )]),
+        &mut checks,
+        &mut fails,
+    );
+    // compact_dids under churn
+    let mut churn =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let mut many: Vec<Vec<Cell>> = Vec::new();
+    let mut i = 0;
+    while i < 1100 {
+        many.push(text_row(&[
+            &format!("r{}", i),
+            &format!("token{} common", i % 50),
+        ]));
+        i += 1;
+    }
+    sync_index(&mut churn, &many, &[1]);
+    let few: Vec<Vec<Cell>> = many[..10].to_vec();
+    sync_index(&mut churn, &few, &[1]);
+    check2(
+        "compact_dids after churn",
+        churn.n_docs == 10
+            && churn.next_did <= 4 * (10 + 16)
+            && ords_of(&churn, &cols, "common").len() == 10,
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- sidecar encode/decode --
+    // oracle corpus index: keys/fingerprint from the
+    // row shape the OCaml daemon test seeds
+    let mut oidx =
+        empty_index("docs_fts", "docs", cols.clone(), u61.clone());
+    sync_index(&mut oidx, &rows0, &[1]);
+    let sidecar = encode_sidecar(&vec![("docs_fts", &oidx)]);
+    println!(
+        "oracle-sidecar-hex {}",
+        hex_of_bytes(&sidecar)
+    );
+    println!("oracle-fingerprint {}", oidx.fingerprint);
+    check2(
+        "sidecar magic and checksum field",
+        &sidecar[..9] == SIDECAR_MAGIC.as_bytes()
+            && sidecar[41] == b'\n'
+            && decode_sidecar(&sidecar)
+                .map(|v| v.len())
+                == Some(1),
+        &mut checks,
+        &mut fails,
+    );
+    let blob = encode_index_blob(&oidx);
+    let (meta, decoded) =
+        decode_index_blob("docs_fts", &blob).unwrap();
+    check2(
+        "sidecar blob roundtrip",
+        meta.table == "docs"
+            && meta.columns == cols
+            && meta.tokenizer == "unicode61"
+            && meta.fingerprint == oidx.fingerprint
+            && meta.trust_stat.is_none()
+            && decoded.n_docs == 5
+            && decoded.total_len == oidx.total_len
+            && canonical_postings(&decoded)
+                == canonical_postings(&oidx)
+            && encode_index_blob(&decoded) == blob,
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "sidecar decoded search equal",
+        hits_eq(
+            &search(&decoded, &cols, "alpha OR gamma", 100)
+                .unwrap(),
+            &search(&oidx, &cols, "alpha OR gamma", 100)
+                .unwrap(),
+        ),
+        &mut checks,
+        &mut fails,
+    );
+    // trust stat + raw keys + removed hole + opts
+    let mut tidx = empty_index(
+        "ft2",
+        "docs",
+        cols2.clone(),
+        legacy_unicode61(),
+    );
+    add_doc(
+        &mut tidx,
+        "raw key!",
+        0,
+        &vec!["alpha".to_string(), "beta".to_string()],
+    );
+    add_doc(
+        &mut tidx,
+        "gone",
+        1,
+        &vec!["gamma".to_string(), "delta".to_string()],
+    );
+    add_doc(
+        &mut tidx,
+        "0123456789abcdef0123456789abcdef#12",
+        2,
+        &vec!["alpha alpha".to_string(), "beta".to_string()],
+    );
+    remove_doc(&mut tidx, 1);
+    tidx.fingerprint = "fp".to_string();
+    tidx.trust_stat = Some((12345, 6789, 1700000000.5, 1700000001.25));
+    let (tblob, trust_off, trust_len) =
+        encode_index_blob_gen(&tidx);
+    let (tmeta, tdecoded) =
+        decode_index_blob("ft2", &tblob).unwrap();
+    check2(
+        "sidecar trust/rawkey/hole/opts roundtrip",
+        tmeta.trust_stat == tidx.trust_stat
+            && tmeta.tokenizer
+                == "unicode61 remove_diacritics 2"
+            && tdecoded.docs[0].as_ref().unwrap().key
+                == "raw key!"
+            && tdecoded.docs[1].is_none()
+            && tdecoded.docs[2].as_ref().unwrap().key
+                == "0123456789abcdef0123456789abcdef#12"
+            && encode_index_blob(&tdecoded) == tblob,
+        &mut checks,
+        &mut fails,
+    );
+    let mut patched = tblob.clone();
+    check2(
+        "patch preencoded trust",
+        patch_preencoded_trust(
+            &mut patched,
+            trust_off,
+            trust_len,
+            &Some((12346, 6789, 1700000000.5, 1700000001.25)),
+        ) && decode_index_blob("ft2", &patched)
+            .unwrap()
+            .0
+            .trust_stat
+            == Some((12346, 6789, 1700000000.5, 1700000001.25))
+            && !patch_preencoded_trust(
+                &mut patched,
+                trust_off,
+                trust_len,
+                &None,
+            ),
+        &mut checks,
+        &mut fails,
+    );
+    // varint widths: 200 docs, position past 127
+    let mut vidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let mut i = 0;
+    while i < 200 {
+        let body = if i == 199 {
+            let mut s = String::new();
+            let mut k = 0;
+            while k < 150 {
+                s.push_str("pad ");
+                k += 1;
+            }
+            s.push_str("needle");
+            s
+        } else {
+            format!("common token{}", i)
+        };
+        add_doc(&mut vidx, &format!("v{}", i), i, &vec![body]);
+        i += 1;
+    }
+    let vblob = encode_index_blob(&vidx);
+    let (_, vdecoded) =
+        decode_index_blob("ft", &vblob).unwrap();
+    check2(
+        "sidecar varint widths roundtrip",
+        encode_index_blob(&vdecoded) == vblob
+            && ords_of(&vdecoded, &cols, "needle") == vec![199]
+            && df_of(&vdecoded, "common") == 199,
+        &mut checks,
+        &mut fails,
+    );
+    // decode refusals
+    let mut truncated = blob.clone();
+    truncated.truncate(blob.len() - 1);
+    let mut trailing = blob.clone();
+    trailing.push(0);
+    let mut bad_checksum = sidecar.clone();
+    bad_checksum[50] ^= 0xff;
+    check2(
+        "sidecar decode refusals",
+        decode_index_blob("docs_fts", &truncated).is_none()
+            && decode_index_blob("docs_fts", &trailing).is_none()
+            && decode_sidecar(&bad_checksum).is_none()
+            && decode_sidecar(&blob).is_none(),
+        &mut checks,
+        &mut fails,
+    );
+    // multi-index sidecar, duplicate name replaces
+    let multi = encode_sidecar(&vec![
+        ("docs_fts", &oidx),
+        ("ft2", &tidx),
+        ("docs_fts", &oidx),
+    ]);
+    check2(
+        "sidecar multi-index directory",
+        decode_sidecar(&multi)
+            .map(|v| {
+                v.iter()
+                    .map(|(n, _)| n.clone())
+                    .collect::<Vec<String>>()
+            })
+            == Some(vec![
+                "ft2".to_string(),
+                "docs_fts".to_string()
+            ]),
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- packed form --
+    let mut pidx =
+        empty_index("docs_fts", "docs", cols.clone(), u61.clone());
+    sync_index(&mut pidx, &rows0, &[1]);
+    pidx.trust_stat =
+        Some((999, 4242, 1700000000.5, 1700000001.25));
+    let psidecar = encode_sidecar(&vec![("docs_fts", &pidx)]);
+    let expect = Some((
+        "docs".to_string(),
+        cols.clone(),
+        u61.clone(),
+        (999, 4242, 1700000000.5, 1700000001.25),
+    ));
+    let pk = packed_create(psidecar.clone(), "docs_fts", &expect)
+        .unwrap();
+    check2(
+        "packed create + directory",
+        pk.n_docs == 5
+            && pk.total_len == pidx.total_len
+            && packed_token_index(&pk, "beta").is_some()
+            && packed_token_index(&pk, "omega").is_none()
+            && {
+                let (first, last) =
+                    packed_prefix_range(&pk, "g");
+                last - first == 1
+            }
+            && packed_doc_len(&pk, 0) == 12
+            && packed_doc_ord(&pk, 0) == 0,
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "packed expect gates",
+        packed_create(psidecar.clone(), "docs_fts", &None)
+            .is_some()
+            && packed_create(psidecar.clone(), "nope", &expect)
+                .is_none()
+            && packed_create(
+                encode_sidecar(&vec![("docs_fts", &oidx)]),
+                "docs_fts",
+                &None,
+            )
+            .is_none(),
+        &mut checks,
+        &mut fails,
+    );
+    let packed_queries = [
+        "alpha",
+        "gam*",
+        "\"beta gamma\"",
+        "^beta",
+        "delta",
+        "omega",
+    ];
+    let mut packed_ok = true;
+    for q in packed_queries {
+        let a = search(&pidx, &cols, q, 100).unwrap();
+        match packed_search(&pk, &cols, q, 100, &Vec::new()) {
+            Some(Ok(b)) => {
+                if !hits_eq(&a, &b) {
+                    packed_ok = false;
+                }
+            }
+            _ => packed_ok = false,
+        }
+    }
+    check2(
+        "packed search equals decoded",
+        packed_ok,
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "packed search gates",
+        packed_search(&pk, &cols, "alpha beta", 100, &Vec::new())
+            .is_none()
+            && packed_search(
+                &pk,
+                &cols,
+                "\"beta gam\"*",
+                100,
+                &Vec::new(),
+            )
+            .is_none()
+            && packed_search(
+                &pk,
+                &cols,
+                "NOT alpha",
+                100,
+                &Vec::new(),
+            )
+            .is_none()
+            && packed_search(
+                &pk,
+                &cols,
+                "alpha",
+                100,
+                &vec![f64::NAN],
+            )
+            .is_none()
+            && packed_search(&pk, &cols, "alpha", 0, &Vec::new())
+                == Some(Ok(Vec::new())),
+        &mut checks,
+        &mut fails,
+    );
+
+    // crafted directory shapes: unsorted decodes
+    // (pre-255 hash form) but packed refuses;
+    // duplicate token/key and zero position delta
+    // are refused by decode
+    let crafted = |tokens: &Vec<(&str, Vec<u8>)>| -> Vec<u8> {
+        let mut blob: Vec<u8> = Vec::new();
+        put_str(&mut blob, "docs");
+        put_varint(&mut blob, 1);
+        put_str(&mut blob, "body");
+        put_str(&mut blob, "unicode61");
+        put_str(&mut blob, "fp");
+        blob.push(1);
+        put_varint(&mut blob, 1);
+        put_varint(&mut blob, 2);
+        put_f64_le(&mut blob, 1.5);
+        put_f64_le(&mut blob, 2.5);
+        put_varint(&mut blob, 1);
+        blob.push(1);
+        put_key(&mut blob, "k0");
+        put_varint(&mut blob, 8);
+        put_varint(&mut blob, 0);
+        put_varint(&mut blob, tokens.len() as u64);
+        for (token, entries) in tokens {
+            put_str(&mut blob, token);
+            put_varint(&mut blob, entries.len() as u64);
+            blob.extend_from_slice(entries);
+        }
+        blob
+    };
+    let entry = |positions: &[u64]| -> Vec<u8> {
+        let mut e: Vec<u8> = Vec::new();
+        put_varint(&mut e, 1);
+        put_varint(&mut e, 0);
+        put_varint(&mut e, 1);
+        put_varint(&mut e, 0);
+        put_varint(&mut e, positions.len() as u64);
+        for p in positions {
+            put_varint(&mut e, *p);
+        }
+        e
+    };
+    let unsorted = crafted(&vec![
+        ("beta", entry(&[1])),
+        ("alpha", entry(&[0])),
+    ]);
+    let mut unsorted_sidecar: Vec<u8> = Vec::new();
+    {
+        let mut payload: Vec<u8> = Vec::new();
+        put_varint(&mut payload, 1);
+        put_str(&mut payload, "ft");
+        put_varint(&mut payload, unsorted.len() as u64);
+        payload.extend_from_slice(&unsorted);
+        unsorted_sidecar
+            .extend_from_slice(SIDECAR_MAGIC.as_bytes());
+        unsorted_sidecar.extend_from_slice(
+            sidecar_checksum(&payload).as_bytes(),
+        );
+        unsorted_sidecar.push(b'\n');
+        unsorted_sidecar.extend_from_slice(&payload);
+    }
+    check2(
+        "crafted unsorted directory decode vs packed",
+        decode_index_blob("ft", &unsorted).is_some()
+            && packed_create(unsorted_sidecar, "ft", &None)
+                .is_none(),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "crafted dup token and zero delta refused",
+        decode_index_blob(
+            "ft",
+            &crafted(&vec![
+                ("alpha", entry(&[0])),
+                ("alpha", entry(&[0])),
+            ]),
+        )
+        .is_none()
+            && decode_index_blob(
+                "ft",
+                &crafted(&vec![("alpha", entry(&[0, 0]))]),
+            )
+            .is_none(),
+        &mut checks,
+        &mut fails,
+    );
+    check2(
+        "packed filtered leaf falls back",
+        packed_search(
+            &pk,
+            &cols,
+            "body: alpha",
+            100,
+            &Vec::new(),
+        )
+        .is_none(),
+        &mut checks,
+        &mut fails,
+    );
+    // Int/Null cells index by cell_text shape
+    let mut cidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    sync_index(
+        &mut cidx,
+        &vec![
+            vec![Cell::Text("a".to_string()), Cell::Int(4242)],
+            vec![Cell::Text("b".to_string()), Cell::Null],
+        ],
+        &[1],
+    );
+    check2(
+        "sync int/null cells",
+        ords_of(&cidx, &cols, "4242") == vec![0]
+            && cidx.n_docs == 2
+            && cidx.docs[1].as_ref().unwrap().len == 0,
+        &mut checks,
+        &mut fails,
+    );
+    // empty index sidecar roundtrip
+    let eidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let eblob = encode_index_blob(&eidx);
+    check2(
+        "empty index blob roundtrip",
+        decode_index_blob("ft", &eblob)
+            .map(|(_, d)| {
+                d.n_docs == 0
+                    && encode_index_blob(&d) == eblob
+            })
+            == Some(true),
+        &mut checks,
+        &mut fails,
+    );
+
+    // -- differential print lines (sqlite oracle) --
+    // batch-1 corpus, ord = rowid - 1 in the shell
+    // sqlite fixture
+    let diff_queries: Vec<(&str, &str)> = vec![
+        ("alpha", "alpha"),
+        ("beta", "beta"),
+        ("gamma", "gamma"),
+        ("phrase", "\"beta gamma\""),
+        ("prefix", "gam*"),
+        ("implicit_and", "alpha beta"),
+        ("and", "alpha AND beta"),
+        ("or", "alpha OR delta"),
+        ("not", "alpha NOT beta"),
+        ("near0", "NEAR(alpha beta, 0)"),
+        ("initial", "^beta"),
+        ("parens", "(alpha OR delta) AND gamma"),
+    ];
+    for (label, query) in &diff_queries {
+        let hits = search(&oidx, &cols, query, 100).unwrap();
+        let mut line = format!("diff {}", label);
+        for hit in &hits {
+            line.push_str(&format!(
+                " {}:{:.9}",
+                hit.ord, hit.score
+            ));
+        }
+        println!("{}", line);
+    }
+    let whits = search_weighted(
+        &widx,
+        &cols2,
+        "alpha",
+        100,
+        &vec![10.0, 0.1],
+    )
+    .unwrap();
+    let mut line = "diff weights".to_string();
+    for hit in &whits {
+        line.push_str(&format!(" {}:{:.9}", hit.ord, hit.score));
+    }
+    println!("{}", line);
+
+    println!(
+        "fts batch2 checks {} fails {}",
+        checks, fails
+    );
+    fails
+}
+
 pub fn main() {
-    if selftest() != 0 {
+    if selftest() + selftest2() != 0 {
         std::process::exit(1);
     }
     println!("fts selftest ok");

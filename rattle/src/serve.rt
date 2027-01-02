@@ -51,20 +51,53 @@
 //     OCaml handler then half-closes and drains (connection
 //     ends), unlike gate errors which keep the connection.
 //
+// Copy batch 2 adds the pure decision layer over the
+// batch-1 codec/gate (no socket, lock, thread or db
+// body yet; every function below is a direct
+// transcription of an OCaml branch condition, check
+// order or bound, with times as integer ms/us):
+//   - dispatch state machine: dispatch/dispatch_body/
+//     dispatch_list routing order (:6181, :5248, :6204),
+//     poisoned + vanished/shrunk/lock pre-checks with
+//     verbatim refusals, txn/savepoint/idem shape
+//     errors, primary class of all 59 ops.
+//   - group commit合批决策 (:3812-4688): gather
+//     window/pause, batch-size gate, leader tenure,
+//     yield bound, ack-after-commit mapping + order,
+//     stranded-leader errors, stats folding.
+//   - checkpoint调度与尾界 (:1007-1040, :1109-1340,
+//     poll :4299-4358): threshold/tail-mult knobs,
+//     deferred-due, poll action (snapshot at tail-mult
+//     x, reload-evict at 4x/idle), sealed evict marks,
+//     background-snapshot eligibility/swap guards.
+//   - connection bounds (:776-806, :6403-7156,
+//     :7136-7156): env knob parsing, hello/frame/idle
+//     deadline shapes, frame read plan (128KiB in-memory
+//     vs 64KiB peek + batch spool), batch fast-path
+//     peek, buffer retain bound, accept admission.
+//   - helper委托判定 (:1040-1109, fts_create branch
+//     :5366-5468, helper read branch): build_begin /
+//     prewarm / build_wait / refresh choice, pending
+//     flush live-name filter + fallback, trim pool.
+//
 // Gaps (later batches, not redesigned here):
-//   - socket serve loop: bind/accept, thread per
-//     connection, connection cap/queueing, hello/idle/conn
-//     deadlines (phase 311), idle-close proof frame
-//     (phase 229), single-instance lock file + registry,
+//   - socket serve loop bodies: bind/accept, thread per
+//     connection, select/poll waits, SO_SNDTIMEO,
+//     lockf single-instance lock + registry,
 //     stale-socket unlink, shutdown process exit.
+//     std缺口只登记形态: no high-level select/poll
+//     (raw linux syscalls only), no lockf (raw flock,
+//     different semantics), no verified SO_SNDTIMEO
+//     readback; no FFI shape is chosen here.
 //   - dispatch/apply_op bodies (all 46 apply_op_db ops),
-//     batch (field-list and raw/spool forms, phases
-//     221/224), transactions/savepoints, idem dedup,
-//     attach/detach lifecycle, stream list replies
-//     (phase 219), snapshot reads, FTS helper delegation.
-//   - group commit (phase 252) and deferred checkpoint,
-//     commit/save-before-ack, reload/poisoned recovery
-//     (phase 312), vanished/shrunk base refusal.
+//     batch execution (field-list and raw/spool forms,
+//     phases 221/224), transaction/savepoint execution,
+//     idem dedup store, attach/detach lifecycle, stream
+//     list reply writing (phase 219), snapshot
+//     generation reads, FTS helper process protocol.
+//   - group commit / checkpoint thread bodies,
+//     commit/save-before-ack IO, reload/poisoned
+//     recovery execution (phase 312).
 //   - the client half at the end of duck_serve.ml
 //     (call/connect helpers) belongs to S7 client.
 //
@@ -809,6 +842,1563 @@ pub fn gate_request(session: &mut Session, fields: &[Vec<u8>]) -> GateDecision {
     }
 }
 
+// ---- batch 2: env knob parsing (pure) ----
+//
+// OCaml reads each knob with Sys.getenv_opt at the use
+// site; the parsers below take the raw value so the
+// decision is testable without touching the process
+// environment. Trim behaviour is per-knob verbatim:
+// checkpoint_threshold_bytes does NOT trim, the rest
+// do. int_of_string_opt grammar is parse_ocaml_i64's,
+// further bounded to OCaml's 63-bit int range.
+
+fn trim_ascii(text: &[u8]) -> &[u8] {
+    // String.trim: space, \t, \n, \r, \x0c.
+    let mut start: usize = 0;
+    let mut end: usize = text.len();
+    while start < end
+        && matches!(text[start], b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
+    {
+        start += 1;
+    }
+    while end > start
+        && matches!(text[end - 1], b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
+    {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+pub fn parse_ocaml_int(text: &[u8]) -> Option<i64> {
+    let n = parse_ocaml_i64(text)?;
+    // OCaml int on 64-bit: -(2^62) .. 2^62-1.
+    if n < -4611686018427387904 || n > 4611686018427387903 {
+        return None;
+    }
+    Some(n)
+}
+
+fn knob_int(raw: Option<&[u8]>, trim: bool) -> Option<i64> {
+    match raw {
+        Some(text) => parse_ocaml_int(if trim { trim_ascii(text) } else { text }),
+        None => None,
+    }
+}
+
+// daemon_idle_timeout_s (:776): ms > 0, capped at
+// 86_400_000; anything else is None (no idle bound).
+pub fn daemon_idle_ms(raw: Option<&[u8]>) -> Option<i64> {
+    match knob_int(raw, true) {
+        Some(ms) if ms > 0 => Some(ms.min(86_400_000)),
+        _ => None,
+    }
+}
+
+// conn_timeout_s (:790): default 60s; explicit 0 is
+// the unbounded escape; positive capped at 600s;
+// invalid keeps the default. Returned in ms, 0 =
+// unbounded.
+pub fn conn_timeout_ms(raw: Option<&[u8]>) -> i64 {
+    match knob_int(raw, true) {
+        Some(0) => 0,
+        Some(ms) if ms > 0 => ms.min(600_000),
+        _ => 60_000,
+    }
+}
+
+// checkpoint_threshold_bytes (:1007): default
+// 256KiB, override within [16KiB, 64MiB], NO trim.
+pub fn checkpoint_threshold_bytes(raw: Option<&[u8]>) -> i64 {
+    match knob_int(raw, false) {
+        Some(n) if n >= 16 * 1024 && n <= 64 * 1024 * 1024 => n,
+        _ => 256 * 1024,
+    }
+}
+
+// checkpoint_tail_mult (:1025): default 16, override
+// within [4, 16], trimmed.
+pub fn checkpoint_tail_mult(raw: Option<&[u8]>) -> i64 {
+    match knob_int(raw, true) {
+        Some(n) if (4..=16).contains(&n) => n,
+        _ => 16,
+    }
+}
+
+// snap_pool_cap (:4753): default 4, override [1, 16].
+pub fn snap_pool_cap(raw: Option<&[u8]>) -> i64 {
+    match knob_int(raw, true) {
+        Some(n) if (1..=16).contains(&n) => n,
+        _ => 4,
+    }
+}
+
+// Stream send timeout (dispatch_list :6231): default
+// 5s, 0 disables, positive capped at 600s, invalid
+// keeps default. Ms, 0 = disabled.
+pub fn stream_send_timeout_ms(raw: Option<&[u8]>) -> i64 {
+    match knob_int(raw, true) {
+        Some(0) => 0,
+        Some(ms) if ms > 0 => ms.min(600_000),
+        _ => 5_000,
+    }
+}
+
+// GC gather pause (:4553): float ms, default 1.5,
+// 0 disables, cap 10; out of [0,10] or unparseable
+// keeps the default. Returned in microseconds.
+// float_of_string_opt also accepts hex floats and
+// inf/nan spellings; those land outside [0,10] or
+// unparseable here and keep the default either way,
+// except a hex float inside the range, which this
+// decimal parser rejects to the default (recorded
+// deviation of the pure parser, knob A/B only).
+pub fn gc_gather_us(raw: Option<&[u8]>) -> i64 {
+    let text = match raw {
+        Some(t) => trim_ascii(t),
+        None => return 1500,
+    };
+    match parse_decimal_ms_us(text) {
+        Some(us) if (0..=10_000).contains(&us) => us,
+        _ => 1500,
+    }
+}
+
+fn parse_decimal_ms_us(text: &[u8]) -> Option<i64> {
+    // [+-]? digits [. digits] [(e|E)[+-]?digits], at
+    // least one mantissa digit; result ms -> us,
+    // truncated toward zero like the float path's
+    // delay granularity (sub-us residue is noise).
+    let mut i: usize = 0;
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    let mut mantissa: i64 = 0;
+    let mut digits: usize = 0;
+    let mut frac_digits: i64 = 0;
+    let mut seen_dot = false;
+    while i < text.len() {
+        let c = text[i];
+        if c == b'.' && !seen_dot {
+            seen_dot = true;
+            i += 1;
+            continue;
+        }
+        if !c.is_ascii_digit() {
+            break;
+        }
+        mantissa = mantissa.checked_mul(10)?.checked_add((c - b'0') as i64)?;
+        digits += 1;
+        if seen_dot {
+            frac_digits += 1;
+        }
+        i += 1;
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mut exp: i64 = 0;
+    if i < text.len() && (text[i] == b'e' || text[i] == b'E') {
+        i += 1;
+        let mut exp_negative = false;
+        if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+            exp_negative = text[i] == b'-';
+            i += 1;
+        }
+        let mut exp_digits: usize = 0;
+        while i < text.len() && text[i].is_ascii_digit() {
+            exp = exp.checked_mul(10)?.checked_add((text[i] - b'0') as i64)?;
+            if exp > 30 {
+                return None;
+            }
+            exp_digits += 1;
+            i += 1;
+        }
+        if exp_digits == 0 {
+            return None;
+        }
+        if exp_negative {
+            exp = -exp;
+        }
+    }
+    if i != text.len() {
+        return None;
+    }
+    // us = mantissa * 10^(exp - frac_digits + 3)
+    let shift = exp - frac_digits + 3;
+    let mut us = mantissa;
+    if shift >= 0 {
+        let mut k = shift;
+        while k > 0 {
+            us = us.checked_mul(10)?;
+            k -= 1;
+        }
+    } else {
+        let mut k = -shift;
+        while k > 0 {
+            us /= 10;
+            k -= 1;
+        }
+    }
+    Some(if negative { -us } else { us })
+}
+
+// ---- dispatch state machine (dispatch_body order) ----
+//
+// Primary class of an op outside a transaction, by
+// dispatch_body precedence. Counts over the 59-op
+// table: gate 3, txn 6, batch/idem 2, list-stream 2,
+// lifecycle 2, fts_create 1, group-write 12,
+// write-locked 8, fts-helper-read 5, snapshot-read
+// 14, identify 1, read-locked 2, lock-free 1 (ping).
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum OpClass {
+    Gate,
+    TxnControl,
+    BatchIdem,
+    ListStream,
+    Lifecycle,
+    FtsCreateDelegated,
+    GroupWrite,
+    WriteLocked,
+    FtsHelperRead,
+    SnapshotRead,
+    IdentifyLockFree,
+    ReadLocked,
+    LockFreeApply,
+    Unknown,
+}
+
+pub fn op_class(op: &[u8]) -> OpClass {
+    match op {
+        b"hello" | b"close" | b"shutdown" => OpClass::Gate,
+        b"begin" | b"commit" | b"rollback" | b"savepoint"
+        | b"rollback_to" | b"release" => OpClass::TxnControl,
+        b"batch" | b"idem" => OpClass::BatchIdem,
+        b"row_list_stream" | b"row_list_qualified_stream" => {
+            OpClass::ListStream
+        }
+        b"attach" | b"detach" => OpClass::Lifecycle,
+        b"fts_create" => OpClass::FtsCreateDelegated,
+        _ if is_group_write_op(op) => OpClass::GroupWrite,
+        _ if is_write_op(op) => OpClass::WriteLocked,
+        _ if is_fts_helper_op(op) => OpClass::FtsHelperRead,
+        _ if is_snapshot_read_op(op) => OpClass::SnapshotRead,
+        b"identify" => OpClass::IdentifyLockFree,
+        _ if is_read_op(op) => OpClass::ReadLocked,
+        b"ping" => OpClass::LockFreeApply,
+        _ => OpClass::Unknown,
+    }
+}
+
+// The action dispatch_body takes for one greeted,
+// gate-passed frame. (Exact-shape list ops are
+// pre-empted by dispatch_list in handle_client and
+// never reach dispatch_body; list_op_shape pins
+// that branch.) Refuse carries the exact
+// classified error the OCaml shape checks produce
+// before any db body runs; ApplyFallthrough is
+// apply_op_db's catch-all ("unknown op or wrong
+// arguments") reached by shape-mismatched txn/idem
+// frames and by ping.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum DispatchAction {
+    TxnBegin,
+    TxnCommit,
+    TxnRollback,
+    Savepoint,
+    RollbackTo,
+    ReleaseSavepoint,
+    AttachDetachInTxn,
+    AttachDetachLocked,
+    InTxnBatch,
+    InTxnIdem,
+    InTxnWriteGuarded,
+    InTxnApply,
+    BatchLocked,
+    IdemLocked,
+    FtsCreateDelegated,
+    GroupWrite,
+    WriteLocked,
+    FtsHelperRead,
+    SnapshotRead,
+    IdentifyLockFree,
+    ReadLocked,
+    ApplyFallthrough,
+    RefuseOther,
+}
+
+pub fn dispatch_action(op: &[u8], argc: usize, in_txn: bool) -> DispatchAction {
+    // dispatch_body match order, verbatim. Note the
+    // shape guards: commit/rollback need argc 0,
+    // savepoint family argc 1, idem argc >= 2; a
+    // mismatched shape falls through to later arms
+    // (in-txn catch-all, then apply_op catch-all).
+    match op {
+        b"begin" => return DispatchAction::TxnBegin,
+        b"commit" if argc == 0 => return DispatchAction::TxnCommit,
+        b"rollback" if argc == 0 => return DispatchAction::TxnRollback,
+        b"savepoint" if argc == 1 => return DispatchAction::Savepoint,
+        b"rollback_to" if argc == 1 => return DispatchAction::RollbackTo,
+        b"release" if argc == 1 => return DispatchAction::ReleaseSavepoint,
+        b"attach" | b"detach" => {
+            return if in_txn {
+                DispatchAction::AttachDetachInTxn
+            } else {
+                DispatchAction::AttachDetachLocked
+            };
+        }
+        _ => {}
+    }
+    if in_txn {
+        return match op {
+            b"batch" => DispatchAction::InTxnBatch,
+            b"idem" if argc >= 2 => DispatchAction::InTxnIdem,
+            b"idem" => DispatchAction::RefuseOther,
+            _ if is_write_op(op) => DispatchAction::InTxnWriteGuarded,
+            _ => DispatchAction::InTxnApply,
+        };
+    }
+    match op {
+        b"batch" => DispatchAction::BatchLocked,
+        b"idem" if argc >= 2 => DispatchAction::IdemLocked,
+        b"fts_create" => DispatchAction::FtsCreateDelegated,
+        _ if is_group_write_op(op) => DispatchAction::GroupWrite,
+        _ if is_write_op(op) => DispatchAction::WriteLocked,
+        _ if is_fts_helper_op(op) => DispatchAction::FtsHelperRead,
+        _ if is_snapshot_read_op(op) => DispatchAction::SnapshotRead,
+        b"identify" if argc == 0 => DispatchAction::IdentifyLockFree,
+        _ if is_read_op(op) => DispatchAction::ReadLocked,
+        _ => DispatchAction::ApplyFallthrough,
+    }
+}
+
+// Shape errors decided before any db body, verbatim.
+// Returns None when the shape is acceptable here
+// (the db body may still refuse later).
+pub fn dispatch_shape_error(
+    op: &[u8],
+    args: &[Vec<u8>],
+    in_txn: bool,
+) -> Option<Classified> {
+    match op {
+        b"begin" => {
+            let mode_ok = args.is_empty()
+                || (args.len() == 1
+                    && matches!(
+                        args[0].as_slice(),
+                        b"deferred" | b"immediate" | b"exclusive"
+                    ));
+            if !mode_ok {
+                return Some(other(
+                    b"bad begin mode (deferred|immediate|exclusive)",
+                ));
+            }
+            if in_txn {
+                return Some(other(
+                    b"cannot start a transaction within a transaction",
+                ));
+            }
+            None
+        }
+        b"commit" if args.is_empty() && !in_txn => {
+            Some(other(b"cannot commit - no transaction is active"))
+        }
+        b"rollback" if args.is_empty() && !in_txn => {
+            Some(other(b"cannot rollback - no transaction is active"))
+        }
+        b"savepoint" if args.len() == 1 && args[0].is_empty() => {
+            Some(other(b"savepoint name must not be empty"))
+        }
+        b"rollback_to" | b"release" if args.len() == 1 && !in_txn => {
+            // Name echoed unbounded (OCaml ^ name).
+            Some(other(&concat2(b"no such savepoint: ", &args[0])))
+        }
+        b"idem" if in_txn && args.len() < 2 => {
+            Some(other(b"idem needs key and op"))
+        }
+        _ => None,
+    }
+}
+
+// apply_op_db catch-all for shape-mismatched frames.
+pub fn unknown_op_or_wrong_arguments(op: &[u8]) -> Classified {
+    other(&concat2(
+        b"unknown op or wrong arguments: ",
+        &bounded_echo(op),
+    ))
+}
+
+// apply_idem pre-checks (:3593): empty key, wrap
+// rule, reused-key refusal (key echoed unbounded).
+pub fn idem_shape_error(key: &[u8], inner_op: &[u8]) -> Option<Classified> {
+    if key.is_empty() {
+        return Some(other(b"idem key must not be empty"));
+    }
+    if !idem_wrappable(inner_op) {
+        return Some(other(&concat2(
+            b"idem only wraps write ops and batch: ",
+            &bounded_echo(inner_op),
+        )));
+    }
+    None
+}
+
+pub fn idem_reused_error(key: &[u8]) -> Classified {
+    other(&concat2(
+        b"idempotency key reused with different request: ",
+        key,
+    ))
+}
+
+// Pre-dispatch guards (dispatch :6181). Poisoned
+// (phase 312) refuses every op except ping/identify;
+// the message embeds the resync failure verbatim.
+// Vanished/shrunk/lock (phases 301/302) refuses only
+// batch/idem/write/group-write frames, before apply,
+// so a refused frame never enters the journal.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum VanishedKind {
+    None,
+    LockVanished,
+    BaseVanished,
+    BaseShrunk,
+}
+
+pub fn poisoned_refusal_message(resync_error: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    // Verbatim, including the 18-space run in the
+    // OCaml literal (:3752).
+    out.extend_from_slice(
+        b"daemon state could not be resynced after                  out of memory (",
+    );
+    out.extend_from_slice(resync_error);
+    out.extend_from_slice(b"); restart the daemon");
+    out
+}
+
+pub fn vanished_refusal(kind: &VanishedKind) -> Option<Classified> {
+    match kind {
+        VanishedKind::None => None,
+        VanishedKind::LockVanished => Some(other(
+            b"save: serve lock vanished/replaced under us \
+              (lock file deleted or replaced; another \
+              daemon may be serving); journal retained, \
+              restart the daemon and retry",
+        )),
+        VanishedKind::BaseVanished => Some(other(
+            b"save: base file vanished under us (deleted \
+              or moved away); journal retained, restore \
+              the file or reload and retry",
+        )),
+        VanishedKind::BaseShrunk => Some(other(
+            b"save: base file truncated/shrunk under us \
+              (external truncation); journal retained, \
+              restore the file or reload and retry",
+        )),
+    }
+}
+
+// Sealed mains are exempt from base vanish/shrink
+// (missing envelope reseals) but not from the lock
+// check, which runs first.
+pub fn vanished_kind(
+    lock_intact: bool,
+    sealed: bool,
+    base_vanished: bool,
+    base_shrunk: bool,
+) -> VanishedKind {
+    if !lock_intact {
+        return VanishedKind::LockVanished;
+    }
+    if sealed {
+        return VanishedKind::None;
+    }
+    if base_vanished {
+        return VanishedKind::BaseVanished;
+    }
+    if base_shrunk {
+        return VanishedKind::BaseShrunk;
+    }
+    VanishedKind::None
+}
+
+pub fn dispatch_guard_error(
+    op: &[u8],
+    poisoned_resync_error: Option<&[u8]>,
+    vanished: &VanishedKind,
+) -> Option<Classified> {
+    if op != b"ping" && op != b"identify" {
+        if let Some(msg) = poisoned_resync_error {
+            return Some(classified(
+                ErrorKind::OutOfMemory,
+                &poisoned_refusal_message(msg),
+            ));
+        }
+    }
+    if op == b"batch" || op == b"idem" || is_write_op(op)
+        || is_group_write_op(op)
+    {
+        return vanished_refusal(vanished);
+    }
+    None
+}
+
+// List-op streaming shape (dispatch_list :6204):
+// exact [name] only; any other shape falls through
+// to ordinary dispatch (and its error). Returns
+// (stream, qualified).
+pub fn list_op_shape(op: &[u8], argc: usize) -> Option<(bool, bool)> {
+    if argc != 1 {
+        return None;
+    }
+    match op {
+        b"row_list" => Some((false, false)),
+        b"row_list_qualified" => Some((false, true)),
+        b"row_list_stream" => Some((true, false)),
+        b"row_list_qualified_stream" => Some((true, true)),
+        _ => None,
+    }
+}
+
+// Spool decision for large list replies (:6286):
+// never in a transaction, never when the A/B knob is
+// off, only 4096 < rows <= max_rows.
+pub fn list_spool_decision(
+    in_txn: bool,
+    spool_env_off: bool,
+    rows: Option<i64>,
+    max_rows: i64,
+) -> bool {
+    if in_txn || spool_env_off {
+        return false;
+    }
+    match rows {
+        Some(n) => n > 4096 && n <= max_rows,
+        None => false,
+    }
+}
+
+pub const STREAM_CHUNK_ROWS: usize = 512;
+pub const STREAM_CHUNK_BYTES: usize = 256 * 1024;
+pub const SNAP_ROW_LIST_MAX_ROWS: i64 = 8192;
+
+// Snapshot row_list gate: past 8192 rows the locked
+// path serves the list (phase 256).
+pub fn snapshot_row_list_admitted(rows: i64) -> bool {
+    rows <= SNAP_ROW_LIST_MAX_ROWS
+}
+
+// qualified_main_table (:4736): bare or main.<table>
+// (schema case-insensitive) names a main table.
+pub fn qualified_main_table(qualified: &[u8]) -> Option<Vec<u8>> {
+    let mut dot: Option<usize> = None;
+    let mut i: usize = 0;
+    while i < qualified.len() {
+        if qualified[i] == b'.' {
+            dot = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    match dot {
+        None => {
+            if qualified.is_empty() {
+                None
+            } else {
+                Some(qualified.to_vec())
+            }
+        }
+        Some(i) => {
+            let schema = &qualified[..i];
+            let table = &qualified[i + 1..];
+            let schema_is_main = schema.len() == 4
+                && schema
+                    .iter()
+                    .zip(b"main".iter())
+                    .all(|(a, b)| a.to_ascii_lowercase() == *b);
+            if !schema.is_empty() && !table.is_empty() && schema_is_main {
+                Some(table.to_vec())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// ---- group commit合批决策 (:3812-4688) ----
+//
+// Pure form of the leader/queue decisions. The IO
+// body (mutex/condition, guard savepoints, one
+// commit_gen fsync, deliver+broadcast) is a later
+// batch; what is pinned here: who leads, when the
+// gather pause arms, batch-size gate, tenure,
+// yield, and that no ack is delivered before the
+// commit covering it, in batch (arrival) order.
+
+pub const GC_GATHER_BATCH_GATE: usize = 16;
+pub const GC_LEADER_TENURE_BATCHES: usize = 2;
+pub const GC_CONTENTION_WINDOW_MS: i64 = 500;
+pub const GC_YIELD_BOUND_MS: i64 = 25;
+pub const GC_YIELD_POLL_US: i64 = 500;
+
+// Enqueue (:4655): queueing behind an active leader
+// proves contention and arms the gather window for
+// 500ms past this arrival, even if every batch so
+// far drained one.
+pub fn gc_contended_until(
+    leader_active: bool,
+    now_ms: i64,
+    previous_until_ms: i64,
+) -> i64 {
+    if leader_active {
+        now_ms + GC_CONTENTION_WINDOW_MS
+    } else {
+        previous_until_ms
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum GcWaitAction {
+    // Own result delivered; return it.
+    ReturnResult,
+    // A leader is active; condition-wait.
+    WaitForLeader,
+    // No leader; become leader, then re-check.
+    BecomeLeader,
+}
+
+pub fn gc_wait_action(has_result: bool, leader_active: bool) -> GcWaitAction {
+    if has_result {
+        GcWaitAction::ReturnResult
+    } else if leader_active {
+        GcWaitAction::WaitForLeader
+    } else {
+        GcWaitAction::BecomeLeader
+    }
+}
+
+// Leader loop head (:4528): stop (hand off) when
+// the queue is empty or the tenure of 2 batches is
+// spent, whichever first.
+pub fn gc_leader_continues(queue_empty: bool, batches_done: usize) -> bool {
+    !queue_empty && batches_done < GC_LEADER_TENURE_BATCHES
+}
+
+// Gather pause (:4540): only when the drained batch
+// is under the 16 gate AND concurrency is proven
+// (previous batch > 1, or inside the contention
+// window) AND the knob is nonzero. A lone writer
+// with no proven concurrency never pays it.
+pub fn gc_gather_pause_us(
+    drained_batch_len: usize,
+    last_batch_len: usize,
+    now_ms: i64,
+    contended_until_ms: i64,
+    gather_knob_us: i64,
+) -> i64 {
+    if drained_batch_len < GC_GATHER_BATCH_GATE
+        && (last_batch_len > 1 || now_ms < contended_until_ms)
+        && gather_knob_us > 0
+    {
+        gather_knob_us
+    } else {
+        0
+    }
+}
+
+// Between batches (:4615): yield to queued readers /
+// non-group writers only when more group batches
+// are queued; the yield itself polls while waiters
+// remain, bounded at 25ms.
+pub fn gc_yield_after_batch(more_queued: bool) -> bool {
+    more_queued
+}
+
+pub fn gc_yield_continues(waiters: i64, now_ms: i64, deadline_ms: i64) -> bool {
+    waiters > 0 && now_ms < deadline_ms
+}
+
+pub fn gc_yield_deadline_ms(start_ms: i64) -> i64 {
+    start_ms + GC_YIELD_BOUND_MS
+}
+
+// Per-op outcome inside a batch, before commit.
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum GcOpOutcome {
+    AppliedOk,
+    Refused,
+}
+
+// Batch commit outcome (run_batch :4387).
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum GcCommitOutcome {
+    // Nothing dirty: applied results stand, no fsync.
+    NotDirty,
+    // One commit_gen fsync covered the batch.
+    Committed,
+    // Memory failure with dirty memory: reload acked
+    // state; applied-ok writes did not land.
+    MemoryFailedDirty,
+    // Commit refused/failed: applied-ok writes did
+    // not land and take the commit error.
+    CommitError,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
+pub enum GcAck {
+    AckOk,
+    AckRefusedOwnError,
+    AckOomNotCommitted,
+    AckCommitError,
+}
+
+pub fn gc_ack_for(outcome: GcOpOutcome, commit: &GcCommitOutcome) -> GcAck {
+    match (outcome, commit) {
+        (GcOpOutcome::Refused, _) => GcAck::AckRefusedOwnError,
+        (GcOpOutcome::AppliedOk, GcCommitOutcome::NotDirty) => GcAck::AckOk,
+        (GcOpOutcome::AppliedOk, GcCommitOutcome::Committed) => GcAck::AckOk,
+        (GcOpOutcome::AppliedOk, GcCommitOutcome::MemoryFailedDirty) => {
+            GcAck::AckOomNotCommitted
+        }
+        (GcOpOutcome::AppliedOk, GcCommitOutcome::CommitError) => {
+            GcAck::AckCommitError
+        }
+    }
+}
+
+pub fn gc_oom_not_committed_error() -> Classified {
+    classified(
+        ErrorKind::OutOfMemory,
+        b"out of memory in group commit; batch not committed",
+    )
+}
+
+// Ack order: deliver() walks the batch in arrival
+// order, and only after run_batch's commit returns.
+// Before that point the deliverable set is empty:
+// no ack precedes its fsync.
+pub fn gc_deliver_order(batch_len: usize, commit_returned: bool) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    if !commit_returned {
+        return out;
+    }
+    let mut i: usize = 0;
+    while i < batch_len {
+        out.push(i);
+        i += 1;
+    }
+    out
+}
+
+// Checkpoint spawn after delivery: only when the
+// commit reported a deferred checkpoint due.
+pub fn gc_spawn_checkpoint_after(checkpoint_due: bool) -> bool {
+    checkpoint_due
+}
+
+// Stranded leader (:4628): every queued request
+// without a result, plus the leader's own if it has
+// none, takes the leader-failure error; already-
+// delivered results stand. Indices into the queue
+// snapshot; own is reported separately.
+pub fn gc_stranded_indices(has_result: &[bool]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < has_result.len() {
+        if !has_result[i] {
+            out.push(i);
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn gc_leader_failed_error(exn_text: &[u8]) -> Classified {
+    other(&concat2(b"group commit leader failed: ", exn_text))
+}
+
+pub fn gc_apply_failed_error(exn_text: &[u8]) -> Classified {
+    other(&concat2(b"group commit apply failed: ", exn_text))
+}
+
+pub fn gc_save_failed_error(exn_text: &[u8]) -> Classified {
+    other(&concat2(b"group commit save failed: ", exn_text))
+}
+
+// memory_failure_result (:206): kind by exception
+// class, context verbatim ("group commit apply",
+// "group commit save", "group commit leader",
+// "frame validation", "frame decode", "batch",
+// "resync reload").
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum MemoryFailureClass {
+    OutOfMemory,
+    StackOverflow,
+    OtherFailure,
+}
+
+pub fn memory_failure_error(
+    class: &MemoryFailureClass,
+    context: &[u8],
+) -> Classified {
+    match class {
+        MemoryFailureClass::OutOfMemory => classified(
+            ErrorKind::OutOfMemory,
+            &concat2(b"out of memory during ", context),
+        ),
+        MemoryFailureClass::StackOverflow => {
+            other(&concat2(b"stack overflow during ", context))
+        }
+        MemoryFailureClass::OtherFailure => {
+            other(&concat2(b"failure during ", context))
+        }
+    }
+}
+
+// Stats folding (run_batch tail): writes += batch
+// len, last_batch = batch len, max_batch = max.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct GcStats {
+    pub writes: i64,
+    pub last_batch: usize,
+    pub max_batch: usize,
+}
+
+pub fn gc_stats_after_batch(stats: &GcStats, batch_len: usize) -> GcStats {
+    GcStats {
+        writes: stats.writes + batch_len as i64,
+        last_batch: batch_len,
+        max_batch: stats.max_batch.max(batch_len),
+    }
+}
+
+// ---- checkpoint调度与尾界 ----
+//
+// Deferred checkpoint poll (:4299): the thread acts
+// at the tail-mult bound (snapshot), at 4x with
+// growth since the evict mark (reload-evict), or at
+// a sustained idle point (100 polls x 5ms with an
+// empty queue and no rw waiters/writer) when the
+// tail grew. Below the threshold another path
+// already checkpointed and the thread exits.
+
+pub const CKPT_EVICT_MULT: i64 = 4;
+pub const CKPT_IDLE_POLLS: i64 = 100;
+pub const CKPT_POLL_MS: i64 = 5;
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum CheckpointAction {
+    // Tail already below threshold: thread exits.
+    AlreadyCheckpointed,
+    // Tail >= tail_mult x threshold: snapshot rewrite
+    // (background form when eligible, else locked).
+    Snapshot,
+    // Tail >= 4x and grew past the mark: reload-evict.
+    ReloadEvict,
+    // Sustained idle and grew: reload-evict.
+    IdleEvict,
+    // Sustained idle, no growth: snapshot waits for
+    // the bound or further growth; thread exits.
+    IdleNoGrowth,
+    // Keep polling.
+    Wait,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub struct CheckpointPoll {
+    pub action: CheckpointAction,
+    // Evict mark after the poll-head clamp (a tail
+    // that shrank below the mark resets it).
+    pub evict_mark: i64,
+    pub grew: bool,
+    // Idle-poll counter for the next poll (Wait only).
+    pub next_idle_polls: i64,
+}
+
+pub fn checkpoint_poll(
+    tail_bytes: i64,
+    evict_mark: i64,
+    threshold: i64,
+    tail_mult: i64,
+    queue_empty: bool,
+    waiters: i64,
+    idle_polls: i64,
+) -> CheckpointPoll {
+    let mark = if tail_bytes < evict_mark {
+        tail_bytes
+    } else {
+        evict_mark
+    };
+    let grew = tail_bytes - mark >= threshold;
+    let action = if tail_bytes < threshold {
+        CheckpointAction::AlreadyCheckpointed
+    } else if tail_bytes >= tail_mult * threshold {
+        CheckpointAction::Snapshot
+    } else if tail_bytes >= CKPT_EVICT_MULT * threshold && grew {
+        CheckpointAction::ReloadEvict
+    } else if queue_empty && waiters == 0 && idle_polls >= CKPT_IDLE_POLLS {
+        if grew {
+            CheckpointAction::IdleEvict
+        } else {
+            CheckpointAction::IdleNoGrowth
+        }
+    } else {
+        CheckpointAction::Wait
+    };
+    let next_idle_polls = if queue_empty && waiters == 0 {
+        idle_polls + 1
+    } else {
+        0
+    };
+    CheckpointPoll {
+        action,
+        evict_mark: mark,
+        grew,
+        next_idle_polls,
+    }
+}
+
+// Single-flight spawn (:3845): spawn only when no
+// checkpoint thread is running; a spawn failure
+// resets the flag so the next due commit retries.
+pub fn checkpoint_spawn_decision(running: bool) -> bool {
+    !running
+}
+
+// commit_gen deferred-due (:1235): plain main +
+// defer + tail at/over threshold reports due past
+// the ack. Sealed mains never defer; a flush that
+// already checkpointed only marks heap compaction.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum CommitCheckpoint {
+    DeferredDue,
+    DeferredNotDue,
+    InAckCheckpoint,
+    AlreadyCheckpointedCompactHeap,
+    SealedPath,
+}
+
+pub fn commit_checkpoint_decision(
+    sealed: bool,
+    defer_checkpoint: bool,
+    flush_checkpointed: bool,
+    tail_bytes: i64,
+    threshold: i64,
+) -> CommitCheckpoint {
+    if sealed {
+        return CommitCheckpoint::SealedPath;
+    }
+    if flush_checkpointed {
+        return CommitCheckpoint::AlreadyCheckpointedCompactHeap;
+    }
+    if defer_checkpoint {
+        if tail_bytes >= threshold {
+            CommitCheckpoint::DeferredDue
+        } else {
+            CommitCheckpoint::DeferredNotDue
+        }
+    } else {
+        CommitCheckpoint::InAckCheckpoint
+    }
+}
+
+// Sealed commit eviction (:1196): journal frames/
+// bytes at the reseal limits force checkpoint+reseal;
+// otherwise committed growth past the evict mark by
+// the plain threshold lazy-reloads the work file.
+// A shrunk committed length resets the mark first.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum SealedEvict {
+    None,
+    ResealCheckpoint,
+    LazyReloadEvict,
+}
+
+pub fn sealed_evict_decision(
+    frames: i64,
+    max_frames: i64,
+    bytes: i64,
+    max_bytes: i64,
+    committed_len: i64,
+    evict_mark: i64,
+    threshold: i64,
+) -> (SealedEvict, i64) {
+    let mark = if committed_len < evict_mark {
+        committed_len
+    } else {
+        evict_mark
+    };
+    if frames >= max_frames || bytes >= max_bytes {
+        (SealedEvict::ResealCheckpoint, committed_len)
+    } else if committed_len - mark >= threshold {
+        (SealedEvict::LazyReloadEvict, committed_len)
+    } else {
+        (SealedEvict::None, mark)
+    }
+}
+
+// Background snapshot eligibility (:3938): plain
+// main, no attachments, knob not off. Anything else
+// takes the locked snapshot path unchanged.
+pub fn background_snapshot_eligible(
+    env_off: bool,
+    sealed: bool,
+    has_attachments: bool,
+) -> bool {
+    !env_off && !sealed && !has_attachments
+}
+
+// Background swap guards under the write lock
+// (:4038): resolved write path known, memory clean,
+// still plain/unattached, inode unchanged, size at
+// least the captured base, retained prefix digest
+// still matches. Any doubt unlinks the temp and
+// falls back to the locked snapshot.
+pub fn background_snapshot_swap_ok(
+    write_path_known: bool,
+    dirty: bool,
+    sealed: bool,
+    has_attachments: bool,
+    inode_same: bool,
+    size_at_least_base: bool,
+    prefix_digest_matches: bool,
+) -> bool {
+    write_path_known
+        && !dirty
+        && !sealed
+        && !has_attachments
+        && inode_same
+        && size_at_least_base
+        && prefix_digest_matches
+}
+
+// Reload-evict eligibility in act() (:4270): plain
+// main, clean memory, no attachments; else the
+// snapshot checkpoint runs.
+pub fn reload_evict_eligible(
+    sealed: bool,
+    dirty: bool,
+    has_attachments: bool,
+) -> bool {
+    !sealed && !dirty && !has_attachments
+}
+
+// Commit lock refusal (:1306): same verbatim
+// message as the dispatch lock refusal, no reload.
+pub fn commit_lock_refusal(lock_intact: bool) -> Option<Classified> {
+    if lock_intact {
+        None
+    } else {
+        vanished_refusal(&VanishedKind::LockVanished)
+    }
+}
+
+// ---- connection bounds (handle_client / serve) ----
+//
+// Deadline shapes only; the select/read/write waits
+// themselves are the socket body (std gap recorded
+// in the header: raw linux poll/select syscalls
+// exist, no high-level form; no lockf).
+
+pub const LISTEN_BACKLOG: i64 = 128;
+pub const DEFAULT_MAX_CONCURRENT: i64 = 128;
+pub const FRAME_IN_MEMORY_BYTES: usize = 128 * 1024;
+pub const FRAME_PEEK_BYTES: usize = 64 * 1024;
+pub const FRAME_BUF_RETAIN_BYTES: usize = 4 * 1024 * 1024;
+pub const FRAME_BUF_RESET_BYTES: usize = 64 * 1024;
+pub const DRAIN_BOUND_MS: i64 = 500;
+pub const DRAIN_POLL_MS: i64 = 100;
+pub const ACCEPT_IDLE_POLL_MS: i64 = 250;
+pub const IDLE_CLOSE_MESSAGE: &[u8] =
+    b"daemon idle-close (request not processed; safe to retry)";
+
+// Hello bound (:6429): min(conn, idle) with 0 conn
+// meaning unbounded-by-conn, so the idle bound alone
+// governs; no idle bound means the conn bound alone.
+// Ms; 0 = no deadline.
+pub fn hello_bound_ms(conn_ms: i64, idle_ms: Option<i64>) -> i64 {
+    match (conn_ms, idle_ms) {
+        (0, Some(idle)) => idle,
+        (conn, Some(idle)) if conn > 0 => conn.min(idle),
+        (conn, _) => conn,
+    }
+}
+
+// Frame deadline state: armed at accept for the
+// hello frame, cleared between frames once greeted,
+// re-armed at the first byte of each later frame
+// when the conn bound is nonzero. Mid-frame, an
+// expired deadline (remaining <= 0, or select
+// timeout) drops the connection with no reply.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FrameDeadline {
+    None,
+    Armed(i64),
+}
+
+pub fn initial_frame_deadline(now_ms: i64, hello_bound: i64) -> FrameDeadline {
+    if hello_bound > 0 {
+        FrameDeadline::Armed(now_ms + hello_bound)
+    } else {
+        FrameDeadline::None
+    }
+}
+
+pub fn frame_deadline_between_frames(
+    greeted: bool,
+    current: &FrameDeadline,
+) -> FrameDeadline {
+    if greeted {
+        FrameDeadline::None
+    } else {
+        match current {
+            FrameDeadline::None => FrameDeadline::None,
+            FrameDeadline::Armed(t) => FrameDeadline::Armed(*t),
+        }
+    }
+}
+
+pub fn frame_deadline_on_first_byte(
+    greeted: bool,
+    current: &FrameDeadline,
+    conn_ms: i64,
+    now_ms: i64,
+) -> FrameDeadline {
+    if greeted && matches!(current, FrameDeadline::None) && conn_ms > 0 {
+        FrameDeadline::Armed(now_ms + conn_ms)
+    } else {
+        match current {
+            FrameDeadline::None => FrameDeadline::None,
+            FrameDeadline::Armed(t) => FrameDeadline::Armed(*t),
+        }
+    }
+}
+
+pub fn frame_deadline_expired(deadline: &FrameDeadline, now_ms: i64) -> bool {
+    match deadline {
+        FrameDeadline::None => false,
+        FrameDeadline::Armed(t) => t - now_ms <= 0,
+    }
+}
+
+// Idle-close eligibility (:6623): only greeted, only
+// with an idle bound, never with an open
+// transaction. On expiry the handler writes
+// ["0", "idle-close", IDLE_CLOSE_MESSAGE], half-
+// closes, and drains up to 500ms discarding bytes.
+pub fn idle_close_eligible(
+    greeted: bool,
+    idle_ms: Option<i64>,
+    in_txn: bool,
+) -> bool {
+    greeted && idle_ms.is_some() && !in_txn
+}
+
+pub fn idle_close_reply() -> Vec<Vec<u8>> {
+    vec![
+        b"0".to_vec(),
+        b"idle-close".to_vec(),
+        IDLE_CLOSE_MESSAGE.to_vec(),
+    ]
+}
+
+// Daemon idle exit (:7385): no active connection, no
+// attachments, bound elapsed since last activity.
+pub fn daemon_idle_exit_due(
+    idle_ms: Option<i64>,
+    active: i64,
+    has_attachments: bool,
+    now_ms: i64,
+    last_activity_ms: i64,
+) -> bool {
+    match idle_ms {
+        Some(bound) => {
+            active == 0
+                && !has_attachments
+                && now_ms - last_activity_ms >= bound
+        }
+        None => false,
+    }
+}
+
+// Frame read plan (:6745): over the frame bound the
+// error answers at once; up to 128KiB (or any
+// pre-hello frame) reads into memory; larger greeted
+// frames peek 64KiB and spool only when the peeked
+// op is batch, else grow the in-memory buffer.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FrameReadPlan {
+    OverSizeBound,
+    InMemory,
+    PeekThenDecide,
+    SpoolBatch,
+    GrowInMemory,
+}
+
+pub fn frame_read_plan(payload_len: usize, greeted: bool) -> FrameReadPlan {
+    if payload_len > MAX_FRAME_BYTES {
+        FrameReadPlan::OverSizeBound
+    } else if payload_len <= FRAME_IN_MEMORY_BYTES || !greeted {
+        FrameReadPlan::InMemory
+    } else {
+        FrameReadPlan::PeekThenDecide
+    }
+}
+
+pub fn frame_peek_decision(peeked_op_is_batch: bool) -> FrameReadPlan {
+    if peeked_op_is_batch {
+        FrameReadPlan::SpoolBatch
+    } else {
+        FrameReadPlan::GrowInMemory
+    }
+}
+
+// Peeked-op test on the first chunk: id field, then
+// a 5-byte op field equal to "batch". Bounds are
+// the OCaml ones; a short chunk is not batch.
+pub fn peek_is_batch(chunk: &[u8]) -> bool {
+    if chunk.len() < 4 {
+        return false;
+    }
+    let id_len = u32_at(chunk, 0);
+    let op_pos = 4 + id_len;
+    if op_pos + 4 > chunk.len() {
+        return false;
+    }
+    if u32_at(chunk, op_pos) != 5 {
+        return false;
+    }
+    let op_start = op_pos + 4;
+    op_start + 5 <= chunk.len() && &chunk[op_start..op_start + 5] == b"batch"
+}
+
+// Batch fast path in process_payload (:6563): after
+// field validation, a greeted frame whose op field
+// is exactly "batch" executes from the raw source;
+// an over-bound id disables the fast path (the gate
+// then refuses the id). Returns args_pos.
+pub fn batch_fast_path_args_pos(
+    greeted: bool,
+    payload: &[u8],
+) -> Option<usize> {
+    if !greeted || payload.is_empty() {
+        return None;
+    }
+    if payload.len() >= 4 && u32_at(payload, 0) > MAX_REQUEST_ID_BYTES {
+        return None;
+    }
+    if payload.len() < 4 {
+        return None;
+    }
+    let op_pos = 4 + u32_at(payload, 0);
+    if op_pos >= payload.len() {
+        return None;
+    }
+    if u32_at(payload, op_pos) == 5
+        && op_pos + 9 <= payload.len()
+        && &payload[op_pos + 4..op_pos + 9] == b"batch"
+    {
+        Some(op_pos + 9)
+    } else {
+        None
+    }
+}
+
+// Validation/decode failure shape: answer
+// [id_of_payload, "err", kind, bounded message],
+// half-close and drain 500ms, connection ends.
+// Unlike gate errors, which keep the connection.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FrameErrorDisposition {
+    ReplyAndCloseAfterDrain,
+    ReplyAndKeep,
+}
+
+pub fn frame_validation_error_reply(
+    payload: &[u8],
+    error: &Classified,
+) -> (Vec<Vec<u8>>, FrameErrorDisposition) {
+    (
+        err_reply(&id_of_payload(payload), error),
+        FrameErrorDisposition::ReplyAndCloseAfterDrain,
+    )
+}
+
+// Reusable frame buffer retain bound (:6688): over
+// 4MiB between frames it resets to 64KiB.
+pub fn frame_buf_reset_len(current_len: usize) -> usize {
+    if current_len > FRAME_BUF_RETAIN_BYTES {
+        FRAME_BUF_RESET_BYTES
+    } else {
+        current_len
+    }
+}
+
+// Accept admission (:7414): admitted while accepted
+// < max_clients; at the concurrent cap (clamped
+// >= 1) excess connections queue in the backlog
+// unaccepted, never error-framed. Resource errors
+// at accept (EMFILE/ENFILE/ENOBUFS/ENOMEM) back off
+// and retry; EINTR/ECONNABORTED retry at once.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum AcceptDecision {
+    Admit,
+    WaitForSlot,
+    ServeComplete,
+}
+
+pub fn accept_decision(
+    accepted: i64,
+    active: i64,
+    max_clients: i64,
+    max_concurrent: i64,
+) -> AcceptDecision {
+    let cap = max_concurrent.max(1);
+    if accepted < max_clients && active >= cap {
+        AcceptDecision::WaitForSlot
+    } else if accepted < max_clients {
+        AcceptDecision::Admit
+    } else {
+        AcceptDecision::ServeComplete
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum AcceptErrorAction {
+    RetryImmediately,
+    BackoffAndRetry,
+    FailServe,
+}
+
+pub fn accept_error_action(errno_name: &[u8]) -> AcceptErrorAction {
+    match errno_name {
+        b"EINTR" | b"ECONNABORTED" => AcceptErrorAction::RetryImmediately,
+        b"EMFILE" | b"ENFILE" | b"ENOBUFS" | b"ENOMEM" => {
+            AcceptErrorAction::BackoffAndRetry
+        }
+        _ => AcceptErrorAction::FailServe,
+    }
+}
+
+// Single-instance lock shape (try_acquire :5522):
+// in-process registry first, then lockf F_TLOCK on
+// <db>.serve.lock (0600, never deleted, close-on-
+// exec, regular file only, path inode re-verified
+// after locking). Any failure is Busy, retried by
+// acquire until busy_timeout. std gap: no lockf;
+// raw flock has different semantics, shape recorded
+// only, no FFI chosen.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum LockAcquire {
+    Acquired,
+    Busy,
+}
+
+pub fn lock_acquire_decision(
+    registry_held: bool,
+    open_failed: bool,
+    regular_file: bool,
+    lockf_failed: bool,
+    path_inode_same: bool,
+) -> LockAcquire {
+    if registry_held || open_failed || !regular_file || lockf_failed
+        || !path_inode_same
+    {
+        LockAcquire::Busy
+    } else {
+        LockAcquire::Acquired
+    }
+}
+
+// ---- helper委托判定 ----
+//
+// The hook returns None (refused / no helper) or
+// Some(result). Read-class helper ops fall back to
+// the read-locked in-process apply on None; a Some
+// error stands. fts_create and pending-refresh
+// flush have their own shapes below.
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum HelperHook {
+    Refused,
+    AnsweredOk,
+    AnsweredError,
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum HelperReadAction {
+    UseHelperResult,
+    InProcessReadLocked,
+}
+
+pub fn helper_read_action(hook: &HelperHook) -> HelperReadAction {
+    match hook {
+        HelperHook::Refused => HelperReadAction::InProcessReadLocked,
+        HelperHook::AnsweredOk | HelperHook::AnsweredError => {
+            HelperReadAction::UseHelperResult
+        }
+    }
+}
+
+// trim_snap_pool runs before the five helper read
+// ops in dispatch_body, in or out of a transaction.
+pub fn trim_snap_pool_before(op: &[u8]) -> bool {
+    is_fts_helper_op(op)
+}
+
+// fts_create outside a transaction (:5366): a newly
+// created index with a well-shaped frame sends
+// fts_build_begin before the registry commit so the
+// build overlaps the fsync; refusal (or unchanged /
+// misshaped) prewarms instead. Post-commit the ack
+// waits for fts_build_wait (begun) or fts_refresh;
+// None refreshes in-process and demotes; an error
+// rolls the registry back when the index changed.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FtsCreatePreCommit {
+    BuildBegin,
+    Prewarm,
+}
+
+pub fn fts_create_pre_commit(
+    changed: bool,
+    argc: usize,
+    build_begin_hook: &HelperHook,
+) -> (FtsCreatePreCommit, bool) {
+    // Returns (action, begun).
+    if changed && (argc == 3 || argc == 4) {
+        match build_begin_hook {
+            HelperHook::AnsweredOk => (FtsCreatePreCommit::BuildBegin, true),
+            _ => (FtsCreatePreCommit::Prewarm, false),
+        }
+    } else {
+        (FtsCreatePreCommit::Prewarm, false)
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FtsCreatePostCommit {
+    BuildWait,
+    Refresh,
+}
+
+pub fn fts_create_post_commit(begun: bool) -> FtsCreatePostCommit {
+    if begun {
+        FtsCreatePostCommit::BuildWait
+    } else {
+        FtsCreatePostCommit::Refresh
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum FtsCreateRefreshOutcome {
+    AckOk,
+    InProcessRefreshThenAckOrError,
+    ErrorRollbackRegistry,
+    ErrorKeepRegistry,
+}
+
+pub fn fts_create_refresh_outcome(
+    hook: &HelperHook,
+    changed: bool,
+) -> FtsCreateRefreshOutcome {
+    match hook {
+        HelperHook::AnsweredOk => FtsCreateRefreshOutcome::AckOk,
+        HelperHook::Refused => {
+            FtsCreateRefreshOutcome::InProcessRefreshThenAckOrError
+        }
+        HelperHook::AnsweredError => {
+            if changed {
+                FtsCreateRefreshOutcome::ErrorRollbackRegistry
+            } else {
+                FtsCreateRefreshOutcome::ErrorKeepRegistry
+            }
+        }
+    }
+}
+
+// On commit failure after a begun build, the build
+// is waited out before the error answers.
+pub fn fts_create_wait_on_commit_error(begun: bool) -> bool {
+    begun
+}
+
+// Deferred refresh (phase 277): inside txn/batch/
+// idem frames fts_create records a pending refresh
+// instead of building, unless the defer knob is off
+// or the db is not the live main.
+pub fn fts_refresh_deferred(
+    defer_flag: bool,
+    is_live_main: bool,
+    defer_env_off: bool,
+) -> bool {
+    defer_flag && is_live_main && !defer_env_off
+}
+
+// flush_fts_pending (:1060) at an ack point: names
+// whose registry row did not survive are skipped;
+// live names delegate fts_refresh; refusal or error
+// falls back in-process and demotes (compact
+// pending when demotion freed materialization).
+// Build errors are ignored: the index is a cache.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum PendingFlushAction {
+    SkipDeadName,
+    Delegated,
+    InProcessFallbackDemote,
+}
+
+pub fn pending_flush_action(
+    name_live: bool,
+    hook: &HelperHook,
+) -> PendingFlushAction {
+    if !name_live {
+        return PendingFlushAction::SkipDeadName;
+    }
+    match hook {
+        HelperHook::AnsweredOk => PendingFlushAction::Delegated,
+        HelperHook::AnsweredError | HelperHook::Refused => {
+            PendingFlushAction::InProcessFallbackDemote
+        }
+    }
+}
+
+// commit_gen prewarms the helper while the fsync
+// runs when a pending flush is owed.
+pub fn commit_prewarm_owed(pending_refresh_nonempty: bool) -> bool {
+    pending_refresh_nonempty
+}
+
+// note_fts_use (:2311): an in-frame search on a
+// pending index builds in-process; the name moves
+// from pending to built-in-process (once).
+pub fn note_fts_use_moves(
+    is_live_main: bool,
+    name_pending: bool,
+    already_built_inprocess: bool,
+) -> (bool, bool) {
+    // Returns (remove_from_pending, add_to_built).
+    if is_live_main && name_pending {
+        (true, !already_built_inprocess)
+    } else {
+        (false, false)
+    }
+}
+
+// Helper-internal frame ops and their arg shapes.
+// These are not client ops (gate: unknown op).
+pub fn helper_op_argc_ok(op: &[u8], argc: usize) -> bool {
+    match op {
+        b"fts_refresh" | b"fts_build_wait" => argc == 1,
+        b"fts_prewarm" => argc == 0,
+        b"fts_build_begin" => argc == 4,
+        _ => false,
+    }
+}
+
 // ---- synthetic self-test harness (shard-local main) ----
 
 #[derive(Drop)]
@@ -1289,6 +2879,464 @@ fn selftest() -> usize {
             ],
     );
     c.check("proto version 1", PROTO_VERSION == 1);
+
+    // ---- batch 2 checks ----
+
+    // Env knobs: defaults, caps, invalid, trim rules.
+    c.check("idle knob none", daemon_idle_ms(None).is_none());
+    c.check("idle knob value", daemon_idle_ms(Some(b" 5000 ")) == Some(5000));
+    c.check("idle knob cap", daemon_idle_ms(Some(b"999999999")) == Some(86_400_000));
+    c.check("idle knob zero none", daemon_idle_ms(Some(b"0")).is_none());
+    c.check("idle knob junk none", daemon_idle_ms(Some(b"x")).is_none());
+    c.check("conn knob default", conn_timeout_ms(None) == 60_000);
+    c.check("conn knob zero unbounded", conn_timeout_ms(Some(b"0")) == 0);
+    c.check("conn knob cap", conn_timeout_ms(Some(b"9999999")) == 600_000);
+    c.check("conn knob junk default", conn_timeout_ms(Some(b"-5")) == 60_000);
+    c.check("conn knob hex", conn_timeout_ms(Some(b"0x10")) == 16);
+    c.check("ckpt bytes default", checkpoint_threshold_bytes(None) == 256 * 1024);
+    c.check(
+        "ckpt bytes no trim",
+        checkpoint_threshold_bytes(Some(b" 65536")) == 256 * 1024,
+    );
+    c.check(
+        "ckpt bytes in range",
+        checkpoint_threshold_bytes(Some(b"65536")) == 65536,
+    );
+    c.check(
+        "ckpt bytes below range",
+        checkpoint_threshold_bytes(Some(b"1024")) == 256 * 1024,
+    );
+    c.check("tail mult default", checkpoint_tail_mult(None) == 16);
+    c.check("tail mult trim+range", checkpoint_tail_mult(Some(b" 4 ")) == 4);
+    c.check("tail mult out of range", checkpoint_tail_mult(Some(b"17")) == 16);
+    c.check("snap pool cap", snap_pool_cap(Some(b"16")) == 16 && snap_pool_cap(Some(b"0")) == 4);
+    c.check("stream timeout", stream_send_timeout_ms(None) == 5_000
+        && stream_send_timeout_ms(Some(b"0")) == 0
+        && stream_send_timeout_ms(Some(b"9999999")) == 600_000);
+    c.check("gather default", gc_gather_us(None) == 1500);
+    c.check("gather zero disables", gc_gather_us(Some(b"0")) == 0);
+    c.check("gather cap edge", gc_gather_us(Some(b"10")) == 10_000);
+    c.check("gather over cap default", gc_gather_us(Some(b"10.5")) == 1500);
+    c.check("gather fraction", gc_gather_us(Some(b"2.25")) == 2250);
+    c.check("gather junk default", gc_gather_us(Some(b"inf")) == 1500);
+    c.check("gather negative default", gc_gather_us(Some(b"-1")) == 1500);
+    c.check(
+        "ocaml int range",
+        parse_ocaml_int(b"4611686018427387903").is_some()
+            && parse_ocaml_int(b"4611686018427387904").is_none(),
+    );
+
+    // Op primary class counts over all 59.
+    let mut class_counts = [0usize; 13];
+    let mut oi: usize = 0;
+    while oi < OP_TABLE.len() {
+        let idx = match op_class(OP_TABLE[oi].name.as_bytes()) {
+            OpClass::Gate => 0,
+            OpClass::TxnControl => 1,
+            OpClass::BatchIdem => 2,
+            OpClass::ListStream => 3,
+            OpClass::Lifecycle => 4,
+            OpClass::FtsCreateDelegated => 5,
+            OpClass::GroupWrite => 6,
+            OpClass::WriteLocked => 7,
+            OpClass::FtsHelperRead => 8,
+            OpClass::SnapshotRead => 9,
+            OpClass::IdentifyLockFree => 10,
+            OpClass::ReadLocked => 11,
+            OpClass::LockFreeApply => 12,
+            OpClass::Unknown => 99,
+        };
+        if idx < 13 {
+            class_counts[idx] += 1;
+        }
+        oi += 1;
+    }
+    c.check(
+        "op class counts gate/txn/batch/stream/life/ftsc/group/write/helper/snap/ident/read/lockfree",
+        class_counts == [3, 6, 2, 2, 2, 1, 12, 8, 5, 14, 1, 2, 1],
+    );
+    c.check("op class unknown", op_class(b"nope") == OpClass::Unknown);
+    c.check("op class helper-internal unknown", op_class(b"fts_refresh") == OpClass::Unknown);
+
+    // Dispatch action order, incl. shape fallthrough.
+    c.check("dispatch begin", dispatch_action(b"begin", 1, false) == DispatchAction::TxnBegin);
+    c.check("dispatch commit shape", dispatch_action(b"commit", 0, true) == DispatchAction::TxnCommit);
+    c.check(
+        "dispatch commit argc fallthrough in txn",
+        dispatch_action(b"commit", 1, true) == DispatchAction::InTxnApply,
+    );
+    c.check(
+        "dispatch commit argc fallthrough no txn",
+        dispatch_action(b"commit", 1, false) == DispatchAction::ApplyFallthrough,
+    );
+    c.check("dispatch savepoint", dispatch_action(b"savepoint", 1, false) == DispatchAction::Savepoint);
+    c.check(
+        "dispatch savepoint argc2 fallthrough",
+        dispatch_action(b"savepoint", 2, false) == DispatchAction::ApplyFallthrough,
+    );
+    c.check("dispatch attach locked", dispatch_action(b"attach", 2, false) == DispatchAction::AttachDetachLocked);
+    c.check("dispatch attach in txn", dispatch_action(b"attach", 2, true) == DispatchAction::AttachDetachInTxn);
+    c.check("dispatch in-txn batch", dispatch_action(b"batch", 3, true) == DispatchAction::InTxnBatch);
+    c.check("dispatch in-txn idem", dispatch_action(b"idem", 2, true) == DispatchAction::InTxnIdem);
+    c.check("dispatch in-txn idem short refuse", dispatch_action(b"idem", 1, true) == DispatchAction::RefuseOther);
+    c.check("dispatch in-txn write guarded", dispatch_action(b"kv_set", 2, true) == DispatchAction::InTxnWriteGuarded);
+    c.check("dispatch in-txn fts_create guarded write", dispatch_action(b"fts_create", 3, true) == DispatchAction::InTxnWriteGuarded);
+    c.check("dispatch in-txn read apply", dispatch_action(b"kv_get", 1, true) == DispatchAction::InTxnApply);
+    c.check("dispatch batch locked", dispatch_action(b"batch", 1, false) == DispatchAction::BatchLocked);
+    c.check("dispatch idem short fallthrough", dispatch_action(b"idem", 1, false) == DispatchAction::ApplyFallthrough);
+    c.check("dispatch fts_create delegated before write", dispatch_action(b"fts_create", 3, false) == DispatchAction::FtsCreateDelegated);
+    c.check("dispatch group before write", dispatch_action(b"row_put", 2, false) == DispatchAction::GroupWrite);
+    c.check("dispatch lease write locked", dispatch_action(b"lease_acquire", 3, false) == DispatchAction::WriteLocked);
+    c.check("dispatch helper read", dispatch_action(b"fts_search", 2, false) == DispatchAction::FtsHelperRead);
+    c.check("dispatch snapshot read", dispatch_action(b"kv_get", 1, false) == DispatchAction::SnapshotRead);
+    c.check("dispatch identify lockfree", dispatch_action(b"identify", 0, false) == DispatchAction::IdentifyLockFree);
+    c.check("dispatch identify argc read locked", dispatch_action(b"identify", 1, false) == DispatchAction::ReadLocked);
+    c.check("dispatch commit_stats read locked", dispatch_action(b"commit_stats", 0, false) == DispatchAction::ReadLocked);
+    c.check("dispatch ping fallthrough", dispatch_action(b"ping", 0, false) == DispatchAction::ApplyFallthrough);
+    c.check("dispatch stream fallthrough to list branch", dispatch_action(b"row_list_stream", 1, false) == DispatchAction::ReadLocked);
+
+    // Shape errors verbatim.
+    let shape_msg = |op: &[u8], args: &[Vec<u8>], in_txn: bool| -> Vec<u8> {
+        match dispatch_shape_error(op, args, in_txn) {
+            Some(e) => e.message,
+            None => Vec::new(),
+        }
+    };
+    c.check("begin bad mode", shape_msg(b"begin", &fields(&[b"bogus"]), false)
+        == b"bad begin mode (deferred|immediate|exclusive)".to_vec());
+    c.check("begin nested", shape_msg(b"begin", &fields(&[b"immediate"]), true)
+        == b"cannot start a transaction within a transaction".to_vec());
+    c.check("begin bad mode precedes nested", shape_msg(b"begin", &fields(&[b"x"]), true)
+        == b"bad begin mode (deferred|immediate|exclusive)".to_vec());
+    c.check("begin ok shapes", shape_msg(b"begin", &[], false).is_empty()
+        && shape_msg(b"begin", &fields(&[b"exclusive"]), false).is_empty());
+    c.check("commit no txn", shape_msg(b"commit", &[], false)
+        == b"cannot commit - no transaction is active".to_vec());
+    c.check("rollback no txn", shape_msg(b"rollback", &[], false)
+        == b"cannot rollback - no transaction is active".to_vec());
+    c.check("savepoint empty name", shape_msg(b"savepoint", &fields(&[b""]), true)
+        == b"savepoint name must not be empty".to_vec());
+    c.check("rollback_to no txn unbounded echo",
+        shape_msg(b"rollback_to", &vec![vec![b'n'; 200]], false).len()
+            == "no such savepoint: ".len() + 200);
+    c.check("idem in-txn short", shape_msg(b"idem", &fields(&[b"k"]), true)
+        == b"idem needs key and op".to_vec());
+    c.check("unknown or wrong arguments",
+        unknown_op_or_wrong_arguments(b"ping").message
+            == b"unknown op or wrong arguments: ping".to_vec());
+    c.check("idem empty key", idem_shape_error(b"", b"kv_set").map(|e| e.message)
+        == Some(b"idem key must not be empty".to_vec()));
+    c.check("idem wrap rule", idem_shape_error(b"k", b"kv_get").map(|e| e.message)
+        == Some(b"idem only wraps write ops and batch: kv_get".to_vec()));
+    c.check("idem wrap ok", idem_shape_error(b"k", b"batch").is_none());
+    c.check("idem reused", idem_reused_error(b"key1").message
+        == b"idempotency key reused with different request: key1".to_vec());
+
+    // Guards: poisoned exemption, vanished scope.
+    let poisoned = dispatch_guard_error(b"kv_get", Some(b"resync boom"), &VanishedKind::None);
+    c.check("poisoned refuses read, oom kind, 18-space verbatim",
+        match &poisoned {
+            Some(e) => matches!(e.kind, ErrorKind::OutOfMemory)
+                && e.message == b"daemon state could not be resynced after                  out of memory (resync boom); restart the daemon".to_vec(),
+            None => false,
+        });
+    c.check("poisoned ping exempt",
+        dispatch_guard_error(b"ping", Some(b"x"), &VanishedKind::None).is_none());
+    c.check("poisoned identify exempt",
+        dispatch_guard_error(b"identify", Some(b"x"), &VanishedKind::None).is_none());
+    c.check("vanished refuses batch",
+        dispatch_guard_error(b"batch", None, &VanishedKind::BaseVanished)
+            .map(|e| e.message)
+            == Some(b"save: base file vanished under us (deleted or moved away); journal retained, restore the file or reload and retry".to_vec()));
+    c.check("vanished spares reads",
+        dispatch_guard_error(b"kv_get", None, &VanishedKind::BaseVanished).is_none());
+    c.check("vanished spares txn control",
+        dispatch_guard_error(b"commit", None, &VanishedKind::LockVanished).is_none());
+    c.check("shrunk message",
+        vanished_refusal(&VanishedKind::BaseShrunk).map(|e| e.message)
+            == Some(b"save: base file truncated/shrunk under us (external truncation); journal retained, restore the file or reload and retry".to_vec()));
+    c.check("vanished kind lock first",
+        vanished_kind(false, true, true, true) == VanishedKind::LockVanished);
+    c.check("vanished kind sealed exempt",
+        vanished_kind(true, true, true, true) == VanishedKind::None);
+    c.check("vanished kind shrunk",
+        vanished_kind(true, false, false, true) == VanishedKind::BaseShrunk);
+
+    // List shape / spool / snapshot gate / qualified.
+    c.check("list shape stream qualified",
+        list_op_shape(b"row_list_qualified_stream", 1) == Some((true, true)));
+    c.check("list shape argc fallthrough", list_op_shape(b"row_list", 2).is_none());
+    c.check("spool gate", list_spool_decision(false, false, Some(4097), 1_000_000)
+        && !list_spool_decision(false, false, Some(4096), 1_000_000)
+        && !list_spool_decision(true, false, Some(99999), 1_000_000)
+        && !list_spool_decision(false, true, Some(99999), 1_000_000)
+        && !list_spool_decision(false, false, None, 1_000_000));
+    c.check("snapshot row list gate",
+        snapshot_row_list_admitted(8192) && !snapshot_row_list_admitted(8193));
+    c.check("qualified main bare", qualified_main_table(b"t") == Some(b"t".to_vec()));
+    c.check("qualified main schema ci", qualified_main_table(b"MAIN.t") == Some(b"t".to_vec()));
+    c.check("qualified attached none", qualified_main_table(b"aux.t").is_none());
+    c.check("qualified malformed none",
+        qualified_main_table(b"").is_none()
+            && qualified_main_table(b"main.").is_none()
+            && qualified_main_table(b".t").is_none());
+    c.check("qualified dotted table kept",
+        qualified_main_table(b"main.a.b") == Some(b"a.b".to_vec()));
+
+    // Group commit decisions.
+    c.check("gc contention arm", gc_contended_until(true, 1000, 0) == 1500);
+    c.check("gc contention keep", gc_contended_until(false, 1000, 700) == 700);
+    c.check("gc wait actions",
+        gc_wait_action(true, true) == GcWaitAction::ReturnResult
+            && gc_wait_action(false, true) == GcWaitAction::WaitForLeader
+            && gc_wait_action(false, false) == GcWaitAction::BecomeLeader);
+    c.check("gc tenure", gc_leader_continues(false, 0)
+        && gc_leader_continues(false, 1)
+        && !gc_leader_continues(false, 2)
+        && !gc_leader_continues(true, 0));
+    c.check("gc gather lone writer no pause", gc_gather_pause_us(1, 1, 100, 0, 1500) == 0);
+    c.check("gc gather proven concurrency", gc_gather_pause_us(3, 8, 100, 0, 1500) == 1500);
+    c.check("gc gather contention window", gc_gather_pause_us(1, 1, 100, 200, 1500) == 1500);
+    c.check("gc gather window expired", gc_gather_pause_us(1, 1, 200, 200, 1500) == 0);
+    c.check("gc gather batch gate", gc_gather_pause_us(16, 8, 100, 999, 1500) == 0);
+    c.check("gc gather knob zero", gc_gather_pause_us(3, 8, 100, 999, 0) == 0);
+    c.check("gc yield", gc_yield_after_batch(true) && !gc_yield_after_batch(false)
+        && gc_yield_deadline_ms(100) == 125
+        && gc_yield_continues(1, 124, 125)
+        && !gc_yield_continues(1, 125, 125)
+        && !gc_yield_continues(0, 100, 125));
+    c.check("gc ack mapping",
+        gc_ack_for(GcOpOutcome::AppliedOk, &GcCommitOutcome::Committed) == GcAck::AckOk
+            && gc_ack_for(GcOpOutcome::AppliedOk, &GcCommitOutcome::NotDirty) == GcAck::AckOk
+            && gc_ack_for(GcOpOutcome::AppliedOk, &GcCommitOutcome::MemoryFailedDirty) == GcAck::AckOomNotCommitted
+            && gc_ack_for(GcOpOutcome::AppliedOk, &GcCommitOutcome::CommitError) == GcAck::AckCommitError
+            && gc_ack_for(GcOpOutcome::Refused, &GcCommitOutcome::CommitError) == GcAck::AckRefusedOwnError
+            && gc_ack_for(GcOpOutcome::Refused, &GcCommitOutcome::MemoryFailedDirty) == GcAck::AckRefusedOwnError);
+    c.check("gc oom message", gc_oom_not_committed_error().message
+        == b"out of memory in group commit; batch not committed".to_vec());
+    c.check("gc no ack before commit", gc_deliver_order(4, false).is_empty());
+    c.check("gc ack arrival order", gc_deliver_order(4, true) == vec![0usize, 1, 2, 3]);
+    c.check("gc stranded indices",
+        gc_stranded_indices(&[true, false, false, true]) == vec![1usize, 2]);
+    c.check("gc leader failed message",
+        gc_leader_failed_error(b"boom").message
+            == b"group commit leader failed: boom".to_vec());
+    c.check("memory failure shapes",
+        memory_failure_error(&MemoryFailureClass::OutOfMemory, b"batch").message
+            == b"out of memory during batch".to_vec()
+            && memory_failure_error(&MemoryFailureClass::StackOverflow, b"frame decode").message
+                == b"stack overflow during frame decode".to_vec());
+    let stats = gc_stats_after_batch(
+        &GcStats { writes: 10, last_batch: 8, max_batch: 8 },
+        3,
+    );
+    c.check("gc stats fold", stats.writes == 13 && stats.last_batch == 3 && stats.max_batch == 8);
+
+    // Checkpoint poll matrix (threshold 100, mult 16).
+    let poll = |tail: i64, mark: i64, q: bool, w: i64, idle: i64| {
+        checkpoint_poll(tail, mark, 100, 16, q, w, idle)
+    };
+    c.check("ckpt below threshold exits",
+        poll(99, 0, true, 0, 0).action == CheckpointAction::AlreadyCheckpointed);
+    c.check("ckpt snapshot at 16x",
+        poll(1600, 0, false, 3, 0).action == CheckpointAction::Snapshot);
+    c.check("ckpt snapshot precedes idle",
+        poll(1600, 1500, true, 0, 200).action == CheckpointAction::Snapshot);
+    c.check("ckpt reload-evict at 4x grew",
+        poll(400, 0, false, 3, 0).action == CheckpointAction::ReloadEvict);
+    c.check("ckpt 4x no growth waits",
+        poll(400, 350, false, 3, 0).action == CheckpointAction::Wait);
+    c.check("ckpt idle evict grew",
+        poll(150, 0, true, 0, 100).action == CheckpointAction::IdleEvict);
+    c.check("ckpt idle no growth exits",
+        poll(150, 100, true, 0, 100).action == CheckpointAction::IdleNoGrowth);
+    c.check("ckpt idle polls accumulate",
+        poll(150, 0, true, 0, 99).next_idle_polls == 100);
+    c.check("ckpt waiters reset idle",
+        poll(150, 0, true, 1, 99).next_idle_polls == 0);
+    c.check("ckpt queue reset idle",
+        poll(150, 0, false, 0, 99).next_idle_polls == 0);
+    let clamped = poll(50, 500, true, 0, 0);
+    c.check("ckpt mark clamp on shrink",
+        clamped.evict_mark == 50 && !clamped.grew);
+    c.check("ckpt mult 4 snapshot at 4x",
+        checkpoint_poll(400, 350, 100, 4, false, 0, 0).action
+            == CheckpointAction::Snapshot);
+    c.check("ckpt spawn single flight",
+        checkpoint_spawn_decision(false) && !checkpoint_spawn_decision(true));
+    c.check("commit ckpt deferred due",
+        commit_checkpoint_decision(false, true, false, 100, 100)
+            == CommitCheckpoint::DeferredDue);
+    c.check("commit ckpt deferred not due",
+        commit_checkpoint_decision(false, true, false, 99, 100)
+            == CommitCheckpoint::DeferredNotDue);
+    c.check("commit ckpt sealed never defers",
+        commit_checkpoint_decision(true, true, false, 99999, 100)
+            == CommitCheckpoint::SealedPath);
+    c.check("commit ckpt in-ack",
+        commit_checkpoint_decision(false, false, false, 0, 100)
+            == CommitCheckpoint::InAckCheckpoint);
+    c.check("sealed evict reseal limits",
+        sealed_evict_decision(1024, 1024, 0, 8_000_000, 500, 0, 100).0
+            == SealedEvict::ResealCheckpoint);
+    c.check("sealed evict lazy reload",
+        sealed_evict_decision(1, 1024, 10, 8_000_000, 250, 100, 100)
+            == (SealedEvict::LazyReloadEvict, 250));
+    c.check("sealed evict none + clamp",
+        sealed_evict_decision(1, 1024, 10, 8_000_000, 50, 500, 100)
+            == (SealedEvict::None, 50));
+    c.check("bg snapshot eligibility",
+        background_snapshot_eligible(false, false, false)
+            && !background_snapshot_eligible(true, false, false)
+            && !background_snapshot_eligible(false, true, false)
+            && !background_snapshot_eligible(false, false, true));
+    c.check("bg swap guards",
+        background_snapshot_swap_ok(true, false, false, false, true, true, true)
+            && !background_snapshot_swap_ok(true, true, false, false, true, true, true)
+            && !background_snapshot_swap_ok(true, false, false, false, true, true, false));
+    c.check("reload evict eligibility",
+        reload_evict_eligible(false, false, false)
+            && !reload_evict_eligible(false, true, false));
+    c.check("commit lock refusal",
+        commit_lock_refusal(true).is_none()
+            && commit_lock_refusal(false).map(|e| e.message)
+                == vanished_refusal(&VanishedKind::LockVanished).map(|e| e.message));
+
+    // Connection bounds.
+    c.check("hello bound min", hello_bound_ms(60_000, Some(5_000)) == 5_000);
+    c.check("hello bound conn only", hello_bound_ms(60_000, None) == 60_000);
+    c.check("hello bound idle only", hello_bound_ms(0, Some(5_000)) == 5_000);
+    c.check("hello bound none", hello_bound_ms(0, None) == 0);
+    let armed = initial_frame_deadline(1000, 5000);
+    c.check("deadline armed at accept", armed == FrameDeadline::Armed(6000));
+    c.check("deadline none when unbounded",
+        initial_frame_deadline(1000, 0) == FrameDeadline::None);
+    c.check("deadline cleared between greeted frames",
+        frame_deadline_between_frames(true, &armed) == FrameDeadline::None);
+    c.check("deadline kept pre-hello",
+        frame_deadline_between_frames(false, &armed) == FrameDeadline::Armed(6000));
+    c.check("deadline rearm first byte",
+        frame_deadline_on_first_byte(true, &FrameDeadline::None, 60_000, 2000)
+            == FrameDeadline::Armed(62_000));
+    c.check("deadline no rearm unbounded",
+        frame_deadline_on_first_byte(true, &FrameDeadline::None, 0, 2000)
+            == FrameDeadline::None);
+    c.check("deadline expiry edge",
+        frame_deadline_expired(&FrameDeadline::Armed(6000), 6000)
+            && !frame_deadline_expired(&FrameDeadline::Armed(6000), 5999));
+    c.check("idle close eligibility",
+        idle_close_eligible(true, Some(5000), false)
+            && !idle_close_eligible(false, Some(5000), false)
+            && !idle_close_eligible(true, None, false)
+            && !idle_close_eligible(true, Some(5000), true));
+    c.check("idle close reply exact",
+        idle_close_reply() == fields(&[
+            b"0",
+            b"idle-close",
+            b"daemon idle-close (request not processed; safe to retry)",
+        ]));
+    c.check("daemon idle exit",
+        daemon_idle_exit_due(Some(5000), 0, false, 6000, 1000)
+            && !daemon_idle_exit_due(Some(5000), 1, false, 6000, 1000)
+            && !daemon_idle_exit_due(Some(5000), 0, true, 6000, 1000)
+            && !daemon_idle_exit_due(None, 0, false, 99999, 0));
+    c.check("frame read plan",
+        frame_read_plan(MAX_FRAME_BYTES + 1, true) == FrameReadPlan::OverSizeBound
+            && frame_read_plan(FRAME_IN_MEMORY_BYTES, true) == FrameReadPlan::InMemory
+            && frame_read_plan(FRAME_IN_MEMORY_BYTES + 1, false) == FrameReadPlan::InMemory
+            && frame_read_plan(FRAME_IN_MEMORY_BYTES + 1, true) == FrameReadPlan::PeekThenDecide);
+    c.check("frame peek decision",
+        frame_peek_decision(true) == FrameReadPlan::SpoolBatch
+            && frame_peek_decision(false) == FrameReadPlan::GrowInMemory);
+    let batch_payload = encode_fields(&fields(&[b"9", b"batch", b"0"]));
+    c.check("peek is batch", peek_is_batch(&batch_payload));
+    c.check("peek not batch",
+        !peek_is_batch(&encode_fields(&fields(&[b"9", b"ping"])))
+            && !peek_is_batch(&[0u8, 0]));
+    c.check("batch fast path args pos",
+        batch_fast_path_args_pos(true, &batch_payload) == Some(5 + 9));
+    c.check("batch fast path pre-hello none",
+        batch_fast_path_args_pos(false, &batch_payload).is_none());
+    let long_id_batch = encode_fields(&vec![
+        vec![b'9'; MAX_REQUEST_ID_BYTES + 1],
+        b"batch".to_vec(),
+    ]);
+    c.check("batch fast path overlong id none",
+        batch_fast_path_args_pos(true, &long_id_batch).is_none());
+    c.check("batch fast path id-only none",
+        batch_fast_path_args_pos(true, &encode_fields(&fields(&[b"9"]))).is_none());
+    let (err_frame, disposition) = frame_validation_error_reply(
+        &encode_fields(&fields(&[b"7", b"ping"])),
+        &other(b"truncated frame field"),
+    );
+    c.check("validation error reply+close",
+        err_frame == fields(&[b"7", b"err", b"other", b"truncated frame field"])
+            && disposition == FrameErrorDisposition::ReplyAndCloseAfterDrain);
+    c.check("frame buf retain",
+        frame_buf_reset_len(FRAME_BUF_RETAIN_BYTES + 1) == FRAME_BUF_RESET_BYTES
+            && frame_buf_reset_len(1024) == 1024);
+    c.check("accept admission",
+        accept_decision(0, 0, 100, 128) == AcceptDecision::Admit
+            && accept_decision(0, 128, 100, 128) == AcceptDecision::WaitForSlot
+            && accept_decision(100, 0, 100, 128) == AcceptDecision::ServeComplete
+            && accept_decision(0, 1, 100, 0) == AcceptDecision::WaitForSlot);
+    c.check("accept error actions",
+        accept_error_action(b"EINTR") == AcceptErrorAction::RetryImmediately
+            && accept_error_action(b"EMFILE") == AcceptErrorAction::BackoffAndRetry
+            && accept_error_action(b"EACCES") == AcceptErrorAction::FailServe);
+    c.check("lock acquire shape",
+        lock_acquire_decision(false, false, true, false, true) == LockAcquire::Acquired
+            && lock_acquire_decision(true, false, true, false, true) == LockAcquire::Busy
+            && lock_acquire_decision(false, false, false, false, true) == LockAcquire::Busy
+            && lock_acquire_decision(false, false, true, false, false) == LockAcquire::Busy);
+
+    // Helper delegation.
+    c.check("helper read fallback",
+        helper_read_action(&HelperHook::Refused) == HelperReadAction::InProcessReadLocked
+            && helper_read_action(&HelperHook::AnsweredError) == HelperReadAction::UseHelperResult);
+    c.check("trim pool before helper ops",
+        trim_snap_pool_before(b"fts_stats") && !trim_snap_pool_before(b"fts_list"));
+    c.check("fts_create build begin",
+        fts_create_pre_commit(true, 3, &HelperHook::AnsweredOk)
+            == (FtsCreatePreCommit::BuildBegin, true));
+    c.check("fts_create begin refused prewarms",
+        fts_create_pre_commit(true, 4, &HelperHook::Refused)
+            == (FtsCreatePreCommit::Prewarm, false));
+    c.check("fts_create unchanged prewarms",
+        fts_create_pre_commit(false, 3, &HelperHook::AnsweredOk)
+            == (FtsCreatePreCommit::Prewarm, false));
+    c.check("fts_create misshaped prewarms",
+        fts_create_pre_commit(true, 2, &HelperHook::AnsweredOk)
+            == (FtsCreatePreCommit::Prewarm, false));
+    c.check("fts_create post commit op",
+        fts_create_post_commit(true) == FtsCreatePostCommit::BuildWait
+            && fts_create_post_commit(false) == FtsCreatePostCommit::Refresh);
+    c.check("fts_create refresh outcomes",
+        fts_create_refresh_outcome(&HelperHook::AnsweredOk, true) == FtsCreateRefreshOutcome::AckOk
+            && fts_create_refresh_outcome(&HelperHook::Refused, true) == FtsCreateRefreshOutcome::InProcessRefreshThenAckOrError
+            && fts_create_refresh_outcome(&HelperHook::AnsweredError, true) == FtsCreateRefreshOutcome::ErrorRollbackRegistry
+            && fts_create_refresh_outcome(&HelperHook::AnsweredError, false) == FtsCreateRefreshOutcome::ErrorKeepRegistry);
+    c.check("fts defer decision",
+        fts_refresh_deferred(true, true, false)
+            && !fts_refresh_deferred(true, true, true)
+            && !fts_refresh_deferred(false, true, false)
+            && !fts_refresh_deferred(true, false, false));
+    c.check("pending flush actions",
+        pending_flush_action(false, &HelperHook::AnsweredOk) == PendingFlushAction::SkipDeadName
+            && pending_flush_action(true, &HelperHook::AnsweredOk) == PendingFlushAction::Delegated
+            && pending_flush_action(true, &HelperHook::AnsweredError) == PendingFlushAction::InProcessFallbackDemote
+            && pending_flush_action(true, &HelperHook::Refused) == PendingFlushAction::InProcessFallbackDemote);
+    c.check("commit prewarm owed", commit_prewarm_owed(true) && !commit_prewarm_owed(false));
+    c.check("note fts use moves",
+        note_fts_use_moves(true, true, false) == (true, true)
+            && note_fts_use_moves(true, true, true) == (true, false)
+            && note_fts_use_moves(false, true, false) == (false, false));
+    c.check("helper op argc shapes",
+        helper_op_argc_ok(b"fts_refresh", 1)
+            && helper_op_argc_ok(b"fts_prewarm", 0)
+            && helper_op_argc_ok(b"fts_build_begin", 4)
+            && helper_op_argc_ok(b"fts_build_wait", 1)
+            && !helper_op_argc_ok(b"fts_search", 1));
 
     println!(
         "s3_serve selftest: {} passed, {} failed",
