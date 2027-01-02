@@ -603,6 +603,76 @@ pub fn domain_ops() -> &'static [OpDef] {
     DOMAIN_OPS
 }
 
+// Batch 14 S8 rollback switch, shared by the three
+// S8 files: DUCK_RATTLE_S8_FAST=off (0/false/no too,
+// read once per process) restores the batch-13
+// shapes -- linear init scans here and in backend,
+// decode-all project get, borrowed apply in store.
+// Semantics and persisted bytes are identical either
+// way; only allocation/scan constants differ.
+pub fn s8_fast_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_S8_FAST") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
+// Position of a known table in KNOWN_SCHEMA order
+// (batch 14 S8 init constant): tables are created
+// in this order by every init path, so the table
+// at this position is the one init_known_table is
+// asked about on the repeat/fresh sequence; the
+// caller still verifies the name at the position
+// and falls back to the linear scan on any
+// deviation, so a differently-ordered MemDb
+// answers identically.
+pub fn known_table_pos(name: &str) -> Option<usize> {
+    match name {
+        "kv" => Some(0),
+        "machine" => Some(1),
+        "account_state" => Some(2),
+        "permission" => Some(3),
+        "event_sequence" => Some(4),
+        "session_message" => Some(5),
+        "session_v2" => Some(6),
+        "project" => Some(7),
+        "workspace" => Some(8),
+        "project_directory" => Some(9),
+        "worktree" => Some(10),
+        "space" => Some(11),
+        "instruction_entry" => Some(12),
+        "instruction_state" => Some(13),
+        "session_inbox" => Some(14),
+        "instruction_blob" => Some(15),
+        "job" => Some(16),
+        "account" => Some(17),
+        "control_account" => Some(18),
+        "event" => Some(19),
+        "session_asset" => Some(20),
+        "artifact" => Some(21),
+        "automation" => Some(22),
+        "blob" => Some(23),
+        "blob_ref" => Some(24),
+        "blob_v2" => Some(25),
+        "blob_ref_v2" => Some(26),
+        "codemode_repl_blob" => Some(27),
+        "codemode_repl_blob_ref" => Some(28),
+        "codemode_repl_session" => Some(29),
+        "session_part" => Some(30),
+        "credential" => Some(31),
+        "env_secret" => Some(32),
+        _ => None,
+    }
+}
+
 pub fn table_def(name: &str) -> Option<TableDef> {
     let schema = known_schema();
     let mut i: usize = 0;
@@ -4379,6 +4449,33 @@ impl MemDb {
         &mut self,
         name: &str,
     ) -> Result<(), String> {
+        // Batch 14 S8: positional fast check. The 33
+        // inits run in KNOWN_SCHEMA order, so on the
+        // repeat sequence the table sits at its known
+        // position and one name compare answers
+        // exists (the linear scan averaged ~17 string
+        // compares per init, ~528 per repeat pass);
+        // on the fresh sequence the position is past
+        // the end and the schema def comes from the
+        // same position instead of rescanning
+        // KNOWN_SCHEMA. Any deviation (different
+        // creation order, unknown name) falls through
+        // to the exact batch-13 scan/create path.
+        if s8_fast_enabled() {
+            if let Some(pos) = known_table_pos(name) {
+                if pos < self.tables.len()
+                    && self.tables[pos].name == name
+                {
+                    return Ok(());
+                }
+                if self.table_index(name).is_some() {
+                    return Ok(());
+                }
+                let def = &KNOWN_SCHEMA[pos];
+                return self
+                    .init_table(name, &str_vec(def.columns));
+            }
+        }
         if self.table_index(name).is_some() {
             return Ok(());
         }
@@ -7264,6 +7361,20 @@ pub fn project_cells(r: &ProjectRow) -> Vec<Cell> {
 }
 pub fn project_row_of_cells(cells: &Vec<Cell>) -> Option<ProjectRow> {
     if cells.len() != 14 { return None; }
+    // Batch 14 S8: validate the required Text/Int
+    // positions before cloning any string, so an
+    // unparseable row (skipped by *_all / *_get)
+    // costs no allocations; valid rows clone the
+    // same strings in the same order as before.
+    if s8_fast_enabled() {
+        let ok = matches!(&cells[0], Cell::Text(_))
+            && matches!(&cells[1], Cell::Text(_))
+            && matches!(&cells[7], Cell::Int(_))
+            && matches!(&cells[8], Cell::Int(_))
+            && matches!(&cells[10], Cell::Int(_))
+            && matches!(&cells[12], Cell::Text(_));
+        if !ok { return None; }
+    }
     let pr_id = match &cells[0] { Cell::Text(s) => s.clone(), _ => return None };
     let pr_worktree = match &cells[1] { Cell::Text(s) => s.clone(), _ => return None };
     let pr_vcs = p15_unopt(&cells[2]);
@@ -8494,11 +8605,49 @@ impl MemDb {
     pub fn project_get_classified(
         &self, id: &str,
     ) -> Result<Option<ProjectRow>, ClassifiedError> {
-        let rows = self.project_all_classified()?;
+        // Batch 14 S8 project constant: borrowed scan
+        // instead of decode-all + clone-the-hit. The
+        // old shape decoded every project row (14
+        // cells, up to 11 string clones each) to
+        // answer one get -- project_insert_ignore and
+        // fk_project ride this on every write. Error
+        // precedence is identical (no-such-table,
+        // then materialize), unparseable rows are
+        // skipped exactly as decode-all skipped them
+        // (a candidate id on an unparseable row does
+        // not stop the scan; a later parseable
+        // duplicate still wins), and only the hit
+        // row is decoded. Rollback restores
+        // decode-all.
+        if !s8_fast_enabled() {
+            let rows = self.project_all_classified()?;
+            let mut i: usize = 0;
+            while i < rows.len() {
+                if rows[i].pr_id == id {
+                    return Ok(Some(rows[i].clone()));
+                }
+                i += 1;
+            }
+            return Ok(None);
+        }
+        let ti = match self.table_index("project") {
+            None => {
+                return Err(other_error(no_such_table(
+                    "project",
+                )))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified("project")?;
+        let rows = &self.tables[ti].rows;
         let mut i: usize = 0;
         while i < rows.len() {
-            if rows[i].pr_id == id {
-                return Ok(Some(rows[i].clone()));
+            if cell_text_eq(&rows[i], 0, id) {
+                if let Some(r) =
+                    project_row_of_cells(&rows[i])
+                {
+                    return Ok(Some(r));
+                }
             }
             i += 1;
         }

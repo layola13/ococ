@@ -5425,6 +5425,53 @@ fn table_evict_eligible_srv(
 // allocator lever alongside partial-segment
 // purge. Rollback:
 // OPENCODE_DUCK_IDLE_COMPACT=off.
+//
+// Long-idle bound (batch 14 S4, measured on
+// the 20k bench shape and on a fresh daemon
+// over a 242-byte database, THP=madvise,
+// khugepaged scan 10s): the idle floor 5-10s
+// after the last op is ~0.5MiB Private_Dirty,
+// then two sparse 2MiB heap segments collapse
+// at ~15s and ~20s and Private_Dirty
+// re-inflates by ~4MiB (AnonHugePages 4096KiB)
+// and stays there at 60-90s, held connection
+// or not, fresh daemon or post-eviction. It
+// is not survivor pinning: the fresh/tiny
+// shape has no survivors to pin, periodic
+// survivor re-compaction + release every 5s
+// measured no deflation (and one run
+// collapsed earlier, consistent with clone
+// allocations touching sparse segment
+// pages), and the conn thread's 10s release
+// cadence cannot return a partially-live
+// segment. The std allocator design is the
+// bound: 2MiB THP-eligible segment mappings,
+// each live heap keeps its segment(s), one
+// spare segment is always kept for reuse,
+// and std exposes no madvise wrapper
+// (MADV_NOHUGEPAGE), no partial-segment
+// purge, and no spare-release lever. Priced:
+// long-idle (60s+) Pss carries up to
+// +2MiB per live heap segment over the
+// idle3s floor (~+4MiB measured with accept
+// + connection heaps) until a std lever
+// lands; semantics-preserving serve-side
+// churn does not remove it and is not
+// shipped. The kept-block tail (large blocks
+// freed after the last demote/evict
+// transition, e.g. rematerialize load
+// transients on a connection that then
+// disconnects) is already bounded by the
+// main.rt watchdog's once-per-idle-stretch
+// release; a serve-side periodic release
+// would duplicate it, and unconditional
+// periodic release measurably raises Pss
+// mid-churn (main.rt watchdog note), so no
+// serve-side pass is added. Rematerialize
+// itself already re-arms the idle clock
+// (batch 13), and the measured
+// rematerialize-then-idle floor equals the
+// first idle floor in both arms.
 pub const IDLE_COMPACT_MAX_FEED_BYTES: usize =
     1024 * 1024;
 pub const IDLE_COMPACT_MAX_LAZY_BYTES: usize =
@@ -7921,33 +7968,8 @@ pub fn apply_op(
                 None => Ok(bool_payload(false)),
             }
         }
-        b"kv_set" if args.len() == 2 => {
-            srv.dirty = true;
-            db_engine::kv_set_classified(
-                &mut srv.db,
-                now_ms(),
-                &args[0],
-                &args[1],
-            )
-            .map_err(eng_err)?;
-            Ok(Vec::new())
-        }
-        b"kv_set" if args.len() == 3 => {
-            let now = match parse_ocaml_i64(&args[2]) {
-                None => {
-                    return Err(other(&concat2(
-                        b"bad now_ms: ",
-                        &args[2],
-                    )));
-                }
-                Some(n) => n,
-            };
-            srv.dirty = true;
-            db_engine::kv_set_classified(
-                &mut srv.db, now, &args[0], &args[1],
-            )
-            .map_err(eng_err)?;
-            Ok(Vec::new())
+        b"kv_set" if args.len() == 2 || args.len() == 3 => {
+            kv_set_op(srv, args)
         }
         b"kv_delete" if args.len() == 1 => {
             srv.dirty = true;
@@ -8711,6 +8733,53 @@ fn row_replace_op(
     }
     let cells = eng_cells_of_fields(&cell_fields)?;
     srv.dirty = true;
+    if batch_coalesce_enabled() {
+        // p15_put shape without its per-row key-cell
+        // allocation (the old closure rebuilt the
+        // key tuple for every row of both scans):
+        // check_cells first (p15 order), one
+        // borrowed exists scan, then the same
+        // map_rows journal pass or the insert.
+        db_engine::check_cells_classified(&cells)
+            .map_err(eng_err)?;
+        let key_cells = cells2_key_cells(&key_idx, &cells);
+        let mut exists = false;
+        if let Some(ti) =
+            db_engine::find_table(&srv.db, table)
+        {
+            let rows = &srv.db.tables[ti].rows;
+            let mut r: usize = 0;
+            while r < rows.len() {
+                if row_matches(&rows[r], &key_idx, &key_cells) {
+                    exists = true;
+                    break;
+                }
+                r += 1;
+            }
+        }
+        if exists {
+            db_engine::map_rows_journal_classified(
+                &mut srv.db,
+                table,
+                |row: &Vec<EngCell>| {
+                    if row_matches(row, &key_idx, &key_cells) {
+                        cells.clone()
+                    } else {
+                        row.clone()
+                    }
+                },
+            )
+            .map_err(eng_err)?;
+        } else {
+            db_engine::insert_classified(
+                &mut srv.db,
+                table,
+                cells,
+            )
+            .map_err(eng_err)?;
+        }
+        return Ok(Vec::new());
+    }
     let cells2 = cells.clone();
     db_engine::p15_put_classified(
         &mut srv.db,
@@ -8916,6 +8985,1256 @@ fn row_delete_keys_qualified_op(
     )
     .map_err(eng_err)?;
     Ok(count_payload(n))
+}
+
+// ---- batch 14 S3: write-run coalescing ----
+//
+// Production bulk shapes arrive as runs of one
+// write op: a batch frame of row_delete_keys /
+// row_replace / kv_set sub-ops, or the same ops
+// pipelined into one group-commit batch. Applied
+// one by one they re-pay whole-table work per op
+// (delete: hidden-index probe + Vec::remove tail
+// shift of the whole row-header array; replace:
+// p15 exists scan + map_rows clone of every row;
+// kv_set: select_all clone of the kv table).
+// A run of same-head ops (same table + key
+// columns, or kv_set) is therefore validated up
+// front and applied as one engine pass:
+//   delete  -> one delete_where compaction, with
+//              per-op counts attributed by a
+//              pre-scan (earliest matching op
+//              owns the row, exactly the
+//              sequential counts; duplicate
+//              tuples count once, later ops 0);
+//   replace -> one map_rows pass (last op wins
+//              per key tuple, as sequential
+//              re-replace does), then inserts
+//              for key tuples no row matched, in
+//              first-occurrence order (the
+//              sequential insert positions);
+//   kv_set  -> one delete_where over the run's
+//              keys + inserts of the final rows
+//              in last-occurrence order
+//              (sequential delete+append final
+//              order), time_created from the
+//              existing row or the first set,
+//              time_updated from the last set.
+// Final rows, row order, per-op payloads and ack
+// points are the sequential ones. Journal shape
+// is the engine's own for the coalesced pass
+// (JDelete newest-first across the run, JReplace
+// per changed row, kv JDelete+JInsert finals):
+// replay lands the same final state; intermediate
+// duplicate-op journal entries are not emitted.
+// Undo is the engine guard's (one RowsRemoved /
+// RowsReplaced entry for the pass), so batch and
+// group-commit rollback restore the pre-run rows.
+// The built hidden eq-index on the first key
+// column is maintained across the coalesced
+// delete (captured before delete_where, which
+// would drop it, updated with the deleted ids,
+// restamped), so a later sequential eq-delete
+// probes it exactly as after delete_keys.
+// Anything the validator cannot prove equivalent
+// (bad shape, bad cell, missing table/column,
+// malformed kv rows, capacity edge) truncates
+// the run before that op; the caller then applies
+// ops sequentially with the historical errors.
+// Rollback: OPENCODE_DUCK_BATCH_COALESCE=off
+// (also 0/false/no) restores the per-op paths,
+// including the single-op kv_set / row_replace
+// direct forms below.
+
+fn batch_coalesce_enabled() -> bool {
+    // Read once per process (checkpoint_threshold
+    // shape): the env of a running daemon cannot
+    // change from outside.
+    static ON: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        match std::env::var("OPENCODE_DUCK_BATCH_COALESCE") {
+            Ok(raw) => !matches!(
+                raw.trim().to_ascii_lowercase().as_str(),
+                "off" | "0" | "false" | "no"
+            ),
+            Err(_) => true,
+        }
+    })
+}
+
+// Total order on cells consistent with equality
+// (Null < Int < Text), for sorted key tuples.
+fn cmp_cell(a: &EngCell, b: &EngCell) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (EngCell::Null, EngCell::Null) => Ordering::Equal,
+        (EngCell::Null, _) => Ordering::Less,
+        (_, EngCell::Null) => Ordering::Greater,
+        (EngCell::Int(x), EngCell::Int(y)) => x.cmp(y),
+        (EngCell::Int(_), EngCell::Text(_)) => Ordering::Less,
+        (EngCell::Text(_), EngCell::Int(_)) => Ordering::Greater,
+        (EngCell::Text(x), EngCell::Text(y)) => x.cmp(y),
+    }
+}
+
+fn cmp_tuple(
+    a: &[EngCell],
+    b: &[EngCell],
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut i: usize = 0;
+    while i < a.len() && i < b.len() {
+        let ord = cmp_cell(&a[i], &b[i]);
+        if ord != Ordering::Equal {
+            return ord;
+        }
+        i += 1;
+    }
+    a.len().cmp(&b.len())
+}
+
+// Open-addressing hash lookup over key tuples:
+// the delete/replace scans probe once per row
+// instead of binary-searching the sorted tuple
+// list (8 compare steps per row cost more than
+// the compaction the scan feeds). Slots hold
+// sorted-index+1, 0 = empty; load <= 1/4.
+fn tuple_hash_cell(h: u64, cell: &EngCell) -> u64 {
+    let mut h = match cell {
+        EngCell::Null => h ^ 0x4e,
+        EngCell::Int(v) => {
+            (h ^ 0x49 ^ (*v as u64))
+                .wrapping_mul(0x9e3779b97f4a7c15)
+        }
+        EngCell::Text(t) => {
+            let mut x = h ^ 0x54 ^ (t.len() as u64);
+            let mut i: usize = 0;
+            while i < t.len() {
+                x = (x ^ t[i] as u64)
+                    .wrapping_mul(0x100000001b3);
+                i += 1;
+            }
+            x
+        }
+    };
+    h ^= h >> 29;
+    h.wrapping_mul(0xbf58476d1ce4e5b9)
+}
+
+fn tuple_slots(sorted: &[Vec<EngCell>]) -> Vec<usize> {
+    let mut cap: usize = 16;
+    while cap < sorted.len() * 4 {
+        cap *= 2;
+    }
+    let mut slots: Vec<usize> = vec![0; cap];
+    let mask = cap - 1;
+    let mut i: usize = 0;
+    while i < sorted.len() {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut k: usize = 0;
+        while k < sorted[i].len() {
+            h = tuple_hash_cell(h, &sorted[i][k]);
+            k += 1;
+        }
+        let mut pos = (h as usize) & mask;
+        while slots[pos] != 0 {
+            pos = (pos + 1) & mask;
+        }
+        slots[pos] = i + 1;
+        i += 1;
+    }
+    slots
+}
+
+fn tuple_lookup(
+    sorted: &[Vec<EngCell>],
+    slots: &[usize],
+    row: &[EngCell],
+    key_idx: &[usize],
+) -> Option<usize> {
+    let mut h: u64 = 0xcbf29ce484222325;
+    let mut i: usize = 0;
+    while i < key_idx.len() {
+        if key_idx[i] >= row.len() {
+            return None;
+        }
+        h = tuple_hash_cell(h, &row[key_idx[i]]);
+        i += 1;
+    }
+    let mask = slots.len() - 1;
+    let mut pos = (h as usize) & mask;
+    loop {
+        let slot = slots[pos];
+        if slot == 0 {
+            return None;
+        }
+        let tuple = &sorted[slot - 1];
+        let mut eq = true;
+        let mut k: usize = 0;
+        while k < key_idx.len() {
+            if row[key_idx[k]] != tuple[k] {
+                eq = false;
+                break;
+            }
+            k += 1;
+        }
+        if eq {
+            return Some(slot - 1);
+        }
+        pos = (pos + 1) & mask;
+    }
+}
+
+#[derive(Drop, PartialEq, Clone, Copy)]
+enum CoalesceKind {
+    DeleteKeys,
+    Replace,
+    KvSet,
+}
+
+#[derive(Drop)]
+struct CoalesceHead {
+    kind: CoalesceKind,
+    // Empty for KvSet (the kv table is implied).
+    table: Vec<u8>,
+    key_cols: Vec<Vec<u8>>,
+    key_idx: Vec<usize>,
+    ncols: usize,
+}
+
+#[derive(Drop)]
+enum CoalesceOp {
+    // Key tuple (delete).
+    Tuple(Vec<EngCell>),
+    // Full replacement row (replace).
+    Row(Vec<EngCell>),
+    // key, value, now_ms (kv_set).
+    Kv(Vec<u8>, Vec<u8>, i64),
+}
+
+enum CoalesceOutcome {
+    // Head/op validation refused: caller applies
+    // the first op sequentially, exact errors.
+    NotApplicable,
+    // Consumed op count + per-op payloads.
+    Done(usize, Vec<Vec<Vec<u8>>>),
+    // Consumed op count + error. State may be
+    // partially applied; the caller's guard
+    // rollback is the recovery (batch abort, or
+    // group-commit sequential re-apply).
+    Failed(usize, Classified),
+}
+
+// Head parse + validation against the live schema.
+// None = not coalesceable (caller falls back).
+fn coalesce_head(
+    srv: &Server,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Option<CoalesceHead> {
+    if op == b"kv_set" {
+        if args.len() != 2 && args.len() != 3 {
+            return None;
+        }
+        // The direct form replicates kv_set over
+        // the canonical kv columns only.
+        let columns = table_columns_ref(&srv.db, b"kv")?;
+        if columns.as_slice() != db_engine::kv_columns().as_slice() {
+            return None;
+        }
+        return Some(CoalesceHead {
+            kind: CoalesceKind::KvSet,
+            table: Vec::new(),
+            key_cols: Vec::new(),
+            key_idx: Vec::new(),
+            ncols: 4,
+        });
+    }
+    let kind = if op == b"row_delete_keys" {
+        CoalesceKind::DeleteKeys
+    } else if op == b"row_replace" {
+        CoalesceKind::Replace
+    } else {
+        return None;
+    };
+    if args.len() < 2 {
+        return None;
+    }
+    let columns = table_columns_ref(&srv.db, &args[0])?;
+    let nkeys = parse_ocaml_int(&args[1])?;
+    if nkeys < 1 {
+        return None;
+    }
+    let nkeys = nkeys as usize;
+    let key_cols: Vec<Vec<u8>> = match kind {
+        CoalesceKind::DeleteKeys => {
+            // rest is nkeys col/cell pairs.
+            if args.len() != 2 + 2 * nkeys {
+                return None;
+            }
+            let mut cols: Vec<Vec<u8>> = Vec::new();
+            let mut i: usize = 0;
+            while i < nkeys {
+                cols.push(args[2 + 2 * i].clone());
+                i += 1;
+            }
+            cols
+        }
+        CoalesceKind::Replace => {
+            if args.len() < 2 + nkeys {
+                return None;
+            }
+            args[2..2 + nkeys].to_vec()
+        }
+        CoalesceKind::KvSet => return None,
+    };
+    let mut key_idx: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < key_cols.len() {
+        key_idx.push(db_engine::column_index(
+            columns,
+            &key_cols[i],
+        )?);
+        i += 1;
+    }
+    Some(CoalesceHead {
+        kind,
+        table: args[0].clone(),
+        key_cols,
+        key_idx,
+        ncols: columns.len(),
+    })
+}
+
+// One op under a head: Some when the op is the
+// same head and fully valid (shape, decode, cell
+// bounds), so executing it cannot refuse for a
+// reason the sequential path would report.
+fn coalesce_op(
+    head: &CoalesceHead,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Option<CoalesceOp> {
+    match head.kind {
+        CoalesceKind::KvSet => {
+            if op != b"kv_set"
+                || (args.len() != 2 && args.len() != 3)
+            {
+                return None;
+            }
+            let now = if args.len() == 3 {
+                parse_ocaml_i64(&args[2])?
+            } else {
+                now_ms()
+            };
+            // kv_set's check_cells on key+value.
+            db_engine::check_cells_classified(&[
+                EngCell::Text(args[0].clone()),
+                EngCell::Text(args[1].clone()),
+            ])
+            .ok()?;
+            Some(CoalesceOp::Kv(
+                args[0].clone(),
+                args[1].clone(),
+                now,
+            ))
+        }
+        CoalesceKind::DeleteKeys => {
+            if op != b"row_delete_keys" || args.len() < 2 {
+                return None;
+            }
+            if args[0] != head.table {
+                return None;
+            }
+            let nkeys = parse_ocaml_int(&args[1])?;
+            if nkeys < 1 || nkeys as usize != head.key_cols.len() {
+                return None;
+            }
+            if args.len() != 2 + 2 * head.key_cols.len() {
+                return None;
+            }
+            let mut tuple: Vec<EngCell> = Vec::new();
+            let mut i: usize = 0;
+            while i < head.key_cols.len() {
+                if args[2 + 2 * i] != head.key_cols[i] {
+                    return None;
+                }
+                tuple.push(eng_cell_of_field(&args[3 + 2 * i]).ok()?);
+                i += 1;
+            }
+            Some(CoalesceOp::Tuple(tuple))
+        }
+        CoalesceKind::Replace => {
+            if op != b"row_replace" || args.len() < 2 {
+                return None;
+            }
+            if args[0] != head.table {
+                return None;
+            }
+            let nkeys = parse_ocaml_int(&args[1])?;
+            if nkeys < 1 || nkeys as usize != head.key_cols.len() {
+                return None;
+            }
+            if args.len() != 2 + head.key_cols.len() + head.ncols {
+                return None;
+            }
+            let mut i: usize = 0;
+            while i < head.key_cols.len() {
+                if args[2 + i] != head.key_cols[i] {
+                    return None;
+                }
+                i += 1;
+            }
+            let cells = eng_cells_of_fields(
+                &args[2 + head.key_cols.len()..],
+            )
+            .ok()?;
+            // p15_put's check_cells, before any scan.
+            db_engine::check_cells_classified(&cells).ok()?;
+            Some(CoalesceOp::Row(cells))
+        }
+    }
+}
+
+fn coalesce_delete(
+    srv: &mut Server,
+    head: &CoalesceHead,
+    ops: Vec<CoalesceOp>,
+) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
+    // Sorted unique tuples with the earliest op
+    // index owning each (sequential attribution).
+    let mut entries: Vec<(Vec<EngCell>, usize)> = Vec::new();
+    let mut i: usize = 0;
+    for op in ops.into_iter() {
+        if let CoalesceOp::Tuple(tuple) = op {
+            entries.push((tuple, i));
+        }
+        i += 1;
+    }
+    let nops = i;
+    entries.sort_by(|a, b| {
+        cmp_tuple(&a.0, &b.0).then(a.1.cmp(&b.1))
+    });
+    let mut sorted: Vec<Vec<EngCell>> = Vec::new();
+    let mut owner: Vec<usize> = Vec::new();
+    for (tuple, idx) in entries.into_iter() {
+        if sorted.last() == Some(&tuple) {
+            continue;
+        }
+        sorted.push(tuple);
+        owner.push(idx);
+    }
+    let slots = tuple_slots(&sorted);
+    // Attribution pre-scan over the live rows:
+    // per-op counts plus the hit positions. The
+    // delete predicate then walks positions with
+    // a counter (delete_where evaluates its
+    // predicate ascending, once per row -- the
+    // engine contract its hit collection states;
+    // the self-test pins it) instead of a second
+    // hash scan of the table.
+    let mut counts: Vec<usize> = vec![0; nops];
+    let mut hits: Vec<usize> = Vec::new();
+    let mut hit_tuple: Vec<usize> = Vec::new();
+    if let Some(ti) = db_engine::find_table(&srv.db, &head.table) {
+        let rows = &srv.db.tables[ti].rows;
+        let mut r: usize = 0;
+        while r < rows.len() {
+            if let Some(pos) = tuple_lookup(
+                &sorted,
+                &slots,
+                &rows[r],
+                &head.key_idx,
+            ) {
+                counts[owner[pos]] += 1;
+                hits.push(r);
+                hit_tuple.push(pos);
+            }
+            r += 1;
+        }
+    }
+    // Capture a valid built hidden index on the
+    // first key column before delete_where drops
+    // it; maintained and put back below (the
+    // delete_keys keep-hidden shape). Validity is
+    // the engine's hidden_valid predicate.
+    let mut saved_index: Option<db_engine::HiddenIndex> =
+        None;
+    let mut hit_ids: Vec<u64> = Vec::new();
+    if let Some(ti) =
+        db_engine::find_table(&srv.db, &head.table)
+    {
+        let mut hi: usize = 0;
+        while hi < srv.db.hidden_indexes.len() {
+            let h = &srv.db.hidden_indexes[hi];
+            if h.built
+                && h.table == head.table
+                && h.column == head.key_idx[0]
+                && h.stamp
+                    == db_engine::mutation_counter(
+                        &srv.db,
+                        &head.table,
+                    )
+                && h.next_id >= h.deleted_ids.len() as u64
+                && h.next_id - h.deleted_ids.len() as u64
+                    == srv.db.tables[ti].rows.len() as u64
+                && h.columns == srv.db.tables[ti].columns
+            {
+                // Live position -> stable id:
+                // pos = id - #(deleted ids below id).
+                let deleted = &h.deleted_ids;
+                let mut q: usize = 0;
+                while q < hits.len() {
+                    let pos = hits[q] as u64;
+                    let mut c: usize = 0;
+                    loop {
+                        let id = pos + c as u64;
+                        // lower_bound(deleted, id)
+                        let mut lo: usize = 0;
+                        let mut hi2: usize = deleted.len();
+                        while lo < hi2 {
+                            let mid = lo + (hi2 - lo) / 2;
+                            if deleted[mid] < id {
+                                lo = mid + 1;
+                            } else {
+                                hi2 = mid;
+                            }
+                        }
+                        if lo == c {
+                            if c < deleted.len()
+                                && deleted[c] == id
+                            {
+                                c += 1;
+                                continue;
+                            }
+                            hit_ids.push(id);
+                            break;
+                        }
+                        c = lo;
+                    }
+                    q += 1;
+                }
+                saved_index =
+                    Some(srv.db.hidden_indexes.remove(hi));
+                break;
+            }
+            hi += 1;
+        }
+    }
+    srv.dirty = true;
+    let cursor = std::cell::RefCell::new((0usize, 0usize));
+    let delete_result = db_engine::delete_where_classified(
+        &mut srv.db,
+        &head.table,
+        |_row: &Vec<EngCell>| {
+            let mut cur = cursor.borrow_mut();
+            let pos = cur.0;
+            cur.0 += 1;
+            if cur.1 < hits.len() && hits[cur.1] == pos {
+                cur.1 += 1;
+                true
+            } else {
+                false
+            }
+        },
+    );
+    let had_index = saved_index.is_some();
+    if let Some(mut index) = saved_index {
+        if delete_result.is_ok() && !hit_ids.is_empty() {
+            // Drop deleted ids from their entries
+            // (entry key = the tuple's first cell),
+            // merge them into deleted_ids, restamp.
+            // Once deleted_ids outgrows the live
+            // table the index drops instead, the
+            // engine's own bound.
+            let mut q: usize = 0;
+            while q < hits.len() {
+                let id = hit_ids[q];
+                let key = &sorted[hit_tuple[q]][0];
+                // Binary search entries by key order.
+                let mut lo: usize = 0;
+                let mut hi: usize = index.entries.len();
+                let mut entry_at: Option<usize> = None;
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    match cmp_cell(&index.entries[mid].key, key)
+                    {
+                        std::cmp::Ordering::Equal => {
+                            entry_at = Some(mid);
+                            break;
+                        }
+                        std::cmp::Ordering::Less => lo = mid + 1,
+                        std::cmp::Ordering::Greater => hi = mid,
+                    }
+                }
+                if let Some(ei) = entry_at {
+                    let entry = &mut index.entries[ei];
+                    if entry.first == id {
+                        if entry.rest.is_empty() {
+                            entry.first = u64::MAX;
+                        } else {
+                            entry.first = entry.rest.remove(0);
+                        }
+                    } else {
+                        let mut j: usize = 0;
+                        while j < entry.rest.len() {
+                            if entry.rest[j] == id {
+                                entry.rest.remove(j);
+                                break;
+                            }
+                            j += 1;
+                        }
+                    }
+                }
+                q += 1;
+            }
+            // Merge hit ids (ascending: positions
+            // ascend and id is monotone in position)
+            // into deleted_ids.
+            let mut merged: Vec<u64> =
+                Vec::with_capacity(
+                    index.deleted_ids.len() + hit_ids.len(),
+                );
+            let mut a: usize = 0;
+            let mut b: usize = 0;
+            while a < index.deleted_ids.len()
+                && b < hit_ids.len()
+            {
+                if index.deleted_ids[a] < hit_ids[b] {
+                    merged.push(index.deleted_ids[a]);
+                    a += 1;
+                } else {
+                    merged.push(hit_ids[b]);
+                    b += 1;
+                }
+            }
+            while a < index.deleted_ids.len() {
+                merged.push(index.deleted_ids[a]);
+                a += 1;
+            }
+            while b < hit_ids.len() {
+                merged.push(hit_ids[b]);
+                b += 1;
+            }
+            index.deleted_ids = merged;
+            index.stamp = db_engine::mutation_counter(
+                &srv.db,
+                &head.table,
+            );
+        }
+        let live_rows = db_engine::find_table(
+            &srv.db,
+            &head.table,
+        )
+        .map(|ti| srv.db.tables[ti].rows.len())
+        .unwrap_or(0);
+        if index.deleted_ids.len() <= live_rows
+        {
+            srv.db.hidden_indexes.push(index);
+        }
+    }
+    if !had_index && delete_result.is_ok() {
+        // No built index to maintain: seed the
+        // repetition shell so the next sequential
+        // eq-delete builds the index at once
+        // instead of after 3 full scans -- a
+        // coalesced run is the repetition evidence
+        // the shell counter records.
+        let mut found = false;
+        let mut hi: usize = 0;
+        while hi < srv.db.hidden_indexes.len() {
+            let h = &mut srv.db.hidden_indexes[hi];
+            if !h.built
+                && h.table == head.table
+                && h.column == head.key_idx[0]
+            {
+                if h.scans < 2 {
+                    h.scans = 2;
+                }
+                found = true;
+                break;
+            }
+            hi += 1;
+        }
+        if !found {
+            srv.db.hidden_indexes.push(db_engine::HiddenIndex {
+                table: head.table.clone(),
+                column: head.key_idx[0],
+                columns: Vec::new(),
+                built: false,
+                scans: 2,
+                stamp: 0,
+                entries: Vec::new(),
+                deleted_ids: Vec::new(),
+                next_id: 0,
+            });
+        }
+    }
+    delete_result.map_err(eng_err)?;
+    let mut out: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut k: usize = 0;
+    while k < nops {
+        out.push(count_payload(counts[k]));
+        k += 1;
+    }
+    Ok(out)
+}
+
+fn coalesce_replace(
+    srv: &mut Server,
+    head: &CoalesceHead,
+    ops: Vec<CoalesceOp>,
+) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
+    // Per key tuple: last op's row wins; insert
+    // order for unmatched tuples is first
+    // occurrence. Entries sort by (tuple, op idx)
+    // so the last of each tuple group is the
+    // winner and the first carries the order.
+    let mut entries: Vec<(Vec<EngCell>, usize, Vec<EngCell>)> =
+        Vec::new();
+    let mut i: usize = 0;
+    for op in ops.into_iter() {
+        if let CoalesceOp::Row(cells) = op {
+            let mut tuple: Vec<EngCell> = Vec::new();
+            let mut k: usize = 0;
+            while k < head.key_idx.len() {
+                tuple.push(cells[head.key_idx[k]].clone());
+                k += 1;
+            }
+            entries.push((tuple, i, cells));
+        }
+        i += 1;
+    }
+    let nops = i;
+    entries.sort_by(|a, b| {
+        cmp_tuple(&a.0, &b.0).then(a.1.cmp(&b.1))
+    });
+    let mut sorted: Vec<Vec<EngCell>> = Vec::new();
+    let mut winner: Vec<Vec<EngCell>> = Vec::new();
+    let mut first_at: Vec<usize> = Vec::new();
+    for (tuple, idx, cells) in entries.into_iter() {
+        if sorted.last() == Some(&tuple) {
+            let last = winner.len() - 1;
+            winner[last] = cells;
+        } else {
+            sorted.push(tuple);
+            winner.push(cells);
+            first_at.push(idx);
+        }
+    }
+    let slots = tuple_slots(&sorted);
+    // Which tuples any live row matches (the rest
+    // insert, sequential p15 shape), with the
+    // matched positions for the map pass. The map
+    // closure walks positions with a counter
+    // (map_rows runs f ascending over every row,
+    // its stated contract; self-test pins it)
+    // instead of a second hash scan.
+    let mut matched: Vec<bool> = vec![false; sorted.len()];
+    let mut hit_pos: Vec<(usize, usize)> = Vec::new();
+    if let Some(ti) = db_engine::find_table(&srv.db, &head.table) {
+        let rows = &srv.db.tables[ti].rows;
+        let mut r: usize = 0;
+        while r < rows.len() {
+            if let Some(pos) = tuple_lookup(
+                &sorted,
+                &slots,
+                &rows[r],
+                &head.key_idx,
+            ) {
+                matched[pos] = true;
+                hit_pos.push((r, pos));
+            }
+            r += 1;
+        }
+    }
+    srv.dirty = true;
+    let cursor = std::cell::RefCell::new((0usize, 0usize));
+    db_engine::map_rows_journal_classified(
+        &mut srv.db,
+        &head.table,
+        |row: &Vec<EngCell>| {
+            let mut cur = cursor.borrow_mut();
+            let pos = cur.0;
+            cur.0 += 1;
+            if cur.1 < hit_pos.len() && hit_pos[cur.1].0 == pos {
+                let winner_idx = hit_pos[cur.1].1;
+                cur.1 += 1;
+                winner[winner_idx].clone()
+            } else {
+                row.clone()
+            }
+        },
+    )
+    .map_err(eng_err)?;
+    // Inserts in first-occurrence order.
+    let mut order: Vec<usize> = Vec::new();
+    let mut p: usize = 0;
+    while p < sorted.len() {
+        if !matched[p] {
+            order.push(p);
+        }
+        p += 1;
+    }
+    order.sort_by(|a, b| first_at[*a].cmp(&first_at[*b]));
+    for pos in order.into_iter() {
+        db_engine::insert_classified(
+            &mut srv.db,
+            &head.table,
+            winner[pos].clone(),
+        )
+        .map_err(eng_err)?;
+    }
+    Ok(vec![Vec::new(); nops])
+}
+
+fn coalesce_kv(
+    srv: &mut Server,
+    ops: Vec<CoalesceOp>,
+) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
+    // Final row per key: value/updated from the
+    // last set, created from the existing row (or
+    // the first set). Insert order is
+    // last-occurrence order. Entries sort by
+    // (key, op idx); each group folds to a final.
+    #[derive(Drop)]
+    struct Final {
+        key: Vec<u8>,
+        value: Vec<u8>,
+        first_now: i64,
+        last_now: i64,
+        last_at: usize,
+    }
+    let mut entries: Vec<(Vec<u8>, usize, Vec<u8>, i64)> =
+        Vec::new();
+    let mut i: usize = 0;
+    for op in ops.into_iter() {
+        if let CoalesceOp::Kv(key, value, now) = op {
+            entries.push((key, i, value, now));
+        }
+        i += 1;
+    }
+    let nops = i;
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut finals: Vec<Final> = Vec::new();
+    for (key, idx, value, now) in entries.into_iter() {
+        if finals.last().map(|f| &f.key) == Some(&key) {
+            let last = finals.len() - 1;
+            finals[last].value = value;
+            finals[last].last_now = now;
+            finals[last].last_at = idx;
+        } else {
+            finals.push(Final {
+                key,
+                value,
+                first_now: now,
+                last_now: now,
+                last_at: idx,
+            });
+        }
+    }
+    // Existing created per final key: first
+    // matching row's Int cell (kv_existing_created
+    // shape), found by binary search over the
+    // sorted finals during one row scan.
+    let mut created: Vec<Option<i64>> =
+        vec![None; finals.len()];
+    if let Some(ti) = db_engine::find_table(&srv.db, b"kv") {
+        let rows = &srv.db.tables[ti].rows;
+        let mut r: usize = 0;
+        while r < rows.len() {
+            if rows[r].len() == 4 {
+                if let EngCell::Text(k) = &rows[r][0] {
+                    let mut lo: usize = 0;
+                    let mut hi: usize = finals.len();
+                    while lo < hi {
+                        let mid = lo + (hi - lo) / 2;
+                        if finals[mid].key == *k {
+                            if created[mid].is_none() {
+                                if let EngCell::Int(c) =
+                                    rows[r][2]
+                                {
+                                    created[mid] = Some(c);
+                                }
+                            }
+                            break;
+                        } else if finals[mid].key < *k {
+                            lo = mid + 1;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+    }
+    srv.dirty = true;
+    // One delete pass over the run's keys (finals
+    // are key-sorted for binary search), then
+    // final inserts in last-occurrence order.
+    let keys: Vec<Vec<u8>> =
+        finals.iter().map(|f| f.key.clone()).collect();
+    db_engine::delete_where_classified(
+        &mut srv.db,
+        b"kv",
+        |row: &Vec<EngCell>| match row.first() {
+            Some(EngCell::Text(k)) => {
+                let mut lo: usize = 0;
+                let mut hi: usize = keys.len();
+                let mut hit = false;
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if keys[mid] == *k {
+                        hit = true;
+                        break;
+                    } else if keys[mid] < *k {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                hit
+            }
+            _ => false,
+        },
+    )
+    .map_err(eng_err)?;
+    let mut order: Vec<usize> = Vec::new();
+    let mut j: usize = 0;
+    while j < finals.len() {
+        order.push(j);
+        j += 1;
+    }
+    order.sort_by(|a, b| finals[*a].last_at.cmp(&finals[*b].last_at));
+    for pos in order.into_iter() {
+        db_engine::insert_classified(
+            &mut srv.db,
+            b"kv",
+            vec![
+                EngCell::Text(finals[pos].key.clone()),
+                EngCell::Text(finals[pos].value.clone()),
+                EngCell::Int(
+                    created[pos].unwrap_or(finals[pos].first_now),
+                ),
+                EngCell::Int(finals[pos].last_now),
+            ],
+        )
+        .map_err(eng_err)?;
+    }
+    Ok(vec![Vec::new(); nops])
+}
+
+// kv run pre-checks that need live rows: refuse
+// (NotApplicable) when a run key's existing row
+// is kv_get-invisible (non-text value and no
+// visible row: sequential inserts a duplicate
+// instead of delete+insert) or the sequential
+// row count would cross MAX_ROWS mid-run
+// (sequential insert refuses; exact error via
+// fallback). One row scan marks run keys.
+fn kv_run_clean(srv: &Server, ops: &[CoalesceOp]) -> bool {
+    let ti = match db_engine::find_table(&srv.db, b"kv") {
+        Some(ti) => ti,
+        None => return false,
+    };
+    let mut keys: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < ops.len() {
+        if let CoalesceOp::Kv(key, _, _) = &ops[i] {
+            keys.push(key.clone());
+        }
+        i += 1;
+    }
+    keys.sort();
+    keys.dedup();
+    let mut visible: Vec<bool> = vec![false; keys.len()];
+    let mut invisible: Vec<bool> = vec![false; keys.len()];
+    let rows = &srv.db.tables[ti].rows;
+    let mut r: usize = 0;
+    while r < rows.len() {
+        if !rows[r].is_empty() {
+            if let EngCell::Text(k) = &rows[r][0] {
+                let mut lo: usize = 0;
+                let mut hi: usize = keys.len();
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if keys[mid] == *k {
+                        if rows[r].len() == 4
+                            && matches!(rows[r][1], EngCell::Text(_))
+                        {
+                            visible[mid] = true;
+                        } else {
+                            invisible[mid] = true;
+                        }
+                        break;
+                    } else if keys[mid] < *k {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    let mut k: usize = 0;
+    while k < keys.len() {
+        if invisible[k] && !visible[k] {
+            return false;
+        }
+        k += 1;
+    }
+    // Sequential count simulation: a set on a
+    // present key delete+inserts (count flat or
+    // shrinking with duplicates); a new key needs
+    // count < MAX_ROWS at its insert.
+    let mut present: Vec<bool> = visible.clone();
+    let mut count = rows.len();
+    let mut i2: usize = 0;
+    while i2 < ops.len() {
+        if let CoalesceOp::Kv(key, _, _) = &ops[i2] {
+            let mut lo: usize = 0;
+            let mut hi: usize = keys.len();
+            let mut pos: usize = keys.len();
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                if keys[mid] == *key {
+                    pos = mid;
+                    break;
+                } else if keys[mid] < *key {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            if pos < keys.len() && !present[pos] {
+                if count >= db_format::MAX_ROWS as usize {
+                    return false;
+                }
+                count += 1;
+                present[pos] = true;
+            }
+        }
+        i2 += 1;
+    }
+    true
+}
+
+fn coalesce_candidate(op: &[u8]) -> bool {
+    matches!(op, b"kv_set" | b"row_delete_keys" | b"row_replace")
+}
+
+// Run cap per coalesced pass: bounds the decoded
+// run a caller collects; longer runs chunk at
+// this boundary with sequential semantics.
+const COALESCE_RUN_CAP: usize = 8192;
+
+// Try to apply a same-op run (ops[0] is the head
+// candidate; the run truncates at the first op
+// that is not the same head or not valid).
+// Minimum run: kv_set 1 (direct form), delete /
+// replace 2 (single ops keep their index-probe /
+// improved-closure paths).
+fn try_coalesce_run(
+    srv: &mut Server,
+    ops: &[(&[u8], &[Vec<u8>])],
+) -> CoalesceOutcome {
+    if ops.is_empty() || !batch_coalesce_enabled() {
+        return CoalesceOutcome::NotApplicable;
+    }
+    let head = match coalesce_head(srv, ops[0].0, ops[0].1) {
+        Some(h) => h,
+        None => return CoalesceOutcome::NotApplicable,
+    };
+    if head.kind == CoalesceKind::DeleteKeys
+        && ops.len() < 128
+        && db_engine::find_table(&srv.db, &head.table)
+            .map(|ti| srv.db.tables[ti].rows.len())
+            .unwrap_or(0)
+            > 4096
+    {
+        // Short-run gate (below) judged on the
+        // collected run before parsing it: the
+        // parse itself was the overhead on
+        // group-commit delete batches.
+        return CoalesceOutcome::NotApplicable;
+    }
+    let mut parsed: Vec<CoalesceOp> = Vec::new();
+    let mut i: usize = 0;
+    while i < ops.len() {
+        match coalesce_op(&head, ops[i].0, ops[i].1) {
+            Some(op) => parsed.push(op),
+            None => break,
+        }
+        i += 1;
+    }
+    let min_run = if head.kind == CoalesceKind::KvSet {
+        1
+    } else {
+        2
+    };
+    if parsed.len() < min_run {
+        return CoalesceOutcome::NotApplicable;
+    }
+    if head.kind == CoalesceKind::DeleteKeys
+        && parsed.len() < 128
+    {
+        // Short delete runs on a large table do not
+        // amortize the attribution scan + compaction
+        // pass against the sequential hidden-index
+        // probe + tail shift (group-commit batches
+        // cap at 64: measured slower coalesced on
+        // 20k rows). Small tables still coalesce.
+        let rows = match db_engine::find_table(
+            &srv.db,
+            &head.table,
+        ) {
+            Some(ti) => srv.db.tables[ti].rows.len(),
+            None => 0,
+        };
+        if rows > 4096 {
+            return CoalesceOutcome::NotApplicable;
+        }
+    }
+    if head.kind == CoalesceKind::KvSet
+        && !kv_run_clean(srv, &parsed)
+    {
+        return CoalesceOutcome::NotApplicable;
+    }
+    let consumed = parsed.len();
+    // Bypasses apply_op's invalidation (direct
+    // row_put arm shape): a mirror built by an
+    // earlier sub-op must not go stale.
+    fts_invalidate_mirror(srv);
+    let result = match head.kind {
+        CoalesceKind::DeleteKeys => {
+            coalesce_delete(srv, &head, parsed)
+        }
+        CoalesceKind::Replace => {
+            coalesce_replace(srv, &head, parsed)
+        }
+        CoalesceKind::KvSet => coalesce_kv(srv, parsed),
+    };
+    match result {
+        Ok(payloads) => CoalesceOutcome::Done(consumed, payloads),
+        Err(e) => CoalesceOutcome::Failed(consumed, e),
+    }
+}
+
+// Single kv_set direct form: one borrowed scan
+// for created/visibility, one delete_where, one
+// insert -- the engine kv_set shape without its
+// select_all clone of the kv table. None =
+// fall back to the engine body (canonical
+// columns, cell bounds, kv_get-invisible rows
+// and the capacity edge all keep the engine's
+// exact branch and errors).
+fn kv_set_direct(
+    srv: &mut Server,
+    key: &[u8],
+    value: &[u8],
+    now: i64,
+) -> Option<Payload> {
+    let columns = table_columns_ref(&srv.db, b"kv")?;
+    if columns.as_slice() != db_engine::kv_columns().as_slice() {
+        return None;
+    }
+    db_engine::check_cells_classified(&[
+        EngCell::Text(key.to_vec()),
+        EngCell::Text(value.to_vec()),
+    ])
+    .ok()?;
+    let ti = db_engine::find_table(&srv.db, b"kv")?;
+    let rows = &srv.db.tables[ti].rows;
+    let mut visible = false;
+    let mut invisible = false;
+    let mut created: Option<i64> = None;
+    let mut r: usize = 0;
+    while r < rows.len() {
+        if !rows[r].is_empty() {
+            if let EngCell::Text(k) = &rows[r][0] {
+                if k.as_slice() == key {
+                    if rows[r].len() == 4
+                        && matches!(rows[r][1], EngCell::Text(_))
+                    {
+                        visible = true;
+                    } else {
+                        invisible = true;
+                    }
+                    if rows[r].len() == 4 && created.is_none() {
+                        if let EngCell::Int(c) = rows[r][2] {
+                            created = Some(c);
+                        }
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    if invisible && !visible {
+        return None;
+    }
+    if !visible && rows.len() >= db_format::MAX_ROWS as usize {
+        return None;
+    }
+    let cells = vec![
+        EngCell::Text(key.to_vec()),
+        EngCell::Text(value.to_vec()),
+        EngCell::Int(created.unwrap_or(now)),
+        EngCell::Int(now),
+    ];
+    // Insert's full-row bound, pre-checked so a
+    // refusal keeps the engine's delete-then-fail
+    // branch via fallback.
+    db_engine::check_cells_classified(&cells).ok()?;
+    srv.dirty = true;
+    let key_owned = key.to_vec();
+    if let Err(e) = db_engine::delete_where_classified(
+        &mut srv.db,
+        b"kv",
+        |row: &Vec<EngCell>| match row.first() {
+            Some(EngCell::Text(k)) => *k == key_owned,
+            _ => false,
+        },
+    ) {
+        return Some(Err(eng_err(e)));
+    }
+    Some(
+        db_engine::insert_classified(&mut srv.db, b"kv", cells)
+            .map(|_| Vec::new())
+            .map_err(eng_err),
+    )
+}
+
+fn kv_set_op(srv: &mut Server, args: &[Vec<u8>]) -> Payload {
+    let now = if args.len() == 3 {
+        match parse_ocaml_i64(&args[2]) {
+            None => {
+                return Err(other(&concat2(
+                    b"bad now_ms: ",
+                    &args[2],
+                )));
+            }
+            Some(n) => n,
+        }
+    } else {
+        now_ms()
+    };
+    if batch_coalesce_enabled() {
+        if let Some(result) =
+            kv_set_direct(srv, &args[0], &args[1], now)
+        {
+            return result;
+        }
+    }
+    srv.dirty = true;
+    db_engine::kv_set_classified(
+        &mut srv.db, now, &args[0], &args[1],
+    )
+    .map_err(eng_err)?;
+    Ok(Vec::new())
 }
 
 // ---- dispatch frame bodies (txn/batch/idem) ----
@@ -9290,14 +10609,14 @@ fn finish_batch(
             }
             let mut body =
                 vec![format!("{}", n).into_bytes()];
-            let mut k: usize = 0;
-            while k < payloads.len() {
+            // Move payloads into the reply body; the
+            // clone per sub-op was pure ack-path
+            // allocation on bulk batches.
+            for payload in payloads.into_iter() {
                 body.push(
-                    format!("{}", payloads[k].len())
-                        .into_bytes(),
+                    format!("{}", payload.len()).into_bytes(),
                 );
-                body.extend(payloads[k].clone());
-                k += 1;
+                body.extend(payload);
             }
             Ok(body)
         }
@@ -9377,6 +10696,7 @@ pub fn apply_batch_raw(
     let mut result: Result<(), Classified> = Ok(());
     let mut pos = rest_pos;
     while pos < total {
+        let op_start = pos;
         let op_len = src.u32_at(pos);
         let op = src.slice(pos + 4, op_len);
         pos += 4 + op_len;
@@ -9385,7 +10705,111 @@ pub fn apply_batch_raw(
         let argc = batch_parse_int(&argc_bytes).unwrap_or(0)
             as usize;
         pos += 4 + argc_len;
-        if (op == b"row_put" || op == b"row_put_qualified")
+        if coalesce_candidate(&op)
+            && batch_coalesce_enabled()
+            && (op == b"kv_set" || {
+                // Delete/replace coalesce only in runs
+                // of 2+: a lone candidate (mixed
+                // alternating batches) keeps the
+                // generic path with no run collection.
+                let mut end = pos;
+                let mut k: usize = 0;
+                while k < argc {
+                    let fl = src.u32_at(end);
+                    end += 4 + fl;
+                    k += 1;
+                }
+                end < total && {
+                    let ol = src.u32_at(end);
+                    src.slice(end + 4, ol) == op
+                }
+            })
+        {
+            // Collect the same-op run's spans from
+            // op_start (structure already validated),
+            // decode its args once, and try the
+            // coalesced pass. NotApplicable applies
+            // the collected run sequentially from the
+            // decoded args (exact errors, no
+            // re-decode); Done may consume a prefix
+            // (run truncated at an invalid op), the
+            // cursor resumes after it.
+            let mut spans: Vec<(usize, usize, usize)> =
+                Vec::new();
+            let mut scan = op_start;
+            while scan < total
+                && spans.len() < COALESCE_RUN_CAP
+            {
+                let ol = src.u32_at(scan);
+                let o = src.slice(scan + 4, ol);
+                if o != op {
+                    break;
+                }
+                let mut p = scan + 4 + ol;
+                let al = src.u32_at(p);
+                let ab = src.slice(p + 4, al);
+                let ac =
+                    batch_parse_int(&ab).unwrap_or(0) as usize;
+                p += 4 + al;
+                let args_at = p;
+                let mut k: usize = 0;
+                while k < ac {
+                    let fl = src.u32_at(p);
+                    p += 4 + fl;
+                    k += 1;
+                }
+                spans.push((args_at, ac, p));
+                scan = p;
+            }
+            let mut decoded: Vec<Vec<Vec<u8>>> = Vec::new();
+            let mut si: usize = 0;
+            while si < spans.len() {
+                let mut sub_args: Vec<Vec<u8>> = Vec::new();
+                let mut p = spans[si].0;
+                let mut k: usize = 0;
+                while k < spans[si].1 {
+                    let fl = src.u32_at(p);
+                    sub_args.push(src.slice(p + 4, fl));
+                    p += 4 + fl;
+                    k += 1;
+                }
+                decoded.push(sub_args);
+                si += 1;
+            }
+            let ops: Vec<(&[u8], &[Vec<u8>])> = decoded
+                .iter()
+                .map(|a| (op.as_slice(), a.as_slice()))
+                .collect();
+            match try_coalesce_run(srv, &ops) {
+                CoalesceOutcome::Done(consumed, ps) => {
+                    payloads.extend(ps);
+                    pos = spans[consumed - 1].2;
+                }
+                CoalesceOutcome::Failed(_, e) => {
+                    result = Err(e);
+                    break;
+                }
+                CoalesceOutcome::NotApplicable => {
+                    let mut failed = false;
+                    let mut di: usize = 0;
+                    while di < decoded.len() {
+                        match apply_op(srv, &op, &decoded[di]) {
+                            Ok(p) => payloads.push(p),
+                            Err(e) => {
+                                result = Err(e);
+                                failed = true;
+                                break;
+                            }
+                        }
+                        di += 1;
+                    }
+                    if failed {
+                        break;
+                    }
+                    pos = spans[spans.len() - 1].2;
+                }
+            }
+        } else if (op == b"row_put" || op == b"row_put_qualified")
             && argc >= 1
         {
             // Direct slice decode of the cells.
@@ -9534,8 +10958,75 @@ fn apply_batch(
     while j < args.len() {
         let argc =
             batch_parse_int(&args[j + 1]).unwrap_or(0) as usize;
-        let sub_args = args[j + 2..j + 2 + argc].to_vec();
-        match apply_op(srv, &args[j], &sub_args) {
+        if coalesce_candidate(&args[j])
+            && batch_coalesce_enabled()
+        {
+            // Same-op run over the field list (batch
+            // 14 S3 coalescing; apply_batch_raw twin).
+            let mut ops: Vec<(&[u8], &[Vec<u8>])> = Vec::new();
+            let mut ends: Vec<usize> = Vec::new();
+            let mut scan = j;
+            while scan < args.len()
+                && ops.len() < COALESCE_RUN_CAP
+                && args[scan] == args[j]
+            {
+                let ac = batch_parse_int(&args[scan + 1])
+                    .unwrap_or(0) as usize;
+                ops.push((
+                    args[scan].as_slice(),
+                    &args[scan + 2..scan + 2 + ac],
+                ));
+                scan += 2 + ac;
+                ends.push(scan);
+            }
+            // Lone delete/replace: sequential below
+            // without the head parse (kv_set direct
+            // form still applies at run length 1).
+            let outcome = if ops.len() < 2
+                && args[j] != b"kv_set"
+            {
+                CoalesceOutcome::NotApplicable
+            } else {
+                try_coalesce_run(srv, &ops)
+            };
+            match outcome {
+                CoalesceOutcome::Done(consumed, ps) => {
+                    payloads.extend(ps);
+                    j = ends[consumed - 1];
+                    continue;
+                }
+                CoalesceOutcome::Failed(_, e) => {
+                    result = Err(e);
+                    break;
+                }
+                CoalesceOutcome::NotApplicable => {
+                    let mut failed = false;
+                    let mut oi: usize = 0;
+                    while oi < ops.len() {
+                        match apply_op(srv, ops[oi].0, ops[oi].1)
+                        {
+                            Ok(p) => payloads.push(p),
+                            Err(e) => {
+                                result = Err(e);
+                                failed = true;
+                                break;
+                            }
+                        }
+                        oi += 1;
+                    }
+                    if failed {
+                        break;
+                    }
+                    j = ends[ends.len() - 1];
+                    continue;
+                }
+            }
+        }
+        // Borrowed sub-args: apply_op takes a slice,
+        // the to_vec clone per sub-op was pure
+        // allocation on bulk batches.
+        match apply_op(srv, &args[j], &args[j + 2..j + 2 + argc])
+        {
             Ok(p) => payloads.push(p),
             Err(e) => {
                 result = Err(e);
@@ -10619,6 +12110,36 @@ fn env_raw(name: &str) -> Option<String> {
 // folds batch stats into GcState in its own
 // post-batch lock hold, so delivery here needs
 // no gc lock at all.
+// One group-commit op under its own undo guard
+// (main + mounts): a refused op rolls back
+// alone, valid concurrent writes still land.
+fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
+    let guard = write_guard_begin(srv, false);
+    let dirty_before = srv.dirty;
+    // Clone only when there is something to
+    // restore (the steady ack path has no pending
+    // FTS refresh).
+    let pending_before = if srv.fts_pending_refresh.is_empty() {
+        None
+    } else {
+        Some(srv.fts_pending_refresh.clone())
+    };
+    let result = apply_op(srv, &fields[1], &fields[2..]);
+    match result {
+        Ok(payload) => {
+            write_guard_commit(srv, guard);
+            Ok(payload)
+        }
+        Err(e) => {
+            write_guard_rollback(srv, guard);
+            srv.dirty = dirty_before;
+            srv.fts_pending_refresh =
+                pending_before.unwrap_or_default();
+            Err(e)
+        }
+    }
+}
+
 fn gc_run_batch(
     shared: &std::sync::Arc<SharedServer>,
     batch: Vec<GcRequest>,
@@ -10666,38 +12187,113 @@ fn gc_run_batch(
         } else {
             let mut i: usize = 0;
             while i < batch.len() {
-                // Per-op undo guard (main + mounts): a
-                // refused op rolls back alone, valid
-                // concurrent writes still land.
-                let guard = write_guard_begin(&mut srv, false);
-                let dirty_before = srv.dirty;
-                // Clone only when there is something
-                // to restore (the steady ack path has
-                // no pending FTS refresh).
-                let pending_before =
-                    if srv.fts_pending_refresh.is_empty() {
-                        None
-                    } else {
-                        Some(srv.fts_pending_refresh.clone())
-                    };
-                let result = apply_op(
-                    &mut srv,
-                    &batch[i].fields[1],
-                    &batch[i].fields[2..],
-                );
-                match result {
-                    Ok(payload) => {
-                        write_guard_commit(&mut srv, guard);
-                        applied.push(Ok(payload));
+                // Batch 14 S3: a same-op write run
+                // (pipelined delete/replace/kv_set)
+                // applies as one coalesced pass under
+                // one guard. Validation truncates the
+                // run at the first op that cannot
+                // coalesce; that op then applies
+                // sequentially with its exact error,
+                // so per-op ack/refusal isolation is
+                // the sequential one. A coalesced
+                // failure (unreachable after
+                // validation short of OOM) rolls the
+                // run guard back and re-applies the
+                // run per-op.
+                if coalesce_candidate(&batch[i].fields[1])
+                    && batch_coalesce_enabled()
+                    && (batch[i].fields[1] == b"kv_set"
+                        || (i + 1 < batch.len()
+                            && batch[i + 1].fields[1]
+                                == batch[i].fields[1]))
+                {
+                    let mut ops: Vec<(&[u8], &[Vec<u8>])> =
+                        Vec::new();
+                    let mut scan = i;
+                    while scan < batch.len()
+                        && ops.len() < COALESCE_RUN_CAP
+                        && batch[scan].fields[1]
+                            == batch[i].fields[1]
+                    {
+                        ops.push((
+                            batch[scan].fields[1].as_slice(),
+                            &batch[scan].fields[2..],
+                        ));
+                        scan += 1;
                     }
-                    Err(e) => {
-                        write_guard_rollback(&mut srv, guard);
-                        srv.dirty = dirty_before;
-                        srv.fts_pending_refresh =
-                            pending_before.unwrap_or_default();
-                        applied.push(Err(e));
+                    let guard =
+                        write_guard_begin(&mut srv, false);
+                    let dirty_before = srv.dirty;
+                    let pending_before =
+                        if srv.fts_pending_refresh.is_empty() {
+                            None
+                        } else {
+                            Some(
+                                srv.fts_pending_refresh.clone(),
+                            )
+                        };
+                    // Lone delete/replace (the seq ack
+                    // shape): sequential without the
+                    // head parse; kv_set direct form
+                    // still applies at run length 1.
+                    let outcome = if ops.len() < 2
+                        && batch[i].fields[1] != b"kv_set"
+                    {
+                        CoalesceOutcome::NotApplicable
+                    } else {
+                        try_coalesce_run(&mut srv, &ops)
+                    };
+                    match outcome {
+                        CoalesceOutcome::Done(consumed, ps) => {
+                            write_guard_commit(&mut srv, guard);
+                            for p in ps.into_iter() {
+                                applied.push(Ok(p));
+                            }
+                            i += consumed;
+                            continue;
+                        }
+                        CoalesceOutcome::Failed(consumed, _) => {
+                            write_guard_rollback(
+                                &mut srv, guard,
+                            );
+                            srv.dirty = dirty_before;
+                            srv.fts_pending_refresh =
+                                pending_before
+                                    .unwrap_or_default();
+                            let mut k: usize = 0;
+                            while k < consumed {
+                                applied.push(gc_apply_one(
+                                    &mut srv,
+                                    &batch[i + k].fields,
+                                ));
+                                k += 1;
+                            }
+                            i += consumed;
+                            continue;
+                        }
+                        CoalesceOutcome::NotApplicable => {
+                            // Nothing applied yet: drop
+                            // the guard and apply the
+                            // collected run per-op.
+                            write_guard_commit(&mut srv, guard);
+                            let run_len = ops.len();
+                            let mut k: usize = 0;
+                            while k < run_len {
+                                applied.push(gc_apply_one(
+                                    &mut srv,
+                                    &batch[i + k].fields,
+                                ));
+                                k += 1;
+                            }
+                            i += run_len;
+                            continue;
+                        }
                     }
                 }
+                applied.push(gc_apply_one(
+                    &mut srv,
+                    &batch[i].fields,
+                ));
                 i += 1;
             }
         }
@@ -14400,6 +15996,138 @@ fn selftest() -> usize {
             matches!(&frames, Ok(f) if f.len() == 2
                 && f[0][1] == b"chunk" && f[0][2] == b"2"
                 && f[1][1] == b"ok" && f[1][2] == b"2"));
+    }
+    // ---- batch 14 S3: write-run coalescing ----
+    {
+        // Engine predicate-order contract the
+        // coalesced delete/replace position cursors
+        // rely on: delete_where and map_rows call
+        // their closure ascending, once per row.
+        let mut srv = Server::new(b"synth.duck");
+        let mut sess = ConnSession::new(false);
+        let run = |srv: &mut Server,
+                   sess: &mut ConnSession,
+                   op: &[u8],
+                   args: &[&[u8]]|
+         -> Payload {
+            dispatch_frame(srv, sess, op, &fields(args))
+        };
+        let _ = run(&mut srv, &mut sess, b"create_table",
+            &[b"t", b"k", b"v"]);
+        let _ = run(&mut srv, &mut sess, b"batch",
+            &[b"4", b"row_put", b"3", b"t", b"Ta", b"I1",
+              b"row_put", b"3", b"t", b"Tb", b"I2",
+              b"row_put", b"3", b"t", b"Ta", b"I3",
+              b"row_put", b"3", b"t", b"Tc", b"I4"]);
+        let seen =
+            std::cell::RefCell::new(Vec::<usize>::new());
+        let counter = std::cell::RefCell::new(0usize);
+        let _ = db_engine::delete_where_classified(
+            &mut srv.db,
+            b"t",
+            |_row: &Vec<EngCell>| {
+                let mut c = counter.borrow_mut();
+                seen.borrow_mut().push(*c);
+                *c += 1;
+                false
+            },
+        );
+        c.check("b14 delete_where predicate ascending",
+            *seen.borrow() == vec![0, 1, 2, 3]);
+        seen.borrow_mut().clear();
+        *counter.borrow_mut() = 0;
+        let _ = db_engine::map_rows_journal_classified(
+            &mut srv.db,
+            b"t",
+            |row: &Vec<EngCell>| {
+                let mut c = counter.borrow_mut();
+                seen.borrow_mut().push(*c);
+                *c += 1;
+                row.clone()
+            },
+        );
+        c.check("b14 map_rows f ascending",
+            *seen.borrow() == vec![0, 1, 2, 3]);
+        // Coalesced delete: duplicate tuple counts
+        // once (earliest op), missing counts 0.
+        c.check("b14 batch delete coalesced counts",
+            run(&mut srv, &mut sess, b"batch",
+                &[b"3",
+                  b"row_delete_keys", b"4", b"t", b"1",
+                  b"k", b"Ta",
+                  b"row_delete_keys", b"4", b"t", b"1",
+                  b"k", b"Ta",
+                  b"row_delete_keys", b"4", b"t", b"1",
+                  b"k", b"Tnope"])
+                == Ok(fields(&[b"3", b"1", b"2", b"1",
+                               b"0", b"1", b"0"]))
+            && run(&mut srv, &mut sess, b"row_list", &[b"t"])
+                == Ok(fields(&[b"2", b"2", b"Tb", b"I2",
+                               b"Tc", b"I4"])));
+        // Coalesced replace: last wins per key, new
+        // keys insert in first-occurrence order.
+        c.check("b14 batch replace coalesced",
+            run(&mut srv, &mut sess, b"batch",
+                &[b"4",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tb", b"I22",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tn1", b"I10",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tn2", b"I11",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tn1", b"I12"])
+                .is_ok()
+            && run(&mut srv, &mut sess, b"row_list", &[b"t"])
+                == Ok(fields(&[b"4", b"2", b"Tb", b"I22",
+                               b"Tc", b"I4", b"Tn1", b"I12",
+                               b"Tn2", b"I11"])));
+        // Invalid op truncates the run; the batch
+        // aborts and rolls the coalesced prefix back.
+        c.check("b14 batch replace invalid rollback",
+            run(&mut srv, &mut sess, b"batch",
+                &[b"3",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tb", b"I99",
+                  b"row_replace", b"5", b"t", b"1", b"k",
+                  b"Tc", b"I98",
+                  b"row_replace", b"5", b"t", b"1",
+                  b"nope", b"Tc", b"I97"])
+                .is_err()
+            && run(&mut srv, &mut sess, b"row_list", &[b"t"])
+                == Ok(fields(&[b"4", b"2", b"Tb", b"I22",
+                               b"Tc", b"I4", b"Tn1", b"I12",
+                               b"Tn2", b"I11"])));
+        // Coalesced kv_set: created preserved,
+        // updated from last set, final order by
+        // last occurrence.
+        let _ = db_engine::kv_init(&mut srv.db);
+        c.check("b14 batch kv coalesced",
+            run(&mut srv, &mut sess, b"batch",
+                &[b"3",
+                  b"kv_set", b"3", b"a", b"1", b"1000",
+                  b"kv_set", b"3", b"b", b"2", b"1001",
+                  b"kv_set", b"3", b"a", b"3", b"1002"])
+                .is_ok()
+            && run(&mut srv, &mut sess, b"batch",
+                &[b"2",
+                  b"kv_set", b"3", b"b", b"22", b"2000",
+                  b"kv_set", b"3", b"a", b"33", b"2001"])
+                .is_ok()
+            && run(&mut srv, &mut sess, b"kv_scan", &[b""])
+                == Ok(fields(&[b"2", b"a", b"33",
+                               b"b", b"22"])));
+        let kv_rows =
+            db_engine::kv_rows_classified(&srv.db)
+                .unwrap_or_default();
+        c.check("b14 kv created preserved",
+            kv_rows.len() == 2
+                && kv_rows[0].0 == b"b"
+                && kv_rows[0].2 == 1001
+                && kv_rows[0].3 == 2000
+                && kv_rows[1].0 == b"a"
+                && kv_rows[1].2 == 1000
+                && kv_rows[1].3 == 2001);
     }
     // lockf: second acquire (same process registry
     // and POSIX lock) refuses; release frees it.

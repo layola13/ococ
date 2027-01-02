@@ -860,6 +860,70 @@ fn fold_grouped_enabled() -> bool {
 // read. The floor itself still does not move
 // without a Cell representation change
 // (db_format + engine + serve surface).
+// Batch 14 S2 re-priced the fold floor from new
+// angles and refused each with numbers; only the
+// stored-hash single load lands (C bswap in
+// duck_fold.c, big-endian load in
+// lane64_frame_chunks below; rollback
+// DUCK_RATTLE_FOLD_C=off / DUCK_RATTLE_C=0).
+// Decomposition (fresh daemon, fts_list fold
+// trigger, daemon schedstat CPU, ABBA paired,
+// sibling-shard load 3-10): fold CPU median
+// ~5.8-6.0ms; skipping read+hash for later
+// segments (timing hack, reverted) 5.85 -> 4.96
+// median, skipping hash alone 6.01 -> 5.70, so
+// dual lane64 verify is ~0.31ms and the ranged
+// read copy plus payload locality ~0.58ms; the
+// rest is decode + the 60k-allocation floor.
+// Refused: (1) deriving the frame hash from the
+// chunk hashes (same lanes/words, would cut
+// multiplies 64 -> 36 per 256B): invalid, the
+// xor-multiply recurrence is not XOR-linear
+// ((a^b)*P != a*P^b*P); brute-force check over
+// chunk sizes 32..2048 fails, and verifying only
+// one of frame/chunk would accept corrupt
+// trailer/chunk-table shapes the fold now
+// rejects -- a semantic weakening, priced at
+// ~0.15ms, not landed. (2) AVX-512DQ vpmullq
+// dual hash (8 lanes one vector): probe CPU
+// ratio 1.87 vs scalar (extract/mask/insert per
+// chunk and vpmullq throughput on this CPU), and
+// a full-chunk scalar fast path was neutral
+// (0.93-1.07). (3) mmap payload instead of the
+// scratch read copy: MAP_POPULATE probe saved
+// ~0.39ms median vs segmented read+hash, but a
+// concurrently truncated base file SIGBUSes the
+// daemon instead of returning the classified
+// truncated error, and size checks do not close
+// that race -- refused on semantics, not speed.
+// (4) Capacity-shape allocation requests
+// (round-to-16 / constant 16+176 caps; the
+// allocator bins are already 16B granular, body
+// 161-174B is one 176B bin): fresh-process
+// paired ratios 1.02 / 1.01 median, grouped
+// 1.04, text-copy removal 0.99 -- allocation
+// request shape and the 3.5MB text memcpy are
+// not measurable. (5) Decode strict cuts
+// (set_len once per row with error-path publish,
+// tag dispatch 1/4/3 -> 1/2/3 compares): warm
+// decode loop paired median ratio 1.03, daemon
+// fold trimmed geomean 1.003-1.008 -- reverted,
+// the added error-publish sites are not repaid.
+// (6) Lazy row_put / segment-granular residency
+// and a retained allocation pool: the first
+// needs serve/domain surface outside this
+// shard (ensure_materialized folds before
+// row_put; overlay put needs index/FK/journal/
+// checkpoint semantics), the second retains
+// ~5.8MB of bins against the idle-Pss floor and
+// does nothing for a fresh-process first fold.
+// What lands is only the stored-hash load:
+// paired fold CPU median ratio 0.960, trimmed
+// (0.85-1.18) geomean 0.990, faster 17/25 --
+// at most ~1%, not a floor move. The floor
+// still stands without a Cell representation
+// change or a semantic ruling (drop one hash
+// verify, mmap SIGBUS bound, lazy-put surface).
 fn fold_c_enabled() -> bool {
     static V: std::sync::OnceLock<bool> =
         std::sync::OnceLock::new();
@@ -3304,12 +3368,16 @@ fn lane64_frame_chunks(
             h = (h ^ ch2).wrapping_mul(PRIME);
             h = (h ^ ch3).wrapping_mul(PRIME);
             h ^= clen as u64;
-            let mut got: u64 = 0;
-            let mut k: usize = 0;
-            while k < 8 {
-                got = (got << 8) | (stored[ci * 8 + k] as u64);
-                k += 1;
-            }
+            // One big-endian load instead of the
+            // 8-byte shift loop (batch 14 S2): same
+            // value; chunk_ok above proves stored
+            // holds chunks * 8 bytes and ci < chunks.
+            let got = u64::from_be_bytes(unsafe {
+                *stored
+                    .get_unchecked(ci * 8..ci * 8 + 8)
+                    .as_ptr()
+                    .cast::<[u8; 8]>()
+            });
             if h != got {
                 chunk_ok = false;
             }

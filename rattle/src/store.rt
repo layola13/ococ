@@ -2266,6 +2266,28 @@ fn find_row<'a>(rows: &'a [Vec<Cell>], col: usize, value: &str) -> Option<&'a Ve
         .find(|r| backend::row_text(r, col).as_deref() == Some(value))
 }
 
+// Batch 14 S8 rollback switch, shared by the three
+// S8 files: DUCK_RATTLE_S8_FAST=off (0/false/no too,
+// read once per process) restores the batch-13
+// shapes -- borrowed apply in store, linear init
+// scans in domain/backend, decode-all project get.
+// Semantics and persisted bytes are identical either
+// way; only allocation/scan constants differ.
+pub fn s8_fast_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_S8_FAST") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 // Apply computed ops one by one (embedded sequential
 // puts, OCaml order); the daemon path sends the same
 // list as one batch through the transport seam.
@@ -2274,11 +2296,37 @@ fn find_row<'a>(rows: &'a [Vec<Cell>], col: usize, value: &str) -> Option<&'a Ve
 // apply savepoint -- each op body validates before
 // mutating, so the refusal shape (prior ops stay,
 // failing op leaves nothing) is unchanged.
+// Batch 14 S8: owned wiring landed. Every internal
+// caller computes a fresh Vec<ApplyOp> and never
+// reads it after applying, so the list moves into
+// backend's owned entry and cells move into the
+// engine instead of deep-cloning (Text bytes
+// included) per op. Priced honestly: paired A/B
+// store-realistic shapes (compute + apply) measured
+// project-1op 0.875, event-2op-4KiB-data 0.969,
+// credential-50op 1.034 -- a small constant win on
+// small ops, flat on large/many, consistent with
+// batch 13's flat owned-vs-borrowed pricing; the
+// durable gain is one deep clone of every cell
+// removed from the embedded write path, not a
+// headline ratio. Persist (fsync) still dominates
+// the real composite. Rollback above restores the
+// borrowed entry on the same owned list.
 fn apply_ops_sequential(
     store: &mut StoreExec,
-    ops: &[backend::ApplyOp],
+    ops: Vec<backend::ApplyOp>,
 ) -> Result<usize, backend::ClassifiedError> {
-    backend::apply_ops_sequential_exec(&mut store.state.db, ops)
+    if s8_fast_enabled() {
+        backend::apply_ops_sequential_owned_exec(
+            &mut store.state.db,
+            ops,
+        )
+    } else {
+        backend::apply_ops_sequential_exec(
+            &mut store.state.db,
+            &ops,
+        )
+    }
 }
 
 // Legacy daemon apply closure seam: retained as the
@@ -2355,8 +2403,31 @@ pub fn composite_apply_exec<T: backend::BulkApplyTransport>(
     mode: backend::BulkMode,
 ) -> Result<usize, backend::ClassifiedError> {
     match store.switch {
-        DaemonSwitch::Embedded => apply_ops_sequential(store, ops),
+        DaemonSwitch::Embedded => backend::apply_ops_sequential_exec(
+            &mut store.state.db,
+            ops,
+        ),
         _ => daemon_apply_bulk_exec(ops, transport, mode),
+    }
+}
+
+// Owned twin of composite_apply_exec (batch 14 S8):
+// callers that computed the op list for this call
+// move it in; the embedded arm moves cells into the
+// engine (apply_ops_sequential), the daemon arm
+// borrows the same list for the bulk frame exactly
+// as the borrowed entry does. Same switch, mode,
+// count, and classified-error shapes; empty ops
+// Ok(0) with neither engine nor daemon contact.
+pub fn composite_apply_owned_exec<T: backend::BulkApplyTransport>(
+    store: &mut StoreExec,
+    ops: Vec<backend::ApplyOp>,
+    transport: &mut T,
+    mode: backend::BulkMode,
+) -> Result<usize, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => apply_ops_sequential(store, ops),
+        _ => daemon_apply_bulk_exec(&ops, transport, mode),
     }
 }
 
@@ -2571,7 +2642,7 @@ pub fn instruction_entries_copy_exec(
             )
         })
         .collect();
-    match apply_ops_sequential(store, &ops) {
+    match apply_ops_sequential(store, ops) {
         Ok(_) => {
             persist_store("instruction", store);
         }
@@ -2847,7 +2918,7 @@ pub fn upsert_project_exec(
     let rows = table_rows(store, "project")
         .map_err(|e| StoreError::SqliteError(e.message))?;
     let ops = project_upsert_ops(&rows, id, worktree, vcs, name, now_ms);
-    match apply_ops_sequential(store, &ops) {
+    match apply_ops_sequential(store, ops) {
         Ok(_) => {
             persist_store("project", store);
             Ok(())
@@ -3732,6 +3803,25 @@ fn credential_replace_ops(rows: &[Vec<Cell>]) -> Vec<backend::ApplyOp> {
         .collect()
 }
 
+// Owned twin (batch 14 S8): the activate/update/
+// remove composites build fresh update rows only to
+// apply them, so rows move into the ops instead of
+// cloning every cell a second time. Rollback
+// restores the clone shape on the same rows.
+fn credential_replace_ops_owned(
+    rows: Vec<Vec<Cell>>,
+) -> Vec<backend::ApplyOp> {
+    if s8_fast_enabled() {
+        rows.into_iter()
+            .map(|r| {
+                backend::replace_op("credential", &["id"], r)
+            })
+            .collect()
+    } else {
+        credential_replace_ops(&rows)
+    }
+}
+
 // Create computation shared by embedded (sequential) and
 // daemon (one batch): duplicate id refusal, activate
 // defaulting (Some(false) activates only when none
@@ -3829,7 +3919,7 @@ pub fn credential_create_exec(
     let (entry, ops) =
         credential_create_ops(&rows, id, label, activate, integration_id, value, now_ms)
             .map_err(|e| StoreError::Invalid(e.message))?;
-    let applied = apply_ops_sequential(store, &ops);
+    let applied = apply_ops_sequential(store, ops);
     credential_write(store, applied.map(|_| entry))
 }
 
@@ -3872,7 +3962,7 @@ pub fn credential_activate_exec(
             r
         })
         .collect();
-    let applied = apply_ops_sequential(store, &credential_replace_ops(&updates));
+    let applied = apply_ops_sequential(store, credential_replace_ops_owned(updates));
     credential_write(store, applied.map(|_| true))
 }
 
@@ -3918,7 +4008,7 @@ pub fn credential_update_exec(
         return Err(StoreError::Invalid(e.message));
     }
     let applied =
-        apply_ops_sequential(store, &credential_replace_ops(&[row]));
+        apply_ops_sequential(store, credential_replace_ops_owned(vec![row]));
     credential_write(store, applied.map(|_| true))
 }
 
@@ -4002,7 +4092,7 @@ pub fn credential_remove_exec(
                 })
                 .collect();
             let applied =
-                apply_ops_sequential(store, &credential_replace_ops(&updates));
+                apply_ops_sequential(store, credential_replace_ops_owned(updates));
             credential_write(store, applied.map(|_| true))
         }
     }
@@ -4355,7 +4445,7 @@ pub fn event_append_owned_exec(
             ],
         ),
     ];
-    match apply_ops_sequential(store, &ops) {
+    match apply_ops_sequential(store, ops) {
         Ok(_) => {
             persist_store("event", store);
             Ok(DurableEvent {

@@ -186,8 +186,17 @@ int duck_c_scan_u61_plain(const unsigned char *text,
     /* Open ASCII word; word_lo == SIZE_MAX = none. */
     size_t word_lo = (size_t)-1;
     int word_upper = 0;
-    /* Previous CJK chunk of the open run. */
+    /* Previous CJK chunk of the open run. Its
+     * pack8 key is kept so the bigram key is
+     * derived (prev_key | uni_key >> 8*prev_len:
+     * both keys are zero-padded big-endian, so
+     * the shift lands the current chunk's bytes
+     * right after the previous chunk's) instead
+     * of a second pack8 load/swap/mask per
+     * character (batch 14 S1). */
     size_t prev_lo = 0;
+    size_t prev_len = 0;
+    uint64_t prev_key = 0;
     int have_prev = 0;
 
     if ((text == NULL && text_len != 0) ||
@@ -261,6 +270,101 @@ int duck_c_scan_u61_plain(const unsigned char *text,
             i++;
             continue;
         }
+        /* Han fast run (batch 14 S1): a 3-byte
+         * sequence is a Han token chunk exactly
+         * when b0 is 0xe4..0xe9 (cp 0x4e00..0x9fff:
+         * b0 carries cp>>12 = 4..9, and b0 == 0xe4
+         * needs b1 >= 0xb8 for cp >= 0x4e00; b0 ==
+         * 0xe9 tops out at 0x9fff), both
+         * continuations are well-formed, and the
+         * next byte is not a continuation (the
+         * greedy form the generic arm bails on).
+         * The run writes bigram/unigram records
+         * directly -- derived bigram key, seg
+         * accounting once per character, no
+         * decode/classify/emit call chain -- and
+         * stops at the first character outside
+         * the shape, which the generic arm below
+         * then decides exactly as before (other
+         * CJK ranges, separators, bails). Records,
+         * order and accounting are the generic
+         * arm's for every character consumed. */
+        if (b0 >= 0xe4 && b0 <= 0xe9 &&
+            i + 2 < text_len) {
+            unsigned char b1 = text[i + 1];
+            unsigned char b2 = text[i + 2];
+            if ((b1 & 0xc0) == 0x80 &&
+                (b2 & 0xc0) == 0x80 &&
+                !(b0 == 0xe4 && b1 < 0xb8) &&
+                (i + 3 >= text_len ||
+                 (text[i + 3] & 0xc0) != 0x80)) {
+                if (word_lo != (size_t)-1) {
+                    flush_word(&s, word_lo, i,
+                               word_upper);
+                    word_lo = (size_t)-1;
+                }
+                for (;;) {
+                    uint64_t uni_key =
+                        ((uint64_t)b0 << 56) |
+                        ((uint64_t)b1 << 48) |
+                        ((uint64_t)b2 << 40);
+                    if (have_prev) {
+                        if (s.count < s.rec_cap) {
+                            uint64_t *r =
+                                s.recs + 4 * s.count;
+                            r[0] = prev_key |
+                                   (uni_key >>
+                                    (8 * prev_len));
+                            r[1] = (uint64_t)prev_lo |
+                                   ((uint64_t)(i + 3 -
+                                               prev_lo)
+                                    << 32);
+                            r[2] = (uint64_t)prev_lo |
+                                   ((uint64_t)(i + 3)
+                                    << 32);
+                            r[3] =
+                                (uint64_t)
+                                    DUCK_SCAN_CLS_CJK_BI;
+                        }
+                        s.count += 1;
+                    }
+                    if (s.count < s.rec_cap) {
+                        uint64_t *r =
+                            s.recs + 4 * s.count;
+                        r[0] = uni_key;
+                        r[1] = (uint64_t)i |
+                               (3ULL << 32);
+                        r[2] = (uint64_t)i |
+                               ((uint64_t)(i + 3)
+                                << 32);
+                        r[3] = (uint64_t)
+                            DUCK_SCAN_CLS_CJK_UNI;
+                    }
+                    s.count += 1;
+                    s.seg += 1;
+                    prev_lo = i;
+                    prev_len = 3;
+                    prev_key = uni_key;
+                    have_prev = 1;
+                    i += 3;
+                    if (i + 2 >= text_len)
+                        break;
+                    b0 = text[i];
+                    if (b0 < 0xe4 || b0 > 0xe9)
+                        break;
+                    b1 = text[i + 1];
+                    b2 = text[i + 2];
+                    if ((b1 & 0xc0) != 0x80 ||
+                        (b2 & 0xc0) != 0x80 ||
+                        (b0 == 0xe4 && b1 < 0xb8) ||
+                        (i + 3 < text_len &&
+                         (text[i + 3] & 0xc0) ==
+                             0x80))
+                        break;
+                }
+                continue;
+            }
+        }
         /* Non-ASCII: exact-length 3/4-byte forms
          * only; 2-byte, truncated, overlong and
          * greedy-continuation shapes bail. */
@@ -327,25 +431,30 @@ int duck_c_scan_u61_plain(const unsigned char *text,
              * run are contiguous in the text (any
              * separator or word ends the run), so
              * both tokens borrow text slices. */
-            if (have_prev) {
-                emit(&s,
-                     pack8(text + prev_lo,
-                           (i + len) - prev_lo,
-                           text_len - prev_lo),
-                     (uint32_t)prev_lo,
-                     (uint32_t)((i + len) - prev_lo),
-                     (uint32_t)prev_lo,
+            {
+                uint64_t uni_key =
+                    pack8(text + i, len, text_len - i);
+                if (have_prev) {
+                    emit(&s,
+                         prev_key |
+                             (uni_key >> (8 * prev_len)),
+                         (uint32_t)prev_lo,
+                         (uint32_t)((i + len) - prev_lo),
+                         (uint32_t)prev_lo,
+                         (uint32_t)(i + len),
+                         DUCK_SCAN_CLS_CJK_BI, 0);
+                }
+                emit(&s, uni_key,
+                     (uint32_t)i,
+                     (uint32_t)len, (uint32_t)i,
                      (uint32_t)(i + len),
-                     DUCK_SCAN_CLS_CJK_BI, 0);
+                     DUCK_SCAN_CLS_CJK_UNI, 0);
+                prev_lo = i;
+                prev_len = len;
+                prev_key = uni_key;
+                have_prev = 1;
+                i += len;
             }
-            emit(&s, pack8(text + i, len, text_len - i),
-                 (uint32_t)i,
-                 (uint32_t)len, (uint32_t)i,
-                 (uint32_t)(i + len),
-                 DUCK_SCAN_CLS_CJK_UNI, 0);
-            prev_lo = i;
-            have_prev = 1;
-            i += len;
         }
     }
     if (word_lo != (size_t)-1)

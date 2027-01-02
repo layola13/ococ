@@ -51,6 +51,20 @@
 # the C objects by content hash (sha-verified hit;
 # see ../build.sh header -- opt-in only, acceptance
 # builds compile everything).
+# Batch14 S5 (see ../build.sh header): C compiles
+# take -fno-semantic-interposition (all six .o
+# byte-identical, static-pie cannot interpose);
+# cobj keys are batched and identical to
+# ../build.sh at default -O2, so a build.sh cache
+# population hits here and vice versa (the old
+# per-script key formats never shared entries,
+# and per-file key forks serialized ahead of the
+# cc launches); needed-kernel selection is two
+# greps total with bash assoc arrays instead of
+# a grep|sort per header (selection CPU
+# 0.046 -> 0.019 paired, same selection on the
+# fts crate; header paths with a colon would
+# misparse -- c/*.h names are simple).
 # Usage: build_foreign.sh CRATE_NAME MAIN_RT OUT
 set -eu
 cd "$(dirname "$0")/.."
@@ -58,6 +72,10 @@ CRATE="$1"; MAIN="$2"; OUT="$3"
 RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 CC="${DUCK_RATTLE_CC:-cc}"
+# Identical to ../build.sh at default COPT, so
+# cobj cache entries are shared (batch14 S5).
+COPT=-O2
+CC_FLAGS=("$COPT" -pipe -fPIC -fno-semantic-interposition)
 if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
   BODIES_TH="$DUCK_RATTLE_THREADS"
   OBJECT_TH="$DUCK_RATTLE_THREADS"
@@ -99,33 +117,65 @@ if [ "${DUCK_RATTLE_CACHE:-}" = "1" ] \
   mkdir -p "$CACHE_DIR"
   CC_VERSION="$("$CC" --version 2>/dev/null | head -n 1)"
 fi
-cobj_key() {
-  local hdrs=()
+# Batched keys/verify/store, identical derivation
+# to ../build.sh (batch14 S5 header there).
+declare -A COBJ_KEY=() COBJ_HIT=()
+cobj_keys() { # $@ = c srcs; fills COBJ_KEY[src]
+  COBJ_KEY=(); COBJ_HIT=()
+  [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
+  local hdrs=() meta hdr hash file
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  { printf '%s\n-O2 -pipe -fPIC\n' "$CC_VERSION"
-    sha256sum "$1" "${hdrs[@]}"
-  } | sha256sum | cut -d' ' -f1
+  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]}")"
+  if [ "${#hdrs[@]}" -gt 0 ]; then
+    hdr="$(sha256sum "${hdrs[@]}" | sha256sum)"
+  else
+    hdr="$(sha256sum <<< "")"
+  fi
+  while read -r hash file; do
+    COBJ_KEY["$file"]="cobj2-${meta:0:32}-${hdr:0:32}-$hash"
+  done < <(sha256sum "$@")
 }
-cobj_fetch() {
-  [ -n "$CACHE_DIR" ] || return 1
-  local key bin sum stored
-  key="$(cobj_key "$1")"
-  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
-  [ -f "$bin" ] && [ -f "$sum" ] || return 1
-  stored="$(sha256sum "$bin")"; stored="${stored%% *}"
-  [ "$stored" = "$(<"$sum")" ] || return 1
-  cp --reflink=auto "$bin" "$2"
-}
-cobj_store() {
+cobj_verify() { # $@ = c srcs; fills COBJ_HIT[src]=1 on verified hit
   [ -n "$CACHE_DIR" ] || return 0
-  local key bin sum stored
-  key="$(cobj_key "$1")"
-  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
-  cp --reflink=auto "$2" "$bin.tmp.$$"
-  stored="$(sha256sum "$bin.tmp.$$")"
-  printf '%s\n' "${stored%% *}" > "$sum.tmp.$$"
-  mv -f "$bin.tmp.$$" "$bin"
-  mv -f "$sum.tmp.$$" "$sum"
+  local bins=() owners=() s key bin hash file i
+  local -A sums=()
+  for s in "$@"; do
+    key="${COBJ_KEY[$s]:-}"; [ -n "$key" ] || continue
+    bin="$CACHE_DIR/$key.o"
+    if [ -f "$bin" ] && [ -f "$CACHE_DIR/$key.sha" ]; then
+      bins+=("$bin"); owners+=("$s")
+    fi
+  done
+  [ "${#bins[@]}" -gt 0 ] || return 0
+  while read -r hash file; do sums["$file"]="$hash"; done \
+    < <(sha256sum "${bins[@]}")
+  for i in "${!bins[@]}"; do
+    key="${COBJ_KEY[${owners[$i]}]}"
+    if [ "${sums[${bins[$i]}]:-}" = "$(<"$CACHE_DIR/$key.sha")" ]; then
+      COBJ_HIT["${owners[$i]}"]=1
+    fi
+  done
+}
+cobj_fetch() { # $1=c src $2=obj out; 0 on verified hit
+  [ -n "${COBJ_HIT[$1]:-}" ] || return 1
+  cp --reflink=auto "$CACHE_DIR/${COBJ_KEY[$1]}.o" "$2"
+}
+cobj_store_all() { # $1.. = src obj pairs just compiled
+  [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
+  local srcs=() objs=() i key bin sum hash file
+  local -A sums=()
+  while [ "$#" -gt 0 ]; do srcs+=("$1"); objs+=("$2"); shift 2; done
+  while read -r hash file; do sums["$file"]="$hash"; done \
+    < <(sha256sum "${objs[@]}")
+  for i in "${!srcs[@]}"; do
+    key="${COBJ_KEY[${srcs[$i]}]:-}"
+    [ -n "$key" ] && [ -n "${sums[${objs[$i]}]:-}" ] || continue
+    bin="$CACHE_DIR/$key.o"; sum="$CACHE_DIR/$key.sha"
+    cp --reflink=auto "${objs[$i]}" "$bin.tmp.$$" || continue
+    printf '%s\n' "${sums[${objs[$i]}]}" > "$sum.tmp.$$"
+    mv -f "$bin.tmp.$$" "$bin"
+    mv -f "$sum.tmp.$$" "$sum"
+  done
 }
 
 TMP="$(make_tmpdir)"
@@ -150,16 +200,26 @@ if [ "${DUCK_RATTLE_FOREIGN_ALL_C:-}" != "1" ] \
   shopt -s nullglob
   for f in "$main_dir"/*.rt; do scan_files+=("$f"); done
   shopt -u nullglob
-  syms="$(grep -hoE 'duck_c_[a-z0-9_]+' "${scan_files[@]}" 2>/dev/null \
-          | sort -u || true)"
+  # Two greps total (batch14 S5 header): scanned
+  # names into an assoc set, header declarations
+  # as file:sym lines from one grep -H.
+  declare -A want=() hdr_syms=()
+  while IFS= read -r sym; do want["$sym"]=1; done \
+    < <(grep -hoE 'duck_c_[a-z0-9_]+' "${scan_files[@]}" 2>/dev/null || true)
+  hdrs=()
+  for s in "${srcs[@]}"; do
+    [ -f "${s%.c}.h" ] && hdrs+=("${s%.c}.h")
+  done
+  if [ "${#hdrs[@]}" -gt 0 ]; then
+    while IFS=: read -r hdr sym; do hdr_syms["$hdr"]+=" $sym"; done \
+      < <(grep -HoE 'duck_c_[a-z0-9_]+' "${hdrs[@]}" 2>/dev/null || true)
+  fi
   for i in "${!srcs[@]}"; do
     hdr="${srcs[$i]%.c}.h"
     [ -f "$hdr" ] || continue
     sel[$i]=0
-    for sym in $(grep -oE 'duck_c_[a-z0-9_]+' "$hdr" | sort -u || true); do
-      case $'\n'"$syms"$'\n' in
-        *$'\n'"$sym"$'\n'*) sel[$i]=1; break ;;
-      esac
+    for sym in ${hdr_syms["$hdr"]:-}; do
+      if [ -n "${want[$sym]:-}" ]; then sel[$i]=1; break; fi
     done
   done
 fi
@@ -169,7 +229,7 @@ launch_cc() { # $1 = index into srcs
   if cobj_fetch "${srcs[$1]}" "${objs[$1]}"; then
     pids[$1]=""
   else
-    "$CC" -O2 -pipe -fPIC -c "${srcs[$1]}" -o "${objs[$1]}" \
+    "$CC" "${CC_FLAGS[@]}" -c "${srcs[$1]}" -o "${objs[$1]}" \
         >"${logs[$1]}" 2>&1 &
     pids[$1]="$!"
   fi
@@ -179,22 +239,33 @@ launch_cc() { # $1 = index into srcs
 # Returns the first cc failure rc, 0 if none.
 join_cc() {
   local crc=0 i
+  local store=()
   for i in "${!srcs[@]}"; do
     [ "${launched[$i]}" = 1 ] && [ -n "${pids[$i]}" ] || continue
     if [ "$1" != 0 ]; then
       kill "${pids[$i]}" 2>/dev/null || true
       wait "${pids[$i]}" 2>/dev/null || true
     elif wait "${pids[$i]}"; then
-      cobj_store "${srcs[$i]}" "${objs[$i]}" || true
+      store+=("${srcs[$i]}" "${objs[$i]}")
     else
       crc=$?
       cat "${logs[$i]}" >&2
     fi
     pids[$i]=""
   done
+  if [ "${#store[@]}" -gt 0 ]; then
+    cobj_store_all "${store[@]}" || true
+  fi
   return "$crc"
 }
 
+# Keys/verify for every kernel up front (batch14
+# S5): the fallback path below launches the
+# skipped ones without re-deriving anything.
+if [ "${#srcs[@]}" -gt 0 ]; then
+  cobj_keys "${srcs[@]}"
+  cobj_verify "${srcs[@]}"
+fi
 for i in "${!srcs[@]}"; do
   [ "${sel[$i]}" = 1 ] && launch_cc "$i"
 done

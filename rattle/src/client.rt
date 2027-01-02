@@ -267,6 +267,26 @@ pub fn parse_int64(s: &str) -> Option<i64> {
             b'+' => (false, &b[1..]),
             _ => (false, b),
         };
+        if !digits.is_empty() && digits.len() <= 18 {
+            // <=18 digits cannot overflow i64
+            // (10^18 - 1 < i64::MAX): plain
+            // mul/add, no checked ops (batch 14
+            // S7). Non-digit still falls through
+            // to the full grammar below.
+            let mut acc: i64 = 0;
+            let mut plain = true;
+            for &c in digits.iter() {
+                if c.is_ascii_digit() {
+                    acc = acc * 10 + (c - b'0') as i64;
+                } else {
+                    plain = false;
+                    break;
+                }
+            }
+            if plain {
+                return Some(if neg { -acc } else { acc });
+            }
+        }
         if !digits.is_empty() {
             let mut acc: i64 = 0;
             let mut plain = true;
@@ -870,9 +890,16 @@ pub fn row_get_of_payload_owned(
     if payload.len() >= 2 && payload[0] == "1" {
         if let Some(ncols) = parse_int64(&payload[1]) {
             if ncols >= 0 && payload.len() - 2 == ncols as usize {
-                let cells: Vec<String> =
-                    payload.into_iter().skip(2).collect();
-                return Ok(Some(cells_of_fields_owned(cells)?));
+                // No intermediate collect Vec (batch
+                // 14 S7): fields move straight into
+                // cells, the rows_of_payload_owned
+                // iterator shape.
+                let mut row: Vec<Cell> =
+                    Vec::with_capacity(ncols as usize);
+                for f in payload.into_iter().skip(2) {
+                    row.push(cell_of_field_owned(f)?);
+                }
+                return Ok(Some(row));
             }
         }
     }
@@ -2860,6 +2887,13 @@ impl Md5 {
         }
     }
     fn block(&mut self, msg: &[u8]) {
+        if client_fast_codec_enabled() {
+            self.block_fast(msg);
+        } else {
+            self.block_legacy(msg);
+        }
+    }
+    fn block_legacy(&mut self, msg: &[u8]) {
         let mut m: [u32; 16] = [0; 16];
         let mut j = 0usize;
         while j < 16 {
@@ -2901,6 +2935,104 @@ impl Md5 {
         self.state[2] = self.state[2].wrapping_add(c);
         self.state[3] = self.state[3].wrapping_add(d);
     }
+    // Unrolled block (batch 14 S7): literal
+    // round constants/shifts/message indices,
+    // no table indexing, % 16 or round branch
+    // per round. The reader generation probe
+    // hashes 128 head+tail bytes before every
+    // snapshot point read, so block cost is
+    // point-read latency, not bulk throughput.
+    // Digest bytes identical to block_legacy;
+    // FAST_CODEC=off dispatches there.
+    fn block_fast(&mut self, msg: &[u8]) {
+        let mut m: [u32; 16] = [0; 16];
+        m[0] = u32::from_le_bytes([msg[0], msg[1], msg[2], msg[3]]);
+        m[1] = u32::from_le_bytes([msg[4], msg[5], msg[6], msg[7]]);
+        m[2] = u32::from_le_bytes([msg[8], msg[9], msg[10], msg[11]]);
+        m[3] = u32::from_le_bytes([msg[12], msg[13], msg[14], msg[15]]);
+        m[4] = u32::from_le_bytes([msg[16], msg[17], msg[18], msg[19]]);
+        m[5] = u32::from_le_bytes([msg[20], msg[21], msg[22], msg[23]]);
+        m[6] = u32::from_le_bytes([msg[24], msg[25], msg[26], msg[27]]);
+        m[7] = u32::from_le_bytes([msg[28], msg[29], msg[30], msg[31]]);
+        m[8] = u32::from_le_bytes([msg[32], msg[33], msg[34], msg[35]]);
+        m[9] = u32::from_le_bytes([msg[36], msg[37], msg[38], msg[39]]);
+        m[10] = u32::from_le_bytes([msg[40], msg[41], msg[42], msg[43]]);
+        m[11] = u32::from_le_bytes([msg[44], msg[45], msg[46], msg[47]]);
+        m[12] = u32::from_le_bytes([msg[48], msg[49], msg[50], msg[51]]);
+        m[13] = u32::from_le_bytes([msg[52], msg[53], msg[54], msg[55]]);
+        m[14] = u32::from_le_bytes([msg[56], msg[57], msg[58], msg[59]]);
+        m[15] = u32::from_le_bytes([msg[60], msg[61], msg[62], msg[63]]);
+        let (mut a, mut b, mut c, mut d) =
+            (self.state[0], self.state[1], self.state[2], self.state[3]);
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3614090360).wrapping_add(m[0]).rotate_left(7)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3905402710).wrapping_add(m[1]).rotate_left(12)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(606105819).wrapping_add(m[2]).rotate_left(17)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3250441966).wrapping_add(m[3]).rotate_left(22)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4118548399).wrapping_add(m[4]).rotate_left(7)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1200080426).wrapping_add(m[5]).rotate_left(12)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2821735955).wrapping_add(m[6]).rotate_left(17)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4249261313).wrapping_add(m[7]).rotate_left(22)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1770035416).wrapping_add(m[8]).rotate_left(7)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2336552879).wrapping_add(m[9]).rotate_left(12)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4294925233).wrapping_add(m[10]).rotate_left(17)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2304563134).wrapping_add(m[11]).rotate_left(22)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1804603682).wrapping_add(m[12]).rotate_left(7)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4254626195).wrapping_add(m[13]).rotate_left(12)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2792965006).wrapping_add(m[14]).rotate_left(17)); a = tmp; }
+        { let f = ((b & c) | (!b & d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1236535329).wrapping_add(m[15]).rotate_left(22)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4129170786).wrapping_add(m[1]).rotate_left(5)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3225465664).wrapping_add(m[6]).rotate_left(9)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(643717713).wrapping_add(m[11]).rotate_left(14)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3921069994).wrapping_add(m[0]).rotate_left(20)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3593408605).wrapping_add(m[5]).rotate_left(5)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(38016083).wrapping_add(m[10]).rotate_left(9)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3634488961).wrapping_add(m[15]).rotate_left(14)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3889429448).wrapping_add(m[4]).rotate_left(20)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(568446438).wrapping_add(m[9]).rotate_left(5)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3275163606).wrapping_add(m[14]).rotate_left(9)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4107603335).wrapping_add(m[3]).rotate_left(14)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1163531501).wrapping_add(m[8]).rotate_left(20)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2850285829).wrapping_add(m[13]).rotate_left(5)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4243563512).wrapping_add(m[2]).rotate_left(9)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1735328473).wrapping_add(m[7]).rotate_left(14)); a = tmp; }
+        { let f = ((d & b) | (!d & c)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2368359562).wrapping_add(m[12]).rotate_left(20)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4294588738).wrapping_add(m[5]).rotate_left(4)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2272392833).wrapping_add(m[8]).rotate_left(11)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1839030562).wrapping_add(m[11]).rotate_left(16)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4259657740).wrapping_add(m[14]).rotate_left(23)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2763975236).wrapping_add(m[1]).rotate_left(4)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1272893353).wrapping_add(m[4]).rotate_left(11)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4139469664).wrapping_add(m[7]).rotate_left(16)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3200236656).wrapping_add(m[10]).rotate_left(23)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(681279174).wrapping_add(m[13]).rotate_left(4)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3936430074).wrapping_add(m[0]).rotate_left(11)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3572445317).wrapping_add(m[3]).rotate_left(16)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(76029189).wrapping_add(m[6]).rotate_left(23)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3654602809).wrapping_add(m[9]).rotate_left(4)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3873151461).wrapping_add(m[12]).rotate_left(11)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(530742520).wrapping_add(m[15]).rotate_left(16)); a = tmp; }
+        { let f = (b ^ c ^ d); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3299628645).wrapping_add(m[2]).rotate_left(23)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4096336452).wrapping_add(m[0]).rotate_left(6)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1126891415).wrapping_add(m[7]).rotate_left(10)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2878612391).wrapping_add(m[14]).rotate_left(15)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4237533241).wrapping_add(m[5]).rotate_left(21)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1700485571).wrapping_add(m[12]).rotate_left(6)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2399980690).wrapping_add(m[3]).rotate_left(10)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4293915773).wrapping_add(m[10]).rotate_left(15)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2240044497).wrapping_add(m[1]).rotate_left(21)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1873313359).wrapping_add(m[8]).rotate_left(6)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4264355552).wrapping_add(m[15]).rotate_left(10)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(2734768916).wrapping_add(m[6]).rotate_left(15)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(1309151649).wrapping_add(m[13]).rotate_left(21)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(4149444226).wrapping_add(m[4]).rotate_left(6)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3174756917).wrapping_add(m[11]).rotate_left(10)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(718787259).wrapping_add(m[2]).rotate_left(15)); a = tmp; }
+        { let f = (c ^ (b | !d)); let tmp = d; d = c; c = b; b = b.wrapping_add(a.wrapping_add(f).wrapping_add(3951481745).wrapping_add(m[9]).rotate_left(21)); a = tmp; }
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
+    }
     fn update(&mut self, mut data: &[u8]) {
         self.total = self.total.wrapping_add(data.len() as u64);
         if self.buflen > 0 {
@@ -2926,9 +3058,38 @@ impl Md5 {
     }
     fn finish(mut self) -> [u8; 16] {
         let bit_len = self.total.wrapping_mul(8);
-        self.update(&[0x80]);
-        while self.buflen != 56 {
-            self.update(&[0]);
+        if client_fast_codec_enabled() {
+            // Bulk padding (batch 14 S7): the
+            // byte-at-a-time update loop ran up to
+            // 63 update calls per digest (55 for
+            // the 128-byte generation probe input).
+            // Fill the pad span in place; a pad
+            // crossing the block boundary runs the
+            // full block and re-pads, exactly the
+            // legacy byte sequence.
+            self.buf[self.buflen] = 0x80;
+            self.buflen += 1;
+            if self.buflen > 56 {
+                let mut i = self.buflen;
+                while i < 64 {
+                    self.buf[i] = 0;
+                    i += 1;
+                }
+                let buf = self.buf;
+                self.block(&buf);
+                self.buflen = 0;
+            }
+            let mut i = self.buflen;
+            while i < 56 {
+                self.buf[i] = 0;
+                i += 1;
+            }
+            self.buflen = 56;
+        } else {
+            self.update(&[0x80]);
+            while self.buflen != 56 {
+                self.update(&[0]);
+            }
         }
         // Append length without counting it in total:
         // buflen is 56, so write the 8 length bytes into
@@ -2992,7 +3153,16 @@ pub const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024 + 64;
 pub const PROTO_VERSION: i64 = 1;
 
 fn put_u32(out: &mut Vec<u8>, n: usize) {
-    out.extend_from_slice(&(n as u32).to_be_bytes());
+    // Push form (batch 14 S7): extend_from_slice
+    // of a 4-byte array measured 2-3x the four
+    // pushes in the interleaved micro (payload
+    // extends of >=7 bytes stay extend -- push
+    // loops lose there). Bytes identical.
+    let n = n as u32;
+    out.push((n >> 24) as u8);
+    out.push((n >> 16) as u8);
+    out.push((n >> 8) as u8);
+    out.push(n as u8);
 }
 
 // Single-pass frame encode (batch 13 S5): write a
@@ -3008,14 +3178,19 @@ fn put_u32(out: &mut Vec<u8>, n: usize) {
 // keeps (see the pipeline window comment).
 fn frame_len_placeholder(out: &mut Vec<u8>) -> usize {
     let at = out.len();
-    out.extend_from_slice(&[0u8; 4]);
+    out.push(0);
+    out.push(0);
+    out.push(0);
+    out.push(0);
     at
 }
 
 fn backpatch_frame_len(out: &mut Vec<u8>, at: usize) {
-    let n = out.len() - at - 4;
-    out[at..at + 4]
-        .copy_from_slice(&(n as u32).to_be_bytes());
+    let n = (out.len() - at - 4) as u32;
+    out[at] = (n >> 24) as u8;
+    out[at + 1] = (n >> 16) as u8;
+    out[at + 2] = (n >> 8) as u8;
+    out[at + 3] = n as u8;
 }
 
 fn u32_at(payload: &[u8], i: usize) -> usize {
@@ -3033,6 +3208,18 @@ fn u32_at(payload: &[u8], i: usize) -> usize {
 // buf[..n]. Ids are positive (next_id starts at 1);
 // counts are usize. Bytes identical to to_string().
 fn decimal_into(buf: &mut [u8; 20], mut n: u64) -> usize {
+    // Small forms (batch 14 S7): nargs/counts and
+    // young ids are 1-2 digits; skip the division
+    // loop and the reverse copy. Bytes identical.
+    if n < 10 {
+        buf[0] = b'0' + n as u8;
+        return 1;
+    }
+    if n < 100 {
+        buf[0] = b'0' + (n / 10) as u8;
+        buf[1] = b'0' + (n % 10) as u8;
+        return 2;
+    }
     let mut tmp = [0u8; 20];
     let mut i = 0usize;
     loop {
@@ -3052,13 +3239,29 @@ fn decimal_into(buf: &mut [u8; 20], mut n: u64) -> usize {
 }
 
 fn decimal_len(n: u64) -> usize {
-    let mut len = 1usize;
-    let mut n = n;
-    while n >= 10 {
-        n /= 10;
-        len += 1;
+    // Threshold form (batch 14 S7): no division
+    // loop for the counts/ids the wire renders.
+    if n < 10 {
+        1
+    } else if n < 100 {
+        2
+    } else if n < 1000 {
+        3
+    } else if n < 10000 {
+        4
+    } else if n < 100000 {
+        5
+    } else if n < 1000000 {
+        6
+    } else {
+        let mut len = 7usize;
+        let mut n = n / 1000000;
+        while n >= 10 {
+            n /= 10;
+            len += 1;
+        }
+        len
     }
-    len
 }
 
 // [payload_len u32be][field_len u32be field]...
@@ -3085,13 +3288,26 @@ fn encode_frame_parts_into(
     op: &str,
     args: &[String],
 ) {
-    let mut payload_len = 8 + id.len() + op.len();
-    for f in args.iter() {
-        payload_len += 4 + f.len();
-    }
+    // Single pass with backpatched length (batch
+    // 14 S7, FAST_CODEC): the point-read/plain
+    // call path pre-scanned every arg length and
+    // reserved exact before writing, the shape
+    // batch 13 removed from the direct encoders.
+    // The retained wbuf capacity covers the steady
+    // shape. Bytes identical; rollback arm below
+    // is the pre-scan form verbatim.
     out.clear();
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_codec_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len = 8 + id.len() + op.len();
+        for f in args.iter() {
+            payload_len += 4 + f.len();
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_u32(out, op.len());
@@ -3100,6 +3316,9 @@ fn encode_frame_parts_into(
         put_u32(out, f.len());
         out.extend_from_slice(f.as_bytes());
     }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
+    }
 }
 
 // Batch request frame encoded straight from the ops
@@ -3107,18 +3326,27 @@ fn encode_frame_parts_into(
 // into an intermediate Vec<String> that the encoder
 // then copied again; the wire bytes are identical.
 fn encode_batch_into(out: &mut Vec<u8>, id: &[u8], ops: &[Request]) {
-    let mut payload_len =
-        8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
-    for op in ops.iter() {
-        payload_len +=
-            4 + op.op.len() + 4 + decimal_len(op.args.len() as u64);
-        for a in op.args.iter() {
-            payload_len += 4 + a.len();
-        }
-    }
+    // Single pass (batch 14 S7, FAST_CODEC), as
+    // encode_frame_parts_into above.
     out.clear();
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_codec_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len =
+            8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
+        for op in ops.iter() {
+            payload_len += 4
+                + op.op.len()
+                + 4
+                + decimal_len(op.args.len() as u64);
+            for a in op.args.iter() {
+                payload_len += 4 + a.len();
+            }
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_u32(out, 5);
@@ -3137,6 +3365,9 @@ fn encode_batch_into(out: &mut Vec<u8>, id: &[u8], ops: &[Request]) {
             put_u32(out, a.len());
             out.extend_from_slice(a.as_bytes());
         }
+    }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
     }
 }
 
@@ -3574,13 +3805,43 @@ fn daemon_lost_error(os_message: &str) -> ClassifiedError {
 #[derive(Drop)]
 struct ReplyHead {
     head: [(usize, usize); 4],
+    // Field count; the head-only scan caps it at
+    // 4 (exact below 4, ">= 4" at 4), which is
+    // all its callers test.
     count: usize,
+    start: usize,
     end: usize,
 }
 
 fn scan_reply(
     client: &mut WireClient,
     id: &[u8],
+) -> Result<ReplyHead, ClassifiedError> {
+    scan_reply_impl(client, id, false)
+}
+
+// Head-only scan (batch 14 S7, FAST_CODEC):
+// validate id/ok/err/idle-close from the first
+// four fields and leave the payload tail to the
+// caller, which validates it in the same pass
+// that consumes it (read_reply allocs,
+// read_reply_batch_count counts) instead of
+// scan_reply walking every field header first
+// and the caller walking them again. A tail the
+// caller rejects falls back to decode_payload
+// for the verbatim structural error, so error
+// shapes are scan_reply's exactly.
+fn scan_reply_head(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<ReplyHead, ClassifiedError> {
+    scan_reply_impl(client, id, true)
+}
+
+fn scan_reply_impl(
+    client: &mut WireClient,
+    id: &[u8],
+    head_only: bool,
 ) -> Result<ReplyHead, ClassifiedError> {
     let (start, end) = match next_frame_payload(client) {
         Err(TransportError::Classified(e)) => return Err(e),
@@ -3600,6 +3861,9 @@ fn scan_reply(
     let mut pos = start;
     let mut valid = true;
     while pos < end {
+        if head_only && count == 4 {
+            break;
+        }
         if pos + 4 > end {
             valid = false;
             break;
@@ -3628,7 +3892,7 @@ fn scan_reply(
         consume_frame(client, end);
         Err(idle_close_error())
     } else if count >= 2 && field(0) == id && field(1) == b"ok" {
-        Ok(ReplyHead { head, count, end })
+        Ok(ReplyHead { head, count, start, end })
     } else if count >= 4 && field(0) == id && field(1) == b"err" {
         let kind = if field(2) == b"corrupt" {
             ErrorKind::CorruptFile
@@ -3658,6 +3922,52 @@ fn scan_reply(
 }
 
 fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
+    if client_fast_codec_enabled() {
+        // Fused scan+alloc (batch 14 S7): one pass
+        // over the payload field headers, bounds
+        // and MAX_FIELD validated as they are
+        // consumed; a structural failure falls
+        // back to decode_payload for its verbatim
+        // error (scan_reply's invalid arm).
+        let reply = scan_reply_head(client, id)?;
+        let mut pos = if reply.count > 2 {
+            reply.head[2].0 - 4
+        } else {
+            reply.end
+        };
+        let cap = ((reply.end - pos) / 16).min(1024);
+        let mut out: Vec<String> = Vec::with_capacity(cap);
+        let mut valid = true;
+        while pos < reply.end {
+            if pos + 4 > reply.end {
+                valid = false;
+                break;
+            }
+            let len = u32_at(&client.rbuf, pos);
+            if len > MAX_FIELD_BYTES || pos + 4 + len > reply.end {
+                valid = false;
+                break;
+            }
+            out.push(
+                String::from_utf8_lossy(
+                    &client.rbuf[pos + 4..pos + 4 + len],
+                )
+                .into_owned(),
+            );
+            pos += 4 + len;
+        }
+        if !valid {
+            let decoded =
+                decode_payload(&client.rbuf[reply.start..reply.end]);
+            consume_frame(client, reply.end);
+            return match decoded {
+                Err(e) => Err(e),
+                Ok(_) => Err(other_error("malformed response frame")),
+            };
+        }
+        consume_frame(client, reply.end);
+        return Ok(out);
+    }
     let reply = scan_reply(client, id)?;
     let mut out: Vec<String> =
         Vec::with_capacity(reply.count - 2);
@@ -3678,6 +3988,24 @@ fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
     }
     consume_frame(client, reply.end);
     Ok(out)
+}
+
+// Count field parse (batch 14 S7): the ack count
+// shapes are small decimals, usually one digit;
+// the single-digit form skips UTF-8 validation
+// and parse_int64. Identical result to
+// from_utf8 + parse_int64 on every input
+// (invalid UTF-8 is None either way: a lone
+// digit byte is valid UTF-8, anything else
+// takes the old path).
+fn parse_count_field(bytes: &[u8]) -> Option<i64> {
+    if bytes.len() == 1 && bytes[0].is_ascii_digit() {
+        return Some((bytes[0] - b'0') as i64);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => parse_int64(s),
+        Err(_) => None,
+    }
 }
 
 // Count-ack reply (perf batch 7): the apply-count
@@ -3708,12 +4036,9 @@ fn read_reply_count(
 ) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
     let reply = scan_reply(client, id)?;
     let parsed = if reply.count == 3 {
-        match std::str::from_utf8(
+        parse_count_field(
             &client.rbuf[reply.head[2].0..reply.head[2].1],
-        ) {
-            Ok(s) => parse_int64(s),
-            Err(_) => None,
-        }
+        )
     } else {
         None
     };
@@ -4246,6 +4571,168 @@ pub fn wire_call_delete_keys_count_bytes(
     }
 }
 
+// Direct point read (batch 14 S7): row_get is
+// the production point-read shape, and it still
+// rode the generic path -- row_get_request
+// materialised an args Vec<String> (table clone,
+// count String, column clones, one cell_to_field
+// String per key cell), encode_frame_parts_into
+// copied them into the frame, read_reply
+// allocated a payload String per reply field,
+// and cell_of_field_owned shifted each text
+// cell left by one byte (remove(0)) to strip
+// its tag. The direct form encodes
+// [id, "row_get", table, npairs, (col, cell)...]
+// straight from table/pairs (byte-identical to
+// row_get_request + encode_frame_parts_into)
+// and decodes ["0"] / ["1", ncols, cells...]
+// straight from rbuf slices: one copy per text
+// cell, no intermediate Strings. Error shapes
+// are row_get_of_payload_owned's verbatim
+// (malformed("row_get"), bad int/cell field
+// with the lossy field text); a structurally
+// invalid tail falls back to decode_payload for
+// its verbatim error, as the fused read_reply.
+// The frame is consumed on every ok-ack shape,
+// malformed included, exactly as the payload
+// path consumed it before decoding.
+fn encode_row_get_append<K: DirectKey, C: DirectCell>(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    pairs: &[(K, C)],
+) {
+    let at = frame_len_placeholder(out);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "row_get");
+    put_field_str(out, table);
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, pairs.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for (col, cell) in pairs.iter() {
+        put_field_str(out, col.key_str());
+        put_cell_field(out, cell);
+    }
+    backpatch_frame_len(out, at);
+}
+
+fn cell_of_field_bytes(
+    f: &[u8],
+) -> Result<Cell, ClassifiedError> {
+    if f == b"N" {
+        Ok(Cell::Null)
+    } else if f.len() > 1 && f[0] == b'I' {
+        match parse_count_field(&f[1..]) {
+            Some(i) => Ok(Cell::Int(i)),
+            None => Err(other_error(&format!(
+                "bad int cell: {}",
+                String::from_utf8_lossy(f)
+            ))),
+        }
+    } else if !f.is_empty() && f[0] == b'T' {
+        Ok(Cell::Text(
+            String::from_utf8_lossy(&f[1..]).into_owned(),
+        ))
+    } else {
+        Err(other_error(&format!(
+            "bad cell field: {}",
+            String::from_utf8_lossy(f)
+        )))
+    }
+}
+
+fn read_reply_row_get(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let reply = scan_reply_head(client, id)?;
+    // Walk payload fields once, validating bounds
+    // as consumed; collect (start, len) ranges.
+    let mut fields: Vec<(usize, usize)> = Vec::new();
+    let mut pos = if reply.count > 2 {
+        reply.head[2].0 - 4
+    } else {
+        reply.end
+    };
+    let mut valid = true;
+    while pos < reply.end {
+        if pos + 4 > reply.end {
+            valid = false;
+            break;
+        }
+        let len = u32_at(&client.rbuf, pos);
+        if len > MAX_FIELD_BYTES || pos + 4 + len > reply.end {
+            valid = false;
+            break;
+        }
+        fields.push((pos + 4, len));
+        pos += 4 + len;
+    }
+    if !valid {
+        let decoded =
+            decode_payload(&client.rbuf[reply.start..reply.end]);
+        consume_frame(client, reply.end);
+        return match decoded {
+            Err(e) => Err(e),
+            Ok(_) => Err(other_error("malformed response frame")),
+        };
+    }
+    let field = |i: usize| {
+        &client.rbuf[fields[i].0..fields[i].0 + fields[i].1]
+    };
+    let result = if fields.len() == 1 && field(0) == b"0" {
+        Ok(None)
+    } else if fields.len() >= 2 && field(0) == b"1" {
+        match parse_count_field(field(1)) {
+            Some(ncols)
+                if ncols >= 0
+                    && fields.len() - 2 == ncols as usize =>
+            {
+                let mut row: Vec<Cell> =
+                    Vec::with_capacity(ncols as usize);
+                let mut err: Option<ClassifiedError> = None;
+                let mut i = 2usize;
+                while i < fields.len() {
+                    match cell_of_field_bytes(field(i)) {
+                        Ok(cell) => row.push(cell),
+                        Err(e) => {
+                            err = Some(e);
+                            break;
+                        }
+                    }
+                    i += 1;
+                }
+                match err {
+                    Some(e) => Err(e),
+                    None => Ok(Some(row)),
+                }
+            }
+            _ => Err(malformed("row_get")),
+        }
+    } else {
+        Err(malformed("row_get"))
+    };
+    consume_frame(client, reply.end);
+    result
+}
+
+pub fn wire_call_row_get<K: DirectKey, C: DirectCell>(
+    client: &mut WireClient,
+    table: &str,
+    pairs: &[(K, C)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_row_get_append(out, id, table, pairs)
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_row_get(client, id)
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
 
 // ---- bulk apply: batch frame + pipelined acks ----
 // (perf batch 9, S7 IPC design knife)
@@ -4544,6 +5031,34 @@ pub fn client_fast_bulk_enabled() -> bool {
     static V: std::sync::OnceLock<bool> =
         std::sync::OnceLock::new();
     *V.get_or_init(|| !env_is_off_exec(CLIENT_FAST_BULK_ENV))
+}
+
+// Batch 14 S7 (client encode/decode constants +
+// point-read shape): structural codec fast paths
+// -- fused reply scan (read_reply / batch ack),
+// pipeline ack fast parse, batch sub-op prefix
+// cache, single-pass plain/batch frame encode,
+// unrolled MD5 block + bulk padding (the reader
+// generation probe hashes head+tail on every
+// snapshot point read). Frame bytes, ack order,
+// error shapes and retry/routing decisions are
+// unchanged; every fast path falls back to the
+// pre-batch-14 body on any shape it does not
+// recognise, and malformed-frame errors still
+// come from decode_payload verbatim. Rollback:
+// OPENCODE_DUCK_CLIENT_FAST_CODEC=off (read once
+// per process, the FAST_BULK shape) restores the
+// batch-13 bodies. Pure arithmetic constants
+// with identical results (put_u32 push form,
+// decimal small forms, parse_int64 short form)
+// are not gated, the batch-6/S4 precedent.
+pub const CLIENT_FAST_CODEC_ENV: &str =
+    "OPENCODE_DUCK_CLIENT_FAST_CODEC";
+
+pub fn client_fast_codec_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| !env_is_off_exec(CLIENT_FAST_CODEC_ENV))
 }
 
 fn pipeline_window_ops() -> usize {
@@ -5090,13 +5605,48 @@ fn encode_direct_batch_into<O: DirectOp>(
     let nlen = decimal_into(&mut num, ops.len() as u64);
     put_u32(out, nlen);
     out.extend_from_slice(&num[..nlen]);
+    // Sub-op prefix cache (batch 14 S7,
+    // FAST_CODEC): a homogeneous batch repeats
+    // [name field][nargs field] per op; render it
+    // once into a stack buffer and extend it
+    // whole. Keyed on the name literal address +
+    // nargs -- a miss re-renders, so mixed batches
+    // stay byte-identical either way.
+    let fast = client_fast_codec_enabled();
+    let mut prefix = [0u8; 40];
+    let mut prefix_len = 0usize;
+    let mut prefix_name: *const u8 = std::ptr::null();
+    let mut prefix_nargs = usize::MAX;
     for op in ops.iter() {
-        put_field_str(out, op.name());
-        // nargs is O(1); args_shape here re-scanned
-        // every cell of every op a second time.
-        let nlen = decimal_into(&mut num, op.nargs() as u64);
-        put_u32(out, nlen);
-        out.extend_from_slice(&num[..nlen]);
+        if fast
+            && op.name().as_ptr() == prefix_name
+            && op.nargs() == prefix_nargs
+        {
+            out.extend_from_slice(&prefix[..prefix_len]);
+        } else if fast {
+            let mut tmp: Vec<u8> = Vec::new();
+            put_field_str(&mut tmp, op.name());
+            let nlen =
+                decimal_into(&mut num, op.nargs() as u64);
+            put_u32(&mut tmp, nlen);
+            tmp.extend_from_slice(&num[..nlen]);
+            if tmp.len() <= prefix.len() {
+                prefix[..tmp.len()].copy_from_slice(&tmp);
+                prefix_len = tmp.len();
+                prefix_name = op.name().as_ptr();
+                prefix_nargs = op.nargs();
+            }
+            out.extend_from_slice(&tmp);
+        } else {
+            put_field_str(out, op.name());
+            // nargs is O(1); args_shape here
+            // re-scanned every cell of every op a
+            // second time.
+            let nlen =
+                decimal_into(&mut num, op.nargs() as u64);
+            put_u32(out, nlen);
+            out.extend_from_slice(&num[..nlen]);
+        }
         op.put_args(out);
     }
     if at != usize::MAX {
@@ -5122,16 +5672,28 @@ fn read_reply_batch_count<O: DirectOp>(
     id: &[u8],
     ops: &[O],
 ) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
-    let reply = scan_reply(client, id)?;
+    // Fused head scan (batch 14 S7, FAST_CODEC):
+    // scan_reply walked all 2 + 2*nops field
+    // headers, then this loop walked the sub-ack
+    // headers again. The head scan validates
+    // id/ok/nops; the loop below validates every
+    // sub field's bounds as it counts, and a
+    // rejected shape falls back to decode_payload
+    // so structural errors stay verbatim (a
+    // well-formed frame with a wrong shape is
+    // malformed("batch"), as before).
+    let fast = client_fast_codec_enabled();
+    let reply = if fast {
+        scan_reply_head(client, id)?
+    } else {
+        scan_reply(client, id)?
+    };
     let mut total: i64 = 0;
     let mut ok_shape = reply.count >= 3;
     if ok_shape {
-        let nops = match std::str::from_utf8(
+        let nops = parse_count_field(
             &client.rbuf[reply.head[2].0..reply.head[2].1],
-        ) {
-            Ok(s) => parse_int64(s),
-            Err(_) => None,
-        };
+        );
         ok_shape = nops == Some(ops.len() as i64);
     }
     let mut pos = if reply.count > 2 {
@@ -5151,12 +5713,9 @@ fn read_reply_batch_count<O: DirectOp>(
             ok_shape = false;
             break;
         }
-        let sub_len = match std::str::from_utf8(
+        let sub_len = parse_count_field(
             &client.rbuf[pos + 4..pos + 4 + flen],
-        ) {
-            Ok(s) => parse_int64(s),
-            Err(_) => None,
-        };
+        );
         pos += 4 + flen;
         match (sub_len, ops[idx].is_delete()) {
             (Some(0), false) => {
@@ -5172,14 +5731,11 @@ fn read_reply_batch_count<O: DirectOp>(
                     ok_shape = false;
                     break;
                 }
-                match std::str::from_utf8(
+                match parse_count_field(
                     &client.rbuf[pos + 4..pos + 4 + clen],
                 ) {
-                    Ok(s) => match parse_int64(s) {
-                        Some(n) => total += n,
-                        None => ok_shape = false,
-                    },
-                    Err(_) => ok_shape = false,
+                    Some(n) => total += n,
+                    None => ok_shape = false,
                 }
                 pos += 4 + clen;
             }
@@ -5189,6 +5745,21 @@ fn read_reply_batch_count<O: DirectOp>(
     }
     if ok_shape && pos != reply.end {
         ok_shape = false;
+    }
+    if fast && !ok_shape {
+        // Structural-error fidelity (see the head
+        // scan comment): decode decides between
+        // its verbatim error and malformed batch.
+        // Outer Err, as scan_reply's invalid arm:
+        // the daemon did not ack a well-formed ok
+        // frame, so no write is noted from this.
+        let decoded =
+            decode_payload(&client.rbuf[reply.start..reply.end]);
+        consume_frame(client, reply.end);
+        return match decoded {
+            Err(e) => Err(e),
+            Ok(_) => Ok(Err(malformed("batch"))),
+        };
     }
     consume_frame(client, reply.end);
     if ok_shape {
@@ -5596,6 +6167,85 @@ impl PipelineSink for CountSink {
 // condition on exact frame bytes -- without the
 // planning scan over every cell. The rollback arm
 // encodes exactly the caller-planned slice.
+// Pipeline ack fast parse (batch 14 S7,
+// FAST_CODEC): acks arrive batched in rbuf (one
+// read carries the window's ack run), and the
+// per-ack path layered read_reply_unit/count ->
+// scan_reply -> next_frame_payload with a full
+// field scan for a 2-3 field frame. When the
+// next buffered frame is exactly [id, "ok"]
+// (unit) or [id, "ok", count] (delete), consume
+// it in place and return the count (1 for unit,
+// the apply count shape). Any deviation --
+// partial frame, idle-close, err frame,
+// malformed count, extra fields, over-bound
+// lengths -- returns None unconsumed and the
+// caller runs the pre-batch-14 reader, so error
+// shapes, idle-close retry and ack-lost
+// accounting are unchanged.
+fn try_fast_ack(
+    client: &mut WireClient,
+    id: &[u8],
+    is_delete: bool,
+) -> Option<i64> {
+    let start = client.rstart;
+    let avail = client.rend - start;
+    if avail < 4 {
+        return None;
+    }
+    let len = u32_at(&client.rbuf, start);
+    if len > MAX_FRAME_BYTES || avail < 4 + len {
+        return None;
+    }
+    let end = start + 4 + len;
+    let mut pos = start + 4;
+    // id field
+    if pos + 4 > end {
+        return None;
+    }
+    let flen = u32_at(&client.rbuf, pos);
+    if flen != id.len()
+        || pos + 4 + flen > end
+        || &client.rbuf[pos + 4..pos + 4 + flen] != id
+    {
+        return None;
+    }
+    pos += 4 + flen;
+    // "ok" field
+    if pos + 4 > end {
+        return None;
+    }
+    let flen = u32_at(&client.rbuf, pos);
+    if flen != 2
+        || pos + 4 + flen > end
+        || &client.rbuf[pos + 4..pos + 4 + flen] != b"ok"
+    {
+        return None;
+    }
+    pos += 4 + flen;
+    let count = if is_delete {
+        if pos + 4 > end {
+            return None;
+        }
+        let flen = u32_at(&client.rbuf, pos);
+        if flen > MAX_FIELD_BYTES || pos + 4 + flen > end {
+            return None;
+        }
+        let n = parse_count_field(
+            &client.rbuf[pos + 4..pos + 4 + flen],
+        )?;
+        pos += 4 + flen;
+        n
+    } else {
+        1
+    };
+    if pos != end {
+        return None;
+    }
+    consume_frame(client, end);
+    Some(count)
+}
+
 fn wire_pipeline_window<O: DirectOp, S: PipelineSink>(
     client: &mut WireClient,
     ops: &[O],
@@ -5666,6 +6316,7 @@ fn wire_pipeline_window<O: DirectOp, S: PipelineSink>(
     if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
+    let fast_ack = client_fast_codec_enabled();
     let mut i = 0usize;
     while i < ops.len() {
         // Ids are consecutive from first_id; render
@@ -5677,6 +6328,17 @@ fn wire_pipeline_window<O: DirectOp, S: PipelineSink>(
             &mut id_buf,
             (first_id + i as i64) as u64,
         );
+        if fast_ack {
+            if let Some(n) = try_fast_ack(
+                client,
+                &id_buf[..id_len],
+                ops[i].is_delete(),
+            ) {
+                sink.ack(Ok(n));
+                i += 1;
+                continue;
+            }
+        }
         let ack = if ops[i].is_delete() {
             match read_reply_count(client, &id_buf[..id_len]) {
                 Ok(inner) => inner,
@@ -7360,23 +8022,26 @@ fn ensure_reader_spawn_exec(
 }
 
 #[derive(Drop)]
-enum ReaderAttempt {
-    Answered(CallResult),
+enum ReaderAttempt<T: Drop> {
+    Answered(Result<T, ClassifiedError>),
     Fallback,
     Crashed,
 }
 
-fn reader_attempt_exec(
+// One reader attempt over any wire exchange
+// (batch 14 S7 genericised for the direct
+// row_get shape; the payload form below is the
+// original body verbatim through the closure).
+fn reader_attempt_g<T: Drop, F: FnMut(&mut WireClient) -> Result<T, ClassifiedError> + Drop>(
     exec: &mut ExecSession,
     file: &str,
-    op: &str,
-    args: &[String],
-) -> ReaderAttempt {
+    f: &mut F,
+) -> ReaderAttempt<T> {
     match ensure_reader_exec(exec, file) {
         Err(_) => ReaderAttempt::Fallback,
         Ok(()) => {
             let result = match exec.reader.as_mut() {
-                Some(w) => wire_call(&mut w.client, op, args),
+                Some(w) => f(&mut w.client),
                 None => {
                     return ReaderAttempt::Fallback;
                 }
@@ -7392,15 +8057,27 @@ fn reader_attempt_exec(
     }
 }
 
-// reader_call_locked: None = not routable here
-// (daemon decides); Some = the reader answered.
-pub fn reader_call_exec(
+fn reader_attempt_exec(
+    exec: &mut ExecSession,
+    file: &str,
+    op: &str,
+    args: &[String],
+) -> ReaderAttempt<Vec<String>> {
+    let mut f =
+        |client: &mut WireClient| wire_call(client, op, args);
+    reader_attempt_g(exec, file, &mut f)
+}
+
+// reader_call_locked over any wire exchange: the
+// routing/crash/missing-table decisions of
+// reader_call_exec, shared with the direct
+// row_get entry (batch 14 S7).
+fn reader_call_g<T: Drop, F: FnMut(&mut WireClient) -> Result<T, ClassifiedError> + Drop>(
     exec: &mut ExecSession,
     file: Option<&str>,
     sock: &str,
-    op: &str,
-    args: &[String],
-) -> Option<CallResult> {
+    f: &mut F,
+) -> Option<Result<T, ClassifiedError>> {
     if !is_auto(sock) {
         if let Some(file) = file {
             record_route_exec(
@@ -7412,7 +8089,7 @@ pub fn reader_call_exec(
         return None;
     }
     let file = file?;
-    match reader_attempt_exec(exec, file, op, args) {
+    match reader_attempt_g(exec, file, f) {
         ReaderAttempt::Answered(Err(e))
             if is_no_such_table_prefix(&e.message) =>
         {
@@ -7433,7 +8110,7 @@ pub fn reader_call_exec(
         ReaderAttempt::Fallback => None,
         ReaderAttempt::Crashed => {
             record_route_exec(exec, file, route_reader_lost());
-            match reader_attempt_exec(exec, file, op, args) {
+            match reader_attempt_g(exec, file, f) {
                 ReaderAttempt::Answered(result) => Some(result),
                 ReaderAttempt::Fallback => None,
                 ReaderAttempt::Crashed => {
@@ -7447,6 +8124,20 @@ pub fn reader_call_exec(
             }
         }
     }
+}
+
+// reader_call_locked: None = not routable here
+// (daemon decides); Some = the reader answered.
+pub fn reader_call_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &str,
+    args: &[String],
+) -> Option<CallResult> {
+    let mut f =
+        |client: &mut WireClient| wire_call(client, op, args);
+    reader_call_g(exec, file, sock, &mut f)
 }
 
 // call: snapshot reads try the reader first;
@@ -7658,6 +8349,67 @@ pub fn get_row_exec<F: CallFn>(
         Err(e) => Err(e),
     };
     with_table_creation_exec(call, table, columns, &mut run)
+}
+
+// Direct point-read executor (batch 14 S7):
+// get_row_exec's semantics over the direct wire
+// shape -- snapshot routing (reader first for
+// the single-pair shape, snapshot_op's rule),
+// daemon fallback, idle-close retry once via
+// with_client_core, and the table-creation
+// retry (create_table over the plain call, then
+// the direct read once more). No write is noted
+// (a read, as call_exec's snapshot arm).
+// FAST_CODEC=off delegates to get_row_exec over
+// call_exec verbatim. Wiring recipe for the
+// integration layer: store/backend point reads
+// that today build a call closure for
+// get_row_exec forward here with the session,
+// file and socket they already hold; pairs keep
+// the (String, Cell) shape, or (&str, ByteCell)
+// via wire_call_row_get at the transport layer.
+pub fn get_row_direct_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    pairs: &[(String, Cell)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    if !client_fast_codec_enabled() {
+        let mut call = |op: &str, args: &[String]| {
+            call_exec(exec, file, sock, op, args)
+        };
+        return get_row_exec(&mut call, table, columns, pairs);
+    }
+    let mut attempt = |exec: &mut ExecSession| {
+        if pairs.len() == 1 {
+            let mut f = |client: &mut WireClient| {
+                wire_call_row_get(client, table, pairs)
+            };
+            if let Some(result) =
+                reader_call_g(exec, file, sock, &mut f)
+            {
+                return result;
+            }
+        }
+        let mut f = |client: &mut WireClient| {
+            wire_call_row_get(client, table, pairs)
+        };
+        with_client_core(exec, file, sock, &mut f)
+    };
+    match attempt(exec) {
+        Err(e) if is_no_such_table(&e, table) => {
+            let req = create_table_request(table, columns);
+            match call_locked_exec(
+                exec, file, sock, &req.op, &req.args,
+            ) {
+                Ok(_) => attempt(exec),
+                Err(e) => Err(e),
+            }
+        }
+        result => result,
+    }
 }
 
 pub fn get_rows_many_exec<F: CallFn>(

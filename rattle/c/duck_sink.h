@@ -58,14 +58,21 @@
  * high-water capacity across columns; not
  * encoded, not observable):
  *   memo:    2 u64 per entry, MEMO_SLOTS entries
- *   l1:      same entry shape, a small direct-
+ *   l1:      3 u64 per entry, a small direct-
  *            mapped front cache (1024 entries in
  *            fts.rt) holding real-slot entries
  *            only, so the hot vocabulary probes
  *            cache-resident lines instead of the
  *            full memo; a miss falls through to
- *            the memo, whose answer fills it
- *            [key, len | slot_field << 32]
+ *            the memo, whose answer fills it.
+ *            The third word caches this column's
+ *            stamp verdict (seq | touched_index
+ *            << 32, batch 14 S1) so a repeat token
+ *            skips the dependent stamp load; it is
+ *            validated against the touched entry
+ *            before use
+ *            [key, len | slot_field << 32,
+ *             seq | touched_index << 32]
  *            slot_field 0 = vacant,
  *            1..0x7fffffff = slot + 1,
  *            >= 0x80000000 = tentative touched
@@ -105,8 +112,12 @@
 
 #define DUCK_SINK_OK 0
 #define DUCK_SINK_REFUSE (-1) /* caller runs pure body;
-                               * decided before any
-                               * state commit */
+                               * phase A long-token
+                               * refusal rolls its
+                               * cache writes back
+                               * (batch 14 S1), so
+                               * memo/stamp/l1 stay
+                               * usable as before */
 #define DUCK_SINK_CAP (-2)    /* scratch/output short */
 #define DUCK_SINK_STATE (-3)  /* malformed scratch
                                * state; caller clears
@@ -126,7 +137,12 @@
  * out parameters and no memo/stamp state has
  * been committed for the overflowing term -- in
  * practice the caller pre-sizes to rec_count and
- * this never fires. seq is this column's stamp
+ * this never fires. A token past eight bytes
+ * returns DUCK_SINK_REFUSE after rolling back
+ * this column's memo/stamp/l1 cache writes
+ * (evicted cache entries are lost, as with any
+ * eviction; touched/spill/misses are scratch
+ * the caller discards). seq is this column's stamp
  * sequence (nonzero, advancing per column).
  * memo_slots/l1_slots must be powers of two
  * >= 2; NULL buffers, rec_count over

@@ -574,6 +574,58 @@ sealed envelope, as before.
   byte-identical (same compression, same
   order).
 
+## Batch 14 additions
+
+- duck_scan.c Han three-byte fast lane +
+  bigram key derivation; duck_sink.c phase-A
+  fused len check with refusal rollback of
+  cache writes (miss/touched lists, L1 clear),
+  L1 third word seq|ti<<32 with ti/slot/field
+  validation before use (forged shapes refuse
+  -3), flush four-u64 posting stores, encode
+  roomy-output bounds elision, lane64 register
+  lanes. Differential harness vs renamed
+  originals: scan crafted + boundary codepoints
+  + 3000 random fragments, sink/flush 30x120
+  random columns incl. refusal columns (final
+  postings hash equal), encode 200 random,
+  lane64 300 random shardings, fails 0.
+  ASan+UBSan (-fno-sanitize-recover=all)
+  audit + micro clean. DUCK_RATTLE_C=0 sidecar
+  payload byte-identical (checksum/trust header
+  aside, same as A/A). No key material.
+- duck_hot.c expanded-context GCM kernel
+  (ctx_init/_encrypt_ctx/_decrypt_ctx):
+  caller-owned 8456B state (path tag, expanded
+  round keys, hr, NI GHASH powers / portable
+  8KiB table). Shared gcm_validate (CTR wrap,
+  tag overlap refuse); unknown path tag or NI
+  state on non-NI CPU refuses -1 to pure body.
+  ASan+UBSan probe NI+portable clean (lengths
+  0..65537 equivalence, in-place decrypt,
+  tag-mismatch out untouched, null/short state,
+  bad tag, len wrap, tag overlap refuse, four
+  threads sharing one state == sequential);
+  -Wall -Wextra zero warnings both paths;
+  undefined symbols still memcpy/__stack_chk_fail.
+  Key lifecycle: state block is key material,
+  same class as the Rattle ctx raw key/rk/h it
+  replaces per-record re-expansion of (caller
+  owned, dropped with ctx, not wiped -- same
+  documented bound, no new category); stack
+  temporaries still volatile-wiped, one-shot
+  wipe behavior unchanged, register/spill bound
+  unchanged. Envelope bytes identical four
+  modes, DUCK_RATTLE_C=0 / GCM_CTX=0 arms equal.
+- duck_fold.c stored-hash single load
+  (bswap64(load64) replacing 8-byte shift loop):
+  chunk_ok already proves stored_len==chunks*8
+  and ci<chunks; memcpy load, no alignment
+  assumption; value identical to shift loop.
+  Corrupt-trailer differential base==final error
+  text; rollback DUCK_RATTLE_FOLD_C=off /
+  DUCK_RATTLE_C=0 unchanged.
+
 ## Appendix: probe sources (pinned for replay)
 
 Build and run (synthetic data only, outputs to

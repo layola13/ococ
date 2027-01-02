@@ -60,6 +60,53 @@ int duck_c_aes256_gcm_decrypt(const unsigned char *key,
                               const unsigned char *tag,
                               unsigned char *out);
 
+/* Batch 14 S6: expanded-context GCM. The record
+ * path calls the one-shot kernels per sealed
+ * record (1419 records on the bench shape, most
+ * of them 12 bytes), so every record re-expanded
+ * the AES key, re-derived H and -- on the
+ * portable path -- rebuilt and wiped the 8KiB
+ * GHASH table. ctx_init expands once into a
+ * caller-owned state block (round keys, H, and
+ * the GHASH powers/table for whichever path
+ * dispatch selects); the ctx kernels then run
+ * the same CTR/GHASH cores over it. Same
+ * contract as the one-shot pair: 0 on success,
+ * 1 on decrypt tag mismatch (out untouched), -1
+ * on invalid arguments (including a state block
+ * whose path tag is unknown or whose NI path
+ * this CPU cannot run), and the caller falls
+ * back to the pure-Rattle body on any nonzero
+ * return. The state block is key material with
+ * the same lifecycle as the raw key the Rattle
+ * context already holds (caller-owned, dropped
+ * with the context; C wipes only its own stack
+ * temporaries during init and per call, exactly
+ * as the one-shot kernels do). The block must
+ * be at least DUCK_GCM_CTX_STATE_LEN bytes and
+ * 8-byte aligned; it may be read concurrently
+ * by worker threads (the kernels keep no state
+ * of their own in it). */
+#define DUCK_GCM_CTX_STATE_LEN 8456
+int duck_c_aes256_gcm_ctx_init(
+    const unsigned char *key,
+    unsigned char *state,
+    size_t state_len);
+int duck_c_aes256_gcm_encrypt_ctx(
+    const unsigned char *state,
+    const unsigned char *nonce,
+    const unsigned char *in,
+    size_t len,
+    unsigned char *out,
+    unsigned char *tag);
+int duck_c_aes256_gcm_decrypt_ctx(
+    const unsigned char *state,
+    const unsigned char *nonce,
+    const unsigned char *in,
+    size_t len,
+    const unsigned char *tag,
+    unsigned char *out);
+
 /* MD5 block compression (batch 12 S7): state is
  * the four chaining words (a, b, c, d) as in
  * SealedMd5 in src/sealed.rt, updated in place

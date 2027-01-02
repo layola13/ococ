@@ -1721,6 +1721,24 @@ fn sealed_c_enabled() -> bool {
     }
 }
 
+// Expanded-context GCM rollback switch (batch 14
+// S6): DUCK_RATTLE_GCM_CTX=0 (or off/false/no)
+// keeps the per-record one-shot C kernel in
+// sealed_gcm_encrypt_ctx / _decrypt_ctx instead
+// of the expanded state block. Read once per
+// GCM context construction, like the
+// DUCK_RATTLE_C snapshot beside it.
+fn sealed_gcm_ctx_enabled() -> bool {
+    match std::env::var("DUCK_RATTLE_GCM_CTX") {
+        Ok(v) => {
+            let lv = v.to_lowercase();
+            !(lv == "0" || lv == "off" || lv == "false"
+                || lv == "no")
+        }
+        Err(_) => true,
+    }
+}
+
 // ---- MD5 (RFC 1321) ----
 // Batch 12 S7: the block compression also has a
 // C kernel (duck_c_md5_blocks in
@@ -3001,6 +3019,40 @@ unsafe extern "C" {
         tag: *const u8,
         out: *mut u8,
     ) -> i32;
+    // Batch 14 S6: expanded-context GCM (same
+    // kernel file). ctx_init expands the key,
+    // H and the GHASH powers/table once into a
+    // caller-owned 8456-byte state block; the
+    // ctx kernels run the same CTR/GHASH cores
+    // per record without re-expanding. Same
+    // rollback contract: DUCK_RATTLE_C=0,
+    // DUCK_RATTLE_GCM_CTX=0 or any nonzero
+    // return uses the pure-Rattle body; bytes
+    // are identical either way. The state block
+    // is key material held by SealedGcmCtx with
+    // the same lifecycle as the raw key beside
+    // it. See sealed_gcm_ctx.
+    fn duck_c_aes256_gcm_ctx_init(
+        key: *const u8,
+        state: *mut u8,
+        state_len: usize,
+    ) -> i32;
+    fn duck_c_aes256_gcm_encrypt_ctx(
+        state: *const u8,
+        nonce: *const u8,
+        input: *const u8,
+        len: usize,
+        out: *mut u8,
+        tag: *mut u8,
+    ) -> i32;
+    fn duck_c_aes256_gcm_decrypt_ctx(
+        state: *const u8,
+        nonce: *const u8,
+        input: *const u8,
+        len: usize,
+        tag: *const u8,
+        out: *mut u8,
+    ) -> i32;
     // Batch 10 S5: zlib deflate level 1
     // (rattle/c/duck_deflate.c), a transliteration
     // of sealed_zlib_compress_pure below -- same
@@ -3779,6 +3831,16 @@ struct SealedGcmCtx {
     // threshold shape still covers that path).
     key: [u8; 32],
     c_enabled: bool,
+    // Batch 14 S6: expanded C state block
+    // (8456 bytes as 1057 u64 for the 8-byte
+    // alignment the kernel documents), built
+    // once here when C is enabled; empty when
+    // C is off, the ctx rollback is set, or
+    // init refused -- the per-record one-shot
+    // kernel then runs, as before. Key
+    // material with the same lifecycle as key
+    // above (dropped with the context).
+    c_state: Vec<u64>,
 }
 
 fn sealed_gcm_ctx(key: &[u8], with_tables: bool) -> SealedGcmCtx {
@@ -3801,12 +3863,39 @@ fn sealed_gcm_ctx(key: &[u8], with_tables: bool) -> SealedGcmCtx {
     };
     let mut key32: [u8; 32] = [0; 32];
     key32.copy_from_slice(&key[0..32]);
+    let c_state: Vec<u64> =
+        if c_enabled && sealed_gcm_ctx_enabled() {
+            let mut state: Vec<u64> = vec![0; 1057];
+            // SAFETY: key32 is a live 32-byte
+            // array (the kernel reads exactly
+            // 32, as the expansion above does);
+            // state is a live 8456-byte buffer
+            // with 8-byte alignment, exactly the
+            // kernel's documented state block.
+            // On refusal the buffer is dropped
+            // and the one-shot kernel runs.
+            let rc = unsafe {
+                duck_c_aes256_gcm_ctx_init(
+                    key32.as_ptr(),
+                    state.as_mut_ptr() as *mut u8,
+                    8456,
+                )
+            };
+            if rc == 0 {
+                state
+            } else {
+                Vec::new()
+            }
+        } else {
+            Vec::new()
+        };
     SealedGcmCtx {
         rk,
         h,
         tables,
         key: key32,
         c_enabled,
+        c_state,
     }
 }
 
@@ -4308,7 +4397,7 @@ fn sealed_gcm_encrypt_ctx(
     ctx: &SealedGcmCtx,
     nonce: &[u8],
     plain: &[u8],
-) -> (Vec<u8>, Vec<u8>) {
+) -> (Vec<u8>, [u8; 16]) {
     // Batch 9 S1: C kernel first when enabled.
     // Any nonzero return falls back to the pure
     // body below rather than failing the seal;
@@ -4326,26 +4415,43 @@ fn sealed_gcm_encrypt_ctx(
         // buffer. The kernel writes exactly
         // plain.len() bytes to out and 16 to tag
         // on success.
-        let rc = unsafe {
-            duck_c_aes256_gcm_encrypt(
-                ctx.key.as_ptr(),
-                nonce.as_ptr(),
-                plain.as_ptr(),
-                plain.len(),
-                out.as_mut_ptr(),
-                tag.as_mut_ptr(),
-            )
+        // SAFETY (ctx arm): c_state is the live
+        // 8456-byte block ctx_init filled, read
+        // concurrently by flush workers exactly
+        // as the kernel documents; the rest is
+        // as above.
+        let rc = if ctx.c_state.is_empty() {
+            unsafe {
+                duck_c_aes256_gcm_encrypt(
+                    ctx.key.as_ptr(),
+                    nonce.as_ptr(),
+                    plain.as_ptr(),
+                    plain.len(),
+                    out.as_mut_ptr(),
+                    tag.as_mut_ptr(),
+                )
+            }
+        } else {
+            unsafe {
+                duck_c_aes256_gcm_encrypt_ctx(
+                    ctx.c_state.as_ptr() as *const u8,
+                    nonce.as_ptr(),
+                    plain.as_ptr(),
+                    plain.len(),
+                    out.as_mut_ptr(),
+                    tag.as_mut_ptr(),
+                )
+            }
         };
         if rc == 0 {
-            let mut tag_vec: Vec<u8> = Vec::with_capacity(16);
-            tag_vec.extend_from_slice(&tag);
-            return (out, tag_vec);
+            return (out, tag);
         }
     }
-    let (ct, tag) = sealed_gcm_crypt_ctx(ctx, nonce, plain, true);
-    let mut tag_vec: Vec<u8> = Vec::with_capacity(16);
-    tag_vec.extend_from_slice(&tag);
-    (ct, tag_vec)
+    // Tag rides as a fixed array (batch 14 S6):
+    // the record path runs this per sealed record
+    // and the old Vec tag was one allocation per
+    // record for 16 bytes.
+    sealed_gcm_crypt_ctx(ctx, nonce, plain, true)
 }
 
 fn sealed_gcm_decrypt_ctx(
@@ -4370,15 +4476,30 @@ fn sealed_gcm_decrypt_ctx(
         let mut out: Vec<u8> = vec![0; ct.len()];
         // SAFETY: as in sealed_gcm_encrypt_ctx;
         // tag is exactly 16 bytes (checked above).
-        let rc = unsafe {
-            duck_c_aes256_gcm_decrypt(
-                ctx.key.as_ptr(),
-                nonce.as_ptr(),
-                ct.as_ptr(),
-                ct.len(),
-                tag.as_ptr(),
-                out.as_mut_ptr(),
-            )
+        // SAFETY (ctx arm): as in
+        // sealed_gcm_encrypt_ctx.
+        let rc = if ctx.c_state.is_empty() {
+            unsafe {
+                duck_c_aes256_gcm_decrypt(
+                    ctx.key.as_ptr(),
+                    nonce.as_ptr(),
+                    ct.as_ptr(),
+                    ct.len(),
+                    tag.as_ptr(),
+                    out.as_mut_ptr(),
+                )
+            }
+        } else {
+            unsafe {
+                duck_c_aes256_gcm_decrypt_ctx(
+                    ctx.c_state.as_ptr() as *const u8,
+                    nonce.as_ptr(),
+                    ct.as_ptr(),
+                    ct.len(),
+                    tag.as_ptr(),
+                    out.as_mut_ptr(),
+                )
+            }
         };
         if rc == 0 {
             return Some(out);
@@ -4416,7 +4537,8 @@ pub fn sealed_aes_gcm_encrypt(
         return None;
     }
     let ctx = sealed_gcm_ctx(key, plain.len() >= 524288);
-    Some(sealed_gcm_encrypt_ctx(&ctx, nonce, plain))
+    let (ct, tag) = sealed_gcm_encrypt_ctx(&ctx, nonce, plain);
+    Some((ct, tag.to_vec()))
 }
 
 // aes_decrypt stub shape: None on tag mismatch.
@@ -7096,7 +7218,10 @@ struct SealedUnsealJob {
     encrypted: bool,
     compressed: bool,
     orig_len: usize,
-    nonce_tag: Vec<u8>,
+    // nonce||tag when encrypted, zero otherwise
+    // (batch 14 S6: was a Vec allocation per
+    // record for 28 bytes).
+    nonce_tag: [u8; 28],
     stored: Vec<u8>,
 }
 
@@ -7368,6 +7493,22 @@ fn sealed_unseal_flush_jobs(
     Ok(())
 }
 
+// Unseal derive-overlap rollback switch
+// (batch 14 S6): DUCK_RATTLE_UNSEAL_OVERLAP=0
+// (or off/false/no) keeps the sequential
+// verify-then-read shape in sealed_unseal_stream.
+// Read once per unseal.
+fn sealed_unseal_overlap_enabled() -> bool {
+    match std::env::var("DUCK_RATTLE_UNSEAL_OVERLAP") {
+        Ok(v) => {
+            let lv = v.to_lowercase();
+            !(lv == "0" || lv == "off" || lv == "false"
+                || lv == "no")
+        }
+        Err(_) => true,
+    }
+}
+
 // unseal_stream: unseal src_path into out (already
 // open, truncated by the caller). Returns journal
 // meta, derived key, header (None for a plaintext
@@ -7441,23 +7582,92 @@ pub fn sealed_unseal_stream(
     if pinned_bad || declared_bad {
         return Err(sealed_key_error());
     }
-    let key: Option<Vec<u8>> = match sealed_verify_key(
-        &hdr,
-        passphrase,
-        machine_id,
-    ) {
-        SealedVerify::NoKey => None,
-        SealedVerify::Key(k) => Some(k),
-        SealedVerify::Refuse => {
-            return Err(sealed_key_error())
+    // Batch 14 S6 derive overlap, the unseal mirror
+    // of the batch-13 seal shape: the PBKDF2 used to
+    // run (inside sealed_verify_key) before a single
+    // record was read, so the read/parse/queue of
+    // the base records sat serially behind the
+    // 120k-iteration floor. Now, when the header
+    // carries a verifier, the factor material is
+    // present and more than one thread is available,
+    // the derive runs on a spawned thread while the
+    // main thread queues clean base records (no
+    // decrypt, no plaintext written, mode pinning
+    // already checked above); the verifier is
+    // checked at join, before any record decrypts,
+    // exactly the sequential refusal point in
+    // effect. Queueing stops at the first record
+    // that is not a clean encrypted base record
+    // (journal frame, bad flags, out-of-bound
+    // lengths, short tail) without consuming it, so
+    // the main loop below re-reads and decides it
+    // with the sequential classification; the queue
+    // is capped at 4MiB of stored bytes / 8192
+    // records, as on the seal side. A read IO error
+    // while queueing is captured and reported only
+    // after the derive resolves -- a key refusal
+    // still wins, as it did when verify ran first --
+    // and the queued records are applied before it
+    // surfaces; partial temp bytes on that path may
+    // therefore run ahead of the sequential shape's
+    // (every caller discards the temp on error, the
+    // same bound the seal overlap recorded).
+    // DUCK_RATTLE_UNSEAL_OVERLAP=0 restores the
+    // sequential shape. The factor material Vec
+    // moves to the derive thread and drops there,
+    // the same lifecycle sealed_derive_key gave it.
+    let threads = sealed_stream_threads();
+    let mut key: Option<Vec<u8>> = None;
+    let mut ctx: Option<SealedGcmCtx> = None;
+    let mut derive_handle: Option<
+        std::thread::JoinHandle<Option<Vec<u8>>>,
+    > = None;
+    match hdr.mode {
+        SealedMode::NoneMode => {}
+        _ => {
+            if hdr.has_verifier
+                && threads > 1
+                && sealed_unseal_overlap_enabled()
+            {
+                if let Some(material) =
+                    sealed_factor_material(
+                        &hdr.mode,
+                        passphrase,
+                        machine_id,
+                    )
+                {
+                    let salt2 = hdr.salt.clone();
+                    let iters2 = hdr.iters;
+                    derive_handle = Some(
+                        std::thread::spawn(move || {
+                            sealed_pbkdf2(
+                                &material, &salt2, iters2,
+                            )
+                        }),
+                    );
+                }
+            }
         }
-    };
-    // One GCM context (with GHASH tables) for every
-    // record under this key.
-    let ctx: Option<SealedGcmCtx> = match &key {
-        Some(k) => Some(sealed_gcm_ctx(k, true)),
-        None => None,
-    };
+    }
+    if derive_handle.is_none() {
+        key = match sealed_verify_key(
+            &hdr,
+            passphrase,
+            machine_id,
+        ) {
+            SealedVerify::NoKey => None,
+            SealedVerify::Key(k) => Some(k),
+            SealedVerify::Refuse => {
+                return Err(sealed_key_error())
+            }
+        };
+        // One GCM context (with GHASH tables) for
+        // every record under this key.
+        ctx = match &key {
+            Some(k) => Some(sealed_gcm_ctx(k, true)),
+            None => None,
+        };
+    }
     let mut st = SealedUnsealState {
         err: false,
         torn: 0,
@@ -7471,10 +7681,123 @@ pub fn sealed_unseal_stream(
         md5: sealed_md5_init(),
         jobs: Vec::new(),
         jobs_bytes: 0,
-        threads: sealed_stream_threads(),
+        threads,
         md5_pending: Vec::new(),
     };
     let mut pos = hdr.header_len;
+    if let Some(handle) = derive_handle.take() {
+        let mut pre_err: Option<SealedError> = None;
+        while pos < n
+            && st.jobs_bytes < 4194304
+            && st.jobs.len() < 8192
+        {
+            if pos + 9 > n {
+                break;
+            }
+            let rhdr = match reader.read_exact_at(pos, 9) {
+                Ok(Some(r)) => r,
+                Ok(None) => break,
+                Err(e) => {
+                    pre_err = Some(e);
+                    break;
+                }
+            };
+            let flags = rhdr[0];
+            let encrypted = flags & 2 != 0;
+            let compressed = flags & 1 != 0;
+            if flags & !15u8 != 0
+                || !encrypted
+                || flags & sealed_journal_flag() != 0
+            {
+                break;
+            }
+            let orig_len =
+                sealed_get_u32be(&rhdr, 1) as usize;
+            let stored_len =
+                sealed_get_u32be(&rhdr, 5) as usize;
+            let start = pos + 9 + 28;
+            if orig_len > sealed_max_base_record_bytes()
+                || start + stored_len > n
+            {
+                break;
+            }
+            let nonce_tag =
+                match reader.read_exact_at(pos + 9, 28) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        pre_err = Some(e);
+                        break;
+                    }
+                };
+            let stored = match reader
+                .read_exact_at(start, stored_len)
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    pre_err = Some(e);
+                    break;
+                }
+            };
+            match (nonce_tag, stored) {
+                (Some(nt), Some(stored)) => {
+                    let mut nonce_tag: [u8; 28] =
+                        [0; 28];
+                    nonce_tag.copy_from_slice(&nt);
+                    st.jobs_bytes += stored.len();
+                    st.jobs.push(SealedUnsealJob {
+                        encrypted,
+                        compressed,
+                        orig_len,
+                        nonce_tag,
+                        stored,
+                    });
+                    pos = start + stored_len;
+                }
+                // Short read against the stat length:
+                // leave pos here and let the main
+                // loop re-read and classify it.
+                _ => break,
+            }
+        }
+        let derived = handle.join();
+        let k = match derived {
+            Some(k) => k,
+            None => return Err(sealed_key_error()),
+        };
+        let c = sealed_gcm_ctx(&k, true);
+        match sealed_gcm_decrypt_ctx(
+            &c,
+            &hdr.verifier_nonce,
+            &hdr.verifier_ct,
+            &hdr.verifier_tag,
+        ) {
+            Some(pt)
+                if pt
+                    == sealed_verifier_plain()
+                        .as_bytes() => {}
+            _ => return Err(sealed_key_error()),
+        }
+        key = Some(k);
+        ctx = Some(c);
+        // Apply the queued records (also ahead of a
+        // captured read error, per the bound above);
+        // a flush IO error surfaces only when no
+        // captured error is already on its way out.
+        match sealed_unseal_flush_jobs(
+            &mut st, &mut bw, out, &ctx,
+        ) {
+            Ok(()) => {}
+            Err(e) => {
+                if pre_err.is_none() {
+                    return Err(e);
+                }
+            }
+        }
+        if let Some(e) = pre_err {
+            let _ = bw.flush(out);
+            return Err(e);
+        }
+    }
     while !st.err && st.torn == 0 && pos < n {
         let flag_s =
             match reader.read_exact_at( pos, 1)? {
@@ -7655,12 +7978,20 @@ pub fn sealed_unseal_stream(
                                 // order and refusal
                                 // shape are unchanged
                                 // (see flush_jobs).
+                                let mut nonce_tag:
+                                    [u8; 28] = [0; 28];
+                                if encrypted {
+                                    nonce_tag
+                                        .copy_from_slice(
+                                            &nt,
+                                        );
+                                }
                                 st.jobs_bytes += stored.len();
                                 st.jobs.push(SealedUnsealJob {
                                     encrypted,
                                     compressed,
                                     orig_len,
-                                    nonce_tag: nt,
+                                    nonce_tag,
                                     stored,
                                 });
                                 pos = start + stored_len;
@@ -7758,8 +8089,16 @@ struct SealedEmitState {
     // and feeds the terminator MD5 at enqueue
     // time instead of flushing (there is no ctx
     // yet, and the header is not written). The
-    // queue cap rises to 4MiB / 1024 records for
-    // this phase only; reaching it resolves the
+    // queue cap rises to 4MiB / 8192 records for
+    // this phase only (batch 14 S6: the 1024-record
+    // cap resolved the derive after ~13KiB on the
+    // bench shape -- 1369 tiny index records ahead
+    // of the 64KiB segment records -- so almost
+    // none of the read/MD5 actually overlapped the
+    // PBKDF2; the 4MiB byte cap still bounds the
+    // queued plaintext and 8192 job structs plus
+    // their allocations stay under ~1MiB); reaching
+    // it resolves the
     // derive (join, header, flush) and clears
     // this. Nonces are still drawn at enqueue in
     // file order, after the header nonce, so the
@@ -7796,7 +8135,8 @@ struct SealedEmitJob {
 struct SealedEmitDone {
     compressed: bool,
     body: Vec<u8>,
-    tag: Vec<u8>,
+    // Zero in none mode (never written then).
+    tag: [u8; 16],
 }
 
 fn sealed_stream_emit_raw(
@@ -7861,7 +8201,7 @@ fn sealed_stream_emit_job(
         None => Some(SealedEmitDone {
             compressed,
             body: body.to_vec(),
-            tag: Vec::new(),
+            tag: [0; 16],
         }),
         Some(c) => {
             if !job.has_nonce {
@@ -8029,10 +8369,24 @@ fn sealed_stream_flush_jobs(
                 hdr[6] = (stored >> 16) as u8;
                 hdr[7] = (stored >> 8) as u8;
                 hdr[8] = stored as u8;
-                sealed_stream_emit_raw(st, out, &hdr)?;
                 if encrypted {
-                    sealed_stream_emit_raw(st, out, &job.nonce)?;
-                    sealed_stream_emit_raw(st, out, &done.tag)?;
+                    // One buffered write for the
+                    // 37-byte record prefix instead
+                    // of three (batch 14 S6; the
+                    // bench shape is 1369 tiny
+                    // records). Same bytes, same
+                    // order.
+                    let mut prefix: [u8; 37] = [0; 37];
+                    prefix[0..9].copy_from_slice(&hdr);
+                    prefix[9..21]
+                        .copy_from_slice(&job.nonce);
+                    prefix[21..37]
+                        .copy_from_slice(&done.tag);
+                    sealed_stream_emit_raw(
+                        st, out, &prefix,
+                    )?;
+                } else {
+                    sealed_stream_emit_raw(st, out, &hdr)?;
                 }
                 sealed_stream_emit_raw(st, out, &done.body)?;
             }
@@ -8260,7 +8614,7 @@ fn sealed_stream_resolve_derive(
 }
 
 // Cap check for the derive-overlap queue: at
-// 4MiB of queued plaintext / 1024 records the
+// 4MiB of queued plaintext / 8192 records the
 // derive is resolved even if it has not
 // finished, bounding the transient queue (the
 // flush then holds the batch plus its
@@ -8282,7 +8636,7 @@ fn sealed_stream_maybe_resolve_derive(
     md5: &mut SealedMd5,
 ) -> Result<(), SealedError> {
     if st.defer_flush
-        && (st.jobs_bytes >= 4194304 || st.jobs.len() >= 1024)
+        && (st.jobs_bytes >= 4194304 || st.jobs.len() >= 8192)
     {
         sealed_stream_resolve_derive(
             st,

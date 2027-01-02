@@ -3450,7 +3450,7 @@ fn sink_memo_push(
     pos: u32,
 ) {
     if idx.build_memo.len() != BUILD_MEMO_SLOTS
-        || idx.sink_l1.len() != 2 * SINK_L1_SLOTS
+        || idx.sink_l1.len() != 3 * SINK_L1_SLOTS
     {
         sink_memo_init(idx);
     }
@@ -3458,7 +3458,10 @@ fn sink_memo_push(
         .wrapping_mul(0x9e3779b97f4a7c15);
     // L1 first (batch 11 S1): the C sink's
     // 1024-entry direct-mapped table, same
-    // (key, len | slot+1 << 32) entry format,
+    // (key, len | slot+1 << 32, seq/ti) entry
+    // format (batch 14 S1 third word, the C
+    // sink's column stamp cache; this arm
+    // clears it on fill and never reads it),
     // shared with it -- an entry either sink
     // wrote names the same real postings slot
     // for the same key+length (exact identity
@@ -3467,7 +3470,7 @@ fn sink_memo_push(
     // sink only fills it for real slots (never
     // tentative), so sharing needs no new
     // invalidation. The hot vocabulary stays
-    // in 16KiB instead of probing the 256KiB
+    // in 24KiB instead of probing the 256KiB
     // memo per token; the memo remains the
     // wide-vocabulary backstop and eviction
     // behaviour there is unchanged.
@@ -3475,8 +3478,8 @@ fn sink_memo_push(
         >> (64 - SINK_L1_SLOTS.trailing_zeros()))
         as usize)
         & (SINK_L1_SLOTS - 1);
-    let l1_key = idx.sink_l1[2 * l1_at];
-    let l1_field = idx.sink_l1[2 * l1_at + 1];
+    let l1_key = idx.sink_l1[3 * l1_at];
+    let l1_field = idx.sink_l1[3 * l1_at + 1];
     let slot = if l1_key == key
         && (l1_field & 0xffffffff) as usize
             == bytes.len()
@@ -3540,8 +3543,8 @@ fn sink_memo_init(idx: &mut Index) {
         idx.build_memo =
             vec![(0, 0, 0); BUILD_MEMO_SLOTS];
     }
-    if idx.sink_l1.len() != 2 * SINK_L1_SLOTS {
-        idx.sink_l1 = vec![0; 2 * SINK_L1_SLOTS];
+    if idx.sink_l1.len() != 3 * SINK_L1_SLOTS {
+        idx.sink_l1 = vec![0; 3 * SINK_L1_SLOTS];
     }
 }
 
@@ -3577,9 +3580,12 @@ fn sink_memo_miss(
         );
         slot
     };
-    idx.sink_l1[2 * l1_at] = key;
-    idx.sink_l1[2 * l1_at + 1] = (bytes.len() as u64)
+    idx.sink_l1[3 * l1_at] = key;
+    idx.sink_l1[3 * l1_at + 1] = (bytes.len() as u64)
         | (((slot + 1) as u64) << 32);
+    // clear the C sink's seq/ti word: it named
+    // the evicted term's column state
+    idx.sink_l1[3 * l1_at + 2] = 0;
     slot
 }
 
@@ -3985,8 +3991,8 @@ fn sink_column_c(
     if idx.sink_memo.len() != 2 * SINK_MEMO_SLOTS {
         idx.sink_memo = vec![0; 2 * SINK_MEMO_SLOTS];
     }
-    if idx.sink_l1.len() != 2 * SINK_L1_SLOTS {
-        idx.sink_l1 = vec![0; 2 * SINK_L1_SLOTS];
+    if idx.sink_l1.len() != 3 * SINK_L1_SLOTS {
+        idx.sink_l1 = vec![0; 3 * SINK_L1_SLOTS];
     }
     if idx.sink_stamp.len() < idx.postings.len() {
         idx.sink_stamp.resize(idx.postings.len(), 0);
@@ -4045,10 +4051,11 @@ fn sink_column_c(
         )
     };
     if rc != 0 {
-        // Refusal decided before any state commit
-        // (long token) or a capacity the sizing
-        // above excludes; either way the Rattle
-        // loop re-sinks the column from scratch.
+        // Long-token refusal (the kernel rolls its
+        // cache writes back, batch 14 S1) or a
+        // capacity the sizing above excludes;
+        // either way the Rattle loop re-sinks the
+        // column from scratch.
         // A capacity return mid-column would have
         // committed memo/stamp state, so treat it
         // as unreachable-by-construction and still
@@ -4082,16 +4089,25 @@ fn sink_column_c(
         let rec_i = idx.sink_misses[3 * mi] as usize;
         let ti = idx.sink_misses[3 * mi + 1] as usize;
         let memo_at = idx.sink_misses[3 * mi + 2] as usize;
-        let rec = crate::tokenizer::tok_scan_rec(recs, rec_i);
-        let bytes: &[u8] = if rec.arena {
-            &arena[rec.lo..rec.lo + rec.len]
+        // Direct record words (batch 14 S1):
+        // tok_scan_rec also decodes span/cls,
+        // which miss resolution never reads.
+        let rec_key = recs[4 * rec_i];
+        let rec_lo_len = recs[4 * rec_i + 1];
+        let rec_lo = (rec_lo_len & 0xffffffff) as usize;
+        let rec_len = (rec_lo_len >> 32) as usize;
+        let rec_arena =
+            (recs[4 * rec_i + 3] >> 32) & 1 == 1;
+        let bytes: &[u8] = if rec_arena {
+            &arena[rec_lo..rec_lo + rec_len]
         } else {
-            &text[rec.lo..rec.lo + rec.len]
+            &text[rec_lo..rec_lo + rec_len]
         };
-        let hash = hash_key_len(rec.key, rec.len);
-        let slot = build_slot_of(idx, bytes, rec.key, hash, None);
+        let hash = hash_key_len(rec_key, rec_len);
+        let slot =
+            build_slot_of(idx, bytes, rec_key, hash, None);
         idx.sink_memo[2 * memo_at + 1] =
-            (rec.len as u64) | (((slot + 1) as u64) << 32);
+            (rec_len as u64) | (((slot + 1) as u64) << 32);
         idx.sink_touched[4 * ti] =
             (idx.sink_touched[4 * ti]
                 & 0xffffffff00000000)
@@ -9754,12 +9770,16 @@ pub fn shrink_index(idx: &mut Index) {
     // until demote/drop. Small indexes keep
     // the exact scan (long_doc's Many-heavy
     // shape is ~22k postings).
+    // One slot walk counts entries and shrinks
+    // entry Vecs (batch 14 S1: the count walk
+    // and the shrink walk were two passes over
+    // the vocabulary); the positions scan runs
+    // as a second walk only on the small-index
+    // arm that takes it. Capacity only, as
+    // above.
     let mut total_entries: usize = 0;
-    for (_, entries) in idx.postings.slots() {
-        total_entries += entries.len();
-    }
-    let scan_positions = total_entries <= 262144;
     for (_, entries) in idx.postings.slots_mut() {
+        total_entries += entries.len();
         // only realloc where the slack is worth
         // returning: exact/small-slack Vecs (the
         // single-doc terms now build exact) would
@@ -9772,7 +9792,9 @@ pub fn shrink_index(idx: &mut Index) {
         {
             entries.shrink_to_fit();
         }
-        if scan_positions {
+    }
+    if total_entries <= 262144 {
+        for (_, entries) in idx.postings.slots_mut() {
             for entry in entries.iter_mut() {
                 entry.positions.shrink_to_fit();
             }
@@ -10271,28 +10293,92 @@ pub fn encode_index_blob_gen(
         + idx.table.len()
         + idx.fingerprint.len()
         + (idx.next_did as usize) * 22;
-    if idx.postings.len() <= 32768 {
-        for (token, entries) in idx.postings.slots() {
-            if !entries.is_empty() {
-                estimate +=
-                    token.len() + 8 + entries.len() * 7;
-            }
-        }
-    } else {
-        // a large vocabulary's slot walk costs
-        // more than the growth copies it saves
-        // (the old estimate is already close
-        // there: directory bytes dominate)
+    let estimate_slots = idx.postings.len() <= 32768;
+    if !estimate_slots {
+        // a large vocabulary's per-slot estimate
+        // arithmetic costs more than the growth
+        // copies it saves (the old estimate is
+        // already close there: directory bytes
+        // dominate); the tokens walk below still
+        // runs, it just does not add per slot
         estimate += idx.postings.len() * 24
             + ((idx.total_len.max(0) as usize) / 4) * 3;
     }
     for column in &idx.columns {
         estimate += column.len() + 2;
     }
+    // Materialized tokens plus still-lazy ones
+    // (phase 254: lazy entry bytes copy verbatim,
+    // never decoded at persist); a token in both
+    // (joined by add_doc) is materialized-only.
+    // Borrowed bytes: a lazy token that is not
+    // valid UTF-8 reads as the empty token, exactly
+    // lazy_dir_entries' unwrap_or_default shape.
+    // Each materialized token carries its entries
+    // reference through the sort, so the encode
+    // loop does no per-token hash lookup to get
+    // them back; lazy tokens carry None and take
+    // the verbatim-copy lookup below. The sort is
+    // stable, so for a token in both, the
+    // materialized pair (pushed first) precedes
+    // the lazy one and the dedup walk keeps it --
+    // the same token set and sorted order (String
+    // order is byte order) as the old
+    // collect/sort/dedup/get shape; blob bytes
+    // unchanged.
+    // Sort key: the token's first eight bytes
+    // big-endian, zero-padded. (key, token) order
+    // is exactly byte-lexicographic order -- a
+    // difference inside the first eight bytes
+    // decides both, a prefix token pads below any
+    // continuation byte, and equal keys fall back
+    // to the full compare -- but nearly every
+    // comparison resolves on the integer key
+    // instead of a slice compare. The sort is
+    // stable, so equal tokens keep push order.
+    // pack8 is exactly that padded pack.
+    // Batch 14 S1: this one vocabulary walk also
+    // folds the capacity estimate and the radix
+    // sort's key_or/key_and (three walks over the
+    // slots/tokens before: estimate, tokens,
+    // key variance), and runs before the blob
+    // Vec is allocated so the estimate is ready.
+    let mut tokens: Vec<(
+        u64,
+        &[u8],
+        Option<&Vec<Posting>>,
+    )> = Vec::with_capacity(idx.postings.len());
+    let mut key_or: u64 = 0;
+    let mut key_and: u64 = u64::MAX;
+    for (token, entries) in idx.postings.slots() {
+        if !entries.is_empty() {
+            let token = token.as_bytes();
+            if estimate_slots {
+                estimate +=
+                    token.len() + 8 + entries.len() * 7;
+            }
+            let key = pack8(token);
+            key_or |= key;
+            key_and &= key;
+            tokens.push((key, token, Some(entries)));
+        }
+    }
     if let Some(lz) = &idx.lazy {
         for e in &lz.dir {
             if !e.consumed {
                 estimate += e.tok_len + e.ent_len + 4;
+                let slice =
+                    &lz.blob[e.tok_off..e.tok_off + e.tok_len];
+                let token: &[u8] =
+                    if std::str::from_utf8(slice).is_ok() {
+                        slice
+                    } else {
+                        b""
+                    };
+                let key = pack8(token);
+                key_or |= key;
+                key_and &= key;
+                tokens.push((key, token, None));
             }
         }
     }
@@ -10364,70 +10450,6 @@ pub fn encode_index_blob_gen(
         out.push(0);
         did += 1;
     }
-    // Materialized tokens plus still-lazy ones
-    // (phase 254: lazy entry bytes copy verbatim,
-    // never decoded at persist); a token in both
-    // (joined by add_doc) is materialized-only.
-    // Borrowed bytes: a lazy token that is not
-    // valid UTF-8 reads as the empty token, exactly
-    // lazy_dir_entries' unwrap_or_default shape.
-    // Each materialized token carries its entries
-    // reference through the sort, so the encode
-    // loop does no per-token hash lookup to get
-    // them back; lazy tokens carry None and take
-    // the verbatim-copy lookup below. The sort is
-    // stable, so for a token in both, the
-    // materialized pair (pushed first) precedes
-    // the lazy one and the dedup walk keeps it --
-    // the same token set and sorted order (String
-    // order is byte order) as the old
-    // collect/sort/dedup/get shape; blob bytes
-    // unchanged.
-    // Sort key: the token's first eight bytes
-    // big-endian, zero-padded. (key, token) order
-    // is exactly byte-lexicographic order -- a
-    // difference inside the first eight bytes
-    // decides both, a prefix token pads below any
-    // continuation byte, and equal keys fall back
-    // to the full compare -- but nearly every
-    // comparison resolves on the integer key
-    // instead of a slice compare. The sort is
-    // stable, so equal tokens keep push order.
-    // pack8 is exactly that padded pack.
-    let mut tokens: Vec<(
-        u64,
-        &[u8],
-        Option<&Vec<Posting>>,
-    )> = Vec::with_capacity(idx.postings.len());
-    for (token, entries) in idx.postings.slots() {
-        if !entries.is_empty() {
-            let token = token.as_bytes();
-            tokens.push((
-                pack8(token),
-                token,
-                Some(entries),
-            ));
-        }
-    }
-    if let Some(lz) = &idx.lazy {
-        for e in &lz.dir {
-            if !e.consumed {
-                let slice =
-                    &lz.blob[e.tok_off..e.tok_off + e.tok_len];
-                let token: &[u8] =
-                    if std::str::from_utf8(slice).is_ok() {
-                        slice
-                    } else {
-                        b""
-                    };
-                tokens.push((
-                    pack8(token),
-                    token,
-                    None,
-                ));
-            }
-        }
-    }
     if tokens.len() > 4096 {
         // Stable LSD radix by the u64 sort key
         // (11-bit digits, six passes): the
@@ -10449,12 +10471,8 @@ pub fn encode_index_blob_gen(
         // tokens -- blob bytes unchanged.
         let mut aux = tokens.clone();
         let mut counts: Vec<u32> = vec![0; 2048];
-        let mut key_or: u64 = 0;
-        let mut key_and: u64 = u64::MAX;
-        for item in &tokens {
-            key_or |= item.0;
-            key_and &= item.0;
-        }
+        // key_or/key_and folded in the tokens
+        // walk above (batch 14 S1)
         let key_var = key_or ^ key_and;
         let mut shift: u32 = 0;
         while shift < 64 {
@@ -10682,8 +10700,19 @@ pub fn encode_index_blob_gen(
         && sink_c_enabled()
         && sink_layout_ok()
     {
+        // No zeroing pass over the directory
+        // (batch 14 S1: ~1MB memset per encode at
+        // build scale); every word is written
+        // below before the kernel reads it.
         let mut directory: Vec<u64> =
-            vec![0; 6 * tokens.len()];
+            Vec::with_capacity(6 * tokens.len());
+        // SAFETY: capacity covers 6*tokens.len();
+        // u64 has no drop or validity invariant,
+        // and the loop below writes all six words
+        // of every entry before any read.
+        unsafe {
+            directory.set_len(6 * tokens.len());
+        }
         for (ti, (_, token, entries_opt)) in
             tokens.iter().enumerate()
         {
@@ -10693,6 +10722,8 @@ pub fn encode_index_blob_gen(
             directory[6 * ti + 2] =
                 entries.as_ptr() as u64;
             directory[6 * ti + 3] = entries.len() as u64;
+            directory[6 * ti + 4] = 0;
+            directory[6 * ti + 5] = 0;
         }
         let start = out.len();
         let mut out_len: usize = 0;

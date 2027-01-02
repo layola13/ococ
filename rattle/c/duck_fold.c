@@ -173,11 +173,22 @@ int32_t duck_c_lane64_dual(const uint8_t *data,
         if (chunk_ok) {
             uint64_t h =
                 lane_combine(ch0, ch1, ch2, ch3, clen);
-            uint64_t got = 0;
-            for (size_t k = 0; k < 8; k++) {
-                got = (got << 8) |
-                      (uint64_t)stored[ci * 8 + k];
-            }
+            /* Batch 14 S2 audit: one unaligned load
+             * + bswap instead of the 8-byte shift
+             * loop. chunk_ok still set here proves
+             * stored_len == chunks * 8 and ci <
+             * chunks, so stored + ci * 8 holds 8
+             * readable bytes; load64 is a memcpy
+             * (no alignment/aliasing assumption)
+             * and bswap64 of the little-endian load
+             * is exactly the big-endian value the
+             * shift loop built. No other change:
+             * same hashes, same verdict, same
+             * refusal shapes. Rollback stays
+             * DUCK_RATTLE_FOLD_C=off /
+             * DUCK_RATTLE_C=0 (pure pass). */
+            uint64_t got = __builtin_bswap64(
+                load64(stored + ci * 8));
             if (h != got) {
                 chunk_ok = 0;
             }

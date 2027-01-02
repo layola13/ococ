@@ -1214,6 +1214,28 @@ pub fn fk_error(table: &str, column: &str, parent: &str) -> ClassifiedError {
 
 // ---- init_tables execution ----
 
+// Batch 14 S8 rollback switch, shared by the three
+// S8 files: DUCK_RATTLE_S8_FAST=off (0/false/no too,
+// read once per process) restores the batch-13
+// shapes -- linear init scans here and in domain,
+// decode-all project get, borrowed apply in store.
+// Semantics and persisted bytes are identical either
+// way; only allocation/scan constants differ.
+pub fn s8_fast_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_S8_FAST") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 pub fn schema_columns(table: &str) -> Option<Vec<Vec<u8>>> {
     // Batch 13 S8: known_schema is a static slice now;
     // the only allocation left is the owned column
@@ -1231,7 +1253,60 @@ pub fn schema_columns(table: &str) -> Option<Vec<Vec<u8>>> {
     None
 }
 
-fn domain_indexes_declared(db: &db_engine::Db) -> bool {
+// Batch 14 S8: TABLE_INITS order is KNOWN_SCHEMA
+// order (verified against both tables), so a fresh
+// init reads each table's columns at its own
+// position instead of rescanning the 33-entry
+// schema per table (~528 name compares per fresh
+// init). The name at the position is verified;
+// any deviation falls back to schema_columns.
+fn schema_columns_at(
+    pos: usize,
+    table: &str,
+) -> Option<Vec<Vec<u8>>> {
+    if s8_fast_enabled() {
+        let schema = crate::domain::known_schema();
+        if pos < schema.len() && schema[pos].name == table {
+            let def = &schema[pos];
+            let mut out: Vec<Vec<u8>> =
+                Vec::with_capacity(def.columns.len());
+            for c in def.columns {
+                out.push(c.as_bytes().to_vec());
+            }
+            return Some(out);
+        }
+    }
+    schema_columns(table)
+}
+
+// (table position, column position) of each
+// DOMAIN_INDEXES entry in KNOWN_SCHEMA order,
+// batch 14 S8: on the prefix shape (33 tables in
+// TABLE_INITS order, already verified by the
+// caller) the indexed table/column presence check
+// is one positional compare per index instead of
+// a find_table scan per distinct table plus a
+// column_index scan per index. Positions are
+// verified against the live names/columns below;
+// any mismatch returns false and the exact
+// create_index loop decides, so a stale position
+// table can only cost the fast path, never
+// change an answer.
+const DOMAIN_INDEX_POS: &[(usize, usize)] = &[
+    (0, 0), (3, 1), (4, 0), (5, 0), (5, 1), (6, 0),
+    (6, 1), (6, 3), (7, 0), (8, 0), (9, 0), (10, 0),
+    (11, 0), (11, 1), (12, 0), (13, 0), (14, 0),
+    (15, 0), (16, 0), (16, 2), (17, 0), (18, 0),
+    (19, 0), (19, 1), (20, 0), (20, 1), (21, 0),
+    (22, 0), (23, 0), (24, 0), (25, 0), (25, 2),
+    (26, 0), (26, 2), (27, 0), (28, 0), (29, 0),
+    (30, 0), (30, 1), (31, 0), (31, 1), (32, 3),
+];
+
+fn domain_indexes_declared(
+    db: &db_engine::Db,
+    prefix_ready: bool,
+) -> bool {
     if db.indexes.len() < DOMAIN_INDEXES.len() {
         return false;
     }
@@ -1249,6 +1324,24 @@ fn domain_indexes_declared(db: &db_engine::Db) -> bool {
     // create_index refuses a missing table/column before
     // its already-declared check, so the skip is only
     // sound when every indexed table/column is present.
+    if prefix_ready && s8_fast_enabled() {
+        let mut j: usize = 0;
+        while j < DOMAIN_INDEXES.len() {
+            let idx = &DOMAIN_INDEXES[j];
+            let (ti, ci) = DOMAIN_INDEX_POS[j];
+            if ti >= db.tables.len()
+                || db.tables[ti].name.as_slice()
+                    != idx.table.as_bytes()
+                || ci >= db.tables[ti].columns.len()
+                || db.tables[ti].columns[ci].as_slice()
+                    != idx.column.as_bytes()
+            {
+                return false;
+            }
+            j += 1;
+        }
+        return true;
+    }
     let mut last_table: &str = "";
     let mut last_ti: usize = 0;
     let mut j: usize = 0;
@@ -1297,7 +1390,7 @@ pub fn init_tables_exec(db: &mut db_engine::Db) -> Result<(), ClassifiedError> {
         }
     }
     if !tables_ready {
-        for entry in TABLE_INITS {
+        for (pos, entry) in TABLE_INITS.iter().enumerate() {
             // Batch 13 S8: existing-table fast path. p15_init
             // swallows the create error when the table exists,
             // and known names/columns cannot trip the
@@ -1315,7 +1408,7 @@ pub fn init_tables_exec(db: &mut db_engine::Db) -> Result<(), ClassifiedError> {
             {
                 continue;
             }
-            let columns = match schema_columns(entry.table) {
+            let columns = match schema_columns_at(pos, entry.table) {
                 Some(c) => c,
                 None => {
                     return Err(init_classified_error(format!(
@@ -1343,7 +1436,7 @@ pub fn init_tables_exec(db: &mut db_engine::Db) -> Result<(), ClassifiedError> {
     // scans. Any deviation falls through to the exact
     // loop, preserving first-error order and the
     // partial-declaration side effects.
-    if domain_indexes_declared(db) {
+    if domain_indexes_declared(db, tables_ready) {
         return Ok(());
     }
     for idx in DOMAIN_INDEXES {
@@ -1725,11 +1818,13 @@ pub fn apply_ops_exec(
 // twins consume the list and move cells/pair values
 // into the engine -- same op order, same validation,
 // same classified errors, same persisted bytes; only
-// the clone is gone. Coordinator recipe: switch
-// store's apply_ops_sequential (embedded composite
-// path) to apply_ops_sequential_owned_exec, moving
-// the computed list in; the daemon bulk path is
-// unchanged. Atomic twin mirrors apply_ops_exec's
+// the clone is gone. Batch 14 S8: store wiring
+// landed -- store's apply_ops_sequential moves its
+// computed list into apply_ops_sequential_owned_exec
+// (DUCK_RATTLE_S8_FAST=off restores the borrowed
+// entry); the daemon bulk path is unchanged and
+// composite_apply_owned_exec is the owned public
+// twin. Atomic twin mirrors apply_ops_exec's
 // savepoint shape exactly (empty list: Ok(0), no
 // savepoint, no engine contact).
 pub fn apply_op_owned_exec(

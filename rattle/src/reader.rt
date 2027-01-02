@@ -5363,6 +5363,41 @@ fn loaded_idle_unpack(loaded: &mut Loaded) -> bool {
     }
 }
 
+// Long-idle release period (batch 14 S4, the
+// serve.rt shape): default 10000ms,
+// OPENCODE_DUCK_LONG_IDLE_RELEASE_MS=0/off/
+// bogus disables, capped at a day. Read once:
+// the accept loop polls loaded_idle_release
+// every 5ms and the env of a running worker
+// cannot change from outside.
+fn long_idle_release_period() -> Option<Duration> {
+    static V: std::sync::OnceLock<Option<Duration>> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var(
+            "OPENCODE_DUCK_LONG_IDLE_RELEASE_MS",
+        ) {
+            Err(_) => {
+                Some(Duration::from_millis(10000))
+            }
+            Ok(raw) => {
+                match parse_int64_ocaml(raw.trim()) {
+                    Some(ms) if ms > 0 => {
+                        Some(Duration::from_millis(
+                            if ms > 86_400_000 {
+                                86_400_000
+                            } else {
+                                ms as u64
+                            },
+                        ))
+                    }
+                    _ => None,
+                }
+            }
+        }
+    })
+}
+
 // Idle release for the serve loops: drop derived
 // probe state (hidden/declared indexes, chunk
 // verdicts) past the idle bound even when no lookup
@@ -5376,10 +5411,30 @@ fn loaded_idle_unpack(loaded: &mut Loaded) -> bool {
 // above freed -- once per idle period, never per op.
 // The knob OPENCODE_DUCK_READER_EVICT_IDLE_MS=0 (never
 // evict) also disables packing: the rollback shape.
+// Batch 14 S4: past the bound at the packed/
+// declined floor, a long-idle pass releases
+// once per period (last_long_idle_release
+// tracks it across calls; activity does not
+// reset it, so the first pass of the next
+// idle stretch is due at the bound -- the
+// rematerialize fallback after an unpack-
+// touch whose transients land in the
+// allocator's kept slots after the last
+// transition release). Measured reader floor
+// (20k shape): Private_Dirty ~0.77MiB stable
+// to 65s with no AnonHugePages in either arm;
+// the daemon's +4MiB THP segment tail (see
+// serve.rt) did not reproduce in the reader
+// shape, and survivor re-compaction measured
+// no deflation there either, so no clone
+// churn is shipped. The reader idle expiry
+// (60s default) also bounds the tail unless
+// raised/disabled by env.
 fn loaded_idle_release(
     loaded: &mut Loaded,
     last_op: Instant,
     force_release: bool,
+    last_long_idle_release: &mut Option<Instant>,
 ) {
     if let Loaded::Snap(snap) = loaded {
         let now = Instant::now();
@@ -5395,7 +5450,25 @@ fn loaded_idle_release(
                 freed = true;
             }
         }
-        if freed || force_release {
+        let mut long_idle_release_pass = false;
+        if let (Some(b), Some(period)) =
+            (bound, long_idle_release_period())
+        {
+            let at_floor = snap.idle_packed.is_some()
+                || snap.idle_pack_declined;
+            let since_last = match last_long_idle_release {
+                Some(at) => now.duration_since(*at),
+                None => period,
+            };
+            if at_floor
+                && now.duration_since(last_op) >= b
+                && since_last >= period
+            {
+                *last_long_idle_release = Some(now);
+                long_idle_release_pass = true;
+            }
+        }
+        if freed || force_release || long_idle_release_pass {
             std::alloc::release_kept();
         }
     }
@@ -5404,6 +5477,7 @@ fn loaded_idle_release(
 fn loaded_idle_deadline(
     loaded: &Loaded,
     last_op: Instant,
+    last_long_idle_release: Option<Instant>,
 ) -> Option<Instant> {
     match loaded {
         Loaded::Empty => None,
@@ -5417,6 +5491,36 @@ fn loaded_idle_deadline(
                     snap.probe_cache.borrow().evict_bound
                 {
                     let d = last_op + b;
+                    out = Some(match out {
+                        None => d,
+                        Some(prev) => {
+                            if d < prev { d } else { prev }
+                        }
+                    });
+                }
+            }
+            // Long-idle pass wakeup (batch 14
+            // S4): at the packed/declined floor
+            // the frame wait must wake once per
+            // period to release,
+            // instead of blocking until the
+            // reader idle expiry (or forever
+            // when that bound is disabled).
+            let at_floor = snap.idle_packed.is_some()
+                || snap.idle_pack_declined;
+            if at_floor {
+                if let (Some(b), Some(period)) = (
+                    snap.probe_cache.borrow().evict_bound,
+                    long_idle_release_period(),
+                ) {
+                    let mut d = last_op + b;
+                    if let Some(at) = last_long_idle_release
+                    {
+                        let next = at + period;
+                        if next > d {
+                            d = next;
+                        }
+                    }
                     out = Some(match out {
                         None => d,
                         Some(prev) => {
@@ -6755,6 +6859,9 @@ struct ServeState {
     // Last completed op (batch 10 S4): the snapshot
     // idle-pack bound runs from here.
     last_op: Instant,
+    // Last long-idle release pass (batch 14
+    // S4); None until the first pass.
+    last_long_idle_release: Option<Instant>,
 }
 
 // Reply frame fields, OCaml shape: id :: "ok" :: payload,
@@ -7281,6 +7388,7 @@ fn serve_conn(
                         &mut state.loaded,
                         state.last_op,
                         false,
+                        &mut state.last_long_idle_release,
                     );
                 }
             } else {
@@ -7294,7 +7402,11 @@ fn serve_conn(
                             .saturating_sub(since.elapsed())
                     });
                     let evict_left =
-                        loaded_idle_deadline(&state.loaded, state.last_op)
+                        loaded_idle_deadline(
+                            &state.loaded,
+                            state.last_op,
+                            state.last_long_idle_release,
+                        )
                             .map(|d| {
                                 let now = Instant::now();
                                 if d > now {
@@ -7356,11 +7468,20 @@ fn serve_conn(
                             &mut state.loaded,
                             state.last_op,
                             true,
+                            &mut state
+                                .last_long_idle_release,
                         );
                         if out.capacity() > 0 {
                             out = Vec::new();
                         }
-                        if buf.len() > 8192 && end == start {
+                        if end == start {
+                            // Fresh buffer block at
+                            // every idle wakeup
+                            // (batch 14 S4): the
+                            // retained 8192 block
+                            // otherwise pins its
+                            // segment for the whole
+                            // idle life.
                             buf = vec![0u8; 8192];
                             start = 0;
                             end = 0;
@@ -7511,6 +7632,7 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
         db_path: plan.db_path.clone(),
         loaded,
         last_op: Instant::now(),
+        last_long_idle_release: None,
     };
     // Load transient is freed by now; the worker floor
     // is the snapshot shape, not the load peak.
@@ -7540,6 +7662,7 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
                         &mut state.loaded,
                         state.last_op,
                         false,
+                        &mut state.last_long_idle_release,
                     );
                     if let Some(idle) = plan.idle_ms {
                         if last_activity.elapsed()

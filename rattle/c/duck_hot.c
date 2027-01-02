@@ -1213,20 +1213,32 @@ static gf128 gf_mul_table(const gf_table tab, gf128 a)
 }
 
 static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
-                            size_t len)
+                            size_t len,
+                            const gf_table *prebuilt)
 {
     gf128 y;
     size_t pos = 0;
-    int use_table = len >= 64;
+    /* Batch 14 S6: a prebuilt table (ctx state)
+     * is used at every length -- it is already
+     * paid for, and 32 lookups beat the 128-step
+     * bitwise multiply even on a 12-byte record.
+     * Without one, the table is built per call
+     * only where it amortizes, as before. */
+    int use_table = prebuilt != NULL || len >= 64;
     gf_table tab;
+    const gf_table *tabp = prebuilt;
     /* tab holds H-derived multiples (key
-     * material); wiped on exit below. */
+     * material); wiped on exit below when this
+     * call built it. A prebuilt table is caller
+     * state and is not wiped here. */
     y.lo = 0; y.hi = 0;
-    if (use_table)
+    if (use_table && tabp == NULL) {
         gf_table_build(tab, hr);
+        tabp = &tab;
+    }
     while (pos + 16 <= len) {
         gf128 a = gf_xor(y, gf_rev_block(ct + pos));
-        y = use_table ? gf_mul_table(tab, a)
+        y = use_table ? gf_mul_table(*tabp, a)
                       : gf_mul_bitwise(a, hr);
         pos += 16;
     }
@@ -1239,7 +1251,7 @@ static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
         for (j = 0; pos + j < len; j++)
             block[j] = ct[pos + j];
         a = gf_xor(y, gf_rev_block(block));
-        y = use_table ? gf_mul_table(tab, a)
+        y = use_table ? gf_mul_table(*tabp, a)
                       : gf_mul_bitwise(a, hr);
         duck_wipe(block, sizeof(block));
     }
@@ -1254,11 +1266,11 @@ static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
             block[8 + j] =
                 (unsigned char)(bits >> (56 - 8 * j));
         a = gf_xor(y, gf_rev_block(block));
-        y = use_table ? gf_mul_table(tab, a)
+        y = use_table ? gf_mul_table(*tabp, a)
                       : gf_mul_bitwise(a, hr);
         duck_wipe(block, sizeof(block));
     }
-    if (use_table)
+    if (use_table && prebuilt == NULL)
         duck_wipe(tab, sizeof(tab));
     return y;
 }
@@ -1297,10 +1309,62 @@ static void gcm_ctr_portable(const uint32_t rk[60],
     duck_wipe(ks, sizeof(ks));
 }
 
-/* Shared portable GCM: decrypt != 0 verifies tag
- * (16 bytes at tag) before writing any plaintext
- * and returns 1 on mismatch; encrypt writes the
- * tag. Returns 0 on success. */
+/* Shared portable GCM core over an expanded key:
+ * decrypt != 0 verifies tag (16 bytes at tag)
+ * before writing any plaintext and returns 1 on
+ * mismatch; encrypt writes the tag. Returns 0 on
+ * success. rk/hr/prebuilt are caller-owned (the
+ * one-shot wrapper below wipes its stack copies;
+ * ctx state keeps its own lifecycle) and are not
+ * wiped here; the per-call mask/j0/s locals are. */
+static int gcm_portable_core(const uint32_t rk[60], gf128 hr,
+                             const gf_table *prebuilt,
+                             const unsigned char *nonce,
+                             const unsigned char *in,
+                             size_t len,
+                             unsigned char *out,
+                             unsigned char *tag,
+                             int decrypt)
+{
+    unsigned char j0[16];
+    unsigned char mask[16];
+    int j;
+    for (j = 0; j < 12; j++)
+        j0[j] = nonce[j];
+    store_be32(j0 + 12, 1);
+    aes256_block_portable(rk, j0, mask);
+    if (decrypt) {
+        unsigned char s[16];
+        unsigned char diff = 0;
+        gf_store_rev(ghash_portable(hr, in, len, prebuilt), s);
+        for (j = 0; j < 16; j++)
+            diff |= (unsigned char)(s[j] ^ mask[j] ^ tag[j]);
+        duck_wipe(s, sizeof(s));
+        if (diff != 0) {
+            duck_wipe(mask, sizeof(mask));
+            duck_wipe(j0, sizeof(j0));
+            return 1;
+        }
+        gcm_ctr_portable(rk, nonce, in, len, out);
+        duck_wipe(mask, sizeof(mask));
+        duck_wipe(j0, sizeof(j0));
+        return 0;
+    }
+    gcm_ctr_portable(rk, nonce, in, len, out);
+    {
+        unsigned char s[16];
+        gf_store_rev(ghash_portable(hr, out, len, prebuilt), s);
+        for (j = 0; j < 16; j++)
+            tag[j] = (unsigned char)(s[j] ^ mask[j]);
+        duck_wipe(s, sizeof(s));
+    }
+    duck_wipe(mask, sizeof(mask));
+    duck_wipe(j0, sizeof(j0));
+    return 0;
+}
+
+/* One-shot portable GCM: expand, run the core,
+ * wipe the stack key material. */
 static int gcm_portable(const unsigned char *key,
                         const unsigned char *nonce,
                         const unsigned char *in, size_t len,
@@ -1310,56 +1374,20 @@ static int gcm_portable(const unsigned char *key,
     uint32_t rk[60];
     unsigned char zero[16];
     unsigned char h[16];
-    unsigned char j0[16];
-    unsigned char mask[16];
     gf128 hr;
     int j;
+    int rc;
     aes256_expand_portable(key, rk);
     for (j = 0; j < 16; j++)
         zero[j] = 0;
     aes256_block_portable(rk, zero, h);
     hr = gf_rev_block(h);
-    for (j = 0; j < 12; j++)
-        j0[j] = nonce[j];
-    store_be32(j0 + 12, 1);
-    aes256_block_portable(rk, j0, mask);
-    if (decrypt) {
-        unsigned char s[16];
-        unsigned char diff = 0;
-        gf_store_rev(ghash_portable(hr, in, len), s);
-        for (j = 0; j < 16; j++)
-            diff |= (unsigned char)(s[j] ^ mask[j] ^ tag[j]);
-        duck_wipe(s, sizeof(s));
-        if (diff != 0) {
-            duck_wipe(rk, sizeof(rk));
-            duck_wipe(h, sizeof(h));
-            duck_wipe(&hr, sizeof(hr));
-            duck_wipe(mask, sizeof(mask));
-            duck_wipe(j0, sizeof(j0));
-            return 1;
-        }
-        gcm_ctr_portable(rk, nonce, in, len, out);
-        duck_wipe(rk, sizeof(rk));
-        duck_wipe(h, sizeof(h));
-        duck_wipe(&hr, sizeof(hr));
-        duck_wipe(mask, sizeof(mask));
-        duck_wipe(j0, sizeof(j0));
-        return 0;
-    }
-    gcm_ctr_portable(rk, nonce, in, len, out);
-    {
-        unsigned char s[16];
-        gf_store_rev(ghash_portable(hr, out, len), s);
-        for (j = 0; j < 16; j++)
-            tag[j] = (unsigned char)(s[j] ^ mask[j]);
-        duck_wipe(s, sizeof(s));
-    }
-    duck_wipe(rk, sizeof(rk));
     duck_wipe(h, sizeof(h));
+    rc = gcm_portable_core(rk, hr, NULL, nonce, in, len,
+                           out, tag, decrypt);
+    duck_wipe(rk, sizeof(rk));
     duck_wipe(&hr, sizeof(hr));
-    duck_wipe(mask, sizeof(mask));
-    duck_wipe(j0, sizeof(j0));
-    return 0;
+    return rc;
 }
 
 #if defined(DUCK_HAVE_AES_NI_PATH)
@@ -1408,15 +1436,24 @@ static void aes256_expand_ni(const unsigned char *key,
     rk[14] = _mm_xor_si128(rk[14], t);
 }
 
+/* Round keys are passed as bytes and loaded
+ * unaligned: batch 14 S6 ctx state lives in a
+ * caller Vec whose alignment is only 8, so an
+ * __m128i array dereference (which may assume
+ * 16) is not available on that path. */
+#define DUCK_RK_LOAD(rk, r)                                     \
+    _mm_loadu_si128(                                            \
+        (const __m128i *)((rk) + 16 * (r)))
+
 DUCK_NI_TARGET
 static __inline__ __attribute__((always_inline)) __m128i
-aes256_block_ni(const __m128i rk[15], __m128i s)
+aes256_block_ni(const unsigned char *rk, __m128i s)
 {
     int r;
-    s = _mm_xor_si128(s, rk[0]);
+    s = _mm_xor_si128(s, DUCK_RK_LOAD(rk, 0));
     for (r = 1; r <= 13; r++)
-        s = _mm_aesenc_si128(s, rk[r]);
-    return _mm_aesenclast_si128(s, rk[14]);
+        s = _mm_aesenc_si128(s, DUCK_RK_LOAD(rk, r));
+    return _mm_aesenclast_si128(s, DUCK_RK_LOAD(rk, 14));
 }
 
 /* Per-byte bit reversal (the rev128 transform on
@@ -1478,7 +1515,9 @@ gf_mul_ni(__m128i a, __m128i b)
 }
 
 DUCK_NI_TARGET
-static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
+static __m128i ghash_ni(__m128i hr,
+                        const unsigned char *powers,
+                        const unsigned char *ct,
                         size_t len)
 {
     __m128i y = _mm_setzero_si128();
@@ -1489,13 +1528,36 @@ static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
          * independent multiplies instead of one of
          * four. Power precompute (7 multiplies)
          * amortizes from ~512 bytes up. */
-        __m128i hr2 = gf_mul_ni(hr, hr);
-        __m128i hr3 = gf_mul_ni(hr2, hr);
-        __m128i hr4 = gf_mul_ni(hr2, hr2);
-        __m128i hr5 = gf_mul_ni(hr4, hr);
-        __m128i hr6 = gf_mul_ni(hr3, hr3);
-        __m128i hr7 = gf_mul_ni(hr6, hr);
-        __m128i hr8 = gf_mul_ni(hr4, hr4);
+        /* Batch 14 S6: ctx state carries the
+         * powers precomputed; the one-shot path
+         * (powers == NULL) derives them here. */
+        __m128i hr2 = powers
+            ? _mm_loadu_si128((const __m128i *)powers)
+            : gf_mul_ni(hr, hr);
+        __m128i hr3 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 16))
+            : gf_mul_ni(hr2, hr);
+        __m128i hr4 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 32))
+            : gf_mul_ni(hr2, hr2);
+        __m128i hr5 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 48))
+            : gf_mul_ni(hr4, hr);
+        __m128i hr6 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 64))
+            : gf_mul_ni(hr3, hr3);
+        __m128i hr7 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 80))
+            : gf_mul_ni(hr6, hr);
+        __m128i hr8 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 96))
+            : gf_mul_ni(hr4, hr4);
 #define GHASH_BLOCK(off)                                        \
     bitrev_bytes_ni(                                            \
         _mm_loadu_si128((const __m128i *)(ct + pos + (off))))
@@ -1528,9 +1590,17 @@ static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
         /* Four blocks at a time (Horner expanded):
          * y' = (y ^ B1).H^4 ^ B2.H^3 ^ B3.H^2 ^
          * B4.H, four independent multiplies. */
-        __m128i hr2 = gf_mul_ni(hr, hr);
-        __m128i hr3 = gf_mul_ni(hr2, hr);
-        __m128i hr4 = gf_mul_ni(hr2, hr2);
+        __m128i hr2 = powers
+            ? _mm_loadu_si128((const __m128i *)powers)
+            : gf_mul_ni(hr, hr);
+        __m128i hr3 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 16))
+            : gf_mul_ni(hr2, hr);
+        __m128i hr4 = powers
+            ? _mm_loadu_si128(
+                  (const __m128i *)(powers + 32))
+            : gf_mul_ni(hr2, hr2);
         while (pos + 64 <= len) {
             __m128i b1 = bitrev_bytes_ni(_mm_loadu_si128(
                 (const __m128i *)(ct + pos)));
@@ -1588,7 +1658,7 @@ static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
 }
 
 DUCK_NI_TARGET
-static void gcm_ctr_ni(const __m128i rk[15],
+static void gcm_ctr_ni(const unsigned char *rk,
                        const unsigned char *nonce,
                        const unsigned char *in, size_t len,
                        unsigned char *out)
@@ -1626,22 +1696,26 @@ static void gcm_ctr_ni(const __m128i rk[15],
                       (((c) & 0xff00u) << 8) |                   \
                       (((c) >> 8) & 0xff00u) | ((c) >> 24)),     \
                 0, 0, 0)),                                       \
-        rk[0])
+        DUCK_RK_LOAD(rk, 0))
         s0 = CTR_BLOCK(ctr + 1u);
         s1 = CTR_BLOCK(ctr + 2u);
         s2 = CTR_BLOCK(ctr + 3u);
         s3 = CTR_BLOCK(ctr + 4u);
 #undef CTR_BLOCK
         for (r = 1; r <= 13; r++) {
-            s0 = _mm_aesenc_si128(s0, rk[r]);
-            s1 = _mm_aesenc_si128(s1, rk[r]);
-            s2 = _mm_aesenc_si128(s2, rk[r]);
-            s3 = _mm_aesenc_si128(s3, rk[r]);
+            __m128i k = DUCK_RK_LOAD(rk, r);
+            s0 = _mm_aesenc_si128(s0, k);
+            s1 = _mm_aesenc_si128(s1, k);
+            s2 = _mm_aesenc_si128(s2, k);
+            s3 = _mm_aesenc_si128(s3, k);
         }
-        s0 = _mm_aesenclast_si128(s0, rk[14]);
-        s1 = _mm_aesenclast_si128(s1, rk[14]);
-        s2 = _mm_aesenclast_si128(s2, rk[14]);
-        s3 = _mm_aesenclast_si128(s3, rk[14]);
+        {
+            __m128i k = DUCK_RK_LOAD(rk, 14);
+            s0 = _mm_aesenclast_si128(s0, k);
+            s1 = _mm_aesenclast_si128(s1, k);
+            s2 = _mm_aesenclast_si128(s2, k);
+            s3 = _mm_aesenclast_si128(s3, k);
+        }
         _mm_storeu_si128(
             (__m128i *)(out + pos),
             _mm_xor_si128(s0, _mm_loadu_si128(
@@ -1691,6 +1765,57 @@ static void gcm_ctr_ni(const __m128i rk[15],
     duck_wipe(ks, sizeof(ks));
 }
 
+/* NI core over expanded state (rk bytes, hr,
+ * optional prebuilt GHASH powers); caller owns
+ * the state, per-call nb is wiped here. */
+DUCK_NI_TARGET
+static int gcm_ni_core(const unsigned char *rk,
+                       __m128i hr,
+                       const unsigned char *powers,
+                       const unsigned char *nonce,
+                       const unsigned char *in,
+                       size_t len,
+                       unsigned char *out,
+                       unsigned char *tag,
+                       int decrypt)
+{
+    __m128i mask;
+    unsigned char nb[16];
+    int j;
+    for (j = 0; j < 12; j++)
+        nb[j] = nonce[j];
+    store_be32(nb + 12, 1);
+    mask = aes256_block_ni(
+        rk, _mm_loadu_si128((const __m128i *)nb));
+    if (decrypt) {
+        __m128i s = bitrev_bytes_ni(
+            ghash_ni(hr, powers, in, len));
+        __m128i want = _mm_loadu_si128((const __m128i *)tag);
+        __m128i diff = _mm_xor_si128(_mm_xor_si128(s, mask), want);
+        /* Fold all 16 bytes; no early exit. */
+        if (_mm_movemask_epi8(
+                _mm_cmpeq_epi8(diff, _mm_setzero_si128())) !=
+            0xffff) {
+            duck_wipe(nb, sizeof(nb));
+            return 1;
+        }
+        gcm_ctr_ni(rk, nonce, in, len, out);
+        duck_wipe(nb, sizeof(nb));
+        return 0;
+    }
+    gcm_ctr_ni(rk, nonce, in, len, out);
+    {
+        __m128i s = bitrev_bytes_ni(
+            ghash_ni(hr, powers, out, len));
+        _mm_storeu_si128((__m128i *)tag,
+                         _mm_xor_si128(s, mask));
+    }
+    duck_wipe(nb, sizeof(nb));
+    return 0;
+}
+
+/* One-shot NI GCM: expand, run the core, wipe
+ * the stack round keys. */
 DUCK_NI_TARGET
 static int gcm_ni(const unsigned char *key,
                   const unsigned char *nonce,
@@ -1700,53 +1825,28 @@ static int gcm_ni(const unsigned char *key,
 {
     __m128i rk[15];
     __m128i hr;
-    __m128i mask;
-    unsigned char nb[16];
-    int j;
+    int rc;
     aes256_expand_ni(key, rk);
-    hr = bitrev_bytes_ni(
-        aes256_block_ni(rk, _mm_setzero_si128()));
-    for (j = 0; j < 12; j++)
-        nb[j] = nonce[j];
-    store_be32(nb + 12, 1);
-    mask = aes256_block_ni(
-        rk, _mm_loadu_si128((const __m128i *)nb));
-    if (decrypt) {
-        __m128i s = bitrev_bytes_ni(ghash_ni(hr, in, len));
-        __m128i want = _mm_loadu_si128((const __m128i *)tag);
-        __m128i diff = _mm_xor_si128(_mm_xor_si128(s, mask), want);
-        /* Fold all 16 bytes; no early exit. */
-        if (_mm_movemask_epi8(
-                _mm_cmpeq_epi8(diff, _mm_setzero_si128())) !=
-            0xffff) {
-            duck_wipe(rk, sizeof(rk));
-            duck_wipe(nb, sizeof(nb));
-            return 1;
-        }
-        gcm_ctr_ni(rk, nonce, in, len, out);
-        duck_wipe(rk, sizeof(rk));
-        duck_wipe(nb, sizeof(nb));
-        return 0;
-    }
-    gcm_ctr_ni(rk, nonce, in, len, out);
-    {
-        __m128i s = bitrev_bytes_ni(ghash_ni(hr, out, len));
-        _mm_storeu_si128((__m128i *)tag,
-                         _mm_xor_si128(s, mask));
-    }
+    hr = bitrev_bytes_ni(aes256_block_ni(
+        (const unsigned char *)rk,
+        _mm_setzero_si128()));
+    rc = gcm_ni_core((const unsigned char *)rk, hr,
+                     NULL, nonce, in, len, out, tag,
+                     decrypt);
     duck_wipe(rk, sizeof(rk));
-    duck_wipe(nb, sizeof(nb));
-    return 0;
+    return rc;
 }
 #endif /* DUCK_HAVE_AES_NI_PATH */
 
-static int gcm_dispatch(const unsigned char *key,
-                        const unsigned char *nonce,
+/* Shared argument validation for the one-shot
+ * and ctx dispatchers (key/state checked by the
+ * caller). */
+static int gcm_validate(const unsigned char *nonce,
                         const unsigned char *in, size_t len,
-                        unsigned char *out, unsigned char *tag,
-                        int decrypt)
+                        unsigned char *out,
+                        unsigned char *tag, int decrypt)
 {
-    if (key == NULL || nonce == NULL || tag == NULL)
+    if (nonce == NULL || tag == NULL)
         return -1;
     if (len != 0 && (in == NULL || out == NULL))
         return -1;
@@ -1773,11 +1873,227 @@ static int gcm_dispatch(const unsigned char *key,
             (t0 < o0 + len && o0 < t0 + 16))
             return -1;
     }
+    return 0;
+}
+
+static int gcm_dispatch(const unsigned char *key,
+                        const unsigned char *nonce,
+                        const unsigned char *in, size_t len,
+                        unsigned char *out, unsigned char *tag,
+                        int decrypt)
+{
+    if (key == NULL ||
+        gcm_validate(nonce, in, len, out, tag, decrypt) != 0)
+        return -1;
 #if defined(DUCK_HAVE_AES_NI_PATH)
     if (cpu_has_aes_gcm_ni())
         return gcm_ni(key, nonce, in, len, out, tag, decrypt);
 #endif
     return gcm_portable(key, nonce, in, len, out, tag, decrypt);
+}
+
+/* ---- batch 14 S6 expanded-context GCM ----
+ * State block layout (caller-owned, 8-aligned,
+ * DUCK_GCM_CTX_STATE_LEN bytes):
+ *   0    u32 path tag (1 = NI, 2 = portable)
+ *   4    u32 reserved, zero
+ *   8    round keys, 240 bytes (NI: 15 xmm in
+ *        order; portable: 60 native u32)
+ *   248  hr, 16 bytes (NI xmm / portable gf128)
+ *   264  NI: GHASH powers hr^2..hr^8, 112 bytes
+ *        portable: GHASH table, 8192 bytes
+ * Total 8456. The block is key material; see
+ * duck_hot.h for the lifecycle contract. */
+#define DUCK_GCM_CTX_TAG_NI 1u
+#define DUCK_GCM_CTX_TAG_PORTABLE 2u
+#define DUCK_GCM_CTX_RK_OFF 8
+#define DUCK_GCM_CTX_HR_OFF 248
+#define DUCK_GCM_CTX_AUX_OFF 264
+
+static void gcm_ctx_store_u32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)v;
+    p[1] = (unsigned char)(v >> 8);
+    p[2] = (unsigned char)(v >> 16);
+    p[3] = (unsigned char)(v >> 24);
+}
+
+static uint32_t gcm_ctx_load_u32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
+#if defined(DUCK_HAVE_AES_NI_PATH)
+DUCK_NI_TARGET
+static void gcm_ctx_init_ni(const unsigned char *key,
+                            unsigned char *state)
+{
+    __m128i rk[15];
+    __m128i hr, hr2, hr3, hr4;
+    int r;
+    aes256_expand_ni(key, rk);
+    for (r = 0; r < 15; r++)
+        _mm_storeu_si128(
+            (__m128i *)(state + DUCK_GCM_CTX_RK_OFF +
+                        16 * r),
+            rk[r]);
+    hr = bitrev_bytes_ni(aes256_block_ni(
+        state + DUCK_GCM_CTX_RK_OFF,
+        _mm_setzero_si128()));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_HR_OFF), hr);
+    hr2 = gf_mul_ni(hr, hr);
+    hr3 = gf_mul_ni(hr2, hr);
+    hr4 = gf_mul_ni(hr2, hr2);
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF), hr2);
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 16),
+        hr3);
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 32),
+        hr4);
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 48),
+        gf_mul_ni(hr4, hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 64),
+        gf_mul_ni(hr3, hr3));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 80),
+        gf_mul_ni(gf_mul_ni(hr3, hr3), hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 96),
+        gf_mul_ni(hr4, hr4));
+    duck_wipe(rk, sizeof(rk));
+}
+#endif /* DUCK_HAVE_AES_NI_PATH */
+
+static void gcm_ctx_init_portable(
+    const unsigned char *key, unsigned char *state)
+{
+    uint32_t rk[60];
+    unsigned char zero[16];
+    unsigned char h[16];
+    gf128 hr;
+    int i;
+    aes256_expand_portable(key, rk);
+    for (i = 0; i < 60; i++) {
+        unsigned char *dst =
+            state + DUCK_GCM_CTX_RK_OFF + 4 * i;
+        uint32_t v = rk[i];
+        dst[0] = (unsigned char)v;
+        dst[1] = (unsigned char)(v >> 8);
+        dst[2] = (unsigned char)(v >> 16);
+        dst[3] = (unsigned char)(v >> 24);
+    }
+    for (i = 0; i < 16; i++)
+        zero[i] = 0;
+    aes256_block_portable(rk, zero, h);
+    hr = gf_rev_block(h);
+    duck_wipe(h, sizeof(h));
+    {
+        unsigned char *dst = state + DUCK_GCM_CTX_HR_OFF;
+        uint64_t lo = hr.lo, hi = hr.hi;
+        for (i = 0; i < 8; i++) {
+            dst[i] = (unsigned char)(lo >> (8 * i));
+            dst[8 + i] =
+                (unsigned char)(hi >> (8 * i));
+        }
+    }
+    gf_table_build(
+        *(gf_table *)(state + DUCK_GCM_CTX_AUX_OFF), hr);
+    duck_wipe(rk, sizeof(rk));
+    duck_wipe(&hr, sizeof(hr));
+}
+
+int duck_c_aes256_gcm_ctx_init(const unsigned char *key,
+                               unsigned char *state,
+                               size_t state_len)
+{
+    if (key == NULL || state == NULL ||
+        state_len < DUCK_GCM_CTX_STATE_LEN)
+        return -1;
+    gcm_ctx_store_u32(state + 4, 0);
+#if defined(DUCK_HAVE_AES_NI_PATH)
+    if (cpu_has_aes_gcm_ni()) {
+        gcm_ctx_init_ni(key, state);
+        gcm_ctx_store_u32(state, DUCK_GCM_CTX_TAG_NI);
+        return 0;
+    }
+#endif
+    gcm_ctx_init_portable(key, state);
+    gcm_ctx_store_u32(state, DUCK_GCM_CTX_TAG_PORTABLE);
+    return 0;
+}
+
+static int gcm_ctx_dispatch(const unsigned char *state,
+                            const unsigned char *nonce,
+                            const unsigned char *in,
+                            size_t len,
+                            unsigned char *out,
+                            unsigned char *tag,
+                            int decrypt)
+{
+    uint32_t path;
+    if (state == NULL ||
+        gcm_validate(nonce, in, len, out, tag, decrypt) != 0)
+        return -1;
+    path = gcm_ctx_load_u32(state);
+#if defined(DUCK_HAVE_AES_NI_PATH)
+    if (path == DUCK_GCM_CTX_TAG_NI) {
+        __m128i hr;
+        if (!cpu_has_aes_gcm_ni())
+            return -1;
+        hr = _mm_loadu_si128((const __m128i *)(
+            state + DUCK_GCM_CTX_HR_OFF));
+        return gcm_ni_core(
+            state + DUCK_GCM_CTX_RK_OFF, hr,
+            state + DUCK_GCM_CTX_AUX_OFF, nonce, in,
+            len, out, tag, decrypt);
+    }
+#endif
+    if (path == DUCK_GCM_CTX_TAG_PORTABLE) {
+        /* rk/hr/table are read in place from the
+         * state block: rk words are 4-aligned and
+         * gf128 entries 8-aligned given the
+         * documented 8-aligned base. */
+        gf128 hr;
+        const unsigned char *hp =
+            state + DUCK_GCM_CTX_HR_OFF;
+        hr.lo = load_le64(hp);
+        hr.hi = load_le64(hp + 8);
+        return gcm_portable_core(
+            (const uint32_t *)(state +
+                               DUCK_GCM_CTX_RK_OFF),
+            hr,
+            (const gf_table *)(state +
+                               DUCK_GCM_CTX_AUX_OFF),
+            nonce, in, len, out, tag, decrypt);
+    }
+    return -1;
+}
+
+int duck_c_aes256_gcm_encrypt_ctx(
+    const unsigned char *state,
+    const unsigned char *nonce,
+    const unsigned char *in, size_t len,
+    unsigned char *out, unsigned char *tag)
+{
+    return gcm_ctx_dispatch(state, nonce, in, len, out,
+                            tag, 0);
+}
+
+int duck_c_aes256_gcm_decrypt_ctx(
+    const unsigned char *state,
+    const unsigned char *nonce,
+    const unsigned char *in, size_t len,
+    const unsigned char *tag, unsigned char *out)
+{
+    return gcm_ctx_dispatch(state, nonce, in, len, out,
+                            (unsigned char *)tag, 1);
 }
 
 int duck_c_aes256_gcm_encrypt(const unsigned char *key,

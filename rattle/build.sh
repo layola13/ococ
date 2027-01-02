@@ -282,6 +282,80 @@
 # there), cobj key batching (~30ms,
 # cache-mode only).
 #
+# Batch 14 S5: composition re-measured (host
+# steal made wall useless this batch -- 11-20s
+# at load <1 -- CPU seconds paired interleaved
+# are the readings): bodies th2 1.82, object
+# th1 1.11, imports 0.09-0.10, cc 2.71 total
+# (hot 1.41, deflate 0.54, sink 0.27, inflate
+# 0.23, scan 0.15, fold 0.12 -- still the
+# largest block), image 0.10, link 0.13.
+# Landed, product sha byte-identical
+# (7d552659... before and after):
+#   * -fno-semantic-interposition on the C
+#     compiles (here and build_foreign.sh).
+#     The image is static-pie, so no defined
+#     symbol can be interposed; the flag only
+#     drops the compiler's interposition
+#     bookkeeping. All six .o byte-identical
+#     (gcc; clang scan.o too), paired CPU
+#     hot 1.421 -> 1.407, deflate 0.528 ->
+#     0.500. A future kernel whose codegen
+#     the flag does change gets the direct
+#     call the static-pie link would have
+#     made anyway. gcc/clang both take it;
+#     an exotic DUCK_RATTLE_CC that does not
+#     will fail the C compile loudly.
+#   * C-object cache keys batched, reused,
+#     and unified with build_foreign.sh
+#     (cache mode only; default path
+#     untouched). Was: per file, key =
+#     sha256sum(src+all hdrs)|sha256sum|cut
+#     serially interleaved with the cc
+#     launches (delaying them), recomputed
+#     again per file in the store after the
+#     join -- 36 forks, 0.064 CPU per key
+#     set -- and build_foreign.sh used a
+#     different key format, so the two
+#     scripts never hit each other's
+#     entries. Now one sha256sum over all
+#     c/*.c, one over c/*.h, one meta hash
+#     (cc+version+flags): key is the
+#     composite cobj2-<meta>-<hdr>-<src>
+#     filename, hit verification is one
+#     sha256sum over the candidate .o set,
+#     stores batch likewise, misses launch
+#     before hit copies. Same inputs bound
+#     as before; pre-batch14 cobj entries
+#     miss once. build.sh at default
+#     -O2 and build_foreign.sh now share
+#     entries; a non-default COPT/CC keys
+#     separately, as it must.
+#   * Fork cuts: basename/dirname in
+#     build_once/sync_shadow are bash
+#     expansions; sync_shadow mkdir -p is
+#     guarded by a builtin -d test (was a
+#     fork per changed file per resident
+#     trigger; leaf trigger shape
+#     unchanged, no-change trigger ~2ms).
+# Priced, not landed: direct ld image link
+# (byte-identical image, CPU 0.101 -> 0.092,
+# but crt path derivation forks eat it and
+# hardcode distro layout); imports/link
+# --threads 4 (CPU +0.02/+0.04, wall flat);
+# bodies/object thread matrix and cc
+# order/nice/cap full-build A/B drowned in
+# host steal this batch (batch11/13
+# verdicts stand); build --image still
+# refused by the compiler, so the five
+# process launches and .bodies/.rts
+# re-reads stay. Ruling items unchanged
+# and not flipped: clang/lld/-O1/cache
+# default (batch13 prices stand).
+# Structural floor unchanged: ~3.1 CPU
+# serial rattle chain + 2.7 CPU cc in its
+# shadow on 4 shared vCPU.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -355,6 +429,11 @@ case "$COPT" in
   -O0|-O1|-O2|-O3|-Os|-Og) ;;
   *) echo "build.sh: DUCK_RATTLE_COPT must be -O0/-O1/-O2/-O3/-Os/-Og" >&2; exit 2 ;;
 esac
+# Kernel compile flags (batch14 S5 header for
+# -fno-semantic-interposition). build_foreign.sh
+# builds the identical array at -O2 so the two
+# scripts share cobj cache entries.
+CC_FLAGS=("$COPT" -pipe -fPIC -fno-semantic-interposition)
 LD_FLAG=()
 if [ -n "${DUCK_RATTLE_LD:-}" ]; then
   case "$DUCK_RATTLE_LD" in
@@ -437,33 +516,71 @@ CC_VERSION=""
 # source, every c/*.h (conservative: any header may be
 # included), the cc version line and the flags. A hit is
 # sha-verified before use; a corrupt entry is a miss.
-cobj_key() {
-  local hdrs=()
+# Batch14 S5: keys for the whole c/*.c set are computed
+# once per build_once (one sha256sum over the sources,
+# one over the headers, one meta hash) as composite
+# cobj2-<meta>-<hdr>-<src> filenames, hit verification
+# and stores batch their sha256sum likewise, and
+# build_foreign.sh derives identical keys at -O2.
+# Recomputed per build_once, never cached across
+# resident triggers, so a header edit rekeys.
+declare -A COBJ_KEY=() COBJ_HIT=()
+cobj_keys() { # $@ = c srcs; fills COBJ_KEY[src]
+  COBJ_KEY=(); COBJ_HIT=()
+  [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
+  local hdrs=() meta hdr hash file
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  { printf '%s %s\n%s -pipe -fPIC\n' "$CC" "$CC_VERSION" "$COPT"
-    sha256sum "$1" "${hdrs[@]}"
-  } | sha256sum | cut -d' ' -f1
+  meta="$(sha256sum <<< "$CC $CC_VERSION ${CC_FLAGS[*]}")"
+  if [ "${#hdrs[@]}" -gt 0 ]; then
+    hdr="$(sha256sum "${hdrs[@]}" | sha256sum)"
+  else
+    hdr="$(sha256sum <<< "")"
+  fi
+  while read -r hash file; do
+    COBJ_KEY["$file"]="cobj2-${meta:0:32}-${hdr:0:32}-$hash"
+  done < <(sha256sum "$@")
+}
+cobj_verify() { # $@ = c srcs; fills COBJ_HIT[src]=1 on verified hit
+  [ -n "$CACHE_DIR" ] || return 0
+  local bins=() owners=() s key bin hash file i
+  local -A sums=()
+  for s in "$@"; do
+    key="${COBJ_KEY[$s]:-}"; [ -n "$key" ] || continue
+    bin="$CACHE_DIR/$key.o"
+    if [ -f "$bin" ] && [ -f "$CACHE_DIR/$key.sha" ]; then
+      bins+=("$bin"); owners+=("$s")
+    fi
+  done
+  [ "${#bins[@]}" -gt 0 ] || return 0
+  while read -r hash file; do sums["$file"]="$hash"; done \
+    < <(sha256sum "${bins[@]}")
+  for i in "${!bins[@]}"; do
+    key="${COBJ_KEY[${owners[$i]}]}"
+    if [ "${sums[${bins[$i]}]:-}" = "$(<"$CACHE_DIR/$key.sha")" ]; then
+      COBJ_HIT["${owners[$i]}"]=1
+    fi
+  done
 }
 cobj_fetch() { # $1=c src $2=obj out; 0 on verified hit
-  [ -n "$CACHE_DIR" ] || return 1
-  local key bin sum stored
-  key="$(cobj_key "$1")"
-  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
-  [ -f "$bin" ] && [ -f "$sum" ] || return 1
-  stored="$(sha256sum "$bin")"; stored="${stored%% *}"
-  [ "$stored" = "$(cat "$sum")" ] || return 1
-  cp --reflink=auto "$bin" "$2"
+  [ -n "${COBJ_HIT[$1]:-}" ] || return 1
+  cp --reflink=auto "$CACHE_DIR/${COBJ_KEY[$1]}.o" "$2"
 }
-cobj_store() { # $1=c src $2=obj
-  [ -n "$CACHE_DIR" ] || return 0
-  local key bin sum stored
-  key="$(cobj_key "$1")"
-  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
-  cp --reflink=auto "$2" "$bin.tmp.$$"
-  stored="$(sha256sum "$bin.tmp.$$")"
-  printf '%s\n' "${stored%% *}" > "$sum.tmp.$$"
-  mv -f "$bin.tmp.$$" "$bin"
-  mv -f "$sum.tmp.$$" "$sum"
+cobj_store_all() { # $1.. = src obj pairs just compiled
+  [ -n "$CACHE_DIR" ] && [ "$#" -gt 0 ] || return 0
+  local srcs=() objs=() i key bin sum hash file
+  local -A sums=()
+  while [ "$#" -gt 0 ]; do srcs+=("$1"); objs+=("$2"); shift 2; done
+  while read -r hash file; do sums["$file"]="$hash"; done \
+    < <(sha256sum "${objs[@]}")
+  for i in "${!srcs[@]}"; do
+    key="${COBJ_KEY[${srcs[$i]}]:-}"
+    [ -n "$key" ] && [ -n "${sums[${objs[$i]}]:-}" ] || continue
+    bin="$CACHE_DIR/$key.o"; sum="$CACHE_DIR/$key.sha"
+    cp --reflink=auto "${objs[$i]}" "$bin.tmp.$$" || continue
+    printf '%s\n' "${sums[${objs[$i]}]}" > "$sum.tmp.$$"
+    mv -f "$bin.tmp.$$" "$bin"
+    mv -f "$sum.tmp.$$" "$sum"
+  done
 }
 
 # One full pipeline build into $OUT. The C compiles
@@ -473,20 +590,36 @@ cobj_store() { # $1=c src $2=obj
 # stale binary must not pass as this build's
 # product) and the failing step's stderr is shown.
 build_once() {
-  local tmp rc=0 crc=0 i s obj
-  local srcs=() objs=() pids=() logs=()
+  local tmp rc=0 crc=0 i s obj base
+  local srcs=() objs=() pids=() logs=() store=()
   tmp="$(make_tmpdir)"
   shopt -s nullglob; srcs=(c/*.c); shopt -u nullglob
   for s in "${srcs[@]}"; do
-    obj="$tmp/$(basename "$s" .c).o"
-    objs+=("$obj")
-    if cobj_fetch "$s" "$obj"; then
-      pids+=(""); logs+=("")
-    else
-      "${CC_NICE[@]}" "$CC" "$COPT" -pipe -fPIC -c "$s" -o "$obj" \
-          >"$tmp/cc-$(basename "$s" .c).log" 2>&1 &
-      pids+=("$!"); logs+=("$tmp/cc-$(basename "$s" .c).log")
-    fi
+    base="${s##*/}"; base="${base%.c}"
+    objs+=("$tmp/$base.o"); pids+=(""); logs+=("$tmp/cc-$base.log")
+  done
+  if [ "${#srcs[@]}" -gt 0 ]; then
+    cobj_keys "${srcs[@]}"
+    cobj_verify "${srcs[@]}"
+  fi
+  # Launch compiles before copying cache hits, so
+  # the longest cc starts as early as possible;
+  # objs stay in glob order for the image link.
+  for i in "${!srcs[@]}"; do
+    [ -n "${COBJ_HIT[${srcs[$i]}]:-}" ] && continue
+    "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
+        -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
+    pids[$i]="$!"
+  done
+  for i in "${!srcs[@]}"; do
+    [ -n "${COBJ_HIT[${srcs[$i]}]:-}" ] || continue
+    cobj_fetch "${srcs[$i]}" "${objs[$i]}" || {
+      # Copy failed despite a verified hit (cache
+      # raced away): compile it like a miss.
+      "${CC_NICE[@]}" "$CC" "${CC_FLAGS[@]}" -c "${srcs[$i]}" \
+          -o "${objs[$i]}" >"${logs[$i]}" 2>&1 &
+      pids[$i]="$!"
+    }
   done
   "$RATTLE" bodies --crate-name duck_rattle --threads "$BODIES_TH" \
       "${LC[@]}" "${IFACE[@]}" \
@@ -510,12 +643,19 @@ build_once() {
       kill "${pids[$i]}" 2>/dev/null || true
       wait "${pids[$i]}" 2>/dev/null || true
     elif wait "${pids[$i]}"; then
-      cobj_store "${srcs[$i]}" "${objs[$i]}" || true
+      store+=("${srcs[$i]}" "${objs[$i]}")
     else
       crc=$?
       cat "${logs[$i]}" >&2
     fi
   done
+  # Batch-store whatever compiled, even if a
+  # sibling cc failed (the old per-file store did
+  # the same); a rattle-step failure killed the
+  # cc jobs above and stores nothing.
+  if [ "${#store[@]}" -gt 0 ]; then
+    cobj_store_all "${store[@]}" || true
+  fi
   [ "$rc" = 0 ] && rc="$crc"
   if [ "$rc" = 0 ]; then
     "$CC" "${LD_FLAG[@]}" -static-pie "$tmp/imports.o" "${objs[@]}" \
@@ -587,12 +727,16 @@ SHADOW=""; PRISTINE=""; WORK=""; STAMP=""
 # loop over 17 files measured 29-85ms under load,
 # which would eat the leaf loop it feeds.
 sync_shadow() {
-  local f rel
+  local f rel dir
   shopt -s globstar nullglob
   for f in src/**/*.rt; do
     rel="${f#src/}"
     if [ ! -e "$PRISTINE/src/$rel" ] || [ "$f" -nt "$PRISTINE/src/$rel" ]; then
-      mkdir -p "$PRISTINE/src/$(dirname "$rel")" "$WORK/src/$(dirname "$rel")"
+      case "$rel" in */*) dir="${rel%/*}" ;; *) dir="." ;; esac
+      # Builtin -d guard: mkdir -p was a fork per
+      # changed file per trigger (batch14 S5).
+      [ -d "$PRISTINE/src/$dir" ] || mkdir -p "$PRISTINE/src/$dir"
+      [ -d "$WORK/src/$dir" ] || mkdir -p "$WORK/src/$dir"
       cp "$f" "$PRISTINE/src/$rel" || { shopt -u globstar nullglob; return 1; }
       if grep -qE '^[[:space:]]*(pub )?unsafe extern "C"' "$f"; then
         if ! stub_transform "$PRISTINE/src/$rel" > "$WORK/src/$rel.tmp" \
