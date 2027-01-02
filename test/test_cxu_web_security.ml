@@ -180,11 +180,11 @@ let () =
   write_file state_path {|{"enabled":true,"port":4096}|};
   assert_true "on: status 200"
     (status_of (handle "GET" "/cxu-web/api/status" "") = 200);
-  Unix.putenv "OCOC_INTERNAL_VERSION" "0.1.261";
+  Unix.putenv "OCOC_INTERNAL_VERSION" "0.1.262";
   assert_true "on: status carries build identity"
     (contains
        (body_of (handle "GET" "/cxu-web/api/status" ""))
-       "\"version\":\"0.1.261\"");
+       "\"version\":\"0.1.262\"");
   assert_true "on: shell 200"
     (status_of (handle "GET" "/cxu-web" "") = 200);
   (* POST enabled:false while on turns it off *)

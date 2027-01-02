@@ -3,4 +3,4 @@
    Protocol/header/--version/tag surfaces keep the aligned
    upstream caliber and must not read this. Bump together
    with the release version literals. *)
-let ui_version = "0.1.261"
+let ui_version = "0.1.262"
