@@ -3292,12 +3292,52 @@ let gzip_stream_finish stream =
     Buffer.contents buf
   end
 
+(* Effect defaultCompressible (par802): the content type is
+   normalized (lowercase, trim, parameters dropped) and only
+   text/*, application/json, application/javascript,
+   application/xml, image/svg+xml, application/wasm and types
+   ending in +json/+xml compress; binary downloads such as
+   octet-stream, png, zip or pdf stay raw. *)
+let compressible_content_type value =
+  let normalized = trim (String.lowercase_ascii value) in
+  let media_type =
+    match String.index_opt normalized ';' with
+    | Some index -> trim (String.sub normalized 0 index)
+    | None -> normalized
+  in
+  let starts prefix =
+    String.length media_type >= String.length prefix
+    && String.sub media_type 0 (String.length prefix) = prefix
+  in
+  let ends suffix =
+    String.length media_type >= String.length suffix
+    && String.sub media_type
+         (String.length media_type - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  starts "text/"
+  || List.mem media_type
+       [
+         "application/json";
+         "application/javascript";
+         "application/xml";
+         "image/svg+xml";
+         "application/wasm";
+       ]
+  || ends "+json" || ends "+xml"
+
+let response_compressible response =
+  match List.assoc_opt "content-type" response.headers with
+  | Some value -> compressible_content_type value
+  | None -> false
+
 let compress_response request response =
   (* HttpMiddleware.compression eligibility (par798): 1xx, 204,
      206 and 304 are never compressed (a Range slice keeps its
-     raw bytes and content-range), an absent content-type is
-     not compressible, and Content-Encoding: identity opts out
-     with the header stripped before sending. *)
+     raw bytes and content-range), an absent or non-compressible
+     content-type (par802) is skipped, and Content-Encoding:
+     identity opts out with the header stripped before sending. *)
   let identity_encoding =
     match List.assoc_opt "content-encoding" response.headers with
     | Some value -> String.lowercase_ascii (trim value) = "identity"
@@ -3329,7 +3369,7 @@ let compress_response request response =
     || response.status = 206 || response.status = 304
     || List.mem_assoc "x-no-compress" response.headers
     || String.length response.body < 1024
-    || not (List.mem_assoc "content-type" response.headers)
+    || not (response_compressible response)
     || List.mem_assoc "content-encoding" response.headers
     || no_transform
     || not (accepts_gzip request || accepts_encoding request "deflate")
@@ -3486,6 +3526,7 @@ let handle ?password ~(handler : handler) request =
         empty_body || shell_head
         || List.mem_assoc "x-no-compress" response.headers
         || response.status < 200 || response.status = 206
+        || not (response_compressible response)
       then
         (* Empty responses (204 config.update, web-fallback 405,
            bare 404), the HEAD web shell and raw Uint8Array
@@ -3493,9 +3534,10 @@ let handle ?password ~(handler : handler) request =
            middleware in the original: Origin only (par164).
            1xx and 206 likewise return from compression
            untouched, so no Accept-Encoding enters the Vary
-           (par798). HEAD on an api route keeps
-           Accept-Encoding: its body was non-empty before the
-           strip. *)
+           (par798), and neither does an absent or
+           non-compressible content type (par802). HEAD on an
+           api route keeps Accept-Encoding: its body was
+           non-empty before the strip. *)
         [ ("vary", "Origin") ]
       else [ ("vary", "Origin, Accept-Encoding") ]
     in
