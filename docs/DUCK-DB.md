@@ -38831,3 +38831,51 @@ p50/p95/max 0.058/0.199/2.379ms。预算门
 phase312 conc-oom 已知抖动 47/48，隔离
 复跑仍 47/48，同 phase347/348，非本
 阶段引入。TMPDIR 钉 .tmp360 并清理。
+
+## 第三百六十一阶段（2027-01-02，守成续 + 差分面自取一面；lion 停刀门槛不再开 C 刀；保持 PIE、ack 前 fsync）
+
+守成内容：无生产代码改动（本轮未发现真
+bug），只新增 phase361 测试并复跑全量。
+docs 清单核过期声称：phase275 三档清单
+与两真阻塞条目仍在、口径未过期，无
+「全面超越/稳定反超」声称（grep 仅命中
+否定句）。两真阻塞（真实 opencode.db
+本体差分、Win/mac CI 实跑）等用户裁定，
+本轮不执行、不触发。合成数据。
+
+sqlite 差分面（自取：delete_many_by_key
+重复请求键 + 缺失键）：初始 a:1、b:2、
+c:3、d:4，一批请求 b、missing、b、d。
+发现偏离并明列钉住：duck 拒绝批内重复
+键（err:duplicate key in keyed batch on
+defs）且整批原子无部分删除，终态
+a:1,b:2,c:3,d:4；sqlite 顺序 DELETE
+计数 2、终态 a:1,c:3。偏离为 duck 批
+守卫语义，本轮不改生产代码。
+
+挂着复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 29427KiB
+（约 28.7MiB，门 <40MiB，helper 双峰
+落点）；fts_create 委托 92.3ms 对 sqlite
+rebuild 145.3ms（WAL+FULL，本轮低、
+历轮互有高低，不报稳定反超）；checkpoint
+8x50 p50/p95/max 43.5/111.6/378.7ms、
+checkpoints 15、reload 2.4ms；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致 17,19,20,0；大 base load off
+0.28/on 4.72ms、append save on 41.51ms；
+churn reload 中位 15.28ms；混合读
+p50/p95/max 0.064/0.184/3.061ms。预算门
+逐项不回退。两真阻塞不变，等用户裁定，
+不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase361 20/20
+（守成 19 + 差分 1）。顺序全量 test_duck
+344 文件（DAEMON=off、每文件 timeout
+900s）：343 pass/1 fail，运行时重启中断
+于 310 文件后按清单顺序续跑剩余 34
+（不冒充单次顺序全过）；唯一 fail
+phase312 conc-oom 已知抖动 47/48，同
+phase347/348，非本阶段引入。TMPDIR 钉
+.tmp361 并清理。
