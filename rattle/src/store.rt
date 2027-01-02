@@ -1388,19 +1388,17 @@ pub fn unknown_session_v2_column_error() -> StoreError {
 // state machines over injected spawn/call outcomes.
 //
 // Seams / gaps (listed, not hidden):
-//   - S1 save/load persistence and S7 socket/process IO
-//     (daemon spawn, identify, reader spawn/handshake,
-//     frame call) are injected outcomes; every decision,
-//     error shape and state transition around them is
-//     the OCaml one. std lockf gap is backend's note.
-//   - Record codecs (Session.t/Message.t/Json) are not
-//     in this shard: session/message bodies execute at
-//     the row-cell level the composites themselves use
-//     (37-col session_v2 rows, session_message rows with
-//     seq assignment), JSON text carried verbatim.
-//     save_session classification (stamp/fast/slow,
-//     asset externalisation, blob file release) and
-//     stats aggregation over parsed JSON stay gaps.
+//   - Batch 4 wires S1 save/load (db_persist), the 28
+//     S4 record codecs and stats JSON aggregation (see
+//     the batch-4 section at the end). S7 socket/process
+//     IO (daemon spawn, identify, reader spawn/handshake,
+//     frame call) remains injected outcomes; every
+//     decision, error shape and state transition around
+//     them is the OCaml one. std lockf gap is backend's
+//     note. Session.t/Message.t typed shapes above the
+//     row codecs and save_session classification (stamp/
+//     fast/slow, asset externalisation, blob file
+//     release) stay gaps; JSON text carried verbatim.
 //   - Credential value codec (Credential.value_of_string)
 //     is caller-side: values execute as stored text, the
 //     entry shape/active rules are verbatim.
@@ -1681,6 +1679,25 @@ impl StoreExec {
 // failure (if armed) is the S1 save result, success
 // re-stats the file for known_stat.
 pub fn persist_store(label: &str, store: &mut StoreExec) -> backend::PersistAction {
+    // Batch 4: unarmed persist is the real db_persist
+    // save (journal append / snapshot, fsync-before-ack
+    // inside S1); an armed save_failure keeps the seam
+    // shape for synthetic failure injection.
+    if !matches!(store.switch, DaemonSwitch::Embedded) {
+        // Daemon owns the file; the local shell never
+        // persists (and never falls back to embedded).
+        return backend::PersistAction::Noop;
+    }
+    if store.save_failure.is_none() {
+        let attempted = store.state.plan.txn_depth == 0
+            && store.state.plan.file.is_some()
+            && !store.state.is_broken();
+        let action = backend::persist_real_exec(label, &mut store.state);
+        if attempted {
+            store.save_calls += 1;
+        }
+        return action;
+    }
     let failure = store.save_failure.clone();
     let mut calls = 0u32;
     let action = {
@@ -1728,12 +1745,25 @@ pub fn open_store_exec<I: FnMut(&str, &str) -> Result<u64, String> + Drop>(
         mkdir_p_exec(&dirname_of(&inputs.path))
             .map_err(StoreError::SqliteError)?;
     }
-    let (state, line) = backend::memory_state_exec("store");
+    // Batch 4: OPENCODE_DUCK_DAEMON=off (Embedded) with a
+    // duck file loads+inits through db_persist at open
+    // (broken state on load failure, file untouched);
+    // daemon switches keep the untouched shell -- the
+    // daemon owns the file (phase 189), no embedded load
+    // and no embedded fallback. :memory: inits fresh.
+    let (state, line) = match (&plan.switch, &plan.duck_file) {
+        (DaemonSwitch::Embedded, Some(file)) => {
+            backend::make_state_real_exec("store", Some(file), Ok(()))
+        }
+        _ => backend::memory_state_exec("store"),
+    };
     if let Some(line) = line {
         eprintln!("{}", line);
     }
     let mut state = state;
-    state.plan.file = plan.duck_file.clone();
+    if state.plan.file.is_none() {
+        state.plan.file = plan.duck_file.clone();
+    }
     Ok(StoreExec {
         path: inputs.path.clone(),
         switch: plan.switch,
@@ -4258,4 +4288,1491 @@ where
             }
         }
     }
+}
+
+// ============================================================
+// Batch 4: S1 load/save seam (open/persist above), record
+// codecs wired to the store, stats JSON aggregation
+// (sqlite_store.ml stats duck scan, phase 19/187), and
+// the embedded-twin dispatch shape. Copy equivalence
+// first; daemon transport itself stays the S7 seam --
+// what lands here is that OPENCODE_DUCK_DAEMON=off runs
+// the embedded body over the real db_persist file, and
+// a daemon switch never falls back to embedded when the
+// daemon is unreachable (explicit classified error /
+// None + stderr, OCaml verbatim).
+// ============================================================
+
+// ---- embedded twin dispatch ----
+// One op, two bodies, no third path: Embedded runs the
+// embedded body; Auto/ExplicitSocket run the daemon
+// body and its classified failure is the answer.
+pub fn embedded_twin_exec<T: Drop, E, D>(
+    store: &mut StoreExec,
+    embedded: &mut E,
+    daemon: &mut D,
+) -> Result<T, backend::ClassifiedError>
+where
+    E: FnMut(&mut StoreExec) -> Result<T, backend::ClassifiedError> + Drop,
+    D: FnMut(&mut StoreExec) -> Result<T, backend::ClassifiedError> + Drop,
+{
+    match store.switch {
+        DaemonSwitch::Embedded => embedded(store),
+        _ => daemon(store),
+    }
+}
+
+// Embedded reload-if-changed before a read/write body
+// (with_duck reload-under-lock, lock outcome injected
+// by the caller as in backend). Daemon switches: noop,
+// the daemon owns reload.
+pub fn reload_store_exec(label: &str, store: &mut StoreExec) -> backend::ReloadAction {
+    if matches!(store.switch, DaemonSwitch::Embedded) {
+        backend::reload_real_exec(label, &mut store.state)
+    } else {
+        backend::ReloadAction::Skipped
+    }
+}
+
+// Legacy import with the real db_persist save seam
+// ("duck import save: " prefix kept by import_legacy_exec).
+pub fn import_legacy_real_exec(
+    image_error: Option<&str>,
+    tables: &[ImportTableData],
+    digest_before: &(Option<String>, Option<String>),
+    digest_after: &(Option<String>, Option<String>),
+    path: &str,
+    duck_path: &str,
+) -> Result<(u64, crate::db_engine::Db), String> {
+    let mut save = |db: &mut crate::db_engine::Db, p: &str| -> Result<(), String> {
+        let mut pdb = crate::db_persist::open_persist_db();
+        pdb.db = std::mem::replace(db, crate::db_engine::open_db());
+        let result = crate::db_persist::save_classified(&mut pdb, p);
+        *db = std::mem::replace(&mut pdb.db, crate::db_engine::open_db());
+        match result {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.message),
+        }
+    };
+    import_legacy_exec(
+        image_error, tables, digest_before, digest_after, path, duck_path, &mut save,
+    )
+}
+
+// ---- record codecs (S4 domain) wired to the store ----
+// domain::Cell carries Text(String); the engine cell
+// carries Text(Vec<u8>). The bridge is lossless for the
+// UTF-8 text columns the codecs own; non-UTF8 engine
+// text decodes lossy, matching backend::text_of_cell.
+pub fn domain_cell_to_store(c: &crate::domain::Cell) -> Cell {
+    match c {
+        crate::domain::Cell::Null => Cell::Null,
+        crate::domain::Cell::Int(v) => Cell::Int(*v),
+        crate::domain::Cell::Text(s) => backend::cell_text(s),
+    }
+}
+
+pub fn store_cell_to_domain(c: &Cell) -> crate::domain::Cell {
+    match c {
+        Cell::Null => crate::domain::Cell::Null,
+        Cell::Int(v) => crate::domain::Cell::Int(*v),
+        Cell::Text(b) => crate::domain::Cell::Text(
+            String::from_utf8_lossy(b).into_owned(),
+        ),
+    }
+}
+
+pub fn domain_cells_to_store(cells: &[crate::domain::Cell]) -> Vec<Cell> {
+    cells.iter().map(domain_cell_to_store).collect()
+}
+
+pub fn store_cells_to_domain(cells: &[Cell]) -> Vec<crate::domain::Cell> {
+    cells.iter().map(store_cell_to_domain).collect()
+}
+
+// Typed all-rows read (p15_all_classified shape: rows
+// that do not decode are dropped, a missing/corrupt
+// table is the classified error).
+pub fn record_all_exec<T: Drop>(
+    store: &StoreExec,
+    table: &str,
+    decode: fn(&Vec<crate::domain::Cell>) -> Option<T>,
+) -> Result<Vec<T>, backend::ClassifiedError> {
+    let rows = backend::rows_exec(&store.state.db, table)?;
+    let mut out: Vec<T> = Vec::new();
+    for row in &rows {
+        if let Some(rec) = decode(&store_cells_to_domain(row)) {
+            out.push(rec);
+        }
+    }
+    Ok(out)
+}
+
+// Typed replace-by-key write + persist (embedded body;
+// daemon composites send the same cells as apply ops).
+pub fn record_replace_exec(
+    store: &mut StoreExec,
+    table: &str,
+    key_cols: &[&str],
+    cells: Vec<Cell>,
+) -> Result<(), backend::ClassifiedError> {
+    backend::replace_row_exec(&mut store.state.db, table, key_cols, cells)?;
+    persist_store(table, store);
+    Ok(())
+}
+
+// Typed insert write (UNIQUE refusal) + persist.
+pub fn record_put_exec(
+    store: &mut StoreExec,
+    table: &str,
+    key_cols: &[&str],
+    cells: Vec<Cell>,
+) -> Result<(), backend::ClassifiedError> {
+    backend::put_row_exec(&mut store.state.db, table, key_cols, cells)?;
+    persist_store(table, store);
+    Ok(())
+}
+
+
+pub fn permission_record_cells(r: &crate::domain::PermissionRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::permission_cells(r))
+}
+pub fn permission_record_of_cells(cells: &[Cell]) -> Option<crate::domain::PermissionRow> {
+    crate::domain::permission_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn permission_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::PermissionRow>, backend::ClassifiedError> {
+    record_all_exec(store, "permission", crate::domain::permission_row_of_cells)
+}
+pub fn permission_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::PermissionRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "permission", key_cols, permission_record_cells(r))
+}
+
+
+pub fn session_message_record_cells(r: &crate::domain::SessionMessageRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::session_message_cells(r))
+}
+pub fn session_message_record_of_cells(cells: &[Cell]) -> Option<crate::domain::SessionMessageRow> {
+    crate::domain::session_message_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn session_message_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::SessionMessageRow>, backend::ClassifiedError> {
+    record_all_exec(store, "session_message", crate::domain::session_message_row_of_cells)
+}
+pub fn session_message_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::SessionMessageRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "session_message", key_cols, session_message_record_cells(r))
+}
+
+
+pub fn project_record_cells(r: &crate::domain::ProjectRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::project_cells(r))
+}
+pub fn project_record_of_cells(cells: &[Cell]) -> Option<crate::domain::ProjectRow> {
+    crate::domain::project_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn project_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::ProjectRow>, backend::ClassifiedError> {
+    record_all_exec(store, "project", crate::domain::project_row_of_cells)
+}
+pub fn project_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::ProjectRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "project", key_cols, project_record_cells(r))
+}
+
+
+pub fn workspace_record_cells(r: &crate::domain::WorkspaceRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::workspace_cells(r))
+}
+pub fn workspace_record_of_cells(cells: &[Cell]) -> Option<crate::domain::WorkspaceRow> {
+    crate::domain::workspace_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn workspace_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::WorkspaceRow>, backend::ClassifiedError> {
+    record_all_exec(store, "workspace", crate::domain::workspace_row_of_cells)
+}
+pub fn workspace_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::WorkspaceRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "workspace", key_cols, workspace_record_cells(r))
+}
+
+
+pub fn project_directory_record_cells(r: &crate::domain::ProjectDirectoryRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::project_directory_cells(r))
+}
+pub fn project_directory_record_of_cells(cells: &[Cell]) -> Option<crate::domain::ProjectDirectoryRow> {
+    crate::domain::project_directory_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn project_directory_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::ProjectDirectoryRow>, backend::ClassifiedError> {
+    record_all_exec(store, "project_directory", crate::domain::project_directory_row_of_cells)
+}
+pub fn project_directory_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::ProjectDirectoryRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "project_directory", key_cols, project_directory_record_cells(r))
+}
+
+
+pub fn worktree_record_cells(r: &crate::domain::WorktreeRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::worktree_cells(r))
+}
+pub fn worktree_record_of_cells(cells: &[Cell]) -> Option<crate::domain::WorktreeRow> {
+    crate::domain::worktree_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn worktree_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::WorktreeRow>, backend::ClassifiedError> {
+    record_all_exec(store, "worktree", crate::domain::worktree_row_of_cells)
+}
+pub fn worktree_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::WorktreeRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "worktree", key_cols, worktree_record_cells(r))
+}
+
+
+pub fn space_record_cells(r: &crate::domain::SpaceRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::space_cells(r))
+}
+pub fn space_record_of_cells(cells: &[Cell]) -> Option<crate::domain::SpaceRow> {
+    crate::domain::space_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn space_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::SpaceRow>, backend::ClassifiedError> {
+    record_all_exec(store, "space", crate::domain::space_row_of_cells)
+}
+pub fn space_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::SpaceRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "space", key_cols, space_record_cells(r))
+}
+
+
+pub fn instruction_entry_record_cells(r: &crate::domain::InstructionEntryRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::instruction_entry_cells(r))
+}
+pub fn instruction_entry_record_of_cells(cells: &[Cell]) -> Option<crate::domain::InstructionEntryRow> {
+    crate::domain::instruction_entry_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn instruction_entry_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::InstructionEntryRow>, backend::ClassifiedError> {
+    record_all_exec(store, "instruction_entry", crate::domain::instruction_entry_row_of_cells)
+}
+pub fn instruction_entry_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::InstructionEntryRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "instruction_entry", key_cols, instruction_entry_record_cells(r))
+}
+
+
+pub fn instruction_state_record_cells(r: &crate::domain::InstructionStateRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::instruction_state_cells(r))
+}
+pub fn instruction_state_record_of_cells(cells: &[Cell]) -> Option<crate::domain::InstructionStateRow> {
+    crate::domain::instruction_state_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn instruction_state_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::InstructionStateRow>, backend::ClassifiedError> {
+    record_all_exec(store, "instruction_state", crate::domain::instruction_state_row_of_cells)
+}
+pub fn instruction_state_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::InstructionStateRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "instruction_state", key_cols, instruction_state_record_cells(r))
+}
+
+
+pub fn session_inbox_record_cells(r: &crate::domain::SessionInboxRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::session_inbox_cells(r))
+}
+pub fn session_inbox_record_of_cells(cells: &[Cell]) -> Option<crate::domain::SessionInboxRow> {
+    crate::domain::session_inbox_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn session_inbox_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::SessionInboxRow>, backend::ClassifiedError> {
+    record_all_exec(store, "session_inbox", crate::domain::session_inbox_row_of_cells)
+}
+pub fn session_inbox_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::SessionInboxRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "session_inbox", key_cols, session_inbox_record_cells(r))
+}
+
+
+pub fn instruction_blob_record_cells(r: &crate::domain::InstructionBlobRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::instruction_blob_cells(r))
+}
+pub fn instruction_blob_record_of_cells(cells: &[Cell]) -> Option<crate::domain::InstructionBlobRow> {
+    crate::domain::instruction_blob_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn instruction_blob_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::InstructionBlobRow>, backend::ClassifiedError> {
+    record_all_exec(store, "instruction_blob", crate::domain::instruction_blob_row_of_cells)
+}
+pub fn instruction_blob_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::InstructionBlobRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "instruction_blob", key_cols, instruction_blob_record_cells(r))
+}
+
+
+pub fn job_record_cells(r: &crate::domain::JobRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::job_cells(r))
+}
+pub fn job_record_of_cells(cells: &[Cell]) -> Option<crate::domain::JobRow> {
+    crate::domain::job_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn job_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::JobRow>, backend::ClassifiedError> {
+    record_all_exec(store, "job", crate::domain::job_row_of_cells)
+}
+pub fn job_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::JobRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "job", key_cols, job_record_cells(r))
+}
+
+
+pub fn account_record_cells(r: &crate::domain::AccountRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::account_cells(r))
+}
+pub fn account_record_of_cells(cells: &[Cell]) -> Option<crate::domain::AccountRow> {
+    crate::domain::account_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn account_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::AccountRow>, backend::ClassifiedError> {
+    record_all_exec(store, "account", crate::domain::account_row_of_cells)
+}
+pub fn account_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::AccountRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "account", key_cols, account_record_cells(r))
+}
+
+
+pub fn control_account_record_cells(r: &crate::domain::ControlAccountRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::control_account_cells(r))
+}
+pub fn control_account_record_of_cells(cells: &[Cell]) -> Option<crate::domain::ControlAccountRow> {
+    crate::domain::control_account_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn control_account_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::ControlAccountRow>, backend::ClassifiedError> {
+    record_all_exec(store, "control_account", crate::domain::control_account_row_of_cells)
+}
+pub fn control_account_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::ControlAccountRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "control_account", key_cols, control_account_record_cells(r))
+}
+
+
+pub fn event_record_cells(r: &crate::domain::EventRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::event_cells(r))
+}
+pub fn event_record_of_cells(cells: &[Cell]) -> Option<crate::domain::EventRow> {
+    crate::domain::event_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn event_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::EventRow>, backend::ClassifiedError> {
+    record_all_exec(store, "event", crate::domain::event_row_of_cells)
+}
+pub fn event_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::EventRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "event", key_cols, event_record_cells(r))
+}
+
+
+pub fn session_asset_record_cells(r: &crate::domain::SessionAssetRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::session_asset_cells(r))
+}
+pub fn session_asset_record_of_cells(cells: &[Cell]) -> Option<crate::domain::SessionAssetRow> {
+    crate::domain::session_asset_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn session_asset_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::SessionAssetRow>, backend::ClassifiedError> {
+    record_all_exec(store, "session_asset", crate::domain::session_asset_row_of_cells)
+}
+pub fn session_asset_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::SessionAssetRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "session_asset", key_cols, session_asset_record_cells(r))
+}
+
+
+pub fn artifact_record_cells(r: &crate::domain::ArtifactRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::artifact_cells(r))
+}
+pub fn artifact_record_of_cells(cells: &[Cell]) -> Option<crate::domain::ArtifactRow> {
+    crate::domain::artifact_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn artifact_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::ArtifactRow>, backend::ClassifiedError> {
+    record_all_exec(store, "artifact", crate::domain::artifact_row_of_cells)
+}
+pub fn artifact_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::ArtifactRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "artifact", key_cols, artifact_record_cells(r))
+}
+
+
+pub fn automation_record_cells(r: &crate::domain::AutomationRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::automation_cells(r))
+}
+pub fn automation_record_of_cells(cells: &[Cell]) -> Option<crate::domain::AutomationRow> {
+    crate::domain::automation_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn automation_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::AutomationRow>, backend::ClassifiedError> {
+    record_all_exec(store, "automation", crate::domain::automation_row_of_cells)
+}
+pub fn automation_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::AutomationRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "automation", key_cols, automation_record_cells(r))
+}
+
+
+pub fn blob_record_cells(r: &crate::domain::BlobRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::blob_cells(r))
+}
+pub fn blob_record_of_cells(cells: &[Cell]) -> Option<crate::domain::BlobRow> {
+    crate::domain::blob_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn blob_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::BlobRow>, backend::ClassifiedError> {
+    record_all_exec(store, "blob", crate::domain::blob_row_of_cells)
+}
+pub fn blob_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::BlobRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "blob", key_cols, blob_record_cells(r))
+}
+
+
+pub fn blob_ref_record_cells(r: &crate::domain::BlobRefRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::blob_ref_cells(r))
+}
+pub fn blob_ref_record_of_cells(cells: &[Cell]) -> Option<crate::domain::BlobRefRow> {
+    crate::domain::blob_ref_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn blob_ref_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::BlobRefRow>, backend::ClassifiedError> {
+    record_all_exec(store, "blob_ref", crate::domain::blob_ref_row_of_cells)
+}
+pub fn blob_ref_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::BlobRefRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "blob_ref", key_cols, blob_ref_record_cells(r))
+}
+
+
+pub fn blob_v2_record_cells(r: &crate::domain::BlobV2Row) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::blob_v2_cells(r))
+}
+pub fn blob_v2_record_of_cells(cells: &[Cell]) -> Option<crate::domain::BlobV2Row> {
+    crate::domain::blob_v2_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn blob_v2_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::BlobV2Row>, backend::ClassifiedError> {
+    record_all_exec(store, "blob_v2", crate::domain::blob_v2_row_of_cells)
+}
+pub fn blob_v2_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::BlobV2Row,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "blob_v2", key_cols, blob_v2_record_cells(r))
+}
+
+
+pub fn blob_ref_v2_record_cells(r: &crate::domain::BlobRefV2Row) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::blob_ref_v2_cells(r))
+}
+pub fn blob_ref_v2_record_of_cells(cells: &[Cell]) -> Option<crate::domain::BlobRefV2Row> {
+    crate::domain::blob_ref_v2_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn blob_ref_v2_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::BlobRefV2Row>, backend::ClassifiedError> {
+    record_all_exec(store, "blob_ref_v2", crate::domain::blob_ref_v2_row_of_cells)
+}
+pub fn blob_ref_v2_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::BlobRefV2Row,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "blob_ref_v2", key_cols, blob_ref_v2_record_cells(r))
+}
+
+
+pub fn codemode_repl_blob_record_cells(r: &crate::domain::CodemodeReplBlobRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::codemode_repl_blob_cells(r))
+}
+pub fn codemode_repl_blob_record_of_cells(cells: &[Cell]) -> Option<crate::domain::CodemodeReplBlobRow> {
+    crate::domain::codemode_repl_blob_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn codemode_repl_blob_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::CodemodeReplBlobRow>, backend::ClassifiedError> {
+    record_all_exec(store, "codemode_repl_blob", crate::domain::codemode_repl_blob_row_of_cells)
+}
+pub fn codemode_repl_blob_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::CodemodeReplBlobRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "codemode_repl_blob", key_cols, codemode_repl_blob_record_cells(r))
+}
+
+
+pub fn codemode_repl_blob_ref_record_cells(r: &crate::domain::CodemodeReplBlobRefRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::codemode_repl_blob_ref_cells(r))
+}
+pub fn codemode_repl_blob_ref_record_of_cells(cells: &[Cell]) -> Option<crate::domain::CodemodeReplBlobRefRow> {
+    crate::domain::codemode_repl_blob_ref_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn codemode_repl_blob_ref_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::CodemodeReplBlobRefRow>, backend::ClassifiedError> {
+    record_all_exec(store, "codemode_repl_blob_ref", crate::domain::codemode_repl_blob_ref_row_of_cells)
+}
+pub fn codemode_repl_blob_ref_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::CodemodeReplBlobRefRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "codemode_repl_blob_ref", key_cols, codemode_repl_blob_ref_record_cells(r))
+}
+
+
+pub fn codemode_repl_session_record_cells(r: &crate::domain::CodemodeReplSessionRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::codemode_repl_session_cells(r))
+}
+pub fn codemode_repl_session_record_of_cells(cells: &[Cell]) -> Option<crate::domain::CodemodeReplSessionRow> {
+    crate::domain::codemode_repl_session_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn codemode_repl_session_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::CodemodeReplSessionRow>, backend::ClassifiedError> {
+    record_all_exec(store, "codemode_repl_session", crate::domain::codemode_repl_session_row_of_cells)
+}
+pub fn codemode_repl_session_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::CodemodeReplSessionRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "codemode_repl_session", key_cols, codemode_repl_session_record_cells(r))
+}
+
+
+pub fn session_part_record_cells(r: &crate::domain::SessionPartRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::session_part_cells(r))
+}
+pub fn session_part_record_of_cells(cells: &[Cell]) -> Option<crate::domain::SessionPartRow> {
+    crate::domain::session_part_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn session_part_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::SessionPartRow>, backend::ClassifiedError> {
+    record_all_exec(store, "session_part", crate::domain::session_part_row_of_cells)
+}
+pub fn session_part_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::SessionPartRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "session_part", key_cols, session_part_record_cells(r))
+}
+
+
+pub fn credential_record_cells(r: &crate::domain::CredentialRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::credential_cells(r))
+}
+pub fn credential_record_of_cells(cells: &[Cell]) -> Option<crate::domain::CredentialRow> {
+    crate::domain::credential_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn credential_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::CredentialRow>, backend::ClassifiedError> {
+    record_all_exec(store, "credential", crate::domain::credential_row_of_cells)
+}
+pub fn credential_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::CredentialRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "credential", key_cols, credential_record_cells(r))
+}
+
+
+pub fn env_secret_record_cells(r: &crate::domain::EnvSecretRow) -> Vec<Cell> {
+    domain_cells_to_store(&crate::domain::env_secret_cells(r))
+}
+pub fn env_secret_record_of_cells(cells: &[Cell]) -> Option<crate::domain::EnvSecretRow> {
+    crate::domain::env_secret_row_of_cells(&store_cells_to_domain(cells))
+}
+pub fn env_secret_record_all_exec(
+    store: &StoreExec,
+) -> Result<Vec<crate::domain::EnvSecretRow>, backend::ClassifiedError> {
+    record_all_exec(store, "env_secret", crate::domain::env_secret_row_of_cells)
+}
+pub fn env_secret_record_replace_exec(
+    store: &mut StoreExec,
+    key_cols: &[&str],
+    r: &crate::domain::EnvSecretRow,
+) -> Result<(), backend::ClassifiedError> {
+    record_replace_exec(store, "env_secret", key_cols, env_secret_record_cells(r))
+}
+
+// ---- stats JSON (sqlite_store.ml stats duck scan) ----
+// Minimal JSON value + parser with OCaml Json.find
+// semantics (first matching object key wins; a parse
+// failure is Json.Null at the message level, dropped
+// at the part/event level -- per-entry shapes below).
+#[derive(Drop, Clone, PartialEq)]
+pub enum StatsJson {
+    Null,
+    Bool(bool),
+    Number(String),
+    String(String),
+    Array(Vec<StatsJson>),
+    Object(Vec<(String, StatsJson)>),
+}
+
+pub fn stats_json_find<'a>(key: &str, v: &'a StatsJson) -> Option<&'a StatsJson> {
+    match v {
+        StatsJson::Object(fields) => {
+            let mut i: usize = 0;
+            while i < fields.len() {
+                if fields[i].0 == key {
+                    return Some(&fields[i].1);
+                }
+                i += 1;
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+#[derive(Drop)]
+struct StatsJsonParser {
+    bytes: Vec<u8>,
+    pos: usize,
+}
+
+impl StatsJsonParser {
+    fn ws(&mut self) {
+        while self.pos < self.bytes.len()
+            && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r')
+        {
+            self.pos += 1;
+        }
+    }
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+    fn value(&mut self) -> Option<StatsJson> {
+        self.ws();
+        match self.peek()? {
+            b'{' => {
+                self.pos += 1;
+                let mut fields: Vec<(String, StatsJson)> = Vec::new();
+                self.ws();
+                if self.peek() == Some(b'}') {
+                    self.pos += 1;
+                    return Some(StatsJson::Object(fields));
+                }
+                loop {
+                    self.ws();
+                    let key = match self.value()? {
+                        StatsJson::String(s) => s,
+                        _ => return None,
+                    };
+                    self.ws();
+                    if self.peek() != Some(b':') {
+                        return None;
+                    }
+                    self.pos += 1;
+                    let v = self.value()?;
+                    fields.push((key, v));
+                    self.ws();
+                    match self.peek()? {
+                        b',' => self.pos += 1,
+                        b'}' => {
+                            self.pos += 1;
+                            return Some(StatsJson::Object(fields));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.pos += 1;
+                let mut items: Vec<StatsJson> = Vec::new();
+                self.ws();
+                if self.peek() == Some(b']') {
+                    self.pos += 1;
+                    return Some(StatsJson::Array(items));
+                }
+                loop {
+                    items.push(self.value()?);
+                    self.ws();
+                    match self.peek()? {
+                        b',' => self.pos += 1,
+                        b']' => {
+                            self.pos += 1;
+                            return Some(StatsJson::Array(items));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'"' => self.string().map(StatsJson::String),
+            b't' => self.lit("true", StatsJson::Bool(true)),
+            b'f' => self.lit("false", StatsJson::Bool(false)),
+            b'n' => self.lit("null", StatsJson::Null),
+            _ => self.number(),
+        }
+    }
+    fn lit(&mut self, word: &str, v: StatsJson) -> Option<StatsJson> {
+        if self.bytes.len() - self.pos >= word.len()
+            && &self.bytes[self.pos..self.pos + word.len()] == word.as_bytes()
+        {
+            self.pos += word.len();
+            Some(v)
+        } else {
+            None
+        }
+    }
+    fn number(&mut self) -> Option<StatsJson> {
+        let start = self.pos;
+        while self.pos < self.bytes.len()
+            && matches!(self.bytes[self.pos],
+                b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
+        {
+            self.pos += 1;
+        }
+        if self.pos == start {
+            return None;
+        }
+        let raw = String::from_utf8_lossy(&self.bytes[start..self.pos]).into_owned();
+        // OCaml Json.Number carries the raw token;
+        // float_of_string_opt decides numeric-ness later.
+        Some(StatsJson::Number(raw))
+    }
+    fn hex4(&mut self) -> Option<u32> {
+        if self.bytes.len() - self.pos < 4 {
+            return None;
+        }
+        let mut v: u32 = 0;
+        let mut i: usize = 0;
+        while i < 4 {
+            let c = self.bytes[self.pos + i];
+            let d = match c {
+                b'0'..=b'9' => (c - b'0') as u32,
+                b'a'..=b'f' => (c - b'a' + 10) as u32,
+                b'A'..=b'F' => (c - b'A' + 10) as u32,
+                _ => return None,
+            };
+            v = v * 16 + d;
+            i += 1;
+        }
+        self.pos += 4;
+        Some(v)
+    }
+    fn string(&mut self) -> Option<String> {
+        if self.peek() != Some(b'"') {
+            return None;
+        }
+        self.pos += 1;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            let c = self.peek()?;
+            self.pos += 1;
+            match c {
+                b'"' => return Some(String::from_utf8_lossy(&out).into_owned()),
+                b'\\' => {
+                    let e = self.peek()?;
+                    self.pos += 1;
+                    match e {
+                        b'"' => out.push(b'"'),
+                        b'\\' => out.push(b'\\'),
+                        b'/' => out.push(b'/'),
+                        b'b' => out.push(8),
+                        b'f' => out.push(12),
+                        b'n' => out.push(b'\n'),
+                        b'r' => out.push(b'\r'),
+                        b't' => out.push(b'\t'),
+                        b'u' => {
+                            let mut cp = self.hex4()?;
+                            if (0xD800..0xDC00).contains(&cp)
+                                && self.peek() == Some(b'\\')
+                                && self.bytes.get(self.pos + 1) == Some(&b'u')
+                            {
+                                self.pos += 2;
+                                let lo = self.hex4()?;
+                                if (0xDC00..0xE000).contains(&lo) {
+                                    cp = 0x10000
+                                        + ((cp - 0xD800) << 10)
+                                        + (lo - 0xDC00);
+                                }
+                            }
+                            let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
+                            let mut buf = [0u8; 4];
+                            out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => out.push(c),
+            }
+        }
+    }
+}
+
+pub fn stats_json_parse(text: &str) -> Option<StatsJson> {
+    let mut p = StatsJsonParser { bytes: text.as_bytes().to_vec(), pos: 0 };
+    let v = p.value()?;
+    p.ws();
+    if p.pos == p.bytes.len() {
+        Some(v)
+    } else {
+        None
+    }
+}
+
+pub fn stats_json_number(json: &StatsJson, path: &[&str]) -> Option<f64> {
+    let mut cur = json;
+    for key in path {
+        cur = stats_json_find(key, cur)?;
+    }
+    match cur {
+        StatsJson::Number(raw) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn stats_json_string(json: &StatsJson, path: &[&str]) -> Option<String> {
+    let mut cur = json;
+    for key in path {
+        cur = stats_json_find(key, cur)?;
+    }
+    match cur {
+        StatsJson::String(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+pub fn stats_clamped(json: &StatsJson, path: &[&str]) -> f64 {
+    let v = stats_json_number(json, path).unwrap_or(0.0);
+    if v > 0.0 { v } else { 0.0 }
+}
+
+// UTC day key (Unix.gmtime shape) from epoch ms:
+// civil-from-days, no localtime (activity day_expr
+// gate below keeps non-unixepoch expressions None).
+pub fn stats_day_key(created_ms: i64) -> String {
+    let days = created_ms.div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{:04}-{:02}-{:02}", year, m, d)
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct StatsMain {
+    pub main_sessions: i64,
+    pub main_subagents: i64,
+    pub main_prompts: i64,
+    pub main_steps: i64,
+    pub main_input: f64,
+    pub main_output: f64,
+    pub main_reasoning: f64,
+    pub main_cache_read: f64,
+    pub main_cache_write: f64,
+    pub main_cost: f64,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct StatsModel {
+    pub model_provider: String,
+    pub model_id: String,
+    pub model_variant: Option<String>,
+    pub model_steps: i64,
+    pub model_input: f64,
+    pub model_output: f64,
+    pub model_reasoning: f64,
+    pub model_cache_read: f64,
+    pub model_cache_write: f64,
+    pub model_cost: f64,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct StatsTool {
+    pub tool_name: Option<String>,
+    pub tool_calls: i64,
+    pub tool_succeeded: i64,
+    pub tool_failed: i64,
+    pub tool_unfinished: i64,
+    pub tool_durations: Vec<f64>,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct CompactionUsage {
+    pub usage_input: f64,
+    pub usage_output: f64,
+    pub usage_reasoning: f64,
+    pub usage_cache_read: f64,
+    pub usage_cache_write: f64,
+    pub usage_cost: f64,
+}
+
+// stats_source (phase 187): per-table classified rows;
+// a fetch error is stored so each consumer keeps its
+// embedded precedence, stderr label and None shape.
+#[derive(Drop)]
+pub struct StatsSource {
+    pub sessions: Result<Vec<Vec<Cell>>, backend::ClassifiedError>,
+    pub messages: Result<Vec<crate::domain::SessionMessageRow>, backend::ClassifiedError>,
+    pub parts: Result<Vec<crate::domain::SessionPartRow>, backend::ClassifiedError>,
+    pub events: Result<Vec<crate::domain::EventRow>, backend::ClassifiedError>,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct StatsDuckSession {
+    pub sds_id: String,
+    pub sds_parent: Option<String>,
+    pub sds_fork: Option<String>,
+    pub sds_created: i64,
+}
+
+pub fn stats_duck_sessions(
+    source: &StatsSource,
+    session_ids: &[String],
+) -> Option<Vec<StatsDuckSession>> {
+    let rows = match &source.sessions {
+        Ok(rows) => rows,
+        Err(e) => {
+            eprintln!("session_v2 duck backend: list failed: {}", e.message);
+            return if session_ids.is_empty() { Some(Vec::new()) } else { None };
+        }
+    };
+    let mut found: Vec<StatsDuckSession> = Vec::new();
+    for cells in rows {
+        if let Some(id) = backend::row_text(cells, 0) {
+            if session_ids.iter().any(|s| s == &id) {
+                found.push(StatsDuckSession {
+                    sds_id: id,
+                    sds_parent: backend::row_text(cells, 3),
+                    sds_fork: backend::row_text(cells, 4),
+                    sds_created: backend::row_int(cells, 27).unwrap_or(0),
+                });
+            }
+        }
+    }
+    if found.len() == session_ids.len() {
+        Some(found)
+    } else {
+        None
+    }
+}
+
+#[derive(Drop)]
+pub struct StatsMessage {
+    pub session: StatsDuckSession,
+    pub row: crate::domain::SessionMessageRow,
+    pub json: StatsJson,
+}
+
+pub fn stats_duck_messages(
+    source: &StatsSource,
+    sessions: &[StatsDuckSession],
+    from_ms: i64,
+    to_ms: i64,
+    types: &[&str],
+) -> Option<Vec<StatsMessage>> {
+    let rows = match &source.messages {
+        Ok(rows) => rows,
+        Err(e) => {
+            eprintln!("session_message duck backend: stats failed: {}", e.message);
+            return None;
+        }
+    };
+    let mut out: Vec<StatsMessage> = Vec::new();
+    for r in rows {
+        let session = sessions.iter().find(|s| s.sds_id == r.sm_session_id);
+        if let Some(session) = session {
+            if types.iter().any(|t| *t == r.sm_type)
+                && r.sm_created >= from_ms
+                && r.sm_created < to_ms
+                && (session.sds_fork.is_none() || r.sm_created >= session.sds_created)
+            {
+                out.push(StatsMessage {
+                    session: session.clone(),
+                    row: r.clone(),
+                    json: stats_json_parse(&r.sm_data).unwrap_or(StatsJson::Null),
+                });
+            }
+        }
+    }
+    Some(out)
+}
+
+fn stats_token_sums(messages: &[StatsMessage], json_of: fn(&StatsMessage) -> &StatsJson) -> (f64, f64, f64, f64, f64, f64) {
+    let (mut i, mut o, mut re, mut cr, mut cw, mut cost) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for m in messages {
+        let json = json_of(m);
+        i += stats_clamped(json, &["tokens", "input"]);
+        o += stats_clamped(json, &["tokens", "output"]);
+        re += stats_clamped(json, &["tokens", "reasoning"]);
+        cr += stats_clamped(json, &["tokens", "cache", "read"]);
+        cw += stats_clamped(json, &["tokens", "cache", "write"]);
+        cost += stats_json_number(json, &["cost"]).unwrap_or(0.0);
+    }
+    (i, o, re, cr, cw, cost)
+}
+
+pub fn stats_main_usage_from_source(
+    source: &StatsSource,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<StatsMain> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let sessions = stats_duck_sessions(source, session_ids)?;
+    let messages = stats_duck_messages(source, &sessions, from_ms, to_ms, &["user", "assistant"])?;
+    let count_sessions = |want_parent: bool| -> i64 {
+        let mut ids: Vec<String> = Vec::new();
+        for m in &messages {
+            if m.session.sds_parent.is_some() == want_parent
+                && !ids.contains(&m.session.sds_id)
+            {
+                ids.push(m.session.sds_id.clone());
+            }
+        }
+        ids.len() as i64
+    };
+    let assistant: Vec<StatsMessage> = messages
+        .iter()
+        .filter(|m| m.row.sm_type == "assistant")
+        .map(|m| StatsMessage {
+            session: m.session.clone(),
+            row: m.row.clone(),
+            json: m.json.clone(),
+        })
+        .collect();
+    let (i, o, re, cr, cw, cost) = stats_token_sums(&assistant, |m| &m.json);
+    Some(StatsMain {
+        main_sessions: count_sessions(false),
+        main_subagents: count_sessions(true),
+        main_prompts: messages
+            .iter()
+            .filter(|m| m.row.sm_type == "user" && m.session.sds_parent.is_none())
+            .count() as i64,
+        main_steps: assistant.len() as i64,
+        main_input: i,
+        main_output: o,
+        main_reasoning: re,
+        main_cache_read: cr,
+        main_cache_write: cw,
+        main_cost: cost,
+    })
+}
+
+pub fn stats_activity_from_source(
+    source: &StatsSource,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+    day_expr: &str,
+) -> Option<Vec<(String, i64)>> {
+    if !day_expr.contains("'unixepoch'") {
+        return None;
+    }
+    let sessions = stats_duck_sessions(source, session_ids)?;
+    let messages = stats_duck_messages(source, &sessions, from_ms, to_ms, &["assistant"])?;
+    let mut counts: Vec<(String, i64)> = Vec::new();
+    for m in &messages {
+        let day = stats_day_key(m.row.sm_created);
+        match counts.iter_mut().find(|(d, _)| *d == day) {
+            Some(entry) => entry.1 += 1,
+            None => counts.push((day, 1)),
+        }
+    }
+    counts.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(counts)
+}
+
+pub fn stats_models_from_source(
+    source: &StatsSource,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<Vec<StatsModel>> {
+    let sessions = stats_duck_sessions(source, session_ids)?;
+    let messages = stats_duck_messages(source, &sessions, from_ms, to_ms, &["assistant"])?;
+    let mut groups: Vec<StatsModel> = Vec::new();
+    for m in &messages {
+        let provider = stats_json_string(&m.json, &["model", "providerID"]).unwrap_or_default();
+        let id = stats_json_string(&m.json, &["model", "id"]).unwrap_or_default();
+        if provider.is_empty() || id.is_empty() {
+            continue;
+        }
+        let variant = match stats_json_string(&m.json, &["model", "variant"]) {
+            Some(v) if !v.is_empty() => Some(v),
+            _ => None,
+        };
+        let idx = groups.iter().position(|g| {
+            g.model_provider == provider && g.model_id == id && g.model_variant == variant
+        });
+        let g = match idx {
+            Some(i) => &mut groups[i],
+            None => {
+                groups.push(StatsModel {
+                    model_provider: provider,
+                    model_id: id,
+                    model_variant: variant,
+                    model_steps: 0,
+                    model_input: 0.0,
+                    model_output: 0.0,
+                    model_reasoning: 0.0,
+                    model_cache_read: 0.0,
+                    model_cache_write: 0.0,
+                    model_cost: 0.0,
+                });
+                groups.last_mut().unwrap()
+            }
+        };
+        g.model_steps += 1;
+        g.model_input += stats_clamped(&m.json, &["tokens", "input"]);
+        g.model_output += stats_clamped(&m.json, &["tokens", "output"]);
+        g.model_reasoning += stats_clamped(&m.json, &["tokens", "reasoning"]);
+        g.model_cache_read += stats_clamped(&m.json, &["tokens", "cache", "read"]);
+        g.model_cache_write += stats_clamped(&m.json, &["tokens", "cache", "write"]);
+        g.model_cost += stats_json_number(&m.json, &["cost"]).unwrap_or(0.0);
+    }
+    Some(groups)
+}
+
+fn stats_tool_of_json(
+    json: &StatsJson,
+) -> (Option<String>, Option<String>, Option<f64>) {
+    let name = match stats_json_string(json, &["name"]) {
+        Some(v) if !v.is_empty() => Some(v),
+        _ => None,
+    };
+    let status = stats_json_string(json, &["state", "status"]);
+    let duration = stats_json_number(json, &["time", "completed"]).map(|completed| {
+        let started = stats_json_number(json, &["time", "ran"])
+            .or_else(|| stats_json_number(json, &["time", "created"]))
+            .unwrap_or(0.0);
+        completed - started
+    });
+    (name, status, duration)
+}
+
+pub fn stats_tools_from_source(
+    source: &StatsSource,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<Vec<StatsTool>> {
+    let sessions = stats_duck_sessions(source, session_ids)?;
+    let messages = stats_duck_messages(source, &sessions, from_ms, to_ms, &["assistant"])?;
+    let message_ids: Vec<String> = messages.iter().map(|m| m.row.sm_id.clone()).collect();
+    let part_rows = match &source.parts {
+        Ok(rows) => rows,
+        Err(e) => {
+            eprintln!("session_part duck backend: stats_tools failed: {}", e.message);
+            return None;
+        }
+    };
+    let mut calls: Vec<(Option<String>, Option<String>, Option<f64>)> = Vec::new();
+    for part in part_rows {
+        if part.sp_type == "tool" && message_ids.contains(&part.sp_message_id) {
+            if let Some(json) = stats_json_parse(&part.sp_data) {
+                calls.push(stats_tool_of_json(&json));
+            }
+        }
+    }
+    for m in &messages {
+        if let Some(StatsJson::Array(items)) = stats_json_find("content", &m.json) {
+            for item in items {
+                if stats_json_string(item, &["type"]).as_deref() == Some("tool") {
+                    calls.push(stats_tool_of_json(item));
+                }
+            }
+        }
+    }
+    let mut groups: Vec<StatsTool> = Vec::new();
+    for (name, status, duration) in calls {
+        let idx = groups.iter().position(|g| g.tool_name == name);
+        let g = match idx {
+            Some(i) => &mut groups[i],
+            None => {
+                groups.push(StatsTool {
+                    tool_name: name,
+                    tool_calls: 0,
+                    tool_succeeded: 0,
+                    tool_failed: 0,
+                    tool_unfinished: 0,
+                    tool_durations: Vec::new(),
+                });
+                groups.last_mut().unwrap()
+            }
+        };
+        g.tool_calls += 1;
+        match status.as_deref() {
+            Some("completed") => g.tool_succeeded += 1,
+            Some("error") => g.tool_failed += 1,
+            _ => g.tool_unfinished += 1,
+        }
+        if let Some(d) = duration {
+            g.tool_durations.push(d);
+        }
+    }
+    Some(groups)
+}
+
+pub fn stats_compaction_usage_from_source(
+    source: &StatsSource,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<CompactionUsage> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let event_rows = match &source.events {
+        Ok(rows) => rows,
+        Err(e) => {
+            eprintln!(
+                "event duck backend: stats_compaction_usage failed: {}",
+                e.message
+            );
+            return None;
+        }
+    };
+    let mut rows: Vec<StatsJson> = Vec::new();
+    for r in event_rows {
+        if r.ev_type == "session.usage.recorded"
+            && session_ids.contains(&r.ev_aggregate_id)
+            && r.ev_created >= from_ms
+            && r.ev_created < to_ms
+        {
+            if let Some(json) = stats_json_parse(&r.ev_data) {
+                if stats_json_string(&json, &["source"]).as_deref() == Some("compaction")
+                    && stats_json_number(&json, &["cost"]).is_some()
+                    && stats_json_number(&json, &["tokens", "input"]).is_some()
+                    && stats_json_number(&json, &["tokens", "output"]).is_some()
+                    && stats_json_number(&json, &["tokens", "reasoning"]).is_some()
+                    && stats_json_number(&json, &["tokens", "cache", "read"]).is_some()
+                    && stats_json_number(&json, &["tokens", "cache", "write"]).is_some()
+                {
+                    rows.push(json);
+                }
+            }
+        }
+    }
+    let sum = |path: &[&str]| -> f64 {
+        rows.iter().map(|j| stats_clamped(j, path)).sum()
+    };
+    Some(CompactionUsage {
+        usage_input: sum(&["tokens", "input"]),
+        usage_output: sum(&["tokens", "output"]),
+        usage_reasoning: sum(&["tokens", "reasoning"]),
+        usage_cache_read: sum(&["tokens", "cache", "read"]),
+        usage_cache_write: sum(&["tokens", "cache", "write"]),
+        usage_cost: rows
+            .iter()
+            .map(|j| stats_json_number(j, &["cost"]).unwrap_or(0.0))
+            .sum(),
+    })
+}
+
+// Embedded stats source over the store state (broken
+// state is None at the exec layer, OCaml shape).
+pub fn stats_source_embedded(store: &StoreExec) -> StatsSource {
+    StatsSource {
+        sessions: backend::rows_exec(&store.state.db, "session_v2"),
+        messages: session_message_record_all_exec(store),
+        parts: session_part_record_all_exec(store),
+        events: event_record_all_exec(store),
+    }
+}
+
+// stats_duck_read dispatch: Embedded scans the local
+// state; a daemon switch consumes the S7-supplied
+// source, and a daemon failure is stderr + None --
+// never an embedded fallback scan (phase 187).
+pub fn stats_source_dispatch(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+) -> Option<StatsSource> {
+    match store.switch {
+        DaemonSwitch::Embedded => {
+            if store.state.is_broken() {
+                None
+            } else {
+                Some(stats_source_embedded(store))
+            }
+        }
+        _ => match daemon_source {
+            Some(Ok(source)) => Some(source),
+            Some(Err(e)) => {
+                eprintln!("stats duck daemon: read failed: {}", e.message);
+                None
+            }
+            None => {
+                eprintln!(
+                    "stats duck daemon: read failed: daemon source not supplied (no embedded fallback)"
+                );
+                None
+            }
+        },
+    }
+}
+
+pub fn stats_main_usage_exec(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<StatsMain> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let source = stats_source_dispatch(store, daemon_source)?;
+    stats_main_usage_from_source(&source, session_ids, from_ms, to_ms)
+}
+
+pub fn stats_activity_exec(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+    day_expr: &str,
+) -> Option<Vec<(String, i64)>> {
+    if !day_expr.contains("'unixepoch'") {
+        return None;
+    }
+    let source = stats_source_dispatch(store, daemon_source)?;
+    stats_activity_from_source(&source, session_ids, from_ms, to_ms, day_expr)
+}
+
+pub fn stats_models_exec(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<Vec<StatsModel>> {
+    let source = stats_source_dispatch(store, daemon_source)?;
+    stats_models_from_source(&source, session_ids, from_ms, to_ms)
+}
+
+pub fn stats_tools_exec(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<Vec<StatsTool>> {
+    let source = stats_source_dispatch(store, daemon_source)?;
+    stats_tools_from_source(&source, session_ids, from_ms, to_ms)
+}
+
+pub fn stats_compaction_usage_exec(
+    store: &StoreExec,
+    daemon_source: Option<Result<StatsSource, backend::ClassifiedError>>,
+    session_ids: &[String],
+    from_ms: i64,
+    to_ms: i64,
+) -> Option<CompactionUsage> {
+    if session_ids.is_empty() {
+        return None;
+    }
+    let source = stats_source_dispatch(store, daemon_source)?;
+    stats_compaction_usage_from_source(&source, session_ids, from_ms, to_ms)
 }

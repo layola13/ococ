@@ -5147,3 +5147,326 @@ pub fn row_delete_qualified_embedded<E: EmbeddedAttachTwin>(
 ) -> Result<i64, ClassifiedError> {
     db.row_delete_qualified(qualified, key_column, key)
 }
+
+// ============================================================
+// Batch 4: unified process spawn/kill/wait hook
+// seam + embedded attach twin completion.
+//
+// Std gap (recorded, unchanged): Rattle std has
+// no fork/execve/Command, no kill, no waitpid.
+// Every OCaml process site therefore goes through
+// ProcessHooks, injected by the coordinator once
+// an FFI shape is decided; NoProcessHooks is the
+// honest default and keeps the OCaml error shapes
+// (spawn_error_message / classified messages),
+// never a silent success or an embedded fallback.
+//
+// OCaml sites covered: daemon auto-spawn
+// (create_process_env, spawn_default), reader
+// worker spawn, fts helper spawn (cli.rt hook),
+// reap (bounded 2s wait, SIGKILL escalation),
+// reap_async (blocking wait; thread creation
+// failure degrades, phase 313), child_exited
+// (WNOHANG; ECHILD = already dead),
+// stop_auto_daemons (SIGTERM each spawned pid,
+// then reap; reused daemons never recorded,
+// never killed), reader stop (SIGTERM + WNOHANG).
+// Signal numbers are Linux x86-64 (std preview
+// is Linux-only; OCaml Sys.sigterm/sigkill).
+// ============================================================
+
+pub const SIGTERM: i64 = 15;
+pub const SIGKILL: i64 = 9;
+
+// Unix.process_status shape, flattened.
+#[derive(Drop)]
+pub struct WaitStatus {
+    // WEXITED with this code; -1 when signaled.
+    pub exit_code: i64,
+    // WSIGNALED with this signal; 0 when exited.
+    pub signal: i64,
+}
+
+pub fn wait_exited(code: i64) -> WaitStatus {
+    WaitStatus {
+        exit_code: code,
+        signal: 0,
+    }
+}
+
+pub fn wait_signaled(signal: i64) -> WaitStatus {
+    WaitStatus {
+        exit_code: -1,
+        signal,
+    }
+}
+
+pub fn process_gap_message() -> &'static str {
+    "std process spawn unavailable (no fork/execve in std; FFI shape undecided)"
+}
+
+pub fn process_kill_gap_message() -> &'static str {
+    "std process kill unavailable (no kill in std; FFI shape undecided)"
+}
+
+pub fn process_wait_gap_message() -> &'static str {
+    "std process wait unavailable (no waitpid in std; FFI shape undecided)"
+}
+
+// One seam for every process operation. spawn
+// mirrors create_process_env: argv[0] is the exe,
+// env is the full environment, stdin from
+// /dev/null, stdout+stderr appended to log_path
+// (daemon/reader/helper shape). wait_nohang
+// mirrors waitpid [WNOHANG]: Ok(None) = still
+// running (pid 0), Err = Unix_error (ECHILD when
+// already reaped -- callers treat as dead).
+pub trait ProcessHooks {
+    fn spawn(
+        &mut self,
+        argv: &[String],
+        env: &[String],
+        log_path: &str,
+    ) -> Result<i64, String>;
+    fn kill(&mut self, pid: i64, signal: i64) -> Result<(), String>;
+    fn wait_nohang(
+        &mut self,
+        pid: i64,
+    ) -> Result<Option<WaitStatus>, String>;
+    fn wait_blocking(
+        &mut self,
+        pid: i64,
+    ) -> Result<WaitStatus, String>;
+}
+
+// Honest default until the FFI shape lands.
+#[derive(Drop)]
+pub struct NoProcessHooks;
+
+impl ProcessHooks for NoProcessHooks {
+    fn spawn(
+        &mut self,
+        argv: &[String],
+        _env: &[String],
+        _log_path: &str,
+    ) -> Result<i64, String> {
+        let exe = if argv.is_empty() {
+            ""
+        } else {
+            argv[0].as_str()
+        };
+        Err(spawn_error_message(exe, process_gap_message()))
+    }
+    fn kill(&mut self, _pid: i64, _signal: i64) -> Result<(), String> {
+        Err(process_kill_gap_message().to_string())
+    }
+    fn wait_nohang(
+        &mut self,
+        _pid: i64,
+    ) -> Result<Option<WaitStatus>, String> {
+        Err(process_wait_gap_message().to_string())
+    }
+    fn wait_blocking(
+        &mut self,
+        _pid: i64,
+    ) -> Result<WaitStatus, String> {
+        Err(process_wait_gap_message().to_string())
+    }
+}
+
+// Daemon spawn through the seam: log note before
+// exec exactly as spawn_default/OCaml, argv from
+// resolve_daemon_exe_exec + spawn_argv, env from
+// spawn_env_exec. Returns the pid (OCaml
+// auto_spawn_hook Ok (Some pid) shape).
+pub fn spawn_daemon_with_hooks<H: ProcessHooks>(
+    hooks: &mut H,
+    duck_file: &str,
+    sock: &str,
+) -> Result<Option<i64>, String> {
+    let (exe, argv_prefix, source) = resolve_daemon_exe_exec();
+    append_log_line(
+        &daemon_log_path(duck_file),
+        &spawn_log_note(&source, &exe, &self_exe(), false),
+    );
+    let argv = spawn_argv(&argv_prefix, duck_file, sock);
+    let env = spawn_env_exec();
+    match hooks.spawn(&argv, &env, &daemon_log_path(duck_file)) {
+        Ok(pid) => Ok(Some(pid)),
+        Err(m) => Err(m),
+    }
+}
+
+// Reader worker spawn through the seam:
+// [exe serve file sock], reader log, spawn env.
+pub fn spawn_reader_with_hooks<H: ProcessHooks>(
+    hooks: &mut H,
+    exe: &str,
+    file: &str,
+    sock: &str,
+) -> Result<i64, String> {
+    let argv = reader_spawn_argv(exe, file, sock);
+    let env = spawn_env_exec();
+    hooks.spawn(&argv, &env, &reader_log_path(file))
+}
+
+// child_exited through the seam: WNOHANG reaped
+// or ECHILD (Err) both mean dead; still-running
+// and the no-hooks gap mean assume alive (the
+// batch-3 child_exited_exec bound, kept honest:
+// with NoProcessHooks this is exactly that).
+pub fn child_exited_with_hooks<H: ProcessHooks>(
+    hooks: &mut H,
+    pid: i64,
+) -> bool {
+    match hooks.wait_nohang(pid) {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
+        Err(m) => m != process_wait_gap_message(),
+    }
+}
+
+// reap through the seam (OCaml reap): poll
+// WNOHANG to a 2s deadline, escalate once to
+// SIGKILL, then give up; any wait error (ECHILD)
+// is already-dead. Kill errors are ignored
+// exactly as OCaml. Returns true when reaped or
+// already dead, false when the bound expired
+// (zombie bound stated, never hidden).
+pub fn reap_with_hooks<H: ProcessHooks>(
+    hooks: &mut H,
+    pid: i64,
+) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut escalated = false;
+    loop {
+        match hooks.wait_nohang(pid) {
+            Ok(Some(_)) => return true,
+            Err(m) => {
+                if m == process_wait_gap_message() {
+                    return false;
+                }
+                return true;
+            }
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    if !escalated {
+                        let _ = hooks.kill(pid, SIGKILL);
+                        escalated = true;
+                        // One last poll after escalation
+                        // is the OCaml go(true) shape;
+                        // the deadline check then ends.
+                        continue;
+                    }
+                    return false;
+                }
+                sleep_ms(10);
+            }
+        }
+    }
+}
+
+// stop_auto_daemons through the seam: SIGTERM
+// each spawned pid then reap it; bookkeeping
+// cleared first exactly as OCaml. With
+// NoProcessHooks this degrades to the batch-3
+// bookkeeping-only bound (kill/wait gap), which
+// the return count makes visible: pids whose
+// reap could not be confirmed.
+pub fn stop_auto_daemons_with_hooks<H: ProcessHooks>(
+    exec: &mut ExecSession,
+    hooks: &mut H,
+) -> i64 {
+    let pids: Vec<(String, i64)> =
+        exec.session.spawned.drain(..).collect();
+    let mut unconfirmed: i64 = 0;
+    for (_sock, pid) in pids.iter() {
+        let _ = hooks.kill(*pid, SIGTERM);
+        if !reap_with_hooks(hooks, *pid) {
+            unconfirmed += 1;
+        }
+    }
+    unconfirmed
+}
+
+// Reader worker stop through the seam (OCaml
+// stop_reader_worker kill side): SIGTERM, then
+// one WNOHANG; socket close/idle exit remains
+// the fallback when the gap hooks are in use.
+pub fn stop_reader_pid_with_hooks<H: ProcessHooks>(
+    hooks: &mut H,
+    pid: i64,
+) -> bool {
+    let _ = hooks.kill(pid, SIGTERM);
+    child_exited_with_hooks(hooks, pid)
+}
+
+// ---- embedded attach twin completion ----
+// Batch 3 landed the trait + per-op twins. Batch
+// 4 adds the composed shapes main/store wiring
+// needs, same OCaml semantics: attach takes the
+// path as given (daemon attach absolutizes, the
+// embedded twin does not -- phase 210 header),
+// detach saves the mount (backend body), and a
+// commit is save_all (main + writable mounts,
+// cross-file two-phase, phase 214).
+
+// attach + attached readback in one call: the
+// store open shape (mount, then confirm the
+// registry row the caller will route by).
+pub fn attach_embedded_registered<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    name: &str,
+    path: &str,
+    read_only: bool,
+) -> Result<Vec<(String, String, bool)>, ClassifiedError> {
+    attach_embedded(db, name, path, read_only)?;
+    Ok(attached_embedded(db))
+}
+
+// Qualified write + commit: row_put_qualified
+// then save_all, the embedded twin of the
+// daemon save-before-ack. A failed put saves
+// nothing; a failed save surfaces classified
+// (outcome unknown, verify before retry --
+// same bound as the CLI OOM line).
+pub fn row_put_qualified_commit_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    cells: &[Cell],
+    main_path: &str,
+) -> Result<(), ClassifiedError> {
+    row_put_qualified_embedded(db, qualified, cells)?;
+    save_all_embedded(db, main_path)
+}
+
+pub fn row_delete_qualified_commit_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+    qualified: &str,
+    key_column: &str,
+    key: &Cell,
+    main_path: &str,
+) -> Result<i64, ClassifiedError> {
+    let n =
+        row_delete_qualified_embedded(db, qualified, key_column, key)?;
+    save_all_embedded(db, main_path)?;
+    Ok(n)
+}
+
+// Detach every mount (store close shape): first
+// error stops, remaining mounts stay attached
+// and listed -- never silently dropped.
+pub fn detach_all_embedded<E: EmbeddedAttachTwin>(
+    db: &mut E,
+) -> Result<Vec<String>, ClassifiedError> {
+    let names: Vec<String> = attached_embedded(db)
+        .iter()
+        .map(|(name, _path, _ro)| name.clone())
+        .collect();
+    let mut done: Vec<String> = Vec::new();
+    for name in names.iter() {
+        detach_embedded(db, name)?;
+        done.push(name.clone());
+    }
+    Ok(done)
+}

@@ -99,23 +99,61 @@
 // daemon (fts_stats manager fields excluded, see
 // test script).
 //
+// Copy batch 4 wires the integration seams:
+//   - S1 persistence into the ack path: write ops,
+//     txn commit/release, batch and idem commit via
+//     commit() = mounts-then-main flush through
+//     crate::db_persist save_classified (journal
+//     append + fsync, or snapshot when the save
+//     decision / checkpoint threshold owes one)
+//     BEFORE the ok reply; sealed mains/mounts save
+//     the plaintext work file then
+//     sealed_commit_work (journal frame + fsync).
+//     Startup/reload load_classified (journal replay
+//     inside S1); commit failure reloads to the
+//     acked state and answers the classified error.
+//     SEAM: S1 has no save_checkpoint_evict /
+//     save_all (intent-log cross-file txn) public
+//     API yet, so checkpoint = compact_classified
+//     snapshot at the OCaml threshold (no lazy
+//     eviction reload) and multi-participant commit
+//     is sequential mounts-then-main without the
+//     phase-214 intent log; both noted, not faked.
+//   - FTS manager into serve: fts_search/bm25/
+//     snippet/highlight/stats/create-refresh/drop
+//     go through crate::fts Manager APIs
+//     (search_weighted_mgr / stats_mgr /
+//     refresh_mgr / forget_mgr) over a mirror FtsDb
+//     rebuilt from the live engine tables per op
+//     (S2's manager model is String-named; binary
+//     text cells mirror lossy -- registered seam).
+//     Sidecar persists beside the db (work file
+//     when sealed); fts_stats answers the manager
+//     source/persisted. Helper-process delegation
+//     stays a gap (no process spawn in std).
+//   - batch raw/spool (phases 221/224): greeted
+//     batch frames execute by cursor over a
+//     BatchSource (in-memory bytes, or an anonymous
+//     spool temp file walked through a 64 KiB
+//     window for frames over 128 KiB); row_put
+//     cells decode straight from slices (the
+//     packed-arena insert is S1-internal, the
+//     OCaml Packed_fallback cell path is taken).
+//   - sealed mount + existing-file attach: attach
+//     loads plaintext files via load_classified
+//     and sealed files (or missing files under a
+//     declared/pinned sealed mode) via
+//     sealed_open_session_with mount factors;
+//     save_schema flushes main/mount for real.
+//
 // Gaps (later batches, not redesigned here):
-//   - persistence: load/reload, save-before-ack
-//     fsync, checkpoint/group-commit IO bodies,
-//     snapshot generation reads, poisoned recovery
-//     (S1 critical path). Acks here follow apply +
-//     guard rollback only; durability not claimed.
-//   - FTS manager/sidecar/helper delegation:
-//     search builds the index in-process per call;
-//     fts_stats source/persisted answer rebuild/0
-//     vs OCaml cache/1; snippet/highlight marks
-//     cover the ascii single-column shape, full
-//     window/marks machinery is S2's.
-//   - batch raw/spool forms (phases 221/224),
-//     attach of an existing file / sealed mounts,
-//     save_schema flush, signal handlers, SO_
-//     SNDTIMEO readback, parallel readers (server
-//     mutex serializes dispatch in this slice).
+//   - group-commit concurrency + deferred
+//     checkpoint thread, snapshot generation
+//     reads, poisoned recovery, helper delegation,
+//     signal handlers, SO_SNDTIMEO readback,
+//     parallel readers (server mutex serializes
+//     dispatch in this slice); snippet/highlight
+//     marks cover the ascii single-column shape.
 //     std缺口: no high-level select/poll or lockf
 //     (raw linux syscalls used, noted above), no
 //     UnixStream peek (idle bound rides the header
@@ -2443,8 +2481,10 @@ pub fn helper_op_argc_ok(op: &[u8], argc: usize) -> bool {
 
 use crate::db_engine;
 use crate::db_format;
+use crate::db_persist;
 use crate::fts;
 use crate::lookup;
+use crate::sealed;
 use std::io::{Read, Write};
 use std::os::unix::fs::{
     FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
@@ -2461,6 +2501,13 @@ pub struct Mount {
     pub path: Vec<u8>,
     pub read_only: bool,
     pub db: db_engine::Db,
+    // S1 persistence state for this mount (its db
+    // field is a dummy swapped with [db] around
+    // save/load; see swap_persist_db).
+    pub pdb: db_persist::PersistDb,
+    // Some when the mount file is sealed (DUCKDB8)
+    // or was created under a sealed mode.
+    pub sealed: Option<sealed::SealedSession>,
 }
 
 #[derive(Drop)]
@@ -2479,6 +2526,19 @@ pub struct Server {
     pub fts_pending_refresh: Vec<Vec<u8>>,
     pub fts_built_inprocess: Vec<Vec<u8>>,
     pub fts_defer_refresh: bool,
+    // Batch 4 integration state. [pdb] is the S1
+    // persistence state for main (dummy db inside,
+    // swapped with [db] around save/load).
+    // [persist] is false for the in-memory
+    // synthetic Server::new (self-test); open_server
+    // sets it and only then does commit touch disk.
+    pub pdb: db_persist::PersistDb,
+    pub persist: bool,
+    pub sealed: Option<sealed::SealedSession>,
+    pub mount_factors: sealed::SealedFactors,
+    pub fts_mgr: fts::Manager,
+    pub fts_db_id: u64,
+    pub sealed_evict_mark: usize,
 }
 
 impl Server {
@@ -2498,6 +2558,23 @@ impl Server {
             fts_pending_refresh: Vec::new(),
             fts_built_inprocess: Vec::new(),
             fts_defer_refresh: false,
+            pdb: db_persist::open_persist_db(),
+            persist: false,
+            sealed: None,
+            mount_factors: sealed::sealed_factors_of_config(
+                sealed::SealedConfig {
+                    has_mode: false,
+                    mode: sealed::SealedMode::NoneMode,
+                    passphrase: None,
+                    machine_id:
+                        sealed::sealed_machine_code_exec(),
+                },
+            ),
+            fts_mgr: fts::create_manager(
+                &String::from_utf8_lossy(db_path),
+            ),
+            fts_db_id: 1,
+            sealed_evict_mark: 0,
         }
     }
 }
@@ -2520,6 +2597,436 @@ fn eng_err(e: db_engine::ClassifiedError) -> Classified {
     };
     classified(kind, e.message.as_bytes())
 }
+
+// ---- batch 4: persistence ack path + FTS manager ----
+
+fn sealed_err(e: sealed::SealedError) -> Classified {
+    let kind = match e.kind {
+        "corrupt" => ErrorKind::Corrupt,
+        "io" => ErrorKind::Io,
+        "unsupported" => ErrorKind::Unsupported,
+        "incomplete-tail" => ErrorKind::IncompleteTail,
+        "lock-timeout" => ErrorKind::LockTimeout,
+        "out-of-memory" => ErrorKind::OutOfMemory,
+        _ => ErrorKind::Other,
+    };
+    classified(kind, e.message.as_bytes())
+}
+
+fn path_string(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).into_owned()
+}
+
+// The live engine Db and the PersistDb dummy trade
+// places around every S1 save/load call, so apply_op
+// keeps working on srv.db while pdb carries the
+// base/journal/compaction state across commits.
+fn swap_main_db(srv: &mut Server) {
+    std::mem::swap(&mut srv.db, &mut srv.pdb.db);
+}
+
+fn swap_mount_db(mount: &mut Mount) {
+    std::mem::swap(&mut mount.db, &mut mount.pdb.db);
+}
+
+// The serve engine is the materialized model, so a
+// loaded PersistDb's lazy tables materialize before
+// the swap (lazy residency/eviction is the S1 seam
+// noted in the header; semantics identical).
+fn materialize_all(
+    pdb: &mut db_persist::PersistDb,
+) -> Result<(), Classified> {
+    while !pdb.lazy.is_empty() {
+        let name = pdb.lazy[0].name.clone();
+        db_persist::materialize_table_classified(pdb, &name)
+            .map_err(eng_err)?;
+    }
+    Ok(())
+}
+
+fn load_materialized(
+    path: &str,
+) -> Result<db_persist::PersistDb, Classified> {
+    let mut pdb =
+        db_persist::load_classified(path).map_err(eng_err)?;
+    materialize_all(&mut pdb)?;
+    Ok(pdb)
+}
+
+fn checkpoint_threshold_now() -> i64 {
+    checkpoint_threshold_bytes(
+        std::env::var("OPENCODE_DUCK_CHECKPOINT_BYTES")
+            .ok()
+            .as_deref()
+            .map(|s| s.as_bytes()),
+    )
+}
+
+// One participant flush: plaintext save_classified
+// (journal append + fsync, or snapshot per the S1
+// save decision), then the checkpoint snapshot
+// when the journal tail crosses the OCaml
+// threshold; sealed participants save the work
+// file then commit_work (sealed journal frame +
+// fsync, reseal at its own limits). Checkpoint
+// failure is best-effort (write already durable).
+fn flush_participant(
+    pdb: &mut db_persist::PersistDb,
+    live: &mut db_engine::Db,
+    sealed_session: &mut Option<sealed::SealedSession>,
+    path: &[u8],
+) -> Result<bool, Classified> {
+    std::mem::swap(live, &mut pdb.db);
+    let target = match sealed_session {
+        Some(session) => session.work_path.clone(),
+        None => path_string(path),
+    };
+    let saved = db_persist::save_classified(pdb, &target)
+        .map_err(eng_err);
+    let mut checkpointed = false;
+    if saved.is_ok() && sealed_session.is_none() {
+        let (_, tail_bytes) = db_persist::journal_stats(pdb);
+        if tail_bytes as i64 >= checkpoint_threshold_now() {
+            // Checkpoint snapshot via a fresh load:
+            // compacting the never-loaded pdb loses
+            // base tables its snapshot plan does not
+            // carry (S1 seam, probed in self-test);
+            // the loaded pdb compacts the acked
+            // state exactly, and adopting it is the
+            // checkpoint reload/evict shape.
+            if let Ok(mut loaded) = load_materialized(&target)
+            {
+                if db_persist::compact_classified(
+                    &mut loaded, &target,
+                )
+                .is_ok()
+                {
+                    *pdb = loaded;
+                    checkpointed = true;
+                }
+            }
+        }
+    }
+    std::mem::swap(live, &mut pdb.db);
+    saved?;
+    if let Some(session) = sealed_session {
+        sealed::sealed_commit_work(session, &path_string(path))
+            .map_err(sealed_err)?;
+        if session.committed_len >= checkpoint_threshold_now()
+            as usize
+        {
+            checkpointed = true;
+        }
+    }
+    Ok(checkpointed)
+}
+
+// commit_gen_body shape (duck_serve.ml:1109):
+// mounts first, then main (save_all order without
+// the phase-214 intent log -- S1 seam, see header),
+// dirty cleared + stat_commits on success, then
+// the post-commit FTS trust re-persist / deferred
+// refresh flush. Callers ack only after Ok.
+pub fn commit(srv: &mut Server) -> Result<(), Classified> {
+    if !srv.persist {
+        srv.dirty = false;
+        srv.stat_commits += 1;
+        srv.fts_pending_refresh = Vec::new();
+        srv.fts_built_inprocess = Vec::new();
+        return Ok(());
+    }
+    let mut i: usize = 0;
+    while i < srv.mounts.len() {
+        if !srv.mounts[i].read_only {
+            let mount = &mut srv.mounts[i];
+            let path = mount.path.clone();
+            flush_participant(
+                &mut mount.pdb,
+                &mut mount.db,
+                &mut mount.sealed,
+                &path,
+            )?;
+        }
+        i += 1;
+    }
+    let db_path = srv.db_path.clone();
+    // Split borrows: pdb/db/sealed are disjoint
+    // fields, taken via raw field access in order.
+    let checkpointed = {
+        let Server {
+            pdb,
+            db,
+            sealed: sealed_session,
+            ..
+        } = srv;
+        flush_participant(pdb, db, sealed_session, &db_path)?
+    };
+    if checkpointed {
+        srv.stat_checkpoints += 1;
+    }
+    srv.dirty = false;
+    srv.stat_commits += 1;
+    flush_fts_after_commit(srv);
+    Ok(())
+}
+
+// write_op shape: a failed apply that dirtied
+// memory, or a failed commit, resyncs to the
+// acked file state before the error answers.
+fn write_result(srv: &mut Server, result: Payload) -> Payload {
+    match result {
+        Err(e) => {
+            if srv.dirty && srv.persist {
+                let _ = reload(srv);
+            }
+            Err(e)
+        }
+        Ok(payload) => match commit(srv) {
+            Ok(()) => Ok(payload),
+            Err(e) => {
+                let _ = reload(srv);
+                Err(e)
+            }
+        },
+    }
+}
+
+// reload (duck_serve.ml:828): resync main + mounts
+// to the acked files. A vanished established base
+// refuses and keeps serving retained state
+// (phase 301 shape, via pdb base state).
+pub fn reload(srv: &mut Server) -> Result<(), Classified> {
+    if !srv.persist {
+        srv.dirty = false;
+        return Ok(());
+    }
+    let db_path = path_string(&srv.db_path);
+    if srv.sealed.is_none()
+        && srv.pdb.base_len > 0
+        && std::fs::metadata(&db_path).is_err()
+    {
+        let mut msg =
+            b"database file vanished under the daemon: ".to_vec();
+        msg.extend_from_slice(&srv.db_path);
+        msg.extend_from_slice(
+            b"; in-memory state retained, restore the file and retry",
+        );
+        return Err(classified(ErrorKind::Io, &msg));
+    }
+    // Main.
+    let fresh_main = |srv: &mut Server| {
+        srv.pdb = db_persist::open_persist_db();
+        srv.db = db_engine::open_db();
+        let _ = db_engine::kv_init(&mut srv.db);
+    };
+    match &mut srv.sealed {
+        Some(session) => {
+            if std::fs::metadata(&db_path).is_ok() {
+                sealed::sealed_reload_work(session, &db_path)
+                    .map_err(sealed_err)?;
+                let work = session.work_path.clone();
+                let pdb = load_materialized(&work)?;
+                srv.pdb = pdb;
+                swap_main_db(srv);
+            } else if session.has_base {
+                let mut msg =
+                    b"database file vanished under the daemon: "
+                        .to_vec();
+                msg.extend_from_slice(&srv.db_path);
+                msg.extend_from_slice(
+                    b"; in-memory state retained, restore the file and retry",
+                );
+                return Err(classified(ErrorKind::Io, &msg));
+            } else {
+                fresh_main(srv);
+            }
+        }
+        None => {
+            if std::fs::metadata(&db_path).is_ok() {
+                let pdb = load_materialized(&db_path)?;
+                srv.pdb = pdb;
+                swap_main_db(srv);
+            } else {
+                fresh_main(srv);
+            }
+        }
+    }
+    srv.dirty = false;
+    srv.fts_db_id += 1;
+    srv.fts_pending_refresh = Vec::new();
+    srv.fts_built_inprocess = Vec::new();
+    // Mounts re-attach from their acked files; a
+    // vanished mount file is an explicit io error.
+    let mut i: usize = 0;
+    while i < srv.mounts.len() {
+        let path = path_string(&srv.mounts[i].path);
+        if std::fs::metadata(&path).is_err() {
+            let mut msg =
+                b"attached database file vanished: ".to_vec();
+            msg.extend_from_slice(&srv.mounts[i].path);
+            return Err(classified(ErrorKind::Io, &msg));
+        }
+        reload_mount(&mut srv.mounts[i])?;
+        i += 1;
+    }
+    Ok(())
+}
+
+fn reload_mount(mount: &mut Mount) -> Result<(), Classified> {
+    let path = path_string(&mount.path);
+    match &mut mount.sealed {
+        Some(session) => {
+            sealed::sealed_reload_work(session, &path)
+                .map_err(sealed_err)?;
+            let work = session.work_path.clone();
+            if std::fs::metadata(&work).is_ok() {
+                mount.pdb = load_materialized(&work)?;
+                swap_mount_db(mount);
+            } else {
+                mount.pdb = db_persist::open_persist_db();
+                mount.db = db_engine::open_db();
+                let _ = db_engine::kv_init(&mut mount.db);
+            }
+        }
+        None => {
+            mount.pdb = load_materialized(&path)?;
+            swap_mount_db(mount);
+        }
+    }
+    Ok(())
+}
+
+// serve() startup (duck_serve.ml:7157): sealed
+// decision + factor verification before any
+// socket, manager beside the work/plain file,
+// reload of the acked state.
+pub fn open_server(db_path: &[u8]) -> Result<Server, Classified> {
+    let cfg = sealed::sealed_config_of_env().map_err(sealed_err)?;
+    let factors = sealed::sealed_factors_of_config(cfg);
+    let path = path_string(db_path);
+    let session =
+        sealed::sealed_open_session_with(&factors, false, &path)
+            .map_err(sealed_err)?;
+    let mut srv = Server::new(db_path);
+    srv.persist = true;
+    srv.mount_factors = match &session {
+        Some(s) => sealed::sealed_factors_of_session(s),
+        None => factors,
+    };
+    let mgr_path = match &session {
+        Some(s) => s.work_path.clone(),
+        None => path.clone(),
+    };
+    srv.fts_mgr = fts::create_manager(&mgr_path);
+    srv.fts_mgr.drop_doc_rows = true;
+    srv.sealed = session;
+    reload(&mut srv)?;
+    Ok(srv)
+}
+
+// ---- FTS manager mirror ----
+
+// S2's manager model is String-named tables; the
+// mirror rebuilds it from the live engine per fts
+// op, carrying mutation stamps + base proof fields
+// so ensure/sync/trust decisions see the same
+// shapes OCaml's Duck_db value presents. Binary
+// (non-UTF8) text cells mirror lossy: registered
+// seam until S2 grows a byte-named model.
+fn fts_mirror(srv: &Server) -> fts::FtsDb {
+    let mut mirror = fts::new_fts_db(srv.fts_db_id);
+    let names = db_engine::table_names(&srv.db);
+    let mut i: usize = 0;
+    while i < names.len() {
+        let columns =
+            db_engine::table_columns(&srv.db, &names[i])
+                .unwrap_or_default();
+        let rows = db_engine::select_all_classified(
+            &srv.db, &names[i],
+        )
+        .unwrap_or_default();
+        let mut mrows: Vec<Vec<fts::Cell>> = Vec::new();
+        let mut r: usize = 0;
+        while r < rows.len() {
+            let mut mrow: Vec<fts::Cell> = Vec::new();
+            let mut c: usize = 0;
+            while c < rows[r].len() {
+                mrow.push(match &rows[r][c] {
+                    EngCell::Null => fts::Cell::Null,
+                    EngCell::Int(n) => fts::Cell::Int(*n),
+                    EngCell::Text(t) => fts::Cell::Text(
+                        String::from_utf8_lossy(t).into_owned(),
+                    ),
+                });
+                c += 1;
+            }
+            mrows.push(mrow);
+            r += 1;
+        }
+        mirror.tables.push(fts::FtsTable {
+            name: String::from_utf8_lossy(&names[i]).into_owned(),
+            columns: columns
+                .iter()
+                .map(|c| {
+                    String::from_utf8_lossy(c).into_owned()
+                })
+                .collect(),
+            rows: mrows,
+        });
+        i += 1;
+    }
+    let mut j: usize = 0;
+    while j < srv.db.table_mutations.len() {
+        mirror.stamps.insert(
+            String::from_utf8_lossy(
+                &srv.db.table_mutations[j].0,
+            )
+            .into_owned(),
+            srv.db.table_mutations[j].1 as i64,
+        );
+        j += 1;
+    }
+    mirror.base_path = srv.pdb.base_path.clone();
+    mirror.base_ino = srv.pdb.base_ino;
+    mirror.base_len = srv.pdb.base_len as u64;
+    mirror.journal_empty = srv.db.journal.is_empty();
+    mirror.journal_overflow = srv.db.journal_overflow;
+    mirror.savepoints_empty = srv.db.savepoints.is_empty();
+    mirror
+}
+
+fn fts_mgr_prepare(srv: &mut Server) {
+    // In-memory synthetic servers never write a
+    // sidecar beside a fake path.
+    srv.fts_mgr.suppress_persist = !srv.persist;
+}
+
+// Post-commit FTS tail (phase 269/277): indexes
+// built in-process re-persist with the post-commit
+// trust stat, deferred refreshes flush now that
+// the registry is acked file state. Best effort.
+fn flush_fts_after_commit(srv: &mut Server) {
+    let mut names = srv.fts_built_inprocess.clone();
+    names.extend(srv.fts_pending_refresh.clone());
+    srv.fts_built_inprocess = Vec::new();
+    srv.fts_pending_refresh = Vec::new();
+    if names.is_empty() {
+        return;
+    }
+    fts_mgr_prepare(srv);
+    let mirror = fts_mirror(srv);
+    let mut i: usize = 0;
+    while i < names.len() {
+        let name = String::from_utf8_lossy(&names[i]).into_owned();
+        let _ = fts::refresh_mgr(&mut srv.fts_mgr, &mirror, &name);
+        i += 1;
+    }
+    // No demote here: OCaml demotes only the
+    // in-process fallback copy while the helper
+    // keeps the cache form fts_stats reports
+    // (source=cache); our manager is that cache.
+}
+
 
 fn to_eng(cell: &Cell) -> EngCell {
     match cell {
@@ -3734,101 +4241,15 @@ fn fts_create_apply(
         srv.dirty = true;
     }
     if refresh {
-        // ensure_index equivalent: build once so a
-        // broken source refuses at create time.
-        fts_build_index(&srv.db, &name)?;
+        // Manager refresh: build + persist sidecar
+        // so a broken source refuses at create time.
+        fts_mgr_prepare(srv);
+        let mirror = fts_mirror(srv);
+        let name_s = String::from_utf8_lossy(&name).into_owned();
+        fts::refresh_mgr(&mut srv.fts_mgr, &mirror, &name_s)
+            .map_err(|m| other(m.as_bytes()))?;
     }
     Ok((changed, name))
-}
-
-// Build the S2 index from live source rows (the
-// manager's ensure/sync result, without sidecar).
-fn fts_build_index(
-    db: &db_engine::Db,
-    name: &[u8],
-) -> Result<(fts::Index, Vec<Vec<u8>>, Vec<Vec<EngCell>>), Classified>
-{
-    let all = fts_defs(db)?;
-    let mut found: Option<(Vec<u8>, Vec<u8>)> = None;
-    let mut i: usize = 0;
-    while i < all.len() {
-        if all[i].0 == name {
-            found = Some((all[i].1.clone(), all[i].2.clone()));
-        }
-        i += 1;
-    }
-    let (table, spec) = match found {
-        None => {
-            return Err(other(&concat2(
-                b"unknown fts index: ",
-                name,
-            )));
-        }
-        Some(v) => v,
-    };
-    let tokenizer = fts_tokenizer_of(db, name)?;
-    let columns = fts_columns_of_string(&spec)?;
-    let table_columns = match db_engine::table_columns(db, &table)
-    {
-        None => {
-            return Err(other(&concat2(b"no such table: ", &table)));
-        }
-        Some(c) => c,
-    };
-    let mut col_idx: Vec<usize> = Vec::new();
-    let mut j: usize = 0;
-    while j < columns.len() {
-        match db_engine::column_index(&table_columns, &columns[j])
-        {
-            None => {
-                return Err(other(&concat2(
-                    b"no such column: ",
-                    &columns[j],
-                )));
-            }
-            Some(ci) => col_idx.push(ci),
-        }
-        j += 1;
-    }
-    let rows = db_engine::select_all_classified(db, &table)
-        .map_err(eng_err)?;
-    let col_names: Vec<String> = columns
-        .iter()
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
-    let mut idx = fts::empty_index(
-        &String::from_utf8_lossy(name),
-        &String::from_utf8_lossy(&table),
-        col_names,
-        tokenizer,
-    );
-    let mut r: usize = 0;
-    while r < rows.len() {
-        let mut texts: Vec<String> = Vec::new();
-        let mut c: usize = 0;
-        while c < col_idx.len() {
-            let text = if col_idx[c] < rows[r].len() {
-                match &rows[r][col_idx[c]] {
-                    EngCell::Text(s) => {
-                        String::from_utf8_lossy(s).into_owned()
-                    }
-                    EngCell::Int(n) => format!("{}", n),
-                    EngCell::Null => String::new(),
-                }
-            } else {
-                String::new()
-            };
-            texts.push(text);
-            c += 1;
-        }
-        fts::add_doc(&mut idx, "", r as u32, &texts);
-        r += 1;
-    }
-    // A fresh build adds every doc (OCaml rebuild
-    // last_added); source/persisted stay honest
-    // rebuild/0 until the S2 sidecar lands.
-    idx.last_added = idx.n_docs;
-    Ok((idx, table_columns, rows))
 }
 
 fn fts_weights_of_string(
@@ -3887,23 +4308,21 @@ fn format_g10(x: f64) -> String {
 }
 
 fn fts_payload(
-    srv: &Server,
+    srv: &mut Server,
     name: &[u8],
     query: &[u8],
     limit: i64,
     signed: bool,
     weights: &[f64],
 ) -> Payload {
-    let (idx, table_columns, rows) =
-        fts_build_index(&srv.db, name)?;
-    let col_names: Vec<String> = table_columns
-        .iter()
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
+    fts_mgr_prepare(srv);
+    let mirror = fts_mirror(srv);
+    let name_s = String::from_utf8_lossy(name).into_owned();
     let query_s = String::from_utf8_lossy(query).into_owned();
-    let hits = fts::search_weighted(
-        &idx,
-        &col_names,
+    let (ncols, hits) = fts::search_weighted_mgr(
+        &mut srv.fts_mgr,
+        &mirror,
+        &name_s,
         &query_s,
         limit,
         &weights.to_vec(),
@@ -3911,20 +4330,36 @@ fn fts_payload(
     .map_err(|m| other(m.as_bytes()))?;
     let mut out: Vec<Vec<u8>> = vec![
         format!("{}", hits.len()).into_bytes(),
-        format!("{}", table_columns.len()).into_bytes(),
+        format!("{}", ncols).into_bytes(),
     ];
     let mut i: usize = 0;
     while i < hits.len() {
         let score = if signed {
-            hits[i].score
+            hits[i].0
         } else {
-            -hits[i].score
+            -hits[i].0
         };
         out.push(fts_score_field(score));
-        out.extend(row_fields(&rows[hits[i].ord as usize]));
+        out.extend(row_fields(&eng_row_of_fts(&hits[i].1)));
         i += 1;
     }
     Ok(out)
+}
+
+fn eng_row_of_fts(row: &[fts::Cell]) -> Vec<EngCell> {
+    let mut out: Vec<EngCell> = Vec::new();
+    let mut i: usize = 0;
+    while i < row.len() {
+        out.push(match &row[i] {
+            fts::Cell::Null => EngCell::Null,
+            fts::Cell::Int(n) => EngCell::Int(*n),
+            fts::Cell::Text(t) => {
+                EngCell::Text(t.clone().into_bytes())
+            }
+        });
+        i += 1;
+    }
+    out
 }
 
 // Snippet/highlight: marks from query leaves over
@@ -3933,7 +4368,7 @@ fn fts_payload(
 // covers the single-column ascii shape and the
 // OCaml bounds (col range, tokens clamp 1..64).
 fn fts_text_payload(
-    srv: &Server,
+    srv: &mut Server,
     name: &[u8],
     query: &[u8],
     limit: i64,
@@ -3943,51 +4378,69 @@ fn fts_text_payload(
     ellipsis: Option<&[u8]>,
     tokens: i64,
 ) -> Payload {
-    let (idx, table_columns, rows) =
-        fts_build_index(&srv.db, name)?;
-    let ncols = idx.columns.len() as i64;
+    // Indexed columns + tokenizer from the registry;
+    // hits (score + full row) from the manager.
+    let defs = fts_defs(&srv.db)?;
+    let mut found: Option<(Vec<u8>, Vec<u8>)> = None;
+    let mut i: usize = 0;
+    while i < defs.len() {
+        if defs[i].0 == name {
+            found = Some((defs[i].1.clone(), defs[i].2.clone()));
+        }
+        i += 1;
+    }
+    let (table, spec) = match found {
+        None => {
+            return Err(other(&concat2(
+                b"unknown fts index: ",
+                name,
+            )));
+        }
+        Some(v) => v,
+    };
+    let columns = fts_columns_of_string(&spec)?;
+    let ncols = columns.len() as i64;
     if ellipsis.is_some() && col >= ncols {
         return Err(other(b"column index out of range"));
     }
     let tokens = tokens.clamp(1, 64);
-    let col_names: Vec<String> = table_columns
-        .iter()
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
+    let table_columns =
+        db_engine::table_columns(&srv.db, &table)
+            .unwrap_or_default();
+    let tokenizer = fts_tokenizer_of(&srv.db, name)?;
+    fts_mgr_prepare(srv);
+    let mirror = fts_mirror(srv);
+    let name_s = String::from_utf8_lossy(name).into_owned();
     let query_s = String::from_utf8_lossy(query).into_owned();
-    let hits = fts::search_weighted(
-        &idx,
-        &col_names,
+    let (row_ncols, hits) = fts::search_weighted_mgr(
+        &mut srv.fts_mgr,
+        &mirror,
+        &name_s,
         &query_s,
         limit,
         &Vec::new(),
     )
     .map_err(|m| other(m.as_bytes()))?;
-    // Query leaf terms (tokenized, folded).
-    let terms = fts::tokenize_with(&idx.tokenizer, &query_s);
+    let terms = fts::tokenize_with(&tokenizer, &query_s);
     let mut out: Vec<Vec<u8>> = vec![
         format!("{}", hits.len()).into_bytes(),
-        format!("{}", table_columns.len()).into_bytes(),
+        format!("{}", row_ncols).into_bytes(),
     ];
-    let mut i: usize = 0;
-    while i < hits.len() {
-        out.push(fts_score_field(hits[i].score));
-        let row = &rows[hits[i].ord as usize];
-        out.extend(row_fields(row));
+    let mut h: usize = 0;
+    while h < hits.len() {
+        out.push(fts_score_field(hits[h].0));
+        let row = eng_row_of_fts(&hits[h].1);
+        out.extend(row_fields(&row));
         let text = if col < 0 || col >= ncols {
             Vec::new()
         } else {
-            // Indexed column text: find its table index.
-            let col_name = idx.columns[col as usize].clone();
+            let col_name = &columns[col as usize];
             let mut cell_text: Vec<u8> = Vec::new();
             let mut c: usize = 0;
             while c < table_columns.len() {
-                if String::from_utf8_lossy(&table_columns[c])
-                    == col_name
-                    && c < row.len()
-                {
-                    if let EngCell::Text(s) = &row[c] {
-                        cell_text = s.clone();
+                if &table_columns[c] == col_name && c < row.len() {
+                    if let EngCell::Text(t) = &row[c] {
+                        cell_text = t.clone();
                     }
                 }
                 c += 1;
@@ -4002,7 +4455,7 @@ fn fts_text_payload(
             )
         };
         out.push(text);
-        i += 1;
+        h += 1;
     }
     Ok(out)
 }
@@ -4158,24 +4611,27 @@ fn attach_op(
             path,
         )));
     }
+    // Served main work file is also already attached
+    // (sealed main, phase 212).
+    if let Some(session) = &srv.sealed {
+        if canon_path(session.work_path.as_bytes())
+            == canon_path(path)
+        {
+            return Err(other(&concat2(
+                b"database file already attached: ",
+                path,
+            )));
+        }
+    }
     let path_s = String::from_utf8_lossy(path).into_owned();
-    match std::fs::metadata(&path_s) {
+    let exists = match std::fs::metadata(&path_s) {
         Ok(m) if m.is_dir() => {
             let mut msg = b"attach: ".to_vec();
             msg.extend_from_slice(path);
             msg.extend_from_slice(b" is a directory");
             return Err(classified(ErrorKind::Io, &msg));
         }
-        Ok(m) if m.len() > 0 => {
-            // Loading an existing file is S1
-            // persistence; refuse, never mount empty
-            // over real data.
-            return Err(classified(
-                ErrorKind::Unsupported,
-                b"attach of an existing file: load not in this slice",
-            ));
-        }
-        Ok(_) => {}
+        Ok(m) => m.len() > 0,
         Err(_) => {
             if read_only {
                 return Err(other(&concat2(
@@ -4183,14 +4639,51 @@ fn attach_op(
                     path,
                 )));
             }
+            false
         }
-    }
-    srv.mounts.push(Mount {
+    };
+    // Sealed decision (phase 212): a DUCKDB8 file, or
+    // a missing file while main is sealed / a sealed
+    // mode is declared, gets its own session with
+    // main's factors; plaintext loads via S1.
+    let session = if srv.persist {
+        sealed::sealed_open_session_with(
+            &srv.mount_factors,
+            read_only,
+            &path_s,
+        )
+        .map_err(sealed_err)?
+    } else {
+        None
+    };
+    let mut mount = Mount {
         name: name.to_vec(),
         path: path.to_vec(),
         read_only,
         db: db_engine::open_db(),
-    });
+        pdb: db_persist::open_persist_db(),
+        sealed: session,
+    };
+    match &mount.sealed {
+        Some(session) => {
+            let work = session.work_path.clone();
+            if std::fs::metadata(&work).is_ok() {
+                mount.pdb = load_materialized(&work)?;
+                swap_mount_db(&mut mount);
+            } else {
+                let _ = db_engine::kv_init(&mut mount.db);
+            }
+        }
+        None => {
+            if exists && srv.persist {
+                mount.pdb = load_materialized(&path_s)?;
+                swap_mount_db(&mut mount);
+            } else {
+                let _ = db_engine::kv_init(&mut mount.db);
+            }
+        }
+    }
+    srv.mounts.push(mount);
     Ok(Vec::new())
 }
 
@@ -4204,7 +4697,20 @@ fn detach_op(srv: &mut Server, name: &[u8]) -> Payload {
     let mut i: usize = 0;
     while i < srv.mounts.len() {
         if lower_ascii_bytes(&srv.mounts[i].name) == lower {
-            srv.mounts.remove(i);
+            if srv.persist && !srv.mounts[i].read_only {
+                let mount = &mut srv.mounts[i];
+                let path = mount.path.clone();
+                flush_participant(
+                    &mut mount.pdb,
+                    &mut mount.db,
+                    &mut mount.sealed,
+                    &path,
+                )?;
+            }
+            let mount = srv.mounts.remove(i);
+            if let Some(session) = &mount.sealed {
+                sealed::sealed_cleanup_session(session);
+            }
             return Ok(Vec::new());
         }
         i += 1;
@@ -4685,21 +5191,15 @@ pub fn apply_op(
             }
         }
         b"fts_create" if args.len() == 3 || args.len() == 4 => {
-            if srv.fts_defer_refresh {
-                let (_, name) =
-                    fts_create_apply(srv, args, false)?;
-                if !srv.fts_pending_refresh.contains(&name) {
-                    srv.fts_pending_refresh.push(name);
-                }
-                Ok(Vec::new())
-            } else {
-                fts_create_apply(srv, args, true)?;
-                let name = args[0].clone();
-                if !srv.fts_built_inprocess.contains(&name) {
-                    srv.fts_built_inprocess.push(name);
-                }
-                Ok(Vec::new())
+            // Registry only here; the manager refresh
+            // runs at the ack point (dispatch single-op
+            // arm, or commit's deferred flush for
+            // txn/batch/idem frames).
+            let (_, name) = fts_create_apply(srv, args, false)?;
+            if !srv.fts_pending_refresh.contains(&name) {
+                srv.fts_pending_refresh.push(name);
             }
+            Ok(Vec::new())
         }
         b"fts_drop" if args.len() == 1 => {
             let name = args[0].clone();
@@ -4741,6 +5241,10 @@ pub fn apply_op(
                 srv.dirty = true;
             }
             srv.fts_pending_refresh.retain(|p| *p != name);
+            fts_mgr_prepare(srv);
+            let name_s =
+                String::from_utf8_lossy(&name).into_owned();
+            fts::forget_mgr(&mut srv.fts_mgr, &name_s);
             Ok(count_payload(n))
         }
         b"fts_list" if args.is_empty() => {
@@ -4824,18 +5328,28 @@ pub fn apply_op(
             }
         }
         b"fts_stats" if args.len() == 1 => {
-            let (idx, _, _) = fts_build_index(&srv.db, &args[0])?;
+            fts_mgr_prepare(srv);
+            let mirror = fts_mirror(srv);
+            let name_s =
+                String::from_utf8_lossy(&args[0]).into_owned();
+            let st = fts::stats_mgr(
+                &mut srv.fts_mgr,
+                &mirror,
+                &name_s,
+            )
+            .map_err(|m| other(m.as_bytes()))?;
             Ok(vec![
-                format!("{}", idx.n_docs).into_bytes(),
-                format!("{}", idx.postings.len()).into_bytes(),
-                format!("{}", idx.last_added).into_bytes(),
-                format!("{}", idx.last_removed).into_bytes(),
-                // source/persisted: manager sidecar
-                // state (S2 gap); in-process build is
-                // a rebuild, not persisted.
-                b"rebuild".to_vec(),
-                b"0".to_vec(),
-                fts::string_of_tokenizer(&idx.tokenizer)
+                format!("{}", st.docs).into_bytes(),
+                format!("{}", st.terms).into_bytes(),
+                format!("{}", st.last_added).into_bytes(),
+                format!("{}", st.last_removed).into_bytes(),
+                st.source.clone().into_bytes(),
+                if st.persisted {
+                    b"1".to_vec()
+                } else {
+                    b"0".to_vec()
+                },
+                fts::string_of_tokenizer(&st.tokenizer)
                     .into_bytes(),
             ])
         }
@@ -4871,7 +5385,11 @@ pub fn apply_op(
         }
         b"save_schema" if args.len() == 1 => {
             srv.dirty = true;
-            save_schema_op(srv, &args[0])
+            let result = save_schema_op(srv, &args[0]);
+            if result.is_ok() {
+                srv.dirty = false;
+            }
+            result
         }
         b"create_table_qualified" if !args.is_empty() => {
             let (mount, table) =
@@ -4959,15 +5477,22 @@ pub fn apply_op(
     }
 }
 
-fn save_schema_op(srv: &Server, name: &[u8]) -> Payload {
+fn save_schema_op(srv: &mut Server, name: &[u8]) -> Payload {
     if lower_ascii_bytes(name) == b"main" {
-        // Persistence is S1's slice; main has a path
-        // here, so this is the honest gap refusal,
-        // not OCaml's no-file message.
-        return Err(classified(
-            ErrorKind::Unsupported,
-            b"save_schema: persistence not in this slice",
-        ));
+        if !srv.persist {
+            return Err(other(
+                b"main database has no file to save",
+            ));
+        }
+        let db_path = srv.db_path.clone();
+        let Server {
+            pdb,
+            db,
+            sealed: sealed_session,
+            ..
+        } = srv;
+        flush_participant(pdb, db, sealed_session, &db_path)?;
+        return Ok(Vec::new());
     }
     let lower = lower_ascii_bytes(name);
     let mut i: usize = 0;
@@ -4978,10 +5503,17 @@ fn save_schema_op(srv: &Server, name: &[u8]) -> Payload {
                     b"attempt to write a readonly database",
                 ));
             }
-            return Err(classified(
-                ErrorKind::Unsupported,
-                b"save_schema: persistence not in this slice",
-            ));
+            if srv.persist {
+                let mount = &mut srv.mounts[i];
+                let path = mount.path.clone();
+                flush_participant(
+                    &mut mount.pdb,
+                    &mut mount.db,
+                    &mut mount.sealed,
+                    &path,
+                )?;
+            }
+            return Ok(Vec::new());
         }
         i += 1;
     }
@@ -5339,6 +5871,464 @@ impl ConnSession {
     }
 }
 
+// ---- batch raw / spool (phases 221/224) ----
+//
+// A greeted batch frame executes by cursor over a
+// BatchSource: the in-memory payload for frames up
+// to 128 KiB, an anonymous spool temp file walked
+// through a 64 KiB window above that. Protocol,
+// validation and error order are the field-list
+// path's; row_put cells decode straight from their
+// payload slices (OCaml's packed-arena insert is
+// S1-internal; the Packed_fallback cell path here
+// is semantically identical).
+
+#[derive(Drop)]
+pub enum BatchSource {
+    Bytes(Vec<u8>),
+    Spool {
+        file: std::fs::File,
+        len: usize,
+        window: Vec<u8>,
+        win_start: i64,
+    },
+}
+
+impl BatchSource {
+    pub fn len(&self) -> usize {
+        match self {
+            BatchSource::Bytes(b) => b.len(),
+            BatchSource::Spool { len, .. } => *len,
+        }
+    }
+
+    fn ensure(&mut self, pos: usize, need: usize) {
+        if let BatchSource::Spool {
+            file,
+            window,
+            win_start,
+            ..
+        } = self
+        {
+            let start = *win_start;
+            if start < 0
+                || pos < start as usize
+                || pos + need > start as usize + window.len()
+            {
+                use std::io::{Read, Seek, SeekFrom};
+                let _ =
+                    file.seek(SeekFrom::Start(pos as u64));
+                let mut buf = vec![0u8; 64 * 1024];
+                let mut got: usize = 0;
+                while got < buf.len() {
+                    match file.read(&mut buf[got..]) {
+                        Ok(0) => break,
+                        Ok(n) => got += n,
+                        Err(_) => break,
+                    }
+                }
+                buf.truncate(got);
+                *window = buf;
+                *win_start = pos as i64;
+            }
+        }
+    }
+
+    pub fn byte_at(&mut self, pos: usize) -> u8 {
+        match self {
+            BatchSource::Bytes(b) => b[pos],
+            BatchSource::Spool { .. } => {
+                self.ensure(pos, 1);
+                match self {
+                    BatchSource::Spool {
+                        window, win_start, ..
+                    } => window[pos - *win_start as usize],
+                    BatchSource::Bytes(_) => 0,
+                }
+            }
+        }
+    }
+
+    pub fn u32_at(&mut self, pos: usize) -> usize {
+        let b0 = self.byte_at(pos) as usize;
+        let b1 = self.byte_at(pos + 1) as usize;
+        let b2 = self.byte_at(pos + 2) as usize;
+        let b3 = self.byte_at(pos + 3) as usize;
+        (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    }
+
+    pub fn slice(&mut self, off: usize, len: usize) -> Vec<u8> {
+        match self {
+            BatchSource::Bytes(b) => b[off..off + len].to_vec(),
+            BatchSource::Spool { .. } => {
+                if len <= 64 * 1024 {
+                    self.ensure(off, len);
+                    match self {
+                        BatchSource::Spool {
+                            window, win_start, ..
+                        } => {
+                            let start = off - *win_start as usize;
+                            window[start..start + len].to_vec()
+                        }
+                        BatchSource::Bytes(_) => Vec::new(),
+                    }
+                } else {
+                    // Oversize single field: read exact.
+                    let mut out: Vec<u8> = Vec::new();
+                    let mut done: usize = 0;
+                    while done < len {
+                        let want =
+                            (len - done).min(64 * 1024);
+                        self.ensure(off + done, want);
+                        match self {
+                            BatchSource::Spool {
+                                window, win_start, ..
+                            } => {
+                                let start = off + done
+                                    - *win_start as usize;
+                                out.extend_from_slice(
+                                    &window
+                                        [start..start + want],
+                                );
+                            }
+                            BatchSource::Bytes(_) => {}
+                        }
+                        done += want;
+                    }
+                    out
+                }
+            }
+        }
+    }
+}
+
+// validate_source_fields: field-bounds validation
+// over a batch source, same errors and check order
+// as validate_payload_fields.
+pub fn validate_source_fields(
+    src: &mut BatchSource,
+) -> Result<(), Classified> {
+    let total = src.len();
+    let mut pos: usize = 0;
+    let mut count: usize = 0;
+    while pos < total {
+        if count >= MAX_REQUEST_FIELDS {
+            return Err(other(b"frame field count over bound"));
+        }
+        if pos + 4 > total {
+            return Err(other(b"truncated frame field header"));
+        }
+        let len = src.u32_at(pos);
+        if len > MAX_FIELD_BYTES {
+            return Err(other(b"frame field over size bound"));
+        }
+        if pos + 4 + len > total {
+            return Err(other(b"truncated frame field"));
+        }
+        pos += 4 + len;
+        count += 1;
+    }
+    Ok(())
+}
+
+// batch_args_pos over raw payload bytes: Some when
+// greeted, id within bound, op field is "batch".
+pub fn batch_args_pos(payload: &[u8]) -> Option<usize> {
+    if payload.len() < 4 {
+        return None;
+    }
+    let id_len = u32_at(payload, 0);
+    if id_len > MAX_REQUEST_ID_BYTES {
+        return None;
+    }
+    let op_pos = 4 + id_len;
+    if op_pos + 9 > payload.len() {
+        return None;
+    }
+    if u32_at(payload, op_pos) == 5
+        && &payload[op_pos + 4..op_pos + 9] == b"batch"
+    {
+        Some(op_pos + 9)
+    } else {
+        None
+    }
+}
+
+fn batch_parse_int(s: &[u8]) -> Result<i64, Classified> {
+    match parse_ocaml_int(s) {
+        Some(n) if n >= 0 => Ok(n),
+        _ => Err(other(&concat2(
+            b"bad batch count: ",
+            &bounded_echo(s),
+        ))),
+    }
+}
+
+// Shared finish_batch: guard rollback on error,
+// one commit before ack outside a txn.
+fn finish_batch(
+    srv: &mut Server,
+    in_txn: bool,
+    n: i64,
+    result: Result<Vec<Vec<Vec<u8>>>, Classified>,
+    guard: Option<Vec<u8>>,
+    snapshot: Option<db_engine::SavepointState>,
+    pending_before: Vec<Vec<u8>>,
+    dirty_before: bool,
+) -> Payload {
+    srv.fts_defer_refresh = in_txn;
+    match result {
+        Err(e) => {
+            if let Some(name) = guard {
+                let _ = db_engine::rollback_to_classified(
+                    &mut srv.db, &name,
+                );
+                let _ = db_engine::release_classified(
+                    &mut srv.db, &name,
+                );
+                srv.dirty = dirty_before;
+                srv.fts_pending_refresh = pending_before;
+            } else if let Some(sp) = snapshot {
+                db_engine::restore_savepoint(&mut srv.db, &sp);
+                srv.dirty = dirty_before;
+                srv.fts_pending_refresh = Vec::new();
+                if srv.persist && dirty_before {
+                    let _ = reload(srv);
+                }
+            }
+            Err(e)
+        }
+        Ok(payloads) => {
+            if let Some(name) = guard {
+                let _ = db_engine::release_classified(
+                    &mut srv.db, &name,
+                );
+            }
+            if !in_txn && srv.dirty {
+                match commit(srv) {
+                    Ok(()) => {}
+                    Err(e) => {
+                        let _ = reload(srv);
+                        return Err(e);
+                    }
+                }
+            } else if !in_txn {
+                flush_fts_after_commit(srv);
+            }
+            let mut body =
+                vec![format!("{}", n).into_bytes()];
+            let mut k: usize = 0;
+            while k < payloads.len() {
+                body.push(
+                    format!("{}", payloads[k].len())
+                        .into_bytes(),
+                );
+                body.extend(payloads[k].clone());
+                k += 1;
+            }
+            Ok(body)
+        }
+    }
+}
+
+fn batch_guard(
+    srv: &mut Server,
+    sess: &mut ConnSession,
+    in_txn: bool,
+) -> (
+    Option<Vec<u8>>,
+    Option<db_engine::SavepointState>,
+    Vec<Vec<u8>>,
+    bool,
+) {
+    let pending_before = srv.fts_pending_refresh.clone();
+    let dirty_before = srv.dirty;
+    let guard = if in_txn {
+        let name = sess.fresh_name(b"batch");
+        let _ =
+            db_engine::savepoint_classified(&mut srv.db, &name);
+        Some(name)
+    } else {
+        None
+    };
+    let snapshot = if in_txn {
+        None
+    } else {
+        Some(db_engine::capture_savepoint(&srv.db))
+    };
+    srv.fts_defer_refresh = true;
+    (guard, snapshot, pending_before, dirty_before)
+}
+
+pub fn apply_batch_raw(
+    srv: &mut Server,
+    sess: &mut ConnSession,
+    in_txn: bool,
+    src: &mut BatchSource,
+    args_pos: usize,
+) -> Payload {
+    let total = src.len();
+    if args_pos >= total {
+        return Err(other(b"empty batch frame"));
+    }
+    // field_at: (body_off, len, next_pos)
+    let count_len = src.u32_at(args_pos);
+    let count_bytes = src.slice(args_pos + 4, count_len);
+    let n = batch_parse_int(&count_bytes)?;
+    let rest_pos = args_pos + 4 + count_len;
+    // Structural validate: count + batchability,
+    // historical error order.
+    let mut count: i64 = 0;
+    let mut bad = false;
+    let mut pos = rest_pos;
+    while pos < total {
+        let op_len = src.u32_at(pos);
+        let op = src.slice(pos + 4, op_len);
+        pos += 4 + op_len;
+        if pos >= total {
+            return Err(other(b"truncated batch frame"));
+        }
+        let argc_len = src.u32_at(pos);
+        let argc_bytes = src.slice(pos + 4, argc_len);
+        let argc = batch_parse_int(&argc_bytes)?;
+        pos += 4 + argc_len;
+        let mut k: i64 = 0;
+        while k < argc {
+            if pos >= total {
+                return Err(other(b"truncated batch frame"));
+            }
+            let flen = src.u32_at(pos);
+            pos += 4 + flen;
+            k += 1;
+        }
+        if !is_batchable(&op) {
+            bad = true;
+        }
+        count += 1;
+    }
+    if count != n {
+        return Err(other(b"batch count mismatch"));
+    }
+    if bad {
+        return Err(other(
+            b"batch sub-op not allowed (lifecycle/batch)",
+        ));
+    }
+    let (guard, snapshot, pending_before, dirty_before) =
+        batch_guard(srv, sess, in_txn);
+    let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut result: Result<(), Classified> = Ok(());
+    let mut pos = rest_pos;
+    while pos < total {
+        let op_len = src.u32_at(pos);
+        let op = src.slice(pos + 4, op_len);
+        pos += 4 + op_len;
+        let argc_len = src.u32_at(pos);
+        let argc_bytes = src.slice(pos + 4, argc_len);
+        let argc = batch_parse_int(&argc_bytes).unwrap_or(0)
+            as usize;
+        pos += 4 + argc_len;
+        if (op == b"row_put" || op == b"row_put_qualified")
+            && argc >= 1
+        {
+            // Direct slice decode of the cells.
+            let table_len = src.u32_at(pos);
+            let table = src.slice(pos + 4, table_len);
+            pos += 4 + table_len;
+            let mut cells: Vec<EngCell> = Vec::new();
+            let mut cell_err: Option<Classified> = None;
+            let mut k: usize = 1;
+            while k < argc {
+                let flen = src.u32_at(pos);
+                let field = src.slice(pos + 4, flen);
+                pos += 4 + flen;
+                match cell_of_field(&field) {
+                    Ok(cell) => cells.push(to_eng(&cell)),
+                    Err(e) => {
+                        cell_err = Some(e);
+                        break;
+                    }
+                }
+                k += 1;
+            }
+            // Skip any fields past a cell error so the
+            // cursor stays frame-aligned (the batch
+            // aborts either way).
+            while k < argc {
+                if pos < total {
+                    let flen = src.u32_at(pos);
+                    pos += 4 + flen;
+                }
+                k += 1;
+            }
+            let put_result = match cell_err {
+                Some(e) => Err(e),
+                None => {
+                    srv.dirty = true;
+                    if op == b"row_put_qualified" {
+                        match qualified_write_target(srv, &table)
+                        {
+                            Ok((mount, t)) => {
+                                db_engine::insert_classified(
+                                    target_db(srv, mount),
+                                    &t,
+                                    cells,
+                                )
+                                .map_err(eng_err)
+                            }
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        db_engine::insert_classified(
+                            &mut srv.db,
+                            &table,
+                            cells,
+                        )
+                        .map_err(eng_err)
+                    }
+                }
+            };
+            match put_result {
+                Ok(()) => payloads.push(Vec::new()),
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        } else {
+            let mut sub_args: Vec<Vec<u8>> = Vec::new();
+            let mut k: usize = 0;
+            while k < argc {
+                let flen = src.u32_at(pos);
+                sub_args.push(src.slice(pos + 4, flen));
+                pos += 4 + flen;
+                k += 1;
+            }
+            match apply_op(srv, &op, &sub_args) {
+                Ok(p) => payloads.push(p),
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+    }
+    let result = match result {
+        Ok(()) => Ok(payloads),
+        Err(e) => Err(e),
+    };
+    finish_batch(
+        srv,
+        in_txn,
+        n,
+        result,
+        guard,
+        snapshot,
+        pending_before,
+        dirty_before,
+    )
+}
+
 fn apply_batch(
     srv: &mut Server,
     sess: &mut ConnSession,
@@ -5348,16 +6338,7 @@ fn apply_batch(
     if args.is_empty() {
         return Err(other(b"empty batch frame"));
     }
-    let parse_int = |s: &[u8]| -> Result<i64, Classified> {
-        match parse_ocaml_int(s) {
-            Some(n) if n >= 0 => Ok(n),
-            _ => Err(other(&concat2(
-                b"bad batch count: ",
-                &bounded_echo(s),
-            ))),
-        }
-    };
-    let n = parse_int(&args[0])?;
+    let n = batch_parse_int(&args[0])?;
     // Pass 1: structure, count, batchability order.
     let mut count: i64 = 0;
     let mut bad = false;
@@ -5366,7 +6347,7 @@ fn apply_batch(
         if i + 1 >= args.len() {
             return Err(other(b"truncated batch frame"));
         }
-        let argc = parse_int(&args[i + 1])?;
+        let argc = batch_parse_int(&args[i + 1])?;
         if i + 2 + argc as usize > args.len() {
             return Err(other(b"truncated batch frame"));
         }
@@ -5384,28 +6365,14 @@ fn apply_batch(
             b"batch sub-op not allowed (lifecycle/batch)",
         ));
     }
-    // Guard savepoint in txn; outside, snapshot for
-    // reload-equivalent rollback on failure.
-    let pending_before = srv.fts_pending_refresh.clone();
-    let dirty_before = srv.dirty;
-    let guard = if in_txn {
-        let name = sess.fresh_name(b"batch");
-        let _ = db_engine::savepoint_classified(&mut srv.db, &name);
-        Some(name)
-    } else {
-        None
-    };
-    let snapshot = if in_txn {
-        None
-    } else {
-        Some(db_engine::capture_savepoint(&srv.db))
-    };
-    srv.fts_defer_refresh = true;
+    let (guard, snapshot, pending_before, dirty_before) =
+        batch_guard(srv, sess, in_txn);
     let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
     let mut result: Result<(), Classified> = Ok(());
     let mut j: usize = 1;
     while j < args.len() {
-        let argc = parse_int(&args[j + 1]).unwrap_or(0) as usize;
+        let argc =
+            batch_parse_int(&args[j + 1]).unwrap_or(0) as usize;
         let sub_args = args[j + 2..j + 2 + argc].to_vec();
         match apply_op(srv, &args[j], &sub_args) {
             Ok(p) => payloads.push(p),
@@ -5416,48 +6383,20 @@ fn apply_batch(
         }
         j += 2 + argc;
     }
-    srv.fts_defer_refresh = in_txn;
-    match result {
-        Err(e) => {
-            if let Some(name) = guard {
-                let _ = db_engine::rollback_to_classified(
-                    &mut srv.db, &name,
-                );
-                let _ = db_engine::release_classified(
-                    &mut srv.db, &name,
-                );
-                srv.dirty = dirty_before;
-                srv.fts_pending_refresh = pending_before;
-            } else if let Some(sp) = snapshot {
-                db_engine::restore_savepoint(&mut srv.db, &sp);
-                srv.dirty = dirty_before;
-                srv.fts_pending_refresh = Vec::new();
-            }
-            Err(e)
-        }
-        Ok(()) => {
-            if let Some(name) = guard {
-                let _ = db_engine::release_classified(
-                    &mut srv.db, &name,
-                );
-            }
-            if !in_txn {
-                srv.fts_pending_refresh = Vec::new();
-                srv.stat_commits += 1;
-            }
-            let mut body =
-                vec![format!("{}", n).into_bytes()];
-            let mut k: usize = 0;
-            while k < payloads.len() {
-                body.push(
-                    format!("{}", payloads[k].len()).into_bytes(),
-                );
-                body.extend(payloads[k].clone());
-                k += 1;
-            }
-            Ok(body)
-        }
-    }
+    let result = match result {
+        Ok(()) => Ok(payloads),
+        Err(e) => Err(e),
+    };
+    finish_batch(
+        srv,
+        in_txn,
+        n,
+        result,
+        guard,
+        snapshot,
+        pending_before,
+        dirty_before,
+    )
 }
 
 fn apply_idem(
@@ -5580,13 +6519,19 @@ pub fn dispatch_frame(
             )
             .map_err(eng_err);
             srv.fts_defer_refresh = false;
-            srv.fts_pending_refresh = Vec::new();
             result?;
             if srv.dirty {
-                srv.stat_commits += 1;
-                srv.dirty = false;
+                match commit(srv) {
+                    Ok(()) => Ok(Vec::new()),
+                    Err(e) => {
+                        let _ = reload(srv);
+                        Err(e)
+                    }
+                }
+            } else {
+                flush_fts_after_commit(srv);
+                Ok(Vec::new())
             }
-            Ok(Vec::new())
         }
         b"rollback" if args.is_empty() => {
             let name = match sess.txn.take() {
@@ -5658,42 +6603,111 @@ pub fn dispatch_frame(
             if !db_engine::in_transaction(&srv.db) {
                 sess.txn = None;
                 srv.fts_defer_refresh = false;
-                srv.fts_pending_refresh = Vec::new();
                 if srv.dirty {
-                    srv.stat_commits += 1;
-                    srv.dirty = false;
+                    match commit(srv) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            let _ = reload(srv);
+                            return Err(e);
+                        }
+                    }
+                } else {
+                    flush_fts_after_commit(srv);
                 }
             }
             Ok(Vec::new())
         }
         b"batch" => apply_batch(srv, sess, in_txn, args),
-        b"idem" if args.len() >= 2 => apply_idem(
-            srv,
-            sess,
-            in_txn,
-            &args[0],
-            &args[1],
-            &args[2..],
-        ),
+        b"idem" if args.len() >= 2 => {
+            let result = apply_idem(
+                srv,
+                sess,
+                in_txn,
+                &args[0],
+                &args[1],
+                &args[2..],
+            );
+            if in_txn {
+                result
+            } else if srv.dirty {
+                write_result(srv, result)
+            } else {
+                result
+            }
+        }
         b"idem" if in_txn => Err(other(b"idem needs key and op")),
         _ if in_txn => apply_op(srv, op, args),
+        b"fts_create" if args.len() == 3 || args.len() == 4 => {
+            // Phase 257 shape without the helper:
+            // registry create, commit (fsync ack
+            // point), then manager refresh; a refresh
+            // failure rolls the registry back and
+            // commits that, so a failed create acks
+            // nothing.
+            match fts_create_apply(srv, args, false) {
+                Err(e) => write_result(srv, Err(e)),
+                Ok((changed, name)) => {
+                    let commit_result = if srv.dirty {
+                        commit(srv)
+                    } else {
+                        Ok(())
+                    };
+                    match commit_result {
+                        Err(e) => {
+                            let _ = reload(srv);
+                            Err(e)
+                        }
+                        Ok(()) => {
+                            fts_mgr_prepare(srv);
+                            let mirror = fts_mirror(srv);
+                            let name_s =
+                                String::from_utf8_lossy(&name)
+                                    .into_owned();
+                            match fts::refresh_mgr(
+                                &mut srv.fts_mgr,
+                                &mirror,
+                                &name_s,
+                            ) {
+                                Ok(()) => Ok(Vec::new()),
+                                Err(m) => {
+                                    if changed {
+                                        let _ = apply_op(
+                                            srv,
+                                            b"fts_drop",
+                                            &[name.clone()],
+                                        );
+                                        srv.dirty = true;
+                                        let _ = commit(srv);
+                                    }
+                                    Err(other(m.as_bytes()))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         _ if is_write_op(op) || is_group_write_op(op) => {
             let snapshot =
                 db_engine::capture_savepoint(&srv.db);
             let dirty_before = srv.dirty;
-            match apply_op(srv, op, args) {
+            let result = apply_op(srv, op, args);
+            match result {
                 Ok(p) => {
                     if srv.dirty {
-                        srv.stat_commits += 1;
-                        srv.dirty = false;
+                        write_result(srv, Ok(p))
+                    } else {
+                        Ok(p)
                     }
-                    Ok(p)
                 }
                 Err(e) => {
                     db_engine::restore_savepoint(
                         &mut srv.db, &snapshot,
                     );
                     srv.dirty = dirty_before;
+                    if srv.persist && dirty_before {
+                        let _ = reload(srv);
+                    }
                     Err(e)
                 }
             }
@@ -6034,6 +7048,128 @@ fn write_reply(stream: &mut UnixStream, fields: &[Vec<u8>]) -> bool {
     stream.write_all(&encode_frame(fields)).is_ok()
 }
 
+#[derive(Drop, PartialEq, Eq)]
+enum FrameOutcome {
+    Continue,
+    Closed,
+    Shutdown,
+}
+
+// Greeted batch frame over in-memory bytes:
+// validate, then cursor execution. Returns false
+// when the connection ends.
+fn run_batch_bytes(
+    srv: &std::sync::Mutex<Server>,
+    sess: &mut ConnSession,
+    stream: &mut UnixStream,
+    payload: &[u8],
+) -> bool {
+    let args_pos = match batch_args_pos(payload) {
+        Some(pos) => pos,
+        None => return false,
+    };
+    let mut src = BatchSource::Bytes(payload.to_vec());
+    if let Err(e) = validate_source_fields(&mut src) {
+        let id = id_of_payload(payload);
+        let _ = write_reply(stream, &err_reply(&id, &e));
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        return false;
+    }
+    let id_len = u32_at(payload, 0);
+    let id = payload[4..4 + id_len].to_vec();
+    let reply = {
+        let mut guard = srv.lock();
+        let in_txn = sess.txn.is_some();
+        match apply_batch_raw(
+            &mut guard,
+            sess,
+            in_txn,
+            &mut src,
+            args_pos,
+        ) {
+            Ok(payload) => ok_reply(&id, &payload),
+            Err(e) => err_reply(&id, &e),
+        }
+    };
+    write_reply(stream, &reply)
+}
+
+// Common frame tail: decode, hello gate, stream
+// list branch, dispatch, reply.
+fn process_frame(
+    srv: &std::sync::Mutex<Server>,
+    sess: &mut ConnSession,
+    stream: &mut UnixStream,
+    payload: &[u8],
+) -> FrameOutcome {
+    let fields = match decode_request_payload(payload) {
+        Ok(f) => f,
+        Err(e) => {
+            let id = id_of_payload(payload);
+            let _ = write_reply(stream, &err_reply(&id, &e));
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            return FrameOutcome::Closed;
+        }
+    };
+    let decision = gate_request(&mut sess.gate, &fields);
+    if !decision.dispatch {
+        if !write_reply(stream, &decision.reply) {
+            return FrameOutcome::Closed;
+        }
+        if decision.shutdown {
+            return FrameOutcome::Shutdown;
+        }
+        if !decision.keep {
+            return FrameOutcome::Closed;
+        }
+        return FrameOutcome::Continue;
+    }
+    let id = fields[0].clone();
+    let op = fields[1].clone();
+    let args = fields[2..].to_vec();
+    if let Some((stream_op, qualified)) =
+        list_op_shape(&op, args.len())
+    {
+        if stream_op {
+            let mut guard = srv.lock();
+            match stream_list_frames(
+                &mut guard,
+                &id,
+                qualified,
+                &args[0],
+            ) {
+                Ok(frames) => {
+                    let mut i: usize = 0;
+                    while i < frames.len() {
+                        if !write_reply(stream, &frames[i]) {
+                            return FrameOutcome::Closed;
+                        }
+                        i += 1;
+                    }
+                }
+                Err(e) => {
+                    if !write_reply(stream, &err_reply(&id, &e)) {
+                        return FrameOutcome::Closed;
+                    }
+                }
+            }
+            return FrameOutcome::Continue;
+        }
+    }
+    let result = {
+        let mut guard = srv.lock();
+        dispatch_frame(&mut guard, sess, &op, &args)
+    };
+    let reply = match result {
+        Ok(payload) => ok_reply(&id, &payload),
+        Err(e) => err_reply(&id, &e),
+    };
+    if !write_reply(stream, &reply) {
+        return FrameOutcome::Closed;
+    }
+    FrameOutcome::Continue
+}
+
 // One connection: hello gate, frame deadline
 // (conn timeout; hello bound min(conn, idle)),
 // dispatch under the server mutex (the rwlock /
@@ -6056,6 +7192,7 @@ pub fn handle_client(
     }
     let hello_bound = hello_bound_ms(conn_ms, idle_ms);
     let mut first_frame = true;
+    let mut spool_counter: u64 = 0;
     loop {
         // Idle-close wait between frames: std has no
         // peek, so the idle bound rides the header
@@ -6121,81 +7258,164 @@ pub fn handle_client(
         } else {
             None
         };
+        // Phase 224: a large greeted batch frame
+        // spools to an anonymous temp file; anything
+        // else reads whole as before. Peek the first
+        // 64 KiB for the id/op fields.
+        if payload_len > FRAME_IN_MEMORY_BYTES
+            && sess.gate.greeted
+        {
+            let chunk = payload_len.min(FRAME_PEEK_BYTES);
+            let mut peek = vec![0u8; chunk];
+            if !read_exact_conn(stream, &mut peek, frame_deadline)
+            {
+                return ConnEnd::Closed;
+            }
+            if let Some(args_pos) = batch_args_pos(&peek) {
+                spool_counter += 1;
+                let spool_path = format!(
+                    "{}/duck-spool-{}-{}",
+                    std::env::temp_dir().to_string_lossy(),
+                    std::process::id(),
+                    spool_counter
+                );
+                let spool_file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&spool_path)
+                    .ok();
+                if let Some(mut file) = spool_file {
+                    let _ = std::fs::remove_file(&spool_path);
+                    let mut ok = file.write_all(&peek).is_ok();
+                    let mut remaining = payload_len - chunk;
+                    let mut buf = vec![0u8; FRAME_PEEK_BYTES];
+                    while ok && remaining > 0 {
+                        let want = remaining.min(buf.len());
+                        if !read_exact_conn(
+                            stream,
+                            &mut buf[..want],
+                            frame_deadline,
+                        ) {
+                            return ConnEnd::Closed;
+                        }
+                        ok = file.write_all(&buf[..want]).is_ok();
+                        remaining -= want;
+                    }
+                    if ok {
+                        let mut src = BatchSource::Spool {
+                            file,
+                            len: payload_len,
+                            window: Vec::new(),
+                            win_start: -1,
+                        };
+                        let id_len = src.u32_at(0);
+                        let id = src.slice(4, id_len);
+                        let reply = match validate_source_fields(
+                            &mut src,
+                        ) {
+                            Err(e) => {
+                                let _ = write_reply(
+                                    stream,
+                                    &err_reply(&id, &e),
+                                );
+                                let _ = stream.shutdown(
+                                    std::net::Shutdown::Write,
+                                );
+                                return ConnEnd::Closed;
+                            }
+                            Ok(()) => {
+                                let mut guard = srv.lock();
+                                let in_txn = sess.txn.is_some();
+                                match apply_batch_raw(
+                                    &mut guard,
+                                    &mut sess,
+                                    in_txn,
+                                    &mut src,
+                                    args_pos,
+                                ) {
+                                    Ok(payload) => {
+                                        ok_reply(&id, &payload)
+                                    }
+                                    Err(e) => {
+                                        err_reply(&id, &e)
+                                    }
+                                }
+                            }
+                        };
+                        if !write_reply(stream, &reply) {
+                            return ConnEnd::Closed;
+                        }
+                        continue;
+                    }
+                    // Spool write failed mid-frame: the
+                    // frame bytes are consumed; drop
+                    // the connection (unacked contract).
+                    return ConnEnd::Closed;
+                }
+                // No spool available: whole-frame
+                // fallback, same semantics.
+                let mut payload = peek;
+                payload.resize(payload_len, 0);
+                if !read_exact_conn(
+                    stream,
+                    &mut payload[chunk..],
+                    frame_deadline,
+                ) {
+                    return ConnEnd::Closed;
+                }
+                if !run_batch_bytes(
+                    srv, &mut sess, stream, &payload,
+                ) {
+                    return ConnEnd::Closed;
+                }
+                continue;
+            }
+            let mut payload = peek;
+            payload.resize(payload_len, 0);
+            if !read_exact_conn(
+                stream,
+                &mut payload[chunk..],
+                frame_deadline,
+            ) {
+                return ConnEnd::Closed;
+            }
+            // fall through with payload below via a
+            // scoped re-entry: decode + gate + dispatch
+            // is shared, so stash and jump by handling
+            // here through the common tail function.
+            match process_frame(
+                srv, &mut sess, stream, &payload,
+            ) {
+                FrameOutcome::Continue => continue,
+                FrameOutcome::Closed => {
+                    return ConnEnd::Closed;
+                }
+                FrameOutcome::Shutdown => {
+                    return ConnEnd::Shutdown;
+                }
+            }
+        }
         let mut payload = vec![0u8; payload_len];
         if !read_exact_conn(stream, &mut payload, frame_deadline)
         {
             return ConnEnd::Closed;
         }
-        let fields = match decode_request_payload(&payload) {
-            Ok(f) => f,
-            Err(e) => {
-                let id = id_of_payload(&payload);
-                let _ =
-                    write_reply(stream, &err_reply(&id, &e));
-                let _ =
-                    stream.shutdown(std::net::Shutdown::Write);
-                return ConnEnd::Closed;
-            }
-        };
-        let decision = gate_request(&mut sess.gate, &fields);
-        if !decision.dispatch {
-            if !write_reply(stream, &decision.reply) {
-                return ConnEnd::Closed;
-            }
-            if decision.shutdown {
-                return ConnEnd::Shutdown;
-            }
-            if !decision.keep {
+        // Phase 221: greeted batch frames execute
+        // raw by cursor over the payload bytes.
+        if sess.gate.greeted && batch_args_pos(&payload).is_some()
+        {
+            if !run_batch_bytes(srv, &mut sess, stream, &payload)
+            {
                 return ConnEnd::Closed;
             }
             continue;
         }
-        let id = fields[0].clone();
-        let op = fields[1].clone();
-        let args = fields[2..].to_vec();
-        // Streaming list branch (exact shape only).
-        if let Some((stream_op, qualified)) =
-            list_op_shape(&op, args.len())
-        {
-            if stream_op {
-                let mut guard = srv.lock();
-                match stream_list_frames(
-                    &mut guard,
-                    &id,
-                    qualified,
-                    &args[0],
-                ) {
-                    Ok(frames) => {
-                        let mut i: usize = 0;
-                        while i < frames.len() {
-                            if !write_reply(stream, &frames[i]) {
-                                return ConnEnd::Closed;
-                            }
-                            i += 1;
-                        }
-                    }
-                    Err(e) => {
-                        if !write_reply(
-                            stream,
-                            &err_reply(&id, &e),
-                        ) {
-                            return ConnEnd::Closed;
-                        }
-                    }
-                }
-                continue;
-            }
-        }
-        let result = {
-            let mut guard = srv.lock();
-            dispatch_frame(&mut guard, &mut sess, &op, &args)
-        };
-        let reply = match result {
-            Ok(payload) => ok_reply(&id, &payload),
-            Err(e) => err_reply(&id, &e),
-        };
-        if !write_reply(stream, &reply) {
-            return ConnEnd::Closed;
+        match process_frame(srv, &mut sess, stream, &payload) {
+            FrameOutcome::Continue => continue,
+            FrameOutcome::Closed => return ConnEnd::Closed,
+            FrameOutcome::Shutdown => return ConnEnd::Shutdown,
         }
     }
 }
@@ -7525,6 +8745,321 @@ fn selftest() -> usize {
             format!("{}.serve.lock", base),
         );
     }
+    // ---- batch 4: persistence ack + FTS manager +
+    // batch raw/spool + sealed mount (synthetic) ----
+    {
+        let base = format!("/tmp/s3-b4-{}", std::process::id());
+        let dbp = format!("{}.duck", base);
+        let auxp = format!("{}-aux.duck", base);
+        let sealp = format!("{}-sealed.duck", base);
+        for suffix in [
+            "", ".ftsidx", ".serve.lock",
+        ] {
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                dbp, suffix
+            ));
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                auxp, suffix
+            ));
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                sealp, suffix
+            ));
+        }
+        let run = |srv: &mut Server,
+                   sess: &mut ConnSession,
+                   op: &[u8],
+                   args: &[&[u8]]|
+         -> Payload {
+            dispatch_frame(srv, sess, op, &fields(args))
+        };
+        let mut sess = ConnSession::new(false);
+        let opened = open_server(dbp.as_bytes());
+        c.check("b4 open_server fresh", opened.is_ok());
+        if let Ok(mut srv) = opened {
+            c.check(
+                "b4 create+put+kv ack",
+                run(&mut srv, &mut sess, b"create_table",
+                    &[b"docs", b"body"]).is_ok()
+                    && run(&mut srv, &mut sess, b"row_put",
+                        &[b"docs", b"Tthe quick brown fox"])
+                        .is_ok()
+                    && run(&mut srv, &mut sess, b"row_put",
+                        &[b"docs", b"Tthe lazy dog"]).is_ok()
+                    && run(&mut srv, &mut sess, b"kv_set",
+                        &[b"k1", b"v1"]).is_ok(),
+            );
+            let magic = std::fs::read(&dbp)
+                .map(|d| d[..8].to_vec())
+                .unwrap_or_default();
+            c.check(
+                "b4 ack landed DUCKDB7 on disk",
+                magic == b"DUCKDB7\n".to_vec(),
+            );
+            c.check(
+                "b4 fts_create+search via manager",
+                run(&mut srv, &mut sess, b"fts_create",
+                    &[b"ft", b"docs", b"body"]).is_ok()
+                    && matches!(
+                        run(&mut srv, &mut sess, b"fts_search",
+                            &[b"ft", b"quick"]),
+                        Ok(p) if p.len() == 4
+                            && p[0] == b"1".to_vec()
+                    ),
+            );
+            let stats = run(
+                &mut srv, &mut sess, b"fts_stats", &[b"ft"],
+            );
+            c.check(
+                "b4 fts_stats manager cache/persisted",
+                matches!(&stats, Ok(p) if p.len() == 7
+                    && p[4] == b"cache".to_vec()
+                    && p[5] == b"1".to_vec()),
+            );
+            c.check(
+                "b4 sidecar persisted",
+                std::fs::metadata(format!("{}.ftsidx", dbp))
+                    .is_ok(),
+            );
+            // Batch raw over bytes source.
+            let payload = encode_fields(&fields(&[
+                b"9", b"batch", b"2", b"kv_set", b"2",
+                b"rawk", b"rawv", b"row_put", b"2",
+                b"docs", b"Traw batch row",
+            ]));
+            let args_pos = batch_args_pos(&payload);
+            c.check("b4 batch_args_pos", args_pos.is_some());
+            if let Some(pos) = args_pos {
+                let mut src =
+                    BatchSource::Bytes(payload.clone());
+                c.check(
+                    "b4 validate_source_fields",
+                    validate_source_fields(&mut src).is_ok(),
+                );
+                let raw = apply_batch_raw(
+                    &mut srv, &mut sess, false, &mut src, pos,
+                );
+                c.check(
+                    "b4 batch raw apply+commit",
+                    matches!(&raw, Ok(p) if p[0] == b"2".to_vec())
+                        && run(&mut srv, &mut sess, b"kv_get",
+                            &[b"rawk"])
+                            == Ok(fields(&[b"1", b"rawv"])),
+                );
+            }
+            // Batch spool source over a temp file.
+            let spoolp = format!("{}-spool", base);
+            let payload2 = encode_fields(&fields(&[
+                b"10", b"batch", b"1", b"row_put", b"2",
+                b"docs", b"Tspooled batch row",
+            ]));
+            let _ = std::fs::write(&spoolp, &payload2);
+            if let Ok(file) =
+                std::fs::File::open(&spoolp)
+            {
+                let mut src = BatchSource::Spool {
+                    file,
+                    len: payload2.len(),
+                    window: Vec::new(),
+                    win_start: -1,
+                };
+                let pos = batch_args_pos(&payload2)
+                    .unwrap_or(0);
+                let raw = apply_batch_raw(
+                    &mut srv, &mut sess, false, &mut src, pos,
+                );
+                c.check(
+                    "b4 batch spool apply",
+                    raw.is_ok()
+                        && matches!(
+                            run(&mut srv, &mut sess,
+                                b"fts_search",
+                                &[b"ft", b"spooled"]),
+                            Ok(p) if p[0] == b"1".to_vec()
+                        ),
+                );
+            }
+            let _ = std::fs::remove_file(&spoolp);
+            // Checkpoint: one big batch crosses the
+            // 256KiB journal threshold, snapshot lands
+            // before ack, tail folds.
+            let big_text = {
+                let mut t = b"T".to_vec();
+                t.resize(121, b'x');
+                t
+            };
+            let mut batch_args: Vec<Vec<u8>> =
+                vec![b"3000".to_vec()];
+            let mut bi: usize = 0;
+            while bi < 3000 {
+                batch_args.push(b"row_put".to_vec());
+                batch_args.push(b"2".to_vec());
+                batch_args.push(b"docs".to_vec());
+                batch_args.push(big_text.clone());
+                bi += 1;
+            }
+            let ckpt_before = srv.stat_checkpoints;
+            let big = dispatch_frame(
+                &mut srv, &mut sess, b"batch", &batch_args,
+            );
+            c.check(
+                "b4 checkpoint snapshot at threshold",
+                big.is_ok()
+                    && srv.stat_checkpoints > ckpt_before,
+            );
+            // Txn commit durability + rollback discard.
+            c.check(
+                "b4 txn commit/rollback",
+                run(&mut srv, &mut sess, b"begin", &[]).is_ok()
+                    && run(&mut srv, &mut sess, b"kv_set",
+                        &[b"txk", b"txv"]).is_ok()
+                    && run(&mut srv, &mut sess, b"commit", &[])
+                        .is_ok()
+                    && run(&mut srv, &mut sess, b"begin", &[])
+                        .is_ok()
+                    && run(&mut srv, &mut sess, b"kv_set",
+                        &[b"rbk", b"rbv"]).is_ok()
+                    && run(&mut srv, &mut sess, b"rollback",
+                        &[]).is_ok(),
+            );
+            // Attach existing plaintext + save_schema.
+            {
+                let mut aux_sess = ConnSession::new(false);
+                if let Ok(mut aux) =
+                    open_server(auxp.as_bytes())
+                {
+                    let _ = run(
+                        &mut aux, &mut aux_sess,
+                        b"create_table", &[b"notes", b"k"],
+                    );
+                    let _ = run(
+                        &mut aux, &mut aux_sess, b"row_put",
+                        &[b"notes", b"Taux-row"],
+                    );
+                }
+            }
+            c.check(
+                "b4 attach existing plaintext",
+                run(&mut srv, &mut sess, b"attach",
+                    &[b"aux", auxp.as_bytes()]).is_ok()
+                    && run(&mut srv, &mut sess,
+                        b"row_list_qualified",
+                        &[b"aux.notes"])
+                        == Ok(fields(&[
+                            b"1", b"1", b"Taux-row",
+                        ]))
+                    && run(&mut srv, &mut sess,
+                        b"row_put_qualified",
+                        &[b"aux.notes", b"Taux-row-2"])
+                        .is_ok()
+                    && run(&mut srv, &mut sess, b"save_schema",
+                        &[b"aux"]).is_ok()
+                    && run(&mut srv, &mut sess, b"save_schema",
+                        &[b"main"]).is_ok()
+                    && run(&mut srv, &mut sess, b"save_schema",
+                        &[b"nope"]).is_err()
+                    && run(&mut srv, &mut sess, b"detach",
+                        &[b"aux"]).is_ok(),
+            );
+            // Sealed mount: seal the aux file under
+            // machine mode, attach, read/write,
+            // detach, reattach sees the write.
+            let sealed_ok = sealed::sealed_seal_file(
+                &sealed::SealedMode::Machine,
+                None,
+                Some(&sealed::sealed_machine_code_exec()),
+                sealed::sealed_default_iters(),
+                &auxp,
+                &sealp,
+            )
+            .is_ok();
+            c.check("b4 seal aux fixture", sealed_ok);
+            if sealed_ok {
+                let magic8 = std::fs::read(&sealp)
+                    .map(|d| d[..8].to_vec())
+                    .unwrap_or_default();
+                c.check(
+                    "b4 sealed fixture DUCKDB8",
+                    magic8 == b"DUCKDB8\n".to_vec(),
+                );
+                c.check(
+                    "b4 sealed mount read/write/reattach",
+                    run(&mut srv, &mut sess, b"attach",
+                        &[b"sm", sealp.as_bytes()]).is_ok()
+                        && matches!(
+                            run(&mut srv, &mut sess,
+                                b"row_list_qualified",
+                                &[b"sm.notes"]),
+                            Ok(p) if p[0] == b"2".to_vec()
+                        )
+                        && run(&mut srv, &mut sess,
+                            b"row_put_qualified",
+                            &[b"sm.notes", b"Tsealed-row"])
+                            .is_ok()
+                        && run(&mut srv, &mut sess, b"detach",
+                            &[b"sm"]).is_ok()
+                        && run(&mut srv, &mut sess, b"attach",
+                            &[b"sm", sealp.as_bytes()])
+                            .is_ok()
+                        && matches!(
+                            run(&mut srv, &mut sess,
+                                b"row_list_qualified",
+                                &[b"sm.notes"]),
+                            Ok(p) if p[0] == b"3".to_vec()
+                        )
+                        && run(&mut srv, &mut sess, b"detach",
+                            &[b"sm"]).is_ok(),
+                );
+            }
+        }
+        // Restart recovery: acked state + FTS reload.
+        let reopened = open_server(dbp.as_bytes());
+        c.check("b4 reopen after restart", reopened.is_ok());
+        if let Ok(mut srv) = reopened {
+            let mut sess2 = ConnSession::new(false);
+            c.check(
+                "b4 restart kv/txn/rollback state",
+                run(&mut srv, &mut sess2, b"kv_get", &[b"k1"])
+                    == Ok(fields(&[b"1", b"v1"]))
+                    && run(&mut srv, &mut sess2, b"kv_get",
+                        &[b"txk"])
+                        == Ok(fields(&[b"1", b"txv"]))
+                    && run(&mut srv, &mut sess2, b"kv_get",
+                        &[b"rbk"])
+                        == Ok(fields(&[b"0"])),
+            );
+            c.check(
+                "b4 restart fts search+stats",
+                matches!(
+                    run(&mut srv, &mut sess2, b"fts_search",
+                        &[b"ft", b"quick"]),
+                    Ok(p) if p[0] == b"1".to_vec()
+                ) && matches!(
+                    run(&mut srv, &mut sess2, b"fts_stats",
+                        &[b"ft"]),
+                    Ok(p) if p[5] == b"1".to_vec()
+                ),
+            );
+        }
+        for suffix in [
+            "", ".ftsidx", ".serve.lock",
+        ] {
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                dbp, suffix
+            ));
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                auxp, suffix
+            ));
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                sealp, suffix
+            ));
+        }
+    }
     // Socket loop over a real unix socket.
     {
         let sock = format!("/tmp/s3-sock-{}.sock",
@@ -7628,11 +9163,20 @@ pub fn main() {
             std::process::exit(1);
         }
     } else if args[1] == "serve" && args.len() == 4 {
-        // Synthetic differential daemon: in-memory
-        // engine + kv table, socket loop. Persistence
-        // (load/save) is S1's slice, not claimed.
-        let mut srv = Server::new(args[2].as_bytes());
-        let _ = db_engine::kv_init(&mut srv.db);
+        // Synthetic differential daemon: open_server
+        // (sealed decision + load/replay + manager),
+        // socket loop, commit-before-ack.
+        let srv = match open_server(args[2].as_bytes()) {
+            Ok(srv) => srv,
+            Err(e) => {
+                eprintln!(
+                    "serve: {}: {}",
+                    error_kind_label(&e.kind),
+                    String::from_utf8_lossy(&e.message)
+                );
+                std::process::exit(1);
+            }
+        };
         let cfg = ServeConfig {
             db_path: args[2].clone().into_bytes(),
             socket_path: args[3].clone().into_bytes(),

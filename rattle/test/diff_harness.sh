@@ -1,5 +1,5 @@
 #!/bin/bash
-# S8 differential harness (batch 3): synthetic fixtures only.
+# S8 differential harness (batch 4): synthetic fixtures only.
 # Shape: (1) the OCaml duck generates every fixture (import
 # from a synthetic dump; byte-crafted variants are derived
 # from that synthetic file in python, lane64 included),
@@ -36,14 +36,16 @@ build_crate() { # name root output
     std="$P/std.rti,core,access,alloc,global,heap,os" \
     "$1=$2,core,std" 2>/dev/null || fail "rattle build of $2"
 }
-# Reader crate assembly (batch 3): reader.rt reuses the
-# S1 engine replay + S4 known_schema, so the test crate
-# root wires db_format/db_engine/domain/reader modules.
+# Reader crate assembly (batch 4): reader.rt reuses the
+# S1 engine replay + S1 snapshot writer (migration
+# persist) + S4 known_schema, so the test crate root
+# wires db_format/db_engine/db_persist/domain/reader.
 mkdir "$TMP/crate"
-cp src/db_format.rt src/db_engine.rt src/domain.rt src/reader.rt "$TMP/crate/"
+cp src/db_format.rt src/db_engine.rt src/db_persist.rt src/domain.rt src/reader.rt "$TMP/crate/"
 cat > "$TMP/crate/main.rt" <<'EOF'
 mod db_format;
 mod db_engine;
+mod db_persist;
 mod domain;
 mod reader;
 pub fn main() { reader::main(); }
@@ -338,6 +340,26 @@ if 'beta' in _segs:
     _off, _ln = _segs['beta']
     _b = bytearray(d); _b[_off + 4 + _ln - 1] ^= 0xff
     w("badseg2.duck", bytes(_b))
+# Batch-4 crafted fixtures: corrupt alpha segment under
+# journal I/K/D/B (overlay materialization boundary) and
+# schema-0 shapes (plain / journal insert / corrupt
+# unknown segment) for migration persist + .bak-v0.
+_cs = open(tmp + "/corruptseg.duck", 'rb').read()
+w("covinsert.duck", _cs + frame(_opI('alpha', _alpha_new)))
+w("covk.duck", _cs + frame(_opK('alpha', 'id')))
+w("covdel.duck", _cs + frame(_opD('alpha', _alpha_old)))
+w("covkeyed.duck", _cs + frame(_opK('alpha', 'id'))
+  + frame(_opB('alpha', 'id', [(1, _alpha_old)])))
+def _schema0(data):
+    _b = bytearray(data)
+    _hl = struct.unpack('>I', _b[8:12])[0]
+    _b[8 + 4 + 4] = 0
+    _b[12+_hl:12+_hl+8] = struct.pack(
+        '>Q', lane64(bytes(_b[12:12+_hl])))
+    return bytes(_b)
+w("s0.duck", _schema0(d))
+w("s0journal.duck", _schema0(d) + frame(_opI('alpha', _alpha_new)))
+w("s0corrupt.duck", _schema0(_cs))
 PYEOF
 
 # ---- one-shot parity on the synthetic snapshot ----
@@ -379,20 +401,9 @@ both "open schema 99 unsupported" open "$TMP/schema99.duck"
 both "open pending bogus journal corrupt" open "$TMP/pending.duck"
 both "list pending bogus journal corrupt" list "$TMP/pending.duck" alpha
 # Schema 0: reads match the migrated db on both sides
-# (each on its own copy); persist is the gap below.
+# (each on its own copy); persist is batch 4 below.
 both_copy "open schema 0 migration judgement" "$TMP/schema0.duck" open
 both_copy "list schema 0 alpha" "$TMP/schema0.duck" list alpha
-cp "$TMP/schema0.duck" "$TMP/schema0-oracle.duck"
-cp "$TMP/schema0.duck" "$TMP/schema0-rattle.duck"
-timeout 10 "$READER_OCAML" open "$TMP/schema0-oracle.duck" >/dev/null 2>&1 \
-  || fail "oracle schema0 migrate open"
-timeout 10 "$R" open "$TMP/schema0-rattle.duck" >/dev/null 2>&1 \
-  || fail "rattle schema0 migrate open"
-[ -e "$TMP/schema0-oracle.duck.bak-v0" ] || fail "oracle bak-v0 missing"
-cmp -s "$TMP/schema0.duck" "$TMP/schema0-rattle.duck" \
-  || fail "rattle schema0 copy was modified"
-[ ! -e "$TMP/schema0-rattle.duck.bak-v0" ] || fail "rattle bak-v0 appeared"
-gap "schema0 migration persist (oracle rewrites+bak-v0, rattle in-memory only)"
 
 # ---- batch 3: journal replay / legacy / index probe ----
 both "open journal insert" open "$TMP/jinsert.duck"
@@ -432,6 +443,277 @@ both "open v3 journal replay" open "$TMP/v3.duck"
 both "list v3 alpha replayed" list "$TMP/v3.duck" alpha
 both "list v3 clean alpha" list "$TMP/v3clean.duck" alpha
 both_copy "open v3 schema0 migrated" "$TMP/v3s0.duck" open
+
+
+# ---- batch 4: replay overlay boundary ----
+# I/K on a corrupt-segment table: counts answer, overlay
+# get hits through index+overlay, base get/list surface
+# the corrupt chunk/frame; D/B materialize at load.
+both "open corrupt segment + journal insert (overlay counts)" open "$TMP/covinsert.duck"
+both "get overlay insert beside corrupt segment" get "$TMP/covinsert.duck" alpha name n9
+both "get base row corrupt chunk" get "$TMP/covinsert.duck" alpha name n1
+both "list corrupt segment + overlay insert" list "$TMP/covinsert.duck" alpha
+both "open corrupt segment + journal index" open "$TMP/covk.duck"
+both "get indexed beside corrupt segment + journal index" get "$TMP/covk.duck" alpha name n1
+both "open corrupt segment + journal delete (materializes)" open "$TMP/covdel.duck"
+both "open corrupt segment + keyed batch (materializes)" open "$TMP/covkeyed.duck"
+
+# ---- batch 4: migration persist + .bak-v0 ----
+# Each side migrates its own copy: stdout equal, rollback
+# copy byte-identical to the original, migrated file
+# DUCKDB7 + oracle integrity/dump identical, perm 640
+# preserved on the file and 600 on the new .bak-v0,
+# second open is a plain schema-1 load (file and .bak
+# unchanged).
+mig_check() {
+  desc="$1"; fixture="$2"
+  cp "$fixture" "$TMP/o.duck"; cp "$fixture" "$TMP/r.duck"
+  rm -f "$TMP/o.duck.bak-v0" "$TMP/r.duck.bak-v0"
+  chmod 640 "$TMP/o.duck" "$TMP/r.duck"
+  timeout 10 "$READER_OCAML" open "$TMP/o.duck" >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+  timeout 10 "$R" open "$TMP/r.duck" >"$TMP/r.out" 2>"$TMP/r.err"; rrc=$?
+  [ "$orc" = 0 ] && [ "$rrc" = 0 ] || fail "$desc: migrate rc oracle=$orc rattle=$rrc"
+  cmp -s "$TMP/o.out" "$TMP/r.out" || fail "$desc: stdout differs"
+  cmp -s "$TMP/o.err" "$TMP/r.err" || fail "$desc: stderr differs"
+  cmp -s "$fixture" "$TMP/o.duck.bak-v0" || fail "$desc: oracle bak-v0 != original"
+  cmp -s "$fixture" "$TMP/r.duck.bak-v0" || fail "$desc: rattle bak-v0 != original"
+  [ "$(head -c 8 "$TMP/o.duck")" = "DUCKDB7" ] || fail "$desc: oracle migrated magic"
+  [ "$(head -c 8 "$TMP/r.duck")" = "DUCKDB7" ] || fail "$desc: rattle migrated magic"
+  [ "$(stat -c %a "$TMP/o.duck")" = 640 ] || fail "$desc: oracle perm not preserved"
+  [ "$(stat -c %a "$TMP/r.duck")" = 640 ] || fail "$desc: rattle perm not preserved"
+  [ "$(stat -c %a "$TMP/o.duck.bak-v0")" = 600 ] || fail "$desc: oracle bak perm"
+  [ "$(stat -c %a "$TMP/r.duck.bak-v0")" = 600 ] || fail "$desc: rattle bak perm"
+  "$DUCK_OCAML" integrity-check "$TMP/o.duck" | grep -qx ok || fail "$desc: oracle integrity migrated"
+  "$DUCK_OCAML" integrity-check "$TMP/r.duck" | grep -qx ok || fail "$desc: oracle integrity rattle-migrated"
+  "$DUCK_OCAML" dump "$TMP/o.duck" > "$TMP/o.dump" || fail "$desc: oracle dump migrated"
+  "$DUCK_OCAML" dump "$TMP/r.duck" > "$TMP/r.dump" || fail "$desc: oracle dump rattle-migrated"
+  cmp -s "$TMP/o.dump" "$TMP/r.dump" || fail "$desc: migrated dump differs"
+  cp "$TMP/o.duck" "$TMP/o.before"; cp "$TMP/r.duck" "$TMP/r.before"
+  timeout 10 "$READER_OCAML" open "$TMP/o.duck" >"$TMP/o2.out" 2>&1 || fail "$desc: oracle second open"
+  timeout 10 "$R" open "$TMP/r.duck" >"$TMP/r2.out" 2>&1 || fail "$desc: rattle second open"
+  cmp -s "$TMP/o.out" "$TMP/o2.out" || fail "$desc: oracle second open counts"
+  cmp -s "$TMP/r.out" "$TMP/r2.out" || fail "$desc: rattle second open counts"
+  cmp -s "$TMP/o.before" "$TMP/o.duck" || fail "$desc: oracle second open rewrote"
+  cmp -s "$TMP/r.before" "$TMP/r.duck" || fail "$desc: rattle second open rewrote"
+  cmp -s "$fixture" "$TMP/r.duck.bak-v0" || fail "$desc: rattle bak-v0 rewritten"
+  EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+  echo "ok $COUNT - $desc (bak-v0 byte-identical, DUCKDB7, dump equal, perm kept)"
+}
+mig_check "migration persist s0" "$TMP/s0.duck"
+mig_check "migration persist s0 + journal insert folded" "$TMP/s0journal.duck"
+mig_check "migration persist v1" "$TMP/v1.duck"
+mig_check "migration persist v2 schema0" "$TMP/v2s0.duck"
+mig_check "migration persist v3 schema0" "$TMP/v3s0.duck"
+mig_check "migration persist v2 kv reconcile" "$TMP/v2kv.duck"
+
+# Same-path sequential parity for shapes whose error
+# embeds the path (read-only, corrupt-at-save): oracle
+# first on a fresh copy, then rattle on a fresh copy at
+# the same path; rc/stdout/stderr and .bak presence and
+# original-file-unchanged must match.
+seq_both() {
+  desc="$1"; fixture="$2"; setup="$3"
+  cp "$fixture" "$TMP/seq.duck"; rm -f "$TMP/seq.duck.bak-v0"
+  eval "$setup"
+  timeout 10 "$READER_OCAML" open "$TMP/seq.duck" >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+  obak=0; [ -e "$TMP/seq.duck.bak-v0" ] && obak=1
+  cmp -s "$fixture" "$TMP/seq.duck" && ounchanged=1 || ounchanged=0
+  chmod u+w "$TMP/seq.duck" 2>/dev/null; rm -f "$TMP/seq.duck.bak-v0"
+  cp "$fixture" "$TMP/seq.duck"
+  eval "$setup"
+  timeout 10 "$R" open "$TMP/seq.duck" >"$TMP/r.out" 2>"$TMP/r.err"; rrc=$?
+  rbak=0; [ -e "$TMP/seq.duck.bak-v0" ] && rbak=1
+  cmp -s "$fixture" "$TMP/seq.duck" && runchanged=1 || runchanged=0
+  chmod u+w "$TMP/seq.duck" 2>/dev/null
+  [ "$orc" = "$rrc" ] || fail "$desc: rc oracle=$orc rattle=$rrc"
+  cmp -s "$TMP/o.out" "$TMP/r.out" || fail "$desc: stdout differs"
+  cmp -s "$TMP/o.err" "$TMP/r.err" || { diff "$TMP/o.err" "$TMP/r.err" >&2; fail "$desc: stderr differs"; }
+  [ "$obak" = "$rbak" ] || fail "$desc: bak presence oracle=$obak rattle=$rbak"
+  [ "$ounchanged" = "$runchanged" ] || fail "$desc: original changed oracle=$ounchanged rattle=$runchanged"
+  EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+  echo "ok $COUNT - $desc (rc=$orc bak=$rbak unchanged=$runchanged)"
+}
+seq_both "migration corrupt unknown segment fails at save" "$TMP/s0corrupt.duck" "true"
+seq_both "migration read-only file refused after bak" "$TMP/s0.duck" "chmod 444 \"$TMP/seq.duck\""
+seq_both "migration read-only bak refused, original untouched" "$TMP/s0.duck" "printf junk > \"$TMP/seq.duck.bak-v0\"; chmod 444 \"$TMP/seq.duck.bak-v0\""
+chmod u+w "$TMP/seq.duck.bak-v0" 2>/dev/null; rm -f "$TMP/seq.duck.bak-v0"
+
+# Read-only directory: bak write refused before any
+# temp, original untouched, no bak (both, same path).
+mkdir "$TMP/rodir"
+cp "$TMP/s0.duck" "$TMP/rodir/db.duck"; chmod 555 "$TMP/rodir"
+timeout 10 "$READER_OCAML" open "$TMP/rodir/db.duck" >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+chmod 755 "$TMP/rodir"
+cmp -s "$TMP/s0.duck" "$TMP/rodir/db.duck" || fail "rodir oracle modified original"
+[ ! -e "$TMP/rodir/db.duck.bak-v0" ] || fail "rodir oracle bak appeared"
+chmod 555 "$TMP/rodir"
+timeout 10 "$R" open "$TMP/rodir/db.duck" >"$TMP/r.out" 2>"$TMP/r.err"; rrc=$?
+chmod 755 "$TMP/rodir"
+[ "$orc" = "$rrc" ] || fail "rodir rc oracle=$orc rattle=$rrc"
+cmp -s "$TMP/o.out" "$TMP/r.out" || fail "rodir stdout differs"
+cmp -s "$TMP/o.err" "$TMP/r.err" || { diff "$TMP/o.err" "$TMP/r.err" >&2; fail "rodir stderr differs"; }
+cmp -s "$TMP/s0.duck" "$TMP/rodir/db.duck" || fail "rodir rattle modified original"
+[ ! -e "$TMP/rodir/db.duck.bak-v0" ] || fail "rodir rattle bak appeared"
+EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+echo "ok $COUNT - migration read-only directory refused, no bak (both)"
+
+# Symlinked db path: link survives, target migrates,
+# .bak-v0 lands beside the link name (both sides).
+for side in o r; do
+  mkdir "$TMP/link-$side"
+  cp "$TMP/s0.duck" "$TMP/link-$side/target.duck"
+  ln -s target.duck "$TMP/link-$side/db.duck"
+done
+timeout 10 "$READER_OCAML" open "$TMP/link-o/db.duck" >"$TMP/o.out" 2>&1 || fail "symlink oracle open"
+timeout 10 "$R" open "$TMP/link-r/db.duck" >"$TMP/r.out" 2>&1 || fail "symlink rattle open"
+cmp -s "$TMP/o.out" "$TMP/r.out" || fail "symlink stdout differs"
+for side in o r; do
+  [ -L "$TMP/link-$side/db.duck" ] || fail "symlink $side link replaced"
+  [ "$(head -c 8 "$TMP/link-$side/target.duck")" = "DUCKDB7" ] || fail "symlink $side target not migrated"
+  cmp -s "$TMP/s0.duck" "$TMP/link-$side/db.duck.bak-v0" || fail "symlink $side bak beside link"
+  [ ! -e "$TMP/link-$side/target.duck.bak-v0" ] || fail "symlink $side bak beside target"
+done
+EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+echo "ok $COUNT - migration symlinked db path (link kept, bak beside link, both)"
+
+# Planted symlink .bak-v0: replaced, victim untouched.
+for side in o r; do
+  mkdir "$TMP/baklink-$side"
+  cp "$TMP/s0.duck" "$TMP/baklink-$side/db.duck"
+  printf victim > "$TMP/baklink-$side/victim"
+  ln -s victim "$TMP/baklink-$side/db.duck.bak-v0"
+done
+timeout 10 "$READER_OCAML" open "$TMP/baklink-o/db.duck" >/dev/null 2>&1 || fail "baklink oracle open"
+timeout 10 "$R" open "$TMP/baklink-r/db.duck" >/dev/null 2>&1 || fail "baklink rattle open"
+for side in o r; do
+  [ "$(cat "$TMP/baklink-$side/victim")" = victim ] || fail "baklink $side victim clobbered"
+  [ ! -L "$TMP/baklink-$side/db.duck.bak-v0" ] || fail "baklink $side bak still symlink"
+  cmp -s "$TMP/s0.duck" "$TMP/baklink-$side/db.duck.bak-v0" || fail "baklink $side bak bytes"
+done
+EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+echo "ok $COUNT - migration planted symlink bak replaced, victim untouched (both)"
+
+# ---- batch 4: embedded reader twin ----
+# Assemble a twin crate over the same modules: snapshot_*
+# open/counts/tables/scan/lookup/format/versions, schema-0
+# persist through the twin, missing = empty, reload keeps
+# the old snapshot on failure.
+mkdir "$TMP/twin"
+cp "$TMP/crate/db_format.rt" "$TMP/crate/db_engine.rt" \
+   "$TMP/crate/db_persist.rt" "$TMP/crate/domain.rt" \
+   "$TMP/crate/reader.rt" "$TMP/twin/"
+cat > "$TMP/twin/main.rt" <<'TWEOF'
+mod db_format;
+mod db_engine;
+mod db_persist;
+mod domain;
+mod reader;
+use reader::SnapshotCell;
+fn cells(rows: &Vec<Vec<SnapshotCell>>) -> String {
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if i > 0 { out.push(';'); }
+        let mut j: usize = 0;
+        while j < rows[i].len() {
+            if j > 0 { out.push(','); }
+            out.push_str(&reader::snapshot_cell_to_field(&rows[i][j]));
+            j += 1;
+        }
+        i += 1;
+    }
+    out
+}
+pub fn main() {
+    let argv: Vec<String> = std::env::try_args()
+        .expect("utf8 argv").collect();
+    let synth = &argv[1];
+    let s0 = &argv[2];
+    let missing = &argv[3];
+    let bad = &argv[4];
+    let mut read = reader::snapshot_open(synth).expect("twin open synth");
+    print!("format {} schema {} user {} journal {} torn {}\n",
+        reader::snapshot_format(&read),
+        reader::snapshot_schema_version(&read),
+        reader::snapshot_user_version(&read),
+        reader::snapshot_journal_frames(&read),
+        reader::snapshot_torn_bytes(&read));
+    let counts = reader::snapshot_counts(&read);
+    let mut i: usize = 0;
+    while i < counts.len() {
+        print!("count {} {}\n", counts[i].0, counts[i].1);
+        i += 1;
+    }
+    let tables = reader::snapshot_tables(&read);
+    print!("tables {} first {} cols {}\n", tables.len(),
+        tables[0].0, tables[0].1.join(","));
+    let rows = reader::snapshot_scan(&read, "beta").expect("twin scan beta");
+    print!("scan beta {}\n", cells(&rows));
+    let hit = reader::snapshot_lookup(&read, "alpha", "name",
+        &SnapshotCell::Text("n1".to_string())).expect("twin lookup");
+    print!("lookup n1 {}\n", cells(&hit));
+    let miss = reader::snapshot_lookup(&read, "alpha", "name",
+        &SnapshotCell::Text("nope".to_string())).expect("twin lookup miss");
+    print!("lookup miss {}\n", miss.len());
+    match reader::snapshot_scan(&read, "bogus") {
+        Ok(_) => print!("scan bogus ok\n"),
+        Err(e) => print!("scan bogus {} {}\n", e.kind, e.message),
+    }
+    match reader::snapshot_reload(&mut read, bad) {
+        Ok(()) => print!("reload bad ok\n"),
+        Err(e) => print!("reload bad {} {}\n", e.kind, e.message),
+    }
+    let counts = reader::snapshot_counts(&read);
+    print!("after bad reload tables {}\n", counts.len());
+    let empty = reader::snapshot_open(missing).expect("twin open missing");
+    print!("missing format {} tables {}\n",
+        reader::snapshot_format(&empty),
+        reader::snapshot_counts(&empty).len());
+    let migrated = reader::snapshot_open(s0).expect("twin open s0");
+    print!("s0 format {} schema {} tables {}\n",
+        reader::snapshot_format(&migrated),
+        reader::snapshot_schema_version(&migrated),
+        reader::snapshot_counts(&migrated).len());
+    let key = reader::snapshot_cell_of_field("Tn1").expect("twin cell field");
+    print!("cell field {}\n", reader::snapshot_cell_to_field(&key));
+    match reader::snapshot_cell_of_field("Qbad") {
+        Ok(_) => print!("cell bad ok\n"),
+        Err(e) => print!("cell bad {} {}\n", e.kind, e.message),
+    }
+}
+TWEOF
+build_twin() {
+  "$RATTLE" build --crate-name duck_twin --output "$TMP/duck-twin" --unproved \
+    --library-crates core,os,global,access,alloc,heap,std \
+    core="$P/core.rti" \
+    os="$P/os.rti,core" \
+    global="$P/global.rti,core" \
+    access="$P/access.rti,core,os" \
+    alloc="$P/alloc.rti,core,global" \
+    heap="$P/heap.rti,core,access,os" \
+    std="$P/std.rti,core,access,alloc,global,heap,os" \
+    duck_twin="$TMP/twin/main.rt,core,std" 2>/dev/null
+}
+build_twin || fail "rattle build of twin crate"
+cp "$TMP/s0.duck" "$TMP/twin-s0.duck"; rm -f "$TMP/twin-s0.duck.bak-v0"
+printf 'DUCKDB8\nxyz' > "$TMP/twin-bad.duck"
+timeout 10 "$TMP/duck-twin" "$TMP/synth.duck" "$TMP/twin-s0.duck" \
+  "$TMP/twin-missing.duck" "$TMP/twin-bad.duck" > "$TMP/twin.out" 2>&1 \
+  || { cat "$TMP/twin.out" >&2; fail "twin run"; }
+grep -qx "format 7 schema 1 user 0 journal 0 torn 0" "$TMP/twin.out" || fail "twin format line"
+grep -qx "scan beta T.*k0,I0;T.*k1,I10;T.*k2,I20" "$TMP/twin.out" || fail "twin scan beta"
+grep -qx "lookup miss 0" "$TMP/twin.out" || fail "twin lookup miss"
+grep -qx "scan bogus other no such table: bogus" "$TMP/twin.out" || fail "twin scan bogus"
+grep -q "^reload bad unsupported unsupported duck file format" "$TMP/twin.out" || fail "twin reload bad"
+grep -qx "missing format 0 tables 0" "$TMP/twin.out" || fail "twin missing"
+grep -qE "^s0 format 7 schema 1 tables (35|38)$" "$TMP/twin.out" || fail "twin s0 migrated"
+grep -qx "cell field Tn1" "$TMP/twin.out" || fail "twin cell field"
+grep -qx "cell bad other bad cell field: Qbad" "$TMP/twin.out" || fail "twin cell bad"
+[ ! -e "$TMP/twin-missing.duck" ] || fail "twin missing created"
+cmp -s "$TMP/s0.duck" "$TMP/twin-s0.duck.bak-v0" || fail "twin s0 bak-v0"
+[ "$(head -c 8 "$TMP/twin-s0.duck")" = "DUCKDB7" ] || fail "twin s0 migrated magic"
+EQUAL=$((EQUAL + 1)); COUNT=$EQUAL
+echo "ok $COUNT - embedded reader twin snapshot_* surface + s0 persist"
 
 # ---- format classification (batch 1 surface, kept) ----
 printf 'DUCKDB8\nxyz' > "$TMP/sealed.duck"
@@ -556,6 +838,10 @@ serve_both "serve transcript synth (stream big 300 = 128+128+44)" "$TMP/synth.du
 serve_both "serve transcript reload to v2" "$TMP/synth.duck" "$TMP/v2.duck"
 serve_both "serve transcript torn tail" "$TMP/torn.duck"
 serve_both "serve transcript journal replay" "$TMP/jinsert.duck"
+serve_both "serve transcript schema0 migration persist" "$TMP/s0.duck"
+cmp -s "$TMP/s0.duck" "$TMP/serve.duck.bak-v0" || fail "serve s0 bak-v0"
+[ "$(head -c 8 "$TMP/serve.duck")" = "DUCKDB7" ] || fail "serve s0 migrated magic"
+EQUAL=$((EQUAL + 1)); echo "ok equal $EQUAL - serve schema0 bak-v0 + migrated file"
 
 # serve startup shapes: stale non-socket, bind failure, idle.
 touch "$TMP/plain.sock"

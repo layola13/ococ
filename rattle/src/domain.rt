@@ -1,4 +1,4 @@
-// S4 domain shard, copy batches 1-3: direct
+// S4 domain shard, copy batches 1-4: direct
 // translation of lib/duck_domain.ml (6762 lines, phase362).
 // Batch 3 (below, "batch 3" section): all 428 per-table
 // op bodies (31 domain tables; kv/event_sequence are
@@ -13,10 +13,21 @@
 // cascade / map / rollback invalidation). Shared op
 // sequence + final dump diffed byte-for-byte against
 // the OCaml Duck_domain oracle in the test script.
-// Remaining gaps: journal/persistence/lazy materialize
-// and corrupt/io kind raise sites (S1), keyed/meta
-// probe visibility (phase-29), index streaming,
-// attached schemas, change feed, with_db_lock wrapper
+// Batch 4 (below): change feed wiring (every domain
+// write op funnels through journal -> phase-23/260
+// feed), journal cap/overflow + replay (watched only),
+// lazy materialize raise points as an injectable fault
+// seam checked where OCaml materializes, keyed/meta
+// probe visibility (phase-42 gate, phase-29 meta),
+// attached schema domain ops (validate/register/
+// detach/save_schema/resolve_qualified + qualified
+// create/insert/select/delete/get/replace/delete-keys/
+// delete-by-key), savepoint journal/feed/attachment
+// snapshots. b4 sequence diffed vs OCaml oracle.
+// Remaining gaps: persistence file IO + real lazy
+// segment decode (S1; fault seam stands in), packed
+// insert arena, index streaming, attach file
+// load/flush + path canon (S1), with_db_lock wrapper
 // (coordinator wiring), OCaml int 63-bit truncation.
 // Batch 2 (below, "batch 2" section): op-body pure logic
 // over an in-memory row set (MemDb): kv upsert timestamp
@@ -977,16 +988,138 @@ pub struct MemTable {
     pub rows: Vec<Vec<Cell>>,
 }
 
+// ---- batch 4: change feed / journal / lazy raise
+// points / keyed probe visibility / attached schemas ----
+//
+// Direct translation of the duck_db.ml shapes the domain
+// ops funnel through: [journal] is the single live-
+// mutation funnel and records the phase-23 change feed
+// (session_v2/session_message/session_part) plus phase-260
+// watched tables; [changes_since] refuses watermarks
+// behind the retained window; savepoint rollback
+// invalidates the feed instead of rewinding it (phase
+// 166/209, attached sub-snapshots included); keyed probes
+// answer [None] unless phase-42 fast-ready (built hash
+// cache, or persisted index segment over a non-stale
+// table) and phase-29 meta probes answer lengths/ints
+// without reading row text; attached schemas resolve
+// [schema.table] with the phase-165/209/211 messages.
+// Lazy materialize itself (segment decode, corrupt/io
+// raise sites inside S1) is modelled as an injectable
+// per-table fault seam ([set_lazy_fault]) checked at
+// exactly the OCaml materialize raise points domain ops
+// reach, so classified twins keep the kind and plain
+// forms swallow/stringify as in OCaml. File IO for
+// attach/save/flush stays S1: [register_attachment]
+// takes an already-opened MemDb, flush clears the
+// mount journal (the save landing shape).
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct Change {
+    pub seq: i64,
+    pub table: String,
+    pub old_row: Option<Vec<Cell>>,
+    pub new_row: Option<Vec<Cell>>,
+}
+
+// journal_op (duck_db.ml), minus JInsertPacked: packed
+// inserts never land on feed/watched tables and MemDb
+// has no packed arena (S1); the observable feed/journal
+// shape is the JInsert shape either way.
+#[derive(Drop, Clone, PartialEq)]
+pub enum JournalOp {
+    Create(String, Vec<String>),
+    Insert(String, Vec<Cell>),
+    Delete(String, Vec<Cell>),
+    Replace(String, Vec<Cell>, Vec<Cell>),
+    CreateIndex(String, String),
+    KeyedBatch(String, String, Vec<(Cell, Vec<Cell>)>),
+    KeyedDeleteBatch(String, String, Vec<Cell>),
+}
+
+pub fn journal_op_table(op: &JournalOp) -> &str {
+    match op {
+        JournalOp::Create(t, _) => t,
+        JournalOp::Insert(t, _) => t,
+        JournalOp::Delete(t, _) => t,
+        JournalOp::Replace(t, _, _) => t,
+        JournalOp::CreateIndex(t, _) => t,
+        JournalOp::KeyedBatch(t, _, _) => t,
+        JournalOp::KeyedDeleteBatch(t, _, _) => t,
+    }
+}
+
+// cells_bytes (duck_db.ml): Text len+8, else 9.
+pub fn cells_bytes(cells: &Vec<Cell>) -> usize {
+    let mut acc: usize = 0;
+    let mut i: usize = 0;
+    while i < cells.len() {
+        match &cells[i] {
+            Cell::Text(s) => acc += s.len() + 8,
+            _ => acc += 9,
+        }
+        i += 1;
+    }
+    acc
+}
+
+pub const JOURNAL_CAP_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_ATTACHED: usize = 10;
+
+#[derive(Drop)]
+pub struct Attachment {
+    pub name: String,
+    pub path: String,
+    pub read_only: bool,
+    pub snap_path: Option<String>,
+    pub db: MemDb,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct AttachedDatabase {
+    pub name: String,
+    pub path: String,
+    pub read_only: bool,
+    pub snap_path: Option<String>,
+}
+
+// Phase-29 covering metadata: Int in full, Text by
+// length only; never fabricates text content.
+#[derive(Drop, Clone, PartialEq)]
+pub enum CellMeta {
+    Null,
+    Int(i64),
+    TextLen(usize),
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct RowMeta {
+    // Snapshot offset; None for live/overlay rows.
+    pub offset: Option<i64>,
+    pub row_len: usize,
+    pub cells: Vec<CellMeta>,
+}
+
 #[derive(Drop)]
 pub struct Savepoint {
     pub name: String,
     pub tables: Vec<MemTable>,
     pub indexes: Vec<(String, String)>,
+    // Journal shape at capture (phase 209 detach lock
+    // judgement + rollback restore).
+    pub journal: Vec<JournalOp>,
+    pub journal_bytes: usize,
+    pub journal_overflow: bool,
+    pub table_mutations: Vec<(String, i64)>,
+    // Feed seq at capture; rollback past it invalidates.
+    pub change_seq: i64,
+    // Attached sub-snapshots, attach order (phase 209).
+    pub attachments: Vec<(String, Savepoint)>,
 }
 
-// In-memory carrier for the pure logic. Persistence,
-// journal, lazy materialize and classified error kinds
-// are S1/core gaps; messages are the historical strings.
+// In-memory carrier for the pure logic. Persistence
+// file IO is S1; journal/feed/keyed/attach shapes and
+// lazy raise points are batch 4 above.
 #[derive(Drop)]
 pub struct MemDb {
     pub tables: Vec<MemTable>,
@@ -997,6 +1130,28 @@ pub struct MemDb {
     pub savepoints: Vec<Savepoint>,
     // session_message index cache (batch 3, db.sm_index).
     pub sm_index: Option<SmIndex>,
+    // Phase-23/260 change feed, newest first.
+    pub change_seq: i64,
+    pub changes: Vec<Change>,
+    pub changes_bytes: usize,
+    pub changes_dropped_up_to: i64,
+    pub watched_tables: Vec<String>,
+    // Pending journal, newest first (OCaml db.journal).
+    pub journal: Vec<JournalOp>,
+    pub journal_bytes: usize,
+    pub journal_overflow: bool,
+    pub table_mutations: Vec<(String, i64)>,
+    // Phase-42 keyed gate state: indexes with a built
+    // hash cache / a persisted segment, tables whose
+    // snapshot no longer describes them.
+    pub keyed_cache: Vec<(String, String)>,
+    pub keyed_snap: Vec<(String, String)>,
+    pub snap_stale_tables: Vec<String>,
+    // Injectable lazy-materialize faults (S1 seam).
+    pub lazy_faults: Vec<(String, ClassifiedError)>,
+    // Attached schemas, attach order (phase 165).
+    pub attachments: Vec<Attachment>,
+    pub base_path: Option<String>,
 }
 
 fn clone_table(t: &MemTable) -> MemTable {
@@ -1029,6 +1184,660 @@ fn no_such_table(name: &str) -> String {
     m
 }
 
+// ---- batch 4 core: journal funnel + change feed ----
+
+pub fn change_feed_table(name: &str) -> bool {
+    name == "session_v2"
+        || name == "session_message"
+        || name == "session_part"
+}
+
+fn pair_list_contains(
+    list: &Vec<(String, String)>,
+    a: &str,
+    b: &str,
+) -> bool {
+    let mut i: usize = 0;
+    while i < list.len() {
+        if list[i].0 == a && list[i].1 == b {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn pair_list_remove(
+    list: &mut Vec<(String, String)>,
+    a: &str,
+    b: &str,
+) {
+    let mut i: usize = 0;
+    while i < list.len() {
+        if list[i].0 == a && list[i].1 == b {
+            list.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn str_list_contains(list: &Vec<String>, s: &str) -> bool {
+    let mut i: usize = 0;
+    while i < list.len() {
+        if list[i] == s {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+impl MemDb {
+    // watch_table_changes (phase 260): idempotent, the
+    // watch set only grows within a db value's life.
+    pub fn watch_table_changes(&mut self, table: &str) {
+        if !str_list_contains(&self.watched_tables, table) {
+            self.watched_tables.push(String::from(table));
+        }
+    }
+
+    pub fn table_watched(&self, table: &str) -> bool {
+        str_list_contains(&self.watched_tables, table)
+    }
+
+    // A watched table changed in a way the feed cannot
+    // describe row-wise (created, index declared):
+    // advance past every outstanding watermark.
+    pub fn invalidate_watched(&mut self, table: &str) {
+        if self.table_watched(table) {
+            self.change_seq += 1;
+            if self.change_seq > self.changes_dropped_up_to {
+                self.changes_dropped_up_to = self.change_seq;
+            }
+        }
+    }
+
+    // record_change_gen: replay records watched tables
+    // only; live records watched + phase-23 feed tables.
+    // Cap 16384 changes / 16MiB, trimming to the newest
+    // half-window (8192 / 8MiB) exactly as OCaml.
+    pub fn record_change_gen(
+        &mut self,
+        replay: bool,
+        table: &str,
+        old_row: Option<Vec<Cell>>,
+        new_row: Option<Vec<Cell>>,
+    ) {
+        if self.table_watched(table)
+            || (!replay && change_feed_table(table))
+        {
+            self.change_seq += 1;
+            let bytes = (match &old_row {
+                Some(r) => cells_bytes(r),
+                None => 0,
+            }) + (match &new_row {
+                Some(r) => cells_bytes(r),
+                None => 0,
+            }) + 32;
+            self.changes.insert(
+                0,
+                Change {
+                    seq: self.change_seq,
+                    table: String::from(table),
+                    old_row,
+                    new_row,
+                },
+            );
+            self.changes_bytes += bytes;
+            if self.changes.len() > 16384
+                || self.changes_bytes > 16 * 1024 * 1024
+            {
+                let mut kept: Vec<Change> = Vec::new();
+                let mut count: usize = 0;
+                let mut kept_bytes: usize = 0;
+                let mut dropped: i64 = 0;
+                let mut i: usize = 0;
+                while i < self.changes.len() {
+                    let c = &self.changes[i];
+                    let size = (match &c.old_row {
+                        Some(r) => cells_bytes(r),
+                        None => 0,
+                    }) + (match &c.new_row {
+                        Some(r) => cells_bytes(r),
+                        None => 0,
+                    }) + 32;
+                    if count >= 8192
+                        || kept_bytes + size > 8 * 1024 * 1024
+                    {
+                        dropped = c.seq;
+                        i = self.changes.len();
+                    } else {
+                        kept.push(Change {
+                            seq: c.seq,
+                            table: c.table.clone(),
+                            old_row: match &c.old_row {
+                                Some(r) => {
+                                    Some(clone_row(r))
+                                }
+                                None => None,
+                            },
+                            new_row: match &c.new_row {
+                                Some(r) => {
+                                    Some(clone_row(r))
+                                }
+                                None => None,
+                            },
+                        });
+                        count += 1;
+                        kept_bytes += size;
+                        i += 1;
+                    }
+                }
+                self.changes = kept;
+                self.changes_bytes = kept_bytes;
+                if dropped > self.changes_dropped_up_to {
+                    self.changes_dropped_up_to = dropped;
+                }
+            }
+        }
+    }
+
+    pub fn record_change(
+        &mut self,
+        table: &str,
+        old_row: Option<Vec<Cell>>,
+        new_row: Option<Vec<Cell>>,
+    ) {
+        self.record_change_gen(false, table, old_row, new_row);
+    }
+
+    pub fn change_seq(&self) -> i64 {
+        self.change_seq
+    }
+
+    // Changes with seq > watermark, oldest first.
+    // Err(()) behind the retained window or ahead of
+    // this db: caller rebuilds whole.
+    pub fn changes_since(
+        &self,
+        seq: i64,
+    ) -> Result<Vec<Change>, ()> {
+        if seq == self.change_seq {
+            return Ok(Vec::new());
+        }
+        if seq > self.change_seq
+            || seq < self.changes_dropped_up_to
+        {
+            return Err(());
+        }
+        let mut out: Vec<Change> = Vec::new();
+        let mut i = self.changes.len();
+        while i > 0 {
+            i -= 1;
+            let c = &self.changes[i];
+            if c.seq > seq {
+                out.push(Change {
+                    seq: c.seq,
+                    table: c.table.clone(),
+                    old_row: match &c.old_row {
+                        Some(r) => Some(clone_row(r)),
+                        None => None,
+                    },
+                    new_row: match &c.new_row {
+                        Some(r) => Some(clone_row(r)),
+                        None => None,
+                    },
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    // mutation_stamp (phase 47): per-table live journal
+    // counters, in argument order.
+    pub fn mutation_stamp(
+        &self,
+        tables: &Vec<String>,
+    ) -> Vec<i64> {
+        let mut out: Vec<i64> = Vec::new();
+        let mut i: usize = 0;
+        while i < tables.len() {
+            let mut v: i64 = 0;
+            let mut j: usize = 0;
+            while j < self.table_mutations.len() {
+                if self.table_mutations[j].0 == tables[i] {
+                    v = self.table_mutations[j].1;
+                }
+                j += 1;
+            }
+            out.push(v);
+            i += 1;
+        }
+        out
+    }
+
+    // journal: the live-mutation funnel. Mutation
+    // counter, change feed, then the bounded pending
+    // journal (overflow drops it whole; save then
+    // rewrites a snapshot -- S1). Keyed batches record
+    // no feed here; keyed_batch records directly.
+    pub fn journal(&mut self, op: JournalOp, bytes: usize) {
+        let table = String::from(journal_op_table(&op));
+        let mut found = false;
+        let mut i: usize = 0;
+        while i < self.table_mutations.len() {
+            if self.table_mutations[i].0 == table {
+                self.table_mutations[i].1 += 1;
+                found = true;
+            }
+            i += 1;
+        }
+        if !found {
+            self.table_mutations.push((table.clone(), 1));
+        }
+        match &op {
+            JournalOp::Create(t, _) => {
+                let t = t.clone();
+                self.invalidate_watched(&t);
+            }
+            JournalOp::Insert(t, row) => {
+                let (t, row) = (t.clone(), clone_row(row));
+                self.record_change(&t, None, Some(row));
+            }
+            JournalOp::Delete(t, row) => {
+                let (t, row) = (t.clone(), clone_row(row));
+                self.record_change(&t, Some(row), None);
+            }
+            JournalOp::Replace(t, old, new) => {
+                let (t, old, new) = (
+                    t.clone(),
+                    clone_row(old),
+                    clone_row(new),
+                );
+                self.record_change(
+                    &t,
+                    Some(old),
+                    Some(new),
+                );
+            }
+            JournalOp::CreateIndex(t, _) => {
+                let t = t.clone();
+                self.invalidate_watched(&t);
+            }
+            JournalOp::KeyedBatch(_, _, _)
+            | JournalOp::KeyedDeleteBatch(_, _, _) => {}
+        }
+        if !self.journal_overflow {
+            self.journal.insert(0, op);
+            self.journal_bytes += bytes;
+            if self.journal_bytes > JOURNAL_CAP_BYTES {
+                self.journal.clear();
+                self.journal_overflow = true;
+            }
+        }
+    }
+
+    pub fn clear_journal(&mut self) {
+        self.journal.clear();
+        self.journal_bytes = 0;
+        self.journal_overflow = false;
+    }
+
+    // OCaml rows are newest-first internally, so
+    // delete/map journal in reverse observable order.
+    pub fn journal_delete_rows(
+        &mut self,
+        name: &str,
+        removed: &Vec<Vec<Cell>>,
+    ) {
+        if !removed.is_empty() {
+            self.invalidate_indexes(name);
+        }
+        let mut i = removed.len();
+        while i > 0 {
+            i -= 1;
+            let bytes = cells_bytes(&removed[i]) + 32;
+            self.journal(
+                JournalOp::Delete(
+                    String::from(name),
+                    clone_row(&removed[i]),
+                ),
+                bytes,
+            );
+        }
+    }
+
+    pub fn journal_replace_pairs(
+        &mut self,
+        name: &str,
+        pairs: &Vec<(Vec<Cell>, Vec<Cell>)>,
+    ) {
+        let mut any = false;
+        let mut i: usize = 0;
+        while i < pairs.len() {
+            if !row_equal(&pairs[i].0, &pairs[i].1) {
+                any = true;
+            }
+            i += 1;
+        }
+        if any {
+            self.invalidate_indexes(name);
+        }
+        i = pairs.len();
+        while i > 0 {
+            i -= 1;
+            if !row_equal(&pairs[i].0, &pairs[i].1) {
+                let bytes = cells_bytes(&pairs[i].0)
+                    + cells_bytes(&pairs[i].1)
+                    + 32;
+                self.journal(
+                    JournalOp::Replace(
+                        String::from(name),
+                        clone_row(&pairs[i].0),
+                        clone_row(&pairs[i].1),
+                    ),
+                    bytes,
+                );
+            }
+        }
+    }
+
+    // ---- lazy materialize raise points (S1 seam) ----
+
+    pub fn set_lazy_fault(
+        &mut self,
+        table: &str,
+        err: ClassifiedError,
+    ) {
+        let mut i: usize = 0;
+        while i < self.lazy_faults.len() {
+            if self.lazy_faults[i].0 == table {
+                self.lazy_faults[i].1 = err;
+                return;
+            }
+            i += 1;
+        }
+        self.lazy_faults.push((String::from(table), err));
+    }
+
+    pub fn clear_lazy_fault(&mut self, table: &str) {
+        let mut i: usize = 0;
+        while i < self.lazy_faults.len() {
+            if self.lazy_faults[i].0 == table {
+                self.lazy_faults.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    // materialize_classified: unknown table is the
+    // caller's no-such-table check, not here.
+    pub fn materialize_classified(
+        &self,
+        table: &str,
+    ) -> Result<(), ClassifiedError> {
+        let mut i: usize = 0;
+        while i < self.lazy_faults.len() {
+            if self.lazy_faults[i].0 == table {
+                return Err(self.lazy_faults[i].1.clone());
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    pub fn materialize_table_classified(
+        &self,
+        table: &str,
+    ) -> Result<(), ClassifiedError> {
+        if self.table_index(table).is_none() {
+            return Err(other_error(no_such_table(table)));
+        }
+        self.materialize_classified(table)
+    }
+
+    // table_materialized: unknown counts materialized;
+    // a faulted (still-lazy) table does not.
+    pub fn table_materialized(&self, table: &str) -> bool {
+        if self.table_index(table).is_none() {
+            return true;
+        }
+        self.materialize_classified(table).is_ok()
+    }
+
+    // ---- keyed probe visibility (phase 42/29) ----
+
+    // S1 seams: persistence installs a segment / a
+    // built hash cache; copy phase records the shape.
+    pub fn mark_index_snapshot(
+        &mut self,
+        table: &str,
+        column: &str,
+    ) {
+        if !pair_list_contains(&self.keyed_snap, table, column)
+        {
+            self.keyed_snap.push((
+                String::from(table),
+                String::from(column),
+            ));
+        }
+        let mut i: usize = 0;
+        while i < self.snap_stale_tables.len() {
+            if self.snap_stale_tables[i] == table {
+                self.snap_stale_tables.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    pub fn build_index_cache(
+        &mut self,
+        table: &str,
+        column: &str,
+    ) {
+        if !pair_list_contains(
+            &self.keyed_cache,
+            table,
+            column,
+        ) {
+            self.keyed_cache.push((
+                String::from(table),
+                String::from(column),
+            ));
+        }
+    }
+
+    // invalidate_indexes: delete/map/cascade drop every
+    // hash cache on the table and stale its snapshot.
+    pub fn invalidate_indexes(&mut self, table: &str) {
+        let mut i: usize = 0;
+        while i < self.keyed_cache.len() {
+            if self.keyed_cache[i].0 == table {
+                self.keyed_cache.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if !str_list_contains(&self.snap_stale_tables, table) {
+            self.snap_stale_tables
+                .push(String::from(table));
+        }
+    }
+
+    // keyed_fast_ready: declared index plus (built
+    // cache, or persisted segment over a non-stale
+    // table). Otherwise probes answer None -> scan.
+    pub fn keyed_fast_ready(
+        &self,
+        table: &str,
+        column: &str,
+    ) -> bool {
+        if self.table_index(table).is_none()
+            || !self.has_index(table, column)
+        {
+            return false;
+        }
+        pair_list_contains(&self.keyed_cache, table, column)
+            || (pair_list_contains(
+                &self.keyed_snap,
+                table,
+                column,
+            ) && !str_list_contains(
+                &self.snap_stale_tables,
+                table,
+            ))
+    }
+
+    fn keyed_rows_scan(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+        let ti = match self.table_index(table) {
+            None => {
+                return Err(other_error(no_such_table(table)))
+            }
+            Some(ti) => ti,
+        };
+        let ci = match self.column_index(table, column) {
+            None => {
+                let mut m = String::from("no such column: ");
+                m.push_str(table);
+                m.push_str(".");
+                m.push_str(column);
+                return Err(other_error(m));
+            }
+            Some(ci) => ci,
+        };
+        let mut out: Vec<Vec<Cell>> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if ci < row.len()
+                && compare_cell(&row[ci], key) == 0
+            {
+                out.push(clone_row(row));
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    // keyed_rows_classified_opt: Some only when
+    // fast-ready; a lazy fault behind the segment
+    // keeps its kind. Rows in insertion order.
+    pub fn keyed_rows_classified_opt(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Result<Vec<Vec<Cell>>, ClassifiedError>> {
+        if !self.keyed_fast_ready(table, column) {
+            return None;
+        }
+        match self.materialize_classified(table) {
+            Err(e) => Some(Err(e)),
+            Ok(()) => {
+                Some(self.keyed_rows_scan(table, column, key))
+            }
+        }
+    }
+
+    pub fn keyed_rows_opt(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Result<Vec<Vec<Cell>>, String>> {
+        match self.keyed_rows_classified_opt(table, column, key)
+        {
+            None => None,
+            Some(Ok(rows)) => Some(Ok(rows)),
+            Some(Err(e)) => Some(Err(e.message)),
+        }
+    }
+
+    // keyed_meta_classified_opt: covering metadata
+    // answers without reading row bodies, so a corrupt
+    // row under a persisted segment is invisible here
+    // (phase 29) -- existence/lengths/ints only. A
+    // cache-only probe has no segment to hide behind
+    // and keeps the fault.
+    pub fn keyed_meta_classified_opt(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Result<Vec<RowMeta>, ClassifiedError>> {
+        if !self.keyed_fast_ready(table, column) {
+            return None;
+        }
+        let segment = pair_list_contains(
+            &self.keyed_snap,
+            table,
+            column,
+        ) && !str_list_contains(
+            &self.snap_stale_tables,
+            table,
+        );
+        if !segment {
+            if let Err(e) =
+                self.materialize_classified(table)
+            {
+                return Some(Err(e));
+            }
+        }
+        match self.keyed_rows_scan(table, column, key) {
+            Err(e) => Some(Err(e)),
+            Ok(rows) => {
+                let mut out: Vec<RowMeta> = Vec::new();
+                let mut i: usize = 0;
+                while i < rows.len() {
+                    let mut cells: Vec<CellMeta> = Vec::new();
+                    let mut j: usize = 0;
+                    while j < rows[i].len() {
+                        cells.push(match &rows[i][j] {
+                            Cell::Null => CellMeta::Null,
+                            Cell::Int(v) => {
+                                CellMeta::Int(*v)
+                            }
+                            Cell::Text(s) => {
+                                CellMeta::TextLen(s.len())
+                            }
+                        });
+                        j += 1;
+                    }
+                    out.push(RowMeta {
+                        offset: None,
+                        row_len: cells_bytes(&rows[i]),
+                        cells,
+                    });
+                    i += 1;
+                }
+                Some(Ok(out))
+            }
+        }
+    }
+
+    pub fn keyed_meta_opt(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Result<Vec<RowMeta>, String>> {
+        match self.keyed_meta_classified_opt(table, column, key)
+        {
+            None => None,
+            Some(Ok(rows)) => Some(Ok(rows)),
+            Some(Err(e)) => Some(Err(e.message)),
+        }
+    }
+}
+
 impl MemDb {
     pub fn new() -> MemDb {
         MemDb {
@@ -1038,6 +1847,21 @@ impl MemDb {
             fk_connection_off: false,
             savepoints: Vec::new(),
             sm_index: None,
+            change_seq: 0,
+            changes: Vec::new(),
+            changes_bytes: 0,
+            changes_dropped_up_to: 0,
+            watched_tables: Vec::new(),
+            journal: Vec::new(),
+            journal_bytes: 0,
+            journal_overflow: false,
+            table_mutations: Vec::new(),
+            keyed_cache: Vec::new(),
+            keyed_snap: Vec::new(),
+            snap_stale_tables: Vec::new(),
+            lazy_faults: Vec::new(),
+            attachments: Vec::new(),
+            base_path: None,
         }
     }
 
@@ -1119,6 +1943,13 @@ impl MemDb {
             columns: columns.clone(),
             rows: Vec::new(),
         });
+        self.journal(
+            JournalOp::Create(
+                String::from(name),
+                columns.clone(),
+            ),
+            64,
+        );
         Ok(())
     }
 
@@ -1152,6 +1983,13 @@ impl MemDb {
         }
         self.indexes
             .push((String::from(table), String::from(column)));
+        self.journal(
+            JournalOp::CreateIndex(
+                String::from(table),
+                String::from(column),
+            ),
+            64,
+        );
     }
 
     pub fn has_index(&self, table: &str, column: &str) -> bool {
@@ -1174,6 +2012,13 @@ impl MemDb {
         match self.table_index(name) {
             None => Err(no_such_table(name)),
             Some(ti) => {
+                // select_all_classified materializes;
+                // the string form carries the message.
+                if let Err(e) =
+                    self.materialize_classified(name)
+                {
+                    return Err(e.message);
+                }
                 let mut out: Vec<Vec<Cell>> = Vec::new();
                 let mut i: usize = 0;
                 while i < self.tables[ti].rows.len() {
@@ -1216,6 +2061,14 @@ impl MemDb {
         self.fk_check_row(name, None, cells)?;
         let row = clone_row(cells);
         self.tables[ti].rows.push(row);
+        let bytes = cells_bytes(cells) + 32;
+        self.journal(
+            JournalOp::Insert(
+                String::from(name),
+                clone_row(cells),
+            ),
+            bytes,
+        );
         Ok(())
     }
 
@@ -1262,6 +2115,10 @@ impl MemDb {
             None => return Err(no_such_table(name)),
             Some(ti) => ti,
         };
+        // delete_where_classified materializes first.
+        if let Err(e) = self.materialize_classified(name) {
+            return Err(e.message);
+        }
         let mut removed: Vec<Vec<Cell>> = Vec::new();
         let mut kept: Vec<Vec<Cell>> = Vec::new();
         let mut i: usize = 0;
@@ -1278,6 +2135,10 @@ impl MemDb {
         }
         let n = removed.len();
         self.tables[ti].rows = kept;
+        if name == "session_message" && n > 0 {
+            self.sm_index = None;
+        }
+        self.journal_delete_rows(name, &removed);
         self.fk_cascade(name, &removed)?;
         Ok(n)
     }
@@ -1307,6 +2168,9 @@ impl MemDb {
             None => return Err(no_such_table(name)),
             Some(ti) => ti,
         };
+        if let Err(e) = self.materialize_classified(name) {
+            return Err(e.message);
+        }
         let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> = Vec::new();
         let mut i: usize = 0;
         while i < self.tables[ti].rows.len() {
@@ -1346,6 +2210,10 @@ impl MemDb {
             i += 1;
         }
         self.tables[ti].rows = rows;
+        if name == "session_message" && changed > 0 {
+            self.sm_index = None;
+        }
+        self.journal_replace_pairs(name, &pairs);
         Ok(changed)
     }
 
@@ -1546,6 +2414,29 @@ impl MemDb {
                             match v {
                                 Cell::Null => {}
                                 _ => {
+                                    // Lazy parent read keeps
+                                    // its kind in the
+                                    // classified core; the
+                                    // string form carries
+                                    // the message. A declared
+                                    // parent index probes
+                                    // keyed instead of
+                                    // materializing -- same
+                                    // fault surface here.
+                                    if self
+                                        .table_index(fk.parent)
+                                        .is_some()
+                                    {
+                                        if let Err(e) = self
+                                            .materialize_classified(
+                                                fk.parent,
+                                            )
+                                        {
+                                            return Err(
+                                                e.message,
+                                            );
+                                        }
+                                    }
                                     if !self
                                         .fk_parent_exists(fk, &v)
                                     {
@@ -1607,6 +2498,13 @@ impl MemDb {
                             match v {
                                 Cell::Null => {}
                                 _ => {
+                                    if let Err(e) = self
+                                        .materialize_classified(
+                                            fk.child,
+                                        )
+                                    {
+                                        return Err(e.message);
+                                    }
                                     if let Some(cti) = self
                                         .table_index(fk.child)
                                     {
@@ -1693,6 +2591,13 @@ impl MemDb {
                             }
                             j += 1;
                         }
+                        // fk_cascade_one materializes
+                        // the child before partitioning.
+                        if let Err(e) = self
+                            .materialize_classified(fk.child)
+                        {
+                            return Err(e.message);
+                        }
                         if !keys.is_empty() {
                             if fk.on_delete == "cascade" {
                                 let mut gone: Vec<Vec<Cell>> =
@@ -1734,27 +2639,35 @@ impl MemDb {
                                         self.sm_index = None;
                                     }
                                     let child = fk.child;
+                                    self.journal_delete_rows(
+                                        child, &gone,
+                                    );
                                     self.fk_cascade(
                                         child, &gone,
                                     )?;
                                 }
                             } else {
-                                // set_null
+                                // set_null: raw_map_rows
+                                // shape, journaled replaces.
+                                let mut pairs: Vec<(
+                                    Vec<Cell>,
+                                    Vec<Cell>,
+                                )> = Vec::new();
                                 j = 0;
                                 while j
                                     < self.tables[cti].rows.len()
                                 {
+                                    let old = clone_row(
+                                        &self.tables[cti].rows[j],
+                                    );
+                                    let mut new =
+                                        clone_row(&old);
                                     let mut hit = false;
-                                    if ci
-                                        < self.tables[cti].rows[j]
-                                            .len()
-                                    {
+                                    if ci < old.len() {
                                         let mut k: usize = 0;
                                         while k < keys.len() {
                                             if compare_cell(
-                                                &self.tables[cti]
-                                                    .rows[j][ci],
-                                                &keys[k],
+                                                &old[ci], &keys[k],
                                             ) == 0
                                             {
                                                 hit = true;
@@ -1763,11 +2676,25 @@ impl MemDb {
                                         }
                                     }
                                     if hit {
-                                        self.tables[cti].rows[j]
-                                            [ci] = Cell::Null;
+                                        new[ci] = Cell::Null;
                                     }
+                                    pairs.push((old, new));
                                     j += 1;
                                 }
+                                let mut rows: Vec<Vec<Cell>> =
+                                    Vec::new();
+                                j = 0;
+                                while j < pairs.len() {
+                                    rows.push(clone_row(
+                                        &pairs[j].1,
+                                    ));
+                                    j += 1;
+                                }
+                                self.tables[cti].rows = rows;
+                                let child = fk.child;
+                                self.journal_replace_pairs(
+                                    child, &pairs,
+                                );
                             }
                         }
                     }
@@ -2367,15 +3294,180 @@ impl MemDb {
         let cs = sync_classify(
             table, n_cols, col, &existing, candidates, full,
         )?;
-        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        // Apply as OCaml: keyed delete batch, keyed
+        // update batch, then one insert per added row.
+        // keyed_batch records the feed directly (old/new
+        // per changed entry, entry order) and journals
+        // one JKeyed*Batch frame; FK cascade follows
+        // keyed deletes.
+        let mut removed: Vec<Vec<Cell>> = Vec::new();
         let mut i: usize = 0;
+        while i < existing.len() {
+            let mut is_deleted = false;
+            let mut j: usize = 0;
+            while j < cs.deleted_keys.len() {
+                if compare_cell(
+                    &existing[i][col],
+                    &cs.deleted_keys[j],
+                ) == 0
+                {
+                    is_deleted = true;
+                }
+                j += 1;
+            }
+            if is_deleted {
+                removed.push(clone_row(&existing[i]));
+            }
+            i += 1;
+        }
+        if !cs.deleted_keys.is_empty() {
+            // Entry order = deleted_keys (key order).
+            let mut ordered: Vec<Vec<Cell>> = Vec::new();
+            let mut j: usize = 0;
+            while j < cs.deleted_keys.len() {
+                let mut k: usize = 0;
+                while k < removed.len() {
+                    if compare_cell(
+                        &removed[k][col],
+                        &cs.deleted_keys[j],
+                    ) == 0
+                    {
+                        ordered.push(clone_row(&removed[k]));
+                    }
+                    k += 1;
+                }
+                j += 1;
+            }
+            let mut bytes: usize = 64;
+            j = 0;
+            while j < cs.deleted_keys.len() {
+                bytes += cells_bytes(&vec![clone_cell(
+                    &cs.deleted_keys[j],
+                )]) + 32;
+                self.record_change(
+                    table,
+                    Some(clone_row(&ordered[j])),
+                    None,
+                );
+                j += 1;
+            }
+            self.journal(
+                JournalOp::KeyedDeleteBatch(
+                    String::from(table),
+                    String::from(key_column),
+                    cs.deleted_keys.clone(),
+                ),
+                bytes,
+            );
+        }
+        if !cs.modified_keys.is_empty() {
+            let mut entries: Vec<(Cell, Vec<Cell>)> =
+                Vec::new();
+            let mut bytes: usize = 64;
+            let mut j: usize = 0;
+            while j < cs.modified_keys.len() {
+                let mut old_row: Vec<Cell> = Vec::new();
+                let mut new_row: Vec<Cell> = Vec::new();
+                let mut k: usize = 0;
+                while k < existing.len() {
+                    if compare_cell(
+                        &existing[k][col],
+                        &cs.modified_keys[j],
+                    ) == 0
+                    {
+                        old_row = clone_row(&existing[k]);
+                    }
+                    k += 1;
+                }
+                k = 0;
+                while k < candidates.len() {
+                    if compare_cell(
+                        &candidates[k][col],
+                        &cs.modified_keys[j],
+                    ) == 0
+                    {
+                        new_row = clone_row(&candidates[k]);
+                    }
+                    k += 1;
+                }
+                bytes += cells_bytes(&vec![clone_cell(
+                    &cs.modified_keys[j],
+                )]) + cells_bytes(&new_row)
+                    + 32;
+                self.record_change(
+                    table,
+                    Some(clone_row(&old_row)),
+                    Some(clone_row(&new_row)),
+                );
+                entries.push((
+                    clone_cell(&cs.modified_keys[j]),
+                    new_row,
+                ));
+                j += 1;
+            }
+            self.journal(
+                JournalOp::KeyedBatch(
+                    String::from(table),
+                    String::from(key_column),
+                    entries,
+                ),
+                bytes,
+            );
+        }
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        i = 0;
         while i < cs.final_rows.len() {
             rows.push(clone_row(&cs.final_rows[i]));
             i += 1;
         }
-        self.tables[ti].rows = rows;
+        // Added rows land after deletes/updates; final
+        // row order is the classify order either way.
+        let ti2 = self.table_index(table).unwrap();
+        let mut kept: Vec<Vec<Cell>> = Vec::new();
+        i = 0;
+        while i < rows.len() {
+            let mut is_added = false;
+            let mut j: usize = 0;
+            while j < cs.added_keys.len() {
+                if compare_cell(
+                    &rows[i][col],
+                    &cs.added_keys[j],
+                ) == 0
+                {
+                    is_added = true;
+                }
+                j += 1;
+            }
+            if !is_added {
+                kept.push(clone_row(&rows[i]));
+            }
+            i += 1;
+        }
+        self.tables[ti2].rows = kept;
         if table == "session_message" {
             self.sm_index = None;
+        }
+        if !removed.is_empty() {
+            self.fk_cascade(table, &removed)?;
+        }
+        i = 0;
+        while i < candidates.len() {
+            let mut is_added = false;
+            let mut j: usize = 0;
+            while j < cs.added_keys.len() {
+                if compare_cell(
+                    &candidates[i][col],
+                    &cs.added_keys[j],
+                ) == 0
+                {
+                    is_added = true;
+                }
+                j += 1;
+            }
+            if is_added {
+                self.insert_row(table, &candidates[i])?;
+            }
+            i += 1;
         }
         Ok(cs)
     }
@@ -2397,6 +3489,37 @@ impl MemDb {
     ) -> Result<ChangeSet, String> {
         self.sync_apply(table, key_column, candidates, false)
     }
+}
+
+fn clone_savepoint(sp: &Savepoint) -> Savepoint {
+    Savepoint {
+        name: sp.name.clone(),
+        tables: clone_tables(&sp.tables),
+        indexes: sp.indexes.clone(),
+        journal: sp.journal.clone(),
+        journal_bytes: sp.journal_bytes,
+        journal_overflow: sp.journal_overflow,
+        table_mutations: sp.table_mutations.clone(),
+        change_seq: sp.change_seq,
+        attachments: clone_savepoint_attachments(
+            &sp.attachments,
+        ),
+    }
+}
+
+fn clone_savepoint_attachments(
+    list: &Vec<(String, Savepoint)>,
+) -> Vec<(String, Savepoint)> {
+    let mut out: Vec<(String, Savepoint)> = Vec::new();
+    let mut i: usize = 0;
+    while i < list.len() {
+        out.push((
+            list[i].0.clone(),
+            clone_savepoint(&list[i].1),
+        ));
+        i += 1;
+    }
+    out
 }
 
 // ---- savepoints (phase166/209; phase353 pinned) ----
@@ -2422,10 +3545,66 @@ impl MemDb {
     }
 
     fn capture(&self, name: &str) -> Savepoint {
+        let mut attachments: Vec<(String, Savepoint)> =
+            Vec::new();
+        let mut i: usize = 0;
+        while i < self.attachments.len() {
+            attachments.push((
+                self.attachments[i].name.clone(),
+                self.attachments[i].db.capture(""),
+            ));
+            i += 1;
+        }
         Savepoint {
             name: String::from(name),
             tables: clone_tables(&self.tables),
             indexes: self.indexes.clone(),
+            journal: self.journal.clone(),
+            journal_bytes: self.journal_bytes,
+            journal_overflow: self.journal_overflow,
+            table_mutations: self.table_mutations.clone(),
+            change_seq: self.change_seq,
+            attachments,
+        }
+    }
+
+    // restore_savepoint: tables/indexes/journal/
+    // mutations rewind; the change feed invalidates
+    // (monotonic seq, everything dropped) when the
+    // rollback undoes feed-visible writes; attached
+    // schemas restore recursively, a detached schema
+    // stays detached.
+    fn restore(&mut self, sp: &Savepoint) {
+        self.tables = clone_tables(&sp.tables);
+        self.indexes = sp.indexes.clone();
+        self.journal = sp.journal.clone();
+        self.journal_bytes = sp.journal_bytes;
+        self.journal_overflow = sp.journal_overflow;
+        self.table_mutations = sp.table_mutations.clone();
+        self.sm_index = None;
+        if self.change_seq > sp.change_seq {
+            self.change_seq += 1;
+            self.changes.clear();
+            self.changes_bytes = 0;
+            self.changes_dropped_up_to = self.change_seq;
+        }
+        let mut i: usize = 0;
+        while i < sp.attachments.len() {
+            let wanted =
+                sp.attachments[i].0.to_ascii_lowercase();
+            let mut j: usize = 0;
+            while j < self.attachments.len() {
+                if self.attachments[j]
+                    .name
+                    .to_ascii_lowercase()
+                    == wanted
+                {
+                    let sub = &sp.attachments[i].1;
+                    self.attachments[j].db.restore(sub);
+                }
+                j += 1;
+            }
+            i += 1;
         }
     }
 
@@ -2480,11 +3659,40 @@ impl MemDb {
                 Err(m)
             }
             Some(idx) => {
-                self.tables =
-                    clone_tables(&self.savepoints[idx].tables);
-                self.indexes =
-                    self.savepoints[idx].indexes.clone();
-                self.sm_index = None;
+                // Clone the snapshot out: restore also
+                // bumps the stored sp_change_seq shape
+                // (kept savepoint rolls back repeatedly,
+                // each undo invalidating afresh).
+                let sp = Savepoint {
+                    name: self.savepoints[idx].name.clone(),
+                    tables: clone_tables(
+                        &self.savepoints[idx].tables,
+                    ),
+                    indexes: self.savepoints[idx]
+                        .indexes
+                        .clone(),
+                    journal: self.savepoints[idx]
+                        .journal
+                        .clone(),
+                    journal_bytes: self.savepoints[idx]
+                        .journal_bytes,
+                    journal_overflow: self.savepoints[idx]
+                        .journal_overflow,
+                    table_mutations: self.savepoints[idx]
+                        .table_mutations
+                        .clone(),
+                    change_seq: self.savepoints[idx]
+                        .change_seq,
+                    attachments: clone_savepoint_attachments(
+                        &self.savepoints[idx].attachments,
+                    ),
+                };
+                let before = self.change_seq;
+                self.restore(&sp);
+                if self.change_seq > before {
+                    self.savepoints[idx].change_seq =
+                        self.change_seq;
+                }
                 self.savepoints.truncate(idx + 1);
                 Ok(())
             }
@@ -2542,9 +3750,23 @@ impl MemDb {
                 "cannot rollback - no transaction is active",
             ));
         }
-        self.tables = clone_tables(&self.savepoints[0].tables);
-        self.indexes = self.savepoints[0].indexes.clone();
-        self.sm_index = None;
+        let sp = Savepoint {
+            name: self.savepoints[0].name.clone(),
+            tables: clone_tables(&self.savepoints[0].tables),
+            indexes: self.savepoints[0].indexes.clone(),
+            journal: self.savepoints[0].journal.clone(),
+            journal_bytes: self.savepoints[0].journal_bytes,
+            journal_overflow: self.savepoints[0]
+                .journal_overflow,
+            table_mutations: self.savepoints[0]
+                .table_mutations
+                .clone(),
+            change_seq: self.savepoints[0].change_seq,
+            attachments: clone_savepoint_attachments(
+                &self.savepoints[0].attachments,
+            ),
+        };
+        self.restore(&sp);
         self.savepoints.clear();
         Ok(())
     }
@@ -2568,6 +3790,1229 @@ impl MemDb {
     }
 }
 
+
+// ---- batch 4: keyed batch / first / list, journal
+// replay raise mapping, attached schemas ----
+
+impl MemDb {
+    // keyed_lookup_classified_opt: Some whenever an
+    // index is declared (FK parent probe), fast-ready
+    // or not; None = caller materializes + scans.
+    pub fn keyed_lookup_classified_opt(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Result<Vec<Vec<Cell>>, ClassifiedError>> {
+        if !self.has_index(table, column) {
+            return None;
+        }
+        match self.materialize_classified(table) {
+            Err(e) => Some(Err(e)),
+            Ok(()) => {
+                Some(self.keyed_rows_scan(table, column, key))
+            }
+        }
+    }
+
+    // keyed_first_classified: first row for key through
+    // the gated probe, else the scan fallback (which
+    // materializes). Plain form swallows to None.
+    pub fn keyed_first_classified(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+        match self.keyed_rows_classified_opt(table, column, key)
+        {
+            Some(Ok(rows)) => {
+                if rows.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(clone_row(&rows[0])))
+                }
+            }
+            Some(Err(e)) => Err(e),
+            None => {
+                if self.table_index(table).is_none() {
+                    return Err(other_error(no_such_table(
+                        table,
+                    )));
+                }
+                self.materialize_classified(table)?;
+                let rows =
+                    self.keyed_rows_scan(table, column, key)?;
+                if rows.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(clone_row(&rows[0])))
+                }
+            }
+        }
+    }
+
+    pub fn keyed_first(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Option<Vec<Cell>> {
+        match self.keyed_first_classified(table, column, key) {
+            Ok(v) => v,
+            Err(_) => None,
+        }
+    }
+
+    pub fn keyed_list_classified(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+        match self.keyed_rows_classified_opt(table, column, key)
+        {
+            Some(r) => r,
+            None => {
+                if self.table_index(table).is_none() {
+                    return Err(other_error(no_such_table(
+                        table,
+                    )));
+                }
+                self.materialize_classified(table)?;
+                self.keyed_rows_scan(table, column, key)
+            }
+        }
+    }
+
+    pub fn keyed_list(
+        &self,
+        table: &str,
+        column: &str,
+        key: &Cell,
+    ) -> Vec<Vec<Cell>> {
+        match self.keyed_list_classified(table, column, key) {
+            Ok(rows) => rows,
+            Err(_) => Vec::new(),
+        }
+    }
+
+    // keyed_batch_classified: update/delete existing
+    // rows by key as one batch. journal_it=false is
+    // journal replay: no journal frame, no FK cascade,
+    // feed records watched tables only. Errors verbatim:
+    // duplicate key / no row / key matches N rows.
+    pub fn keyed_batch_classified(
+        &mut self,
+        table: &str,
+        key_column: &str,
+        journal_it: bool,
+        entries: &Vec<(Cell, Option<Vec<Cell>>)>,
+    ) -> Result<usize, ClassifiedError> {
+        let ti = match self.table_index(table) {
+            None => {
+                return Err(other_error(no_such_table(table)))
+            }
+            Some(ti) => ti,
+        };
+        let col = match self.column_index(table, key_column) {
+            None => {
+                let mut m = String::from("no such column: ");
+                m.push_str(table);
+                m.push_str(".");
+                m.push_str(key_column);
+                return Err(other_error(m));
+            }
+            Some(col) => col,
+        };
+        // Duplicate entry keys refuse before any write.
+        let mut i: usize = 0;
+        while i < entries.len() {
+            let mut j: usize = i + 1;
+            while j < entries.len() {
+                if compare_cell(
+                    &entries[i].0,
+                    &entries[j].0,
+                ) == 0
+                {
+                    let mut m = String::from(
+                        "duplicate key in keyed batch on ",
+                    );
+                    m.push_str(table);
+                    return Err(other_error(m));
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        // Resolve olds; exactly one row per key.
+        let mut olds: Vec<Vec<Cell>> = Vec::new();
+        i = 0;
+        while i < entries.len() {
+            let mut found: Vec<Vec<Cell>> = Vec::new();
+            let mut j: usize = 0;
+            while j < self.tables[ti].rows.len() {
+                let row = &self.tables[ti].rows[j];
+                if col < row.len()
+                    && compare_cell(&row[col], &entries[i].0)
+                        == 0
+                {
+                    found.push(clone_row(row));
+                }
+                j += 1;
+            }
+            if found.is_empty() {
+                let mut m =
+                    String::from("keyed update: no row in ");
+                m.push_str(table);
+                m.push_str(" for key");
+                return Err(other_error(m));
+            }
+            if found.len() > 1 {
+                let mut m = String::from(
+                    "keyed update: key matches ",
+                );
+                m.push_str(&found.len().to_string());
+                m.push_str(" rows in ");
+                m.push_str(table);
+                m.push_str(" (key column is not unique)");
+                return Err(other_error(m));
+            }
+            olds.push(clone_row(&found[0]));
+            i += 1;
+        }
+        // Changed entries only (new != old), entry order.
+        let mut changed: Vec<usize> = Vec::new();
+        i = 0;
+        while i < entries.len() {
+            let same = match &entries[i].1 {
+                Some(new) => row_equal(&olds[i], new),
+                None => false,
+            };
+            if !same {
+                changed.push(i);
+            }
+            i += 1;
+        }
+        // Apply in place: replace / delete by key.
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        i = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = clone_row(&self.tables[ti].rows[i]);
+            let mut action: Option<Option<Vec<Cell>>> = None;
+            let mut j: usize = 0;
+            while j < entries.len() {
+                if col < row.len()
+                    && compare_cell(&row[col], &entries[j].0)
+                        == 0
+                {
+                    action = Some(match &entries[j].1 {
+                        Some(new) => {
+                            Some(clone_row(new))
+                        }
+                        None => None,
+                    });
+                }
+                j += 1;
+            }
+            match action {
+                None => rows.push(row),
+                Some(Some(new)) => rows.push(new),
+                Some(None) => {}
+            }
+            i += 1;
+        }
+        self.tables[ti].rows = rows;
+        if table == "session_message" && !changed.is_empty() {
+            self.sm_index = None;
+        }
+        if !changed.is_empty() {
+            self.invalidate_indexes(table);
+        }
+        if !changed.is_empty()
+            && (journal_it || self.table_watched(table))
+        {
+            let mut j: usize = 0;
+            while j < changed.len() {
+                let idx = changed[j];
+                self.record_change_gen(
+                    !journal_it,
+                    table,
+                    Some(clone_row(&olds[idx])),
+                    match &entries[idx].1 {
+                        Some(new) => Some(clone_row(new)),
+                        None => None,
+                    },
+                );
+                j += 1;
+            }
+        }
+        if journal_it && !changed.is_empty() {
+            let mut is_delete = true;
+            let mut j: usize = 0;
+            while j < changed.len() {
+                if entries[changed[j]].1.is_some() {
+                    is_delete = false;
+                }
+                j += 1;
+            }
+            if is_delete {
+                let mut keys: Vec<Cell> = Vec::new();
+                let mut bytes: usize = 64;
+                j = 0;
+                while j < changed.len() {
+                    let k = clone_cell(&entries[changed[j]].0);
+                    bytes +=
+                        cells_bytes(&vec![clone_cell(&k)])
+                            + 32;
+                    keys.push(k);
+                    j += 1;
+                }
+                self.journal(
+                    JournalOp::KeyedDeleteBatch(
+                        String::from(table),
+                        String::from(key_column),
+                        keys,
+                    ),
+                    bytes,
+                );
+            } else {
+                let mut batch: Vec<(Cell, Vec<Cell>)> =
+                    Vec::new();
+                let mut bytes: usize = 64;
+                j = 0;
+                while j < changed.len() {
+                    let idx = changed[j];
+                    if let Some(new) = &entries[idx].1 {
+                        bytes += cells_bytes(&vec![
+                            clone_cell(&entries[idx].0),
+                        ]) + cells_bytes(new)
+                            + 32;
+                        batch.push((
+                            clone_cell(&entries[idx].0),
+                            clone_row(new),
+                        ));
+                    }
+                    j += 1;
+                }
+                self.journal(
+                    JournalOp::KeyedBatch(
+                        String::from(table),
+                        String::from(key_column),
+                        batch,
+                    ),
+                    bytes,
+                );
+            }
+        }
+        if journal_it {
+            let mut removed: Vec<Vec<Cell>> = Vec::new();
+            let mut j: usize = 0;
+            while j < changed.len() {
+                if entries[changed[j]].1.is_none() {
+                    removed
+                        .push(clone_row(&olds[changed[j]]));
+                }
+                j += 1;
+            }
+            if !removed.is_empty() {
+                classify_other(
+                    self.fk_cascade(table, &removed),
+                )?;
+            }
+        }
+        Ok(entries.len())
+    }
+
+    pub fn delete_by_key_classified(
+        &mut self,
+        table: &str,
+        key_column: &str,
+        key: &Cell,
+    ) -> Result<usize, ClassifiedError> {
+        self.keyed_batch_classified(
+            table,
+            key_column,
+            true,
+            &vec![(clone_cell(key), None)],
+        )
+    }
+
+    // Journal replay of one op (load/refresh path):
+    // applies rows, records watched tables only, no
+    // journal frame, no FK cascade. Create/index on a
+    // watched table invalidate as live.
+    pub fn replay_journal_op(
+        &mut self,
+        op: &JournalOp,
+    ) -> Result<(), ClassifiedError> {
+        match op {
+            JournalOp::Create(name, columns) => {
+                if self.table_index(name).is_none() {
+                    self.tables.push(MemTable {
+                        name: name.clone(),
+                        columns: columns.clone(),
+                        rows: Vec::new(),
+                    });
+                }
+                self.invalidate_watched(name);
+                Ok(())
+            }
+            JournalOp::CreateIndex(table, column) => {
+                if !self.has_index(table, column) {
+                    self.indexes.push((
+                        table.clone(),
+                        column.clone(),
+                    ));
+                }
+                self.invalidate_watched(table);
+                Ok(())
+            }
+            JournalOp::Insert(table, row) => {
+                let ti = match self.table_index(table) {
+                    None => {
+                        return Err(other_error(
+                            no_such_table(table),
+                        ))
+                    }
+                    Some(ti) => ti,
+                };
+                self.tables[ti].rows.push(clone_row(row));
+                self.record_change_gen(
+                    true,
+                    table,
+                    None,
+                    Some(clone_row(row)),
+                );
+                Ok(())
+            }
+            JournalOp::Delete(table, row) => {
+                let ti = match self.table_index(table) {
+                    None => {
+                        return Err(other_error(
+                            no_such_table(table),
+                        ))
+                    }
+                    Some(ti) => ti,
+                };
+                let mut kept: Vec<Vec<Cell>> = Vec::new();
+                let mut dropped = false;
+                let mut i: usize = 0;
+                while i < self.tables[ti].rows.len() {
+                    if !dropped
+                        && row_equal(
+                            &self.tables[ti].rows[i],
+                            row,
+                        )
+                    {
+                        dropped = true;
+                    } else {
+                        kept.push(clone_row(
+                            &self.tables[ti].rows[i],
+                        ));
+                    }
+                    i += 1;
+                }
+                self.tables[ti].rows = kept;
+                self.record_change_gen(
+                    true,
+                    table,
+                    Some(clone_row(row)),
+                    None,
+                );
+                Ok(())
+            }
+            JournalOp::Replace(table, old, new) => {
+                let ti = match self.table_index(table) {
+                    None => {
+                        return Err(other_error(
+                            no_such_table(table),
+                        ))
+                    }
+                    Some(ti) => ti,
+                };
+                let mut i: usize = 0;
+                while i < self.tables[ti].rows.len() {
+                    if row_equal(&self.tables[ti].rows[i], old)
+                    {
+                        self.tables[ti].rows[i] =
+                            clone_row(new);
+                        i = self.tables[ti].rows.len();
+                    } else {
+                        i += 1;
+                    }
+                }
+                self.record_change_gen(
+                    true,
+                    table,
+                    Some(clone_row(old)),
+                    Some(clone_row(new)),
+                );
+                Ok(())
+            }
+            JournalOp::KeyedBatch(table, column, entries) => {
+                let mut mapped: Vec<(
+                    Cell,
+                    Option<Vec<Cell>>,
+                )> = Vec::new();
+                let mut i: usize = 0;
+                while i < entries.len() {
+                    mapped.push((
+                        clone_cell(&entries[i].0),
+                        Some(clone_row(&entries[i].1)),
+                    ));
+                    i += 1;
+                }
+                self.keyed_batch_classified(
+                    table, column, false, &mapped,
+                )?;
+                Ok(())
+            }
+            JournalOp::KeyedDeleteBatch(
+                table,
+                column,
+                keys,
+            ) => {
+                let mut mapped: Vec<(
+                    Cell,
+                    Option<Vec<Cell>>,
+                )> = Vec::new();
+                let mut i: usize = 0;
+                while i < keys.len() {
+                    mapped
+                        .push((clone_cell(&keys[i]), None));
+                    i += 1;
+                }
+                self.keyed_batch_classified(
+                    table, column, false, &mapped,
+                )?;
+                Ok(())
+            }
+        }
+    }
+}
+
+// Replay raise mapping (keyed_batch/sync with-handlers):
+// Failure -> other, Corrupt -> corrupt with prefix,
+// Unix_error -> io "load: ...". S1 raises; domain maps.
+pub fn replay_failure_classified(
+    message: String,
+) -> ClassifiedError {
+    other_error(message)
+}
+
+pub fn replay_corrupt_classified(
+    message: &str,
+) -> ClassifiedError {
+    let mut m = String::from("corrupt db file: ");
+    m.push_str(message);
+    classified(ErrorKind::CorruptFile, m)
+}
+
+pub fn replay_io_classified(
+    message: &str,
+) -> ClassifiedError {
+    let mut m = String::from("load: ");
+    m.push_str(message);
+    classified(ErrorKind::IoError, m)
+}
+
+// ---- attached schemas (phase 165/209/211/212) ----
+
+fn windows_path_key(path: &str) -> String {
+    // Case-insensitive collision key (phase 217 shape;
+    // full drive/separator canon is S1).
+    path.to_ascii_lowercase()
+}
+
+impl MemDb {
+    pub fn attached_databases(
+        &self,
+    ) -> Vec<AttachedDatabase> {
+        let mut out: Vec<AttachedDatabase> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.attachments.len() {
+            out.push(AttachedDatabase {
+                name: self.attachments[i].name.clone(),
+                path: self.attachments[i].path.clone(),
+                read_only: self.attachments[i].read_only,
+                snap_path: self.attachments[i]
+                    .snap_path
+                    .clone(),
+            });
+            i += 1;
+        }
+        out
+    }
+
+    pub fn attach_find(&self, name: &str) -> Option<usize> {
+        let wanted = name.to_ascii_lowercase();
+        let mut i: usize = 0;
+        while i < self.attachments.len() {
+            if self.attachments[i].name.to_ascii_lowercase()
+                == wanted
+            {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    // attach_validate: name/count/same-file checks, in
+    // OCaml order. Path write validation + directory
+    // check are file IO (S1) and stay there.
+    pub fn attach_validate(
+        &self,
+        name: &str,
+        path: &str,
+    ) -> Result<(), ClassifiedError> {
+        let lower = name.to_ascii_lowercase();
+        if name.is_empty() || name.contains('.') {
+            let mut m = String::from("invalid schema name: ");
+            m.push_str(name);
+            return Err(other_error(m));
+        }
+        if lower == "main"
+            || lower == "temp"
+            || self.attach_find(name).is_some()
+        {
+            let mut m = String::from("database ");
+            m.push_str(name);
+            m.push_str(" is already in use");
+            return Err(other_error(m));
+        }
+        if self.attachments.len() >= MAX_ATTACHED {
+            return Err(other_error(String::from(
+                "too many attached databases",
+            )));
+        }
+        let mut same = false;
+        if let Some(main_path) = &self.base_path {
+            if main_path == path {
+                same = true;
+            }
+        }
+        let mut i: usize = 0;
+        while i < self.attachments.len() {
+            if self.attachments[i].path == path {
+                same = true;
+            }
+            i += 1;
+        }
+        if same {
+            let mut m =
+                String::from("database file already attached: ");
+            m.push_str(path);
+            return Err(other_error(m));
+        }
+        let mut ci_same = false;
+        if let Some(main_path) = &self.base_path {
+            if windows_path_key(main_path)
+                == windows_path_key(path)
+            {
+                ci_same = true;
+            }
+        }
+        i = 0;
+        while i < self.attachments.len() {
+            if windows_path_key(&self.attachments[i].path)
+                == windows_path_key(path)
+            {
+                ci_same = true;
+            }
+            i += 1;
+        }
+        if ci_same {
+            let mut m = String::from(
+                "database file already attached \
+                 (case-insensitive collision): ",
+            );
+            m.push_str(path);
+            return Err(other_error(m));
+        }
+        Ok(())
+    }
+
+    // register_attachment: validation re-runs; a mount
+    // taken mid-transaction registers its attach-time
+    // state in every active savepoint (phase 209).
+    pub fn register_attachment(
+        &mut self,
+        name: &str,
+        path: &str,
+        read_only: bool,
+        attached: MemDb,
+    ) -> Result<(), ClassifiedError> {
+        self.attach_validate(name, path)?;
+        let mut i: usize = 0;
+        while i < self.savepoints.len() {
+            let sub = attached.capture("");
+            self.savepoints[i]
+                .attachments
+                .push((String::from(name), sub));
+            i += 1;
+        }
+        self.attachments.push(Attachment {
+            name: String::from(name),
+            path: String::from(path),
+            read_only,
+            snap_path: None,
+            db: attached,
+        });
+        Ok(())
+    }
+
+    // attach_db over an already-opened mount (file
+    // load/create is S1 attach_db_classified).
+    pub fn attach_mem(
+        &mut self,
+        name: &str,
+        path: &str,
+        read_only: bool,
+        attached: MemDb,
+    ) -> Result<(), String> {
+        match self.register_attachment(
+            name, path, read_only, attached,
+        ) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.message),
+        }
+    }
+
+    pub fn drop_attachments(&mut self) {
+        self.attachments.clear();
+    }
+
+    // detach_db_classified: main/temp refuse; a schema
+    // written inside the open transaction is locked;
+    // otherwise flush (journal clear = save landed)
+    // unless readonly, then unmount everywhere.
+    pub fn detach_db_classified(
+        &mut self,
+        name: &str,
+    ) -> Result<(), ClassifiedError> {
+        let lower = name.to_ascii_lowercase();
+        if lower == "main" || lower == "temp" {
+            let mut m =
+                String::from("cannot detach database ");
+            m.push_str(name);
+            return Err(other_error(m));
+        }
+        let ai = match self.attach_find(name) {
+            None => {
+                let mut m =
+                    String::from("no such database: ");
+                m.push_str(name);
+                return Err(other_error(m));
+            }
+            Some(ai) => ai,
+        };
+        let mut written = false;
+        if !self.savepoints.is_empty() {
+            let outer = &self.savepoints[0];
+            let mut i: usize = 0;
+            while i < outer.attachments.len() {
+                if outer.attachments[i]
+                    .0
+                    .to_ascii_lowercase()
+                    == lower
+                {
+                    let sub = &outer.attachments[i].1;
+                    let att = &self.attachments[ai].db;
+                    if att.journal.len() != sub.journal.len()
+                        || att.journal_bytes
+                            != sub.journal_bytes
+                        || att.journal_overflow
+                            != sub.journal_overflow
+                        || att.tables.len()
+                            != sub.tables.len()
+                    {
+                        written = true;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if written {
+            let mut m = String::from("database ");
+            m.push_str(name);
+            m.push_str(" is locked");
+            return Err(other_error(m));
+        }
+        if !self.attachments[ai].read_only {
+            self.attachments[ai].db.clear_journal();
+        }
+        self.attachments.remove(ai);
+        let mut i: usize = 0;
+        while i < self.savepoints.len() {
+            let mut j: usize = 0;
+            while j < self.savepoints[i].attachments.len() {
+                if self.savepoints[i].attachments[j]
+                    .0
+                    .to_ascii_lowercase()
+                    == lower
+                {
+                    self.savepoints[i].attachments.remove(j);
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        Ok(())
+    }
+
+    pub fn detach_db(
+        &mut self,
+        name: &str,
+    ) -> Result<(), String> {
+        match self.detach_db_classified(name) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.message),
+        }
+    }
+
+    // save_schema_classified shape: main needs a file;
+    // attached readonly refuses; mid-transaction
+    // refuses; else flush clears the mount journal.
+    pub fn save_schema_classified(
+        &mut self,
+        name: &str,
+    ) -> Result<(), ClassifiedError> {
+        if name.to_ascii_lowercase() == "main" {
+            if self.base_path.is_some() {
+                if !self.savepoints.is_empty() {
+                    return Err(other_error(
+                        self.persist_refused("save_schema")
+                            .unwrap_err(),
+                    ));
+                }
+                self.clear_journal();
+                return Ok(());
+            }
+            return Err(other_error(String::from(
+                "main database has no file to save",
+            )));
+        }
+        let ai = match self.attach_find(name) {
+            None => {
+                let mut m =
+                    String::from("no such database: ");
+                m.push_str(name);
+                return Err(other_error(m));
+            }
+            Some(ai) => ai,
+        };
+        if self.attachments[ai].read_only {
+            return Err(other_error(String::from(
+                "attempt to write a readonly database",
+            )));
+        }
+        if !self.savepoints.is_empty() {
+            return Err(other_error(
+                self.persist_refused("save_schema")
+                    .unwrap_err(),
+            ));
+        }
+        self.attachments[ai].db.clear_journal();
+        Ok(())
+    }
+
+    // resolve_qualified: (owner index, read_only,
+    // table); owner None = main db itself. First dot
+    // splits; unmounted schema refuses before lookup.
+    pub fn resolve_qualified(
+        &self,
+        qualified: &str,
+    ) -> Result<(Option<usize>, bool, String), ClassifiedError>
+    {
+        match qualified.find('.') {
+            None => {
+                Ok((None, false, String::from(qualified)))
+            }
+            Some(i) => {
+                let schema = &qualified[..i];
+                let table = &qualified[i + 1..];
+                if schema.is_empty() || table.is_empty() {
+                    let mut m =
+                        String::from("no such table: ");
+                    m.push_str(qualified);
+                    Err(other_error(m))
+                } else if schema.to_ascii_lowercase()
+                    == "main"
+                {
+                    Ok((None, false, String::from(table)))
+                } else {
+                    match self.attach_find(schema) {
+                        Some(ai) => Ok((
+                            Some(ai),
+                            self.attachments[ai].read_only,
+                            String::from(table),
+                        )),
+                        None => {
+                            let mut m = String::from(
+                                "no such schema: ",
+                            );
+                            m.push_str(schema);
+                            Err(other_error(m))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn qualified_table_row_count(
+        &self,
+        qualified: &str,
+    ) -> Option<usize> {
+        match self.resolve_qualified(qualified) {
+            Ok((None, _, table)) => {
+                Some(self.row_count(&table))
+            }
+            Ok((Some(ai), _, table)) => {
+                Some(self.attachments[ai].db.row_count(&table))
+            }
+            Err(_) => None,
+        }
+    }
+
+    fn qualified_write_check(
+        &self,
+        qualified: &str,
+    ) -> Result<(Option<usize>, String), ClassifiedError> {
+        let (owner, read_only, table) =
+            self.resolve_qualified(qualified)?;
+        if read_only {
+            return Err(other_error(String::from(
+                "attempt to write a readonly database",
+            )));
+        }
+        Ok((owner, table))
+    }
+
+    pub fn create_table_qualified_classified(
+        &mut self,
+        qualified: &str,
+        columns: &Vec<String>,
+    ) -> Result<(), ClassifiedError> {
+        let (owner, table) =
+            self.qualified_write_check(qualified)?;
+        match owner {
+            None => classify_other(
+                self.create_table(&table, columns),
+            ),
+            Some(ai) => classify_other(
+                self.attachments[ai]
+                    .db
+                    .create_table(&table, columns),
+            ),
+        }
+    }
+
+    pub fn insert_qualified_classified(
+        &mut self,
+        qualified: &str,
+        cells: &Vec<Cell>,
+    ) -> Result<(), ClassifiedError> {
+        let (owner, table) =
+            self.qualified_write_check(qualified)?;
+        match owner {
+            None => {
+                classify_other(self.insert_row(&table, cells))
+            }
+            Some(ai) => classify_other(
+                self.attachments[ai]
+                    .db
+                    .insert_row(&table, cells),
+            ),
+        }
+    }
+
+    pub fn insert_qualified(
+        &mut self,
+        qualified: &str,
+        cells: &Vec<Cell>,
+    ) -> Result<(), String> {
+        match self.insert_qualified_classified(qualified, cells)
+        {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.message),
+        }
+    }
+
+    pub fn select_all_qualified_classified(
+        &self,
+        qualified: &str,
+    ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+        let (owner, _, table) =
+            self.resolve_qualified(qualified)?;
+        match owner {
+            None => self.mem_select_all_classified(&table),
+            Some(ai) => self.attachments[ai]
+                .db
+                .mem_select_all_classified(&table),
+        }
+    }
+
+    pub fn select_all_qualified(
+        &self,
+        qualified: &str,
+    ) -> Result<Vec<Vec<Cell>>, String> {
+        match self.select_all_qualified_classified(qualified) {
+            Ok(rows) => Ok(rows),
+            Err(e) => Err(e.message),
+        }
+    }
+
+    pub fn delete_where_eq_qualified_classified(
+        &mut self,
+        qualified: &str,
+        col: usize,
+        value: &Cell,
+    ) -> Result<usize, ClassifiedError> {
+        let (owner, table) =
+            self.qualified_write_check(qualified)?;
+        match owner {
+            None => classify_other(
+                self.delete_where_eq(&table, col, value),
+            ),
+            Some(ai) => classify_other(
+                self.attachments[ai]
+                    .db
+                    .delete_where_eq(&table, col, value),
+            ),
+        }
+    }
+
+    fn qualified_columns(
+        owner: &MemDb,
+        table: &str,
+        key_cols: &Vec<String>,
+    ) -> Result<(Vec<String>, Vec<usize>), ClassifiedError> {
+        let ti = match owner.table_index(table) {
+            None => {
+                return Err(other_error(no_such_table(table)))
+            }
+            Some(ti) => ti,
+        };
+        let columns = owner.tables[ti].columns.clone();
+        let mut idx: Vec<usize> = Vec::new();
+        let mut i: usize = 0;
+        while i < key_cols.len() {
+            match owner.column_index(table, &key_cols[i]) {
+                None => {
+                    let mut m =
+                        String::from("no such column: ");
+                    m.push_str(&key_cols[i]);
+                    return Err(other_error(m));
+                }
+                Some(ci) => idx.push(ci),
+            }
+            i += 1;
+        }
+        Ok((columns, idx))
+    }
+
+    // get_row_qualified: first-column lookup, then
+    // every pair must match (phase 211 messages).
+    pub fn get_row_qualified_classified(
+        &self,
+        qualified: &str,
+        pairs: &Vec<(String, Cell)>,
+    ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+        if pairs.is_empty() {
+            return Err(other_error(String::from(
+                "row_get_qualified needs nkeys col/cell pairs",
+            )));
+        }
+        let (owner_idx, _, table) =
+            self.resolve_qualified(qualified)?;
+        let owner: &MemDb = match owner_idx {
+            None => self,
+            Some(ai) => &self.attachments[ai].db,
+        };
+        let mut key_cols: Vec<String> = Vec::new();
+        let mut i: usize = 0;
+        while i < pairs.len() {
+            key_cols.push(pairs[i].0.clone());
+            i += 1;
+        }
+        let (_, key_idx) =
+            Self::qualified_columns(owner, &table, &key_cols)?;
+        owner.materialize_classified(&table)?;
+        let rows = owner.keyed_rows_scan(
+            &table,
+            &pairs[0].0,
+            &pairs[0].1,
+        )?;
+        i = 0;
+        while i < rows.len() {
+            let mut all = true;
+            let mut j: usize = 0;
+            while j < pairs.len() {
+                let ci = key_idx[j];
+                if ci >= rows[i].len()
+                    || compare_cell(&rows[i][ci], &pairs[j].1)
+                        != 0
+                {
+                    all = false;
+                }
+                j += 1;
+            }
+            if all {
+                return Ok(Some(clone_row(&rows[i])));
+            }
+            i += 1;
+        }
+        Ok(None)
+    }
+
+    // replace_qualified: p15_put shape on the owner.
+    pub fn replace_qualified_classified(
+        &mut self,
+        qualified: &str,
+        key_cols: &Vec<String>,
+        cells: &Vec<Cell>,
+    ) -> Result<(), ClassifiedError> {
+        if key_cols.is_empty() {
+            return Err(other_error(String::from(
+                "row_replace_qualified needs at least one \
+                 key column",
+            )));
+        }
+        let (owner_idx, table) =
+            self.qualified_write_check(qualified)?;
+        let (columns, key_idx) = {
+            let owner: &MemDb = match owner_idx {
+                None => self,
+                Some(ai) => &self.attachments[ai].db,
+            };
+            Self::qualified_columns(owner, &table, key_cols)?
+        };
+        if cells.len() != columns.len() {
+            return Err(other_error(String::from(
+                "column count mismatch",
+            )));
+        }
+        let cells2 = clone_row(cells);
+        let same_key = |row: &Vec<Cell>| {
+            let mut all = true;
+            let mut j: usize = 0;
+            while j < key_idx.len() {
+                let ci = key_idx[j];
+                let a = if ci < row.len() {
+                    Some(clone_cell(&row[ci]))
+                } else {
+                    None
+                };
+                let b = if ci < cells2.len() {
+                    Some(clone_cell(&cells2[ci]))
+                } else {
+                    None
+                };
+                match (&a, &b) {
+                    (None, None) => {}
+                    (Some(x), Some(y)) => {
+                        if compare_cell(x, y) != 0 {
+                            all = false;
+                        }
+                    }
+                    _ => all = false,
+                }
+                j += 1;
+            }
+            all
+        };
+        match owner_idx {
+            None => {
+                self.mem_p15_put_classified(
+                    &table, cells, same_key,
+                )
+            }
+            Some(ai) => self.attachments[ai]
+                .db
+                .mem_p15_put_classified(
+                    &table, cells, same_key,
+                ),
+        }
+    }
+
+    pub fn delete_keys_qualified_classified(
+        &mut self,
+        qualified: &str,
+        pairs: &Vec<(String, Cell)>,
+    ) -> Result<usize, ClassifiedError> {
+        if pairs.is_empty() {
+            return Err(other_error(String::from(
+                "row_delete_keys_qualified needs nkeys \
+                 col/cell pairs",
+            )));
+        }
+        let (owner_idx, table) =
+            self.qualified_write_check(qualified)?;
+        let mut key_cols: Vec<String> = Vec::new();
+        let mut i: usize = 0;
+        while i < pairs.len() {
+            key_cols.push(pairs[i].0.clone());
+            i += 1;
+        }
+        let (_, key_idx) = {
+            let owner: &MemDb = match owner_idx {
+                None => self,
+                Some(ai) => &self.attachments[ai].db,
+            };
+            Self::qualified_columns(owner, &table, &key_cols)?
+        };
+        let pairs2 = pairs.clone();
+        let pred = |row: &Vec<Cell>| {
+            let mut all = true;
+            let mut j: usize = 0;
+            while j < pairs2.len() {
+                let ci = key_idx[j];
+                if ci >= row.len()
+                    || compare_cell(&row[ci], &pairs2[j].1)
+                        != 0
+                {
+                    all = false;
+                }
+                j += 1;
+            }
+            all
+        };
+        match owner_idx {
+            None => {
+                self.mem_delete_where_classified(&table, pred)
+            }
+            Some(ai) => self.attachments[ai]
+                .db
+                .mem_delete_where_classified(&table, pred),
+        }
+    }
+
+    // delete_by_key_qualified: single-key keyed delete
+    // in the owning schema (FK cascade there).
+    pub fn delete_by_key_qualified_classified(
+        &mut self,
+        qualified: &str,
+        key_column: &str,
+        key: &Cell,
+    ) -> Result<usize, ClassifiedError> {
+        let (owner_idx, table) =
+            self.qualified_write_check(qualified)?;
+        match owner_idx {
+            None => self.delete_by_key_classified(
+                &table, key_column, key,
+            ),
+            Some(ai) => self.attachments[ai]
+                .db
+                .delete_by_key_classified(
+                    &table, key_column, key,
+                ),
+        }
+    }
+}
 
 // ---- batch 3: 428 per-table op bodies + record codecs
 // + classified error kinds ----
@@ -2815,6 +5260,10 @@ impl MemDb {
         &self,
         name: &str,
     ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+        if self.table_index(name).is_none() {
+            return Err(other_error(no_such_table(name)));
+        }
+        self.materialize_classified(name)?;
         classify_other(self.select_all(name))
     }
 
@@ -2855,6 +5304,7 @@ impl MemDb {
             }
             Some(ti) => ti,
         };
+        self.materialize_classified(name)?;
         let mut removed: Vec<Vec<Cell>> = Vec::new();
         let mut kept: Vec<Vec<Cell>> = Vec::new();
         let mut i: usize = 0;
@@ -2872,6 +5322,7 @@ impl MemDb {
         if name == "session_message" && n > 0 {
             self.sm_index = None;
         }
+        self.journal_delete_rows(name, &removed);
         classify_other(self.fk_cascade(name, &removed))?;
         Ok(n)
     }
@@ -2893,6 +5344,7 @@ impl MemDb {
             }
             Some(ti) => ti,
         };
+        self.materialize_classified(name)?;
         let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> =
             Vec::new();
         let mut i: usize = 0;
@@ -2930,6 +5382,7 @@ impl MemDb {
         if name == "session_message" && changed > 0 {
             self.sm_index = None;
         }
+        self.journal_replace_pairs(name, &pairs);
         Ok(changed)
     }
 
@@ -10760,6 +13213,422 @@ fn batch3_self_test() -> (usize, usize) {
     (checks, failed)
 }
 
+// ---- batch 4 synthetic checks + shared oracle seq ----
+
+fn b4_row_id(row: &Option<Vec<Cell>>) -> String {
+    match row {
+        None => String::from("-"),
+        Some(r) => {
+            if r.is_empty() {
+                String::from("-")
+            } else {
+                match &r[0] {
+                    Cell::Text(s) => s.clone(),
+                    Cell::Int(v) => v.to_string(),
+                    Cell::Null => String::from("NULL"),
+                }
+            }
+        }
+    }
+}
+
+fn b4_print_feed(db: &MemDb, since: i64) {
+    match db.changes_since(since) {
+        Ok(changes) => {
+            let mut i: usize = 0;
+            while i < changes.len() {
+                println!(
+                    "b4 feed {} {} {}->{}",
+                    changes[i].seq,
+                    changes[i].table,
+                    b4_row_id(&changes[i].old_row),
+                    b4_row_id(&changes[i].new_row)
+                );
+                i += 1;
+            }
+        }
+        Err(()) => println!("b4 feed err"),
+    }
+}
+
+fn b4_sv2(id: &str) -> Vec<Cell> {
+    let mut cells: Vec<Cell> = Vec::new();
+    let mut i: usize = 0;
+    while i < 37 {
+        cells.push(Cell::Null);
+        i += 1;
+    }
+    cells[0] = Cell::Text(String::from(id));
+    cells[1] = Cell::Text(String::from("p1"));
+    cells[27] = Cell::Int(100);
+    cells[28] = Cell::Int(100);
+    cells[36] = Cell::Int(0);
+    cells
+}
+
+fn batch4_self_test() -> (usize, usize) {
+    let mut checks: usize = 0;
+    let mut failed: usize = 0;
+    // Shared sequence (oracle-diffed): feed + watched +
+    // mutation stamps over domain write ops.
+    let mut db = MemDb::new();
+    db.kv_init().unwrap();
+    db.project_init().unwrap();
+    db.session_v2_init().unwrap();
+    db.session_message_init().unwrap();
+    db.session_part_init().unwrap();
+    db.watch_table_changes("kv");
+    db.project_ensure("p1", "/w", 100).unwrap();
+    db.kv_set(1000, "a", "va1").unwrap();
+    db.session_v2_upsert(&b4_sv2("s1")).unwrap();
+    db.session_message_append("m1", "s1", "user", 1000, "d1")
+        .unwrap();
+    db.session_message_append("m2", "s1", "user", 1001, "d2")
+        .unwrap();
+    db.session_part_insert(&SessionPartRow {
+        sp_message_id: String::from("m1"),
+        sp_session_id: String::from("s1"),
+        sp_ordinal: 0,
+        sp_type: String::from("text"),
+        sp_call_id: None,
+        sp_created: 1000,
+        sp_updated: 1000,
+        sp_data: String::from("a"),
+    })
+    .unwrap();
+    db.session_message_update("s1", "m2", "user", 2000, "d2b")
+        .unwrap();
+    db.session_v2_touch("s1", 500).unwrap();
+    db.kv_set(2000, "a", "va2").unwrap();
+    db.session_message_delete("m1").unwrap();
+    b4_print_feed(&db, 0);
+    let seq = db.change_seq();
+    let since_self = match db.changes_since(seq) {
+        Ok(v) => v.len() as i64,
+        Err(()) => -1,
+    };
+    let since_ahead = match db.changes_since(seq + 1) {
+        Ok(_) => String::from("ok"),
+        Err(()) => String::from("err"),
+    };
+    let stamps = db.mutation_stamp(&vec![
+        String::from("session_message"),
+        String::from("session_v2"),
+        String::from("kv"),
+        String::from("project"),
+        String::from("session_part"),
+    ]);
+    println!(
+        "b4 seq {} self {} ahead {} stamps {} {} {} {} {}",
+        seq,
+        since_self,
+        since_ahead,
+        stamps[0],
+        stamps[1],
+        stamps[2],
+        stamps[3],
+        stamps[4]
+    );
+    checks += 1;
+    if seq != 11 || since_self != 0 || since_ahead != "err" {
+        failed += 1;
+    }
+    // Savepoint rollback invalidates the feed.
+    let pre = db.change_seq();
+    db.savepoint("sp").unwrap();
+    db.session_message_append("m3", "s1", "user", 1002, "d3")
+        .unwrap();
+    let mid = db.change_seq();
+    db.rollback_to("sp").unwrap();
+    let after = db.change_seq();
+    let stale = match db.changes_since(pre) {
+        Ok(_) => String::from("ok"),
+        Err(()) => String::from("err"),
+    };
+    let fresh = match db.changes_since(after) {
+        Ok(v) => v.len() as i64,
+        Err(()) => -1,
+    };
+    db.release("sp").unwrap();
+    println!(
+        "b4 rollback pre {} mid {} after {} stale {} fresh {}",
+        pre, mid, after, stale, fresh
+    );
+    checks += 1;
+    if mid != pre + 1 || after != mid + 1 || stale != "err" {
+        failed += 1;
+    }
+    // Keyed probe visibility: declared index alone is
+    // not fast-ready; a persisted segment is.
+    db.declare_index("session_message", "id");
+    let probe_none = db.keyed_rows_opt(
+        "session_message",
+        "id",
+        &text_cell("m2"),
+    );
+    db.mark_index_snapshot("session_message", "id");
+    let probe_some = db.keyed_rows_opt(
+        "session_message",
+        "id",
+        &text_cell("m2"),
+    );
+    let meta = db.keyed_meta_opt(
+        "session_message",
+        "id",
+        &text_cell("m2"),
+    );
+    println!(
+        "b4 keyed none {} some {} meta {}",
+        probe_none.is_none(),
+        match &probe_some {
+            Some(Ok(rows)) => rows.len() as i64,
+            _ => -1,
+        },
+        match &meta {
+            Some(Ok(rows)) => rows.len() as i64,
+            _ => -1,
+        }
+    );
+    checks += 1;
+    if probe_none.is_some() {
+        failed += 1;
+    }
+    // Attached schema qualified ops + errors.
+    let mut aux = MemDb::new();
+    db.attach_mem("aux", "/tmp/b4-aux.db", false, aux)
+        .unwrap();
+    db.create_table_qualified_classified(
+        "aux.notes",
+        &vec![String::from("id"), String::from("body")],
+    )
+    .unwrap();
+    db.insert_qualified(
+        "aux.notes",
+        &vec![text_cell("n1"), text_cell("hello")],
+    )
+    .unwrap();
+    db.insert_qualified(
+        "main.kv",
+        &vec![
+            text_cell("b"),
+            text_cell("vb"),
+            Cell::Int(1),
+            Cell::Int(1),
+        ],
+    )
+    .unwrap();
+    let aux_rows = db.select_all_qualified("aux.notes").unwrap();
+    let dup_attach =
+        db.attach_mem("AUX", "/tmp/b4-aux2.db", false, MemDb::new());
+    let detach_main = db.detach_db("main");
+    let no_schema = db.select_all_qualified("nope.notes");
+    println!(
+        "b4 attach rows {} dup {:?} detach_main {:?} noschema {:?}",
+        aux_rows.len(),
+        dup_attach,
+        detach_main,
+        no_schema.map(|rows| rows.len())
+    );
+    checks += 1;
+    if aux_rows.len() != 1 || dup_attach.is_ok() {
+        failed += 1;
+    }
+    db.detach_db("aux").unwrap();
+    let after_detach = db.select_all_qualified("aux.notes");
+    println!(
+        "b4 detach after {:?}",
+        after_detach.map(|rows| rows.len())
+    );
+    // Sync apply feed order: delete, replace, insert.
+    let mut sdb = MemDb::new();
+    sdb.create_table(
+        "defs",
+        &vec![String::from("id"), String::from("v")],
+    )
+    .unwrap();
+    sdb.declare_index("defs", "id");
+    sdb.watch_table_changes("defs");
+    sdb.insert_row("defs", &text_row("a", 1)).unwrap();
+    sdb.insert_row("defs", &text_row("b", 2)).unwrap();
+    let watermark = sdb.change_seq();
+    sdb.sync_rows(
+        "defs",
+        "id",
+        &vec![text_row("b", 22), text_row("c", 3)],
+    )
+    .unwrap();
+    b4_print_feed(&sdb, watermark);
+    println!("b4 sync seq {}", sdb.change_seq());
+    checks += 1;
+    // Feed cap trim (synthetic): 16400 watched records.
+    let mut tdb = MemDb::new();
+    tdb.watch_table_changes("kv");
+    let mut i: i64 = 0;
+    while i < 16400 {
+        tdb.record_change(
+            "kv",
+            None,
+            Some(vec![text_cell("k"), Cell::Int(i)]),
+        );
+        i += 1;
+    }
+    let behind = tdb.changes_since(8192);
+    let edge = tdb.changes_since(8193);
+    println!(
+        "batch4 trim seq {} dropped {} retained {} behind_err {} edge {}",
+        tdb.change_seq(),
+        tdb.changes_dropped_up_to,
+        tdb.changes.len(),
+        behind.is_err(),
+        match &edge {
+            Ok(v) => v.len() as i64,
+            Err(()) => -1,
+        }
+    );
+    checks += 1;
+    if tdb.changes_dropped_up_to != 8193
+        || behind.is_ok()
+        || tdb.changes.len() != 8207
+    {
+        failed += 1;
+    }
+    // Lazy fault raise points (synthetic seam).
+    let mut ldb = MemDb::new();
+    ldb.project_init().unwrap();
+    ldb.session_v2_init().unwrap();
+    ldb.session_message_init().unwrap();
+    ldb.project_ensure("p1", "/w", 100).unwrap();
+    ldb.session_v2_upsert(&b4_sv2("s1")).unwrap();
+    ldb.session_message_append("m1", "s1", "user", 1000, "d1")
+        .unwrap();
+    ldb.declare_index("session_message", "id");
+    ldb.mark_index_snapshot("session_message", "id");
+    ldb.set_lazy_fault(
+        "session_message",
+        classified(
+            ErrorKind::CorruptFile,
+            String::from("corrupt db file: segment"),
+        ),
+    );
+    let classified_read =
+        ldb.mem_select_all_classified("session_message");
+    let plain_list = ldb.session_message_list("s1", false, None, None);
+    let meta_ok = ldb.keyed_meta_opt(
+        "session_message",
+        "id",
+        &text_cell("m1"),
+    );
+    let rows_err = ldb.keyed_rows_opt(
+        "session_message",
+        "id",
+        &text_cell("m1"),
+    );
+    let delete_err = ldb.session_message_delete("m1");
+    println!(
+        "batch4 lazy kind {} plain {} meta {} rows_err {} delete {:?}",
+        match &classified_read {
+            Err(e) => error_kind_to_string(&e.kind),
+            Ok(_) => "ok",
+        },
+        plain_list.len(),
+        match &meta_ok {
+            Some(Ok(rows)) => rows.len() as i64,
+            _ => -1,
+        },
+        match &rows_err {
+            Some(Err(_)) => true,
+            _ => false,
+        },
+        delete_err
+    );
+    checks += 1;
+    if plain_list.len() != 0 || delete_err.is_ok() {
+        failed += 1;
+    }
+    ldb.clear_lazy_fault("session_message");
+    // Journal replay: watched only, no frame.
+    let mut rdb = MemDb::new();
+    rdb.session_message_init().unwrap();
+    rdb.watch_table_changes("kv");
+    rdb.create_table(
+        "kv",
+        &vec![
+            String::from("key"),
+            String::from("value"),
+            String::from("time_created"),
+            String::from("time_updated"),
+        ],
+    )
+    .unwrap();
+    let journal_before = rdb.journal.len();
+    rdb.replay_journal_op(&JournalOp::Insert(
+        String::from("session_message"),
+        vec![
+            text_cell("m9"),
+            text_cell("s1"),
+            text_cell("user"),
+            Cell::Int(0),
+            Cell::Int(1),
+            Cell::Int(1),
+            text_cell("d"),
+        ],
+    ))
+    .unwrap();
+    rdb.replay_journal_op(&JournalOp::Insert(
+        String::from("kv"),
+        vec![
+            text_cell("k"),
+            text_cell("v"),
+            Cell::Int(1),
+            Cell::Int(1),
+        ],
+    ))
+    .unwrap();
+    println!(
+        "batch4 replay seq {} journal {} rows {}",
+        rdb.change_seq(),
+        rdb.journal.len() - journal_before,
+        rdb.row_count("session_message")
+    );
+    checks += 1;
+    if rdb.change_seq() != 2 {
+        failed += 1;
+    }
+    // Attached rollback + detach lock (synthetic).
+    let mut adb = MemDb::new();
+    let mut aux2 = MemDb::new();
+    aux2.create_table(
+        "notes",
+        &vec![String::from("id"), String::from("body")],
+    )
+    .unwrap();
+    adb.attach_mem("aux", "/tmp/b4-aux3.db", false, aux2)
+        .unwrap();
+    adb.savepoint("sp").unwrap();
+    adb.insert_qualified(
+        "aux.notes",
+        &vec![text_cell("n1"), text_cell("x")],
+    )
+    .unwrap();
+    let locked = adb.detach_db("aux");
+    adb.rollback_to("sp").unwrap();
+    let aux_after = adb
+        .select_all_qualified("aux.notes")
+        .unwrap()
+        .len();
+    adb.release("sp").unwrap();
+    println!(
+        "batch4 attach_txn locked {:?} rows_after_rollback {}",
+        locked, aux_after
+    );
+    checks += 1;
+    if locked.is_ok() || aux_after != 0 {
+        failed += 1;
+    }
+    println!("batch4 checks {} failed {}", checks, failed);
+    (checks, failed)
+}
+
 pub fn main() {
     let schema = known_schema();
     let mut total_cols: usize = 0;
@@ -11428,5 +14297,10 @@ pub fn main() {
         println!("batch3 FAILED {}", b3_failed);
     }
     let _ = b3_checks;
+    let (b4_checks, b4_failed) = batch4_self_test();
+    if b4_failed > 0 {
+        println!("batch4 FAILED {}", b4_failed);
+    }
+    let _ = b4_checks;
     println!("domain self-test done");
 }

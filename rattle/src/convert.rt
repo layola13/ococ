@@ -426,3 +426,39 @@ pub fn convert_print_output(output: &ConvertOutput) {
     print!("{}", output.stdout);
     eprint!("{}", output.stderr);
 }
+
+// ============================================================
+// Batch 4: main-surface command entries.
+// cmd_import_sqlite / cmd_export_sqlite are the
+// public entries main.rt's stateful convert hook
+// calls (via cli::run_main_exec_stateful); the
+// standalone duck binary registers no hook and
+// keeps the exact refusal (phase 276). Output
+// tuple adapter lets the caller build cli's
+// CliOutput without convert depending on cli.
+// ============================================================
+
+pub fn cmd_import_sqlite<B: ConvertBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+) -> ConvertOutput {
+    import_sqlite_exec(backend, src, dst)
+}
+
+pub fn cmd_export_sqlite<B: ConvertBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+    schema_from: Option<&str>,
+) -> ConvertOutput {
+    export_sqlite_exec(backend, src, dst, schema_from)
+}
+
+// (exit_code, stdout, stderr) -- the CliOutput
+// field order in cli.rt.
+pub fn convert_output_tuple(
+    output: ConvertOutput,
+) -> (i32, String, String) {
+    (output.exit_code, output.stdout, output.stderr)
+}

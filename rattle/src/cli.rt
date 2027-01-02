@@ -31,6 +31,12 @@
 // Rattle for OOM/stack).
 // - serve --busy-timeout-ms parse is in classify
 //   (non-negative int or usage), as in OCaml.
+//
+// Batch 4 adds the main command surface at the
+// end: standalone/reader help verbatim, leading
+// [duck] strip, main_entry/classify_reader,
+// per-command cmd_* entries, stateful convert
+// hook variants and main_exit for main.rt.
 
 pub fn help_text() -> String {
     // Verbatim String.concat "\n" list from duck_cli.ml.
@@ -644,7 +650,7 @@ pub fn checkpoint_line(
     format!("{}|{}|{}", busy, frames, checkpointed)
 }
 
-// analyze stat line: table|index-name rows distinct
+// analyze stat line: table|index-name|rows distinct
 // nulls (index_name itself is S1).
 pub fn analyze_stat_line(
     table: &str,
@@ -654,7 +660,7 @@ pub fn analyze_stat_line(
     nulls: i64,
 ) -> String {
     format!(
-        "{}|{} {} {} {}",
+        "{}|{}|{} {} {}",
         table, index_name, rows, distinct, nulls
     )
 }
@@ -1104,8 +1110,11 @@ fn cli_error(message: &str) -> CliOutput {
 }
 
 fn cli_usage() -> CliOutput {
+    // Batch 4: exit_code only -- usage_exit() also
+    // eprints, which would double-print once
+    // main_exit prints the returned output.
     CliOutput {
-        exit_code: usage_exit(),
+        exit_code: 1,
         stdout: String::new(),
         stderr: help_text(),
     }
@@ -2032,4 +2041,517 @@ pub fn fts_serve_exec<F: FnMut(&str, &[String]) -> Result<Vec<String>, Classifie
     }
     let _ = std::fs::remove_file(socket_path);
     Ok(())
+}
+
+// ============================================================
+// Batch 4: main command surface, cli side.
+// Public entry functions for the coordinator's
+// main.rt wiring (signatures are the contract;
+// main.rt itself is not S7's file):
+//
+//   pub fn standalone_help_text() -> String
+//   pub fn reader_help_text() -> String
+//   pub fn strip_leading_duck(args: &[String])
+//       -> Vec<String>
+//   pub fn main_entry(args: &[String]) -> MainEntry
+//   pub fn classify_reader(args: &[String])
+//       -> ReaderAction
+//   pub fn command_surface() -> Vec<&'static str>
+//   pub fn run_main_exec<B: CliBackend>(
+//       backend: &mut B, args: &[String],
+//       convert_hook: Option<ConvertHook>) -> CliOutput
+//   pub fn run_main_exec_stateful<B: CliBackend,
+//       F: FnMut(&str, &[String])
+//           -> Option<CliOutput> + Drop>(
+//       backend: &mut B, args: &[String],
+//       convert_hook: Option<&mut F>) -> CliOutput
+//   pub fn run_dispatch_exec_stateful<...>(same)
+//   pub fn main_exit(output: &CliOutput) -> i32
+//       // prints stdout/stderr, returns exit_code
+//   pub fn cmd_integrity_check<B: CliBackend>(
+//       &mut B, path: &str) -> CliOutput
+//   ... cmd_recover / cmd_truncate_invalid_tail /
+//   cmd_dump / cmd_import / cmd_backup /
+//   cmd_vacuum / cmd_checkpoint / cmd_pragma /
+//   cmd_analyze / cmd_reindex / cmd_serve /
+//   cmd_stop / cmd_seal / cmd_unseal /
+//   cmd_sealed_info (same shape, args below)
+//   pub fn cmd_fts_serve_exec<F: FnMut(&str,
+//       &[String]) -> Result<Vec<String>,
+//       ClassifiedError> + Drop>(
+//       db: &str, socket: &str, apply: &mut F)
+//       -> CliOutput
+//   pub fn cmd_reader_serve / cmd_reader_open /
+//   cmd_reader_get / cmd_reader_list: ReaderAction
+//       constructors are classify_reader; the reader
+//       bodies are S8 (reader.rt), cli owns only
+//       the argv surface + help + exit shapes.
+//
+// Equivalence: bin/duck_main.ml (standalone_help
+// verbatim, leading [duck] stripped, [] -> help on
+// stderr exit 1, lone --help/-h -> help on stdout
+// exit 0, everything else Duck_cli.run) and
+// bin/duck_reader_main.ml argv match (serve/open/
+// get/list exact arity, --help/-h/help stdout 0,
+// else help stderr 1; OOM/stack lines verbatim).
+// Note lone [help] is NOT standalone help: it
+// falls into Duck_cli.run and prints the full
+// command help. SIGPIPE ignore / GC tuning /
+// cold-page drop in the OCaml mains have no std
+// counterpart here (recorded gap, coordinator's
+// main.rt; SIGPIPE/SIGXCPU already registered).
+// import-sqlite/export-sqlite stay behind the
+// convert hook: standalone passes None and gets
+// the exact refusal; an opencode-shaped main
+// passes a stateful hook over convert.rt's
+// convert_hook_exec (the batch-3 fn-pointer hook
+// cannot capture the convert backend, hence the
+// stateful variants; output/exit identical).
+// ============================================================
+
+pub fn standalone_help_text() -> String {
+    // Verbatim standalone_help from bin/duck_main.ml.
+    let lines: Vec<&str> = vec![
+        "DESCRIPTION",
+        "  Duck database -- standalone binary (same commands",
+        "  as `opencode duck <command>`, one shared semantics)",
+        "",
+        "USAGE",
+        "  duck <command> [args]",
+        "  duck serve <db> <socket> [--busy-timeout-ms N]",
+        "  duck stop <db>",
+        "",
+        "  Run `duck help` for the full command list.",
+        "",
+    ];
+    lines.join("\n")
+}
+
+pub fn reader_help_text() -> String {
+    // Verbatim help from bin/duck_reader_main.ml.
+    let lines: Vec<&str> = vec![
+        "DESCRIPTION",
+        "  Duck database -- slim read-only reader",
+        "  (snapshot at open; writes by others are not seen;",
+        "   sealed files and write ops need the full duck)",
+        "",
+        "USAGE",
+        "  duck-reader serve <db> <socket>",
+        "  duck-reader open <db>",
+        "  duck-reader get <db> <table> <column> <value>",
+        "  duck-reader list <db> <table>",
+        "",
+    ];
+    lines.join("\n")
+}
+
+// Canonical main-surface command names (duck_main
+// dispatch + fts-serve helper + reader surface),
+// for main.rt usage wiring and tests.
+pub fn command_surface() -> Vec<&'static str> {
+    vec![
+        "integrity-check",
+        "recover",
+        "truncate-invalid-tail",
+        "dump",
+        "import",
+        "import-sqlite",
+        "export-sqlite",
+        "backup",
+        "vacuum",
+        "checkpoint",
+        "pragma",
+        "analyze",
+        "reindex",
+        "fts-serve",
+        "serve",
+        "stop",
+        "seal",
+        "unseal",
+        "sealed-info",
+        "reader-serve",
+        "reader-open",
+        "reader-get",
+        "reader-list",
+    ]
+}
+
+// duck_main: a leading [duck] token is stripped so
+// both argv shapes work (standalone and the
+// phase-190 spawn shape [duck duck serve ...]).
+pub fn strip_leading_duck(args: &[String]) -> Vec<String> {
+    if !args.is_empty() && args[0] == "duck" {
+        args[1..].to_vec()
+    } else {
+        args.to_vec()
+    }
+}
+
+#[derive(Drop)]
+pub enum MainEntry {
+    // [] after stripping: standalone help, stderr, 1.
+    StandaloneUsage,
+    // [--help] / [-h]: standalone help, stdout, 0.
+    StandaloneHelp,
+    // Everything else: Duck_cli.run on these args.
+    Dispatch(Vec<String>),
+}
+
+pub fn main_entry(args: &[String]) -> MainEntry {
+    let args = strip_leading_duck(args);
+    if args.is_empty() {
+        MainEntry::StandaloneUsage
+    } else if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        MainEntry::StandaloneHelp
+    } else {
+        MainEntry::Dispatch(args)
+    }
+}
+
+#[derive(Drop)]
+pub enum ReaderAction {
+    Help,
+    Usage,
+    Serve(String, String),
+    Open(String),
+    Get(String, String, String, String),
+    List(String, String),
+}
+
+// duck_reader_main argv match, exact arity.
+pub fn classify_reader(args: &[String]) -> ReaderAction {
+    if args.len() == 1
+        && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")
+    {
+        return ReaderAction::Help;
+    }
+    if args.len() == 3 && args[0] == "serve" {
+        ReaderAction::Serve(args[1].clone(), args[2].clone())
+    } else if args.len() == 2 && args[0] == "open" {
+        ReaderAction::Open(args[1].clone())
+    } else if args.len() == 5 && args[0] == "get" {
+        ReaderAction::Get(
+            args[1].clone(),
+            args[2].clone(),
+            args[3].clone(),
+            args[4].clone(),
+        )
+    } else if args.len() == 3 && args[0] == "list" {
+        ReaderAction::List(args[1].clone(), args[2].clone())
+    } else {
+        ReaderAction::Usage
+    }
+}
+
+// Reader main exception lines (verbatim); catching
+// OOM/stack is the coordinator's (no catch here).
+pub fn reader_oom_line() -> &'static str {
+    "duck-reader: out-of-memory: out of memory\n"
+}
+
+pub fn reader_stack_line() -> &'static str {
+    "duck-reader: other: stack overflow\n"
+}
+
+pub fn reader_help_output() -> CliOutput {
+    cli_ok(reader_help_text())
+}
+
+pub fn reader_usage_output() -> CliOutput {
+    CliOutput {
+        exit_code: 1,
+        stdout: String::new(),
+        stderr: reader_help_text(),
+    }
+}
+
+// Stateful convert hook: same dispatch/output as
+// run_dispatch_exec, but the hook may capture the
+// convert backend (convert.rt convert_hook_exec
+// adapted by the caller to CliOutput). ConvertHook
+// fn-pointer form above stays for compatibility.
+pub fn run_dispatch_exec_stateful<
+    B: CliBackend,
+    F: FnMut(&str, &[String]) -> Option<CliOutput> + Drop,
+>(
+    backend: &mut B,
+    args: &[String],
+    convert_hook: Option<&mut F>,
+) -> CliOutput {
+    // Only the convert arm differs; route it here
+    // and delegate every other action unchanged so
+    // output/exit shapes cannot drift.
+    match classify(args) {
+        Action::ConvertHook(command, rest) => match convert_hook {
+            None => cli_error(convert_hook_missing_message()),
+            Some(hook) => match hook(&command, &rest) {
+                Some(output) => output,
+                None => cli_usage(),
+            },
+        },
+        _ => run_dispatch_exec(backend, args, None),
+    }
+}
+
+// duck_main body over a CliBackend: strip [duck],
+// standalone help shapes, else Duck_cli.run.
+pub fn run_main_exec<B: CliBackend>(
+    backend: &mut B,
+    args: &[String],
+    convert_hook: Option<ConvertHook>,
+) -> CliOutput {
+    match main_entry(args) {
+        MainEntry::StandaloneUsage => CliOutput {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: standalone_help_text(),
+        },
+        MainEntry::StandaloneHelp => cli_ok(standalone_help_text()),
+        MainEntry::Dispatch(rest) => {
+            run_dispatch_exec(backend, &rest, convert_hook)
+        }
+    }
+}
+
+pub fn run_main_exec_stateful<
+    B: CliBackend,
+    F: FnMut(&str, &[String]) -> Option<CliOutput> + Drop,
+>(
+    backend: &mut B,
+    args: &[String],
+    convert_hook: Option<&mut F>,
+) -> CliOutput {
+    match main_entry(args) {
+        MainEntry::StandaloneUsage => CliOutput {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: standalone_help_text(),
+        },
+        MainEntry::StandaloneHelp => cli_ok(standalone_help_text()),
+        MainEntry::Dispatch(rest) => {
+            run_dispatch_exec_stateful(backend, &rest, convert_hook)
+        }
+    }
+}
+
+// Print like the OCaml mains (stdout then stderr,
+// flushed) and hand back the exit code for
+// std::process::exit in main.rt.
+pub fn main_exit(output: &CliOutput) -> i32 {
+    cli_print_output(output);
+    output.exit_code
+}
+
+// ---- per-command public entries ----
+// Each is exactly the corresponding run_dispatch
+// arm (synthesized argv through classify +
+// run_dispatch_exec), so stdout/stderr/exit match
+// the OCaml CLI by construction. main.rt may call
+// these directly or go through run_main_exec.
+
+fn cmd_args(parts: Vec<&str>) -> Vec<String> {
+    parts.iter().map(|s| s.to_string()).collect()
+}
+
+pub fn cmd_integrity_check<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+) -> CliOutput {
+    run_dispatch_exec(
+        backend,
+        &cmd_args(vec!["integrity-check", path]),
+        None,
+    )
+}
+
+pub fn cmd_recover<B: CliBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+) -> CliOutput {
+    run_dispatch_exec(backend, &cmd_args(vec!["recover", src, dst]), None)
+}
+
+pub fn cmd_truncate_invalid_tail<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+) -> CliOutput {
+    run_dispatch_exec(
+        backend,
+        &cmd_args(vec!["truncate-invalid-tail", path]),
+        None,
+    )
+}
+
+pub fn cmd_dump<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+    file: Option<&str>,
+) -> CliOutput {
+    let args = match file {
+        None => cmd_args(vec!["dump", path]),
+        Some(f) => cmd_args(vec!["dump", path, f]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_import<B: CliBackend>(
+    backend: &mut B,
+    dump_path: &str,
+    dst: &str,
+) -> CliOutput {
+    run_dispatch_exec(
+        backend,
+        &cmd_args(vec!["import", dump_path, dst]),
+        None,
+    )
+}
+
+pub fn cmd_backup<B: CliBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: &str,
+) -> CliOutput {
+    run_dispatch_exec(backend, &cmd_args(vec!["backup", src, dst]), None)
+}
+
+pub fn cmd_vacuum<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+) -> CliOutput {
+    run_dispatch_exec(backend, &cmd_args(vec!["vacuum", path]), None)
+}
+
+pub fn cmd_checkpoint<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+    mode: Option<&str>,
+) -> CliOutput {
+    let args = match mode {
+        None => cmd_args(vec!["checkpoint", path]),
+        Some(m) => cmd_args(vec!["checkpoint", path, m]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_pragma<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+    spec: &str,
+    rest: &[String],
+) -> CliOutput {
+    let mut args = cmd_args(vec!["pragma", path, spec]);
+    args.extend(rest.iter().cloned());
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_analyze<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+    table: Option<&str>,
+) -> CliOutput {
+    let args = match table {
+        None => cmd_args(vec!["analyze", path]),
+        Some(t) => cmd_args(vec!["analyze", path, t]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_reindex<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+    name: Option<&str>,
+) -> CliOutput {
+    let args = match name {
+        None => cmd_args(vec!["reindex", path]),
+        Some(n) => cmd_args(vec!["reindex", path, n]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+// serve: busy_timeout_ms 0 = the two-arg shape;
+// a negative value is the OCaml usage exit (the
+// classify parse rejects it), never served.
+pub fn cmd_serve<B: CliBackend>(
+    backend: &mut B,
+    db: &str,
+    socket: &str,
+    busy_timeout_ms: i64,
+) -> CliOutput {
+    if busy_timeout_ms < 0 {
+        return cli_usage();
+    }
+    let args = if busy_timeout_ms == 0 {
+        cmd_args(vec!["serve", db, socket])
+    } else {
+        vec![
+            "serve".to_string(),
+            db.to_string(),
+            socket.to_string(),
+            "--busy-timeout-ms".to_string(),
+            busy_timeout_ms.to_string(),
+        ]
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_stop<B: CliBackend>(
+    backend: &mut B,
+    db: &str,
+) -> CliOutput {
+    run_dispatch_exec(backend, &cmd_args(vec!["stop", db]), None)
+}
+
+pub fn cmd_seal<B: CliBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: Option<&str>,
+) -> CliOutput {
+    let args = match dst {
+        None => cmd_args(vec!["seal", src]),
+        Some(d) => cmd_args(vec!["seal", src, d]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_unseal<B: CliBackend>(
+    backend: &mut B,
+    src: &str,
+    dst: Option<&str>,
+) -> CliOutput {
+    let args = match dst {
+        None => cmd_args(vec!["unseal", src]),
+        Some(d) => cmd_args(vec!["unseal", src, d]),
+    };
+    run_dispatch_exec(backend, &args, None)
+}
+
+pub fn cmd_sealed_info<B: CliBackend>(
+    backend: &mut B,
+    path: &str,
+) -> CliOutput {
+    run_dispatch_exec(
+        backend,
+        &cmd_args(vec!["sealed-info", path]),
+        None,
+    )
+}
+
+// fts-serve entry: idle bound from the helper env
+// shape (fts_helper_idle_s_exec), apply closure
+// is S2/S3; classified error -> "Error: <message>"
+// exit 1, idle exit -> 0 with no output, exactly
+// the run_dispatch fts-serve arm.
+pub fn cmd_fts_serve_exec<
+    F: FnMut(&str, &[String]) -> Result<Vec<String>, ClassifiedError>
+        + Drop,
+>(
+    db: &str,
+    socket: &str,
+    apply: &mut F,
+) -> CliOutput {
+    match fts_serve_exec(db, socket, fts_helper_idle_s_exec(), apply) {
+        Ok(()) => cli_ok(String::new()),
+        Err(e) => cli_error(&e.message),
+    }
 }

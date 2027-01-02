@@ -349,3 +349,63 @@ surface beyond info), then remaining copy tails
 then fix/improve, then three-way comparison. Std gaps
 recorded, no FFI decision: process spawn/kill/wait,
 lockf high-level, SIGPIPE/SIGXCPU, select/poll high-level.
+
+## Batch 4 status (2027-01-02)
+
+All 8 shards landed fourth sub-slices (integration wiring +
+remaining families), coordinator wired `main.rt` command
+surface (267 -> 4564 lines, real CliBackend over S1/S3/S6,
+convert hook, reader twin) and added `test_e2e.sh`.
+Rattle source 82,678 lines vs 84,849 OCaml (~97% by lines;
+tokenizer tables deduped into tokenizer.rt). All 13 test
+scripts green (info, s1 format/engine/persist, s2, s3, s4,
+s5, s6, s7, s8, diff_harness equal=121 gap=1, e2e).
+Integrated build (.rti only) ~1.3-1.9s, 2,259,368B binary.
+End-to-end: import-sqlite -> integrity/dump/pragma ->
+serve socket write/read/FTS -> kill -9 restart recovery ->
+stop/backup/vacuum/checkpoint/analyze/reindex -> fts-serve
+-> recover -> seal/sealed-info/unseal -> export-sqlite +
+sqlite3 check -> reader open/list/get; same flow vs OCaml
+oracle identical after byte-count normalization only.
+
+- S1 db_persist 7994: preserving/reuse layout, base-digest
+  flip + identical-rename rebind, symlink/read-only/windows
+  guards, cross-file txn intent protocol + recovery,
+  DUCKDB1/2/3 decode + migration, X/Y/Z index decode, ack
+  seam (ack_append/checkpoint/compact); 139 checks, OCaml
+  oracle differentials incl preserving/migration/txn files.
+- S2 fts 10220: snippet/highlight marks, lazy postings,
+  packed heap-copy backing (std no mmap, recorded),
+  tokenizer dedup; sqlite FTS5 snippet/highlight 15 cases
+  identical, sidecar byte-identical.
+- S3 serve 9215: S1 persistence into ack path (fsync before
+  ack), FTS manager into serve, batch raw/spool, sealed
+  mount; seq9 e2e + restart + seq10 sealed main replies
+  byte-identical vs OCaml daemon.
+- S4 domain 14306: change feed wiring, journal/lazy raise
+  points, keyed probe visibility, attached schema ops;
+  oracle 108 lines identical.
+- S5 store 5778 + backend 2225: S1 load/save seam, 28
+  record codecs, stats JSON five entries, embedded twin
+  (no daemon fallback); 688 checks, OCaml reads Rattle file.
+- S6 sealed 5809 + tokenizer 2976: streaming session IO
+  (no whole-buffer), scrub child-env shape, hostname/stat;
+  four-mode seal/unseal bidirectional identical incl 150KB.
+- S7 client 5472/cli 2557/convert 464: main command
+  surface entries, embedded attach twin, process hooks
+  seam (std spawn/kill/wait gap recorded); 272 checks,
+  help/reader help byte-identical vs OCaml mains.
+- S8 reader 5155: migration persist + .bak-v0, replay
+  overlay boundary, embedded reader twin; harness
+  equal=121 gap=1 (SIGXCPU/SIGPIPE std gap only).
+
+Copy remaining (near zero, all recorded): process
+spawn/kill/wait + putenv + SIGPIPE/SIGXCPU + mmap/packed
+residency (std gaps, no FFI decision), group-commit
+concurrency/deferred checkpoint threads, FTS helper
+delegation, integrity multi-problem listing + segment
+salvage, sqlite convert tails (external/contentless fts5,
+WAL nonempty, schema-from normalization), load_no_migrate
+distinction, reader-serve full op surface, deflate bytes
+not libz-identical. Next: fix/improve, then three-way
+comparison (OCaml compile speed, generated vs sqlite).

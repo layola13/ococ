@@ -12,11 +12,12 @@ RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-cp src/backend.rt src/store.rt src/db_format.rt src/db_engine.rt src/domain.rt "$TMP/"
+cp src/backend.rt src/store.rt src/db_format.rt src/db_engine.rt src/db_persist.rt src/domain.rt "$TMP/"
 cat > "$TMP/main.rt" <<'EOF'
 mod backend;
 mod db_engine;
 mod db_format;
+mod db_persist;
 mod domain;
 mod store;
 
@@ -634,9 +635,9 @@ pub fn main() {
         loads += 1;
         match file {
             Some(_) => backend::LoadExec::Loaded {
-                db: backend::fresh_db_exec().unwrap(), stat: None },
+                db: backend::fresh_db_exec().unwrap(), stat: None, persist: None },
             None => backend::LoadExec::Loaded {
-                db: backend::fresh_db_exec().unwrap(), stat: None },
+                db: backend::fresh_db_exec().unwrap(), stat: None, persist: None },
         }
     };
     let h1 = registry.state_of_exec("kv", "/x/opencode.db", 1, None, &mut loader);
@@ -657,6 +658,7 @@ pub fn main() {
     let err = backend::take_lock_exec("/x.lock", Some(12), &mut always_busy).unwrap_err();
     t(err.kind == ErrorKind::LockTimeout, "take_lock deadline is lock-timeout kind");
     let tmpdir = std::env::temp_dir().join(format!("s5-store-{}", std::process::id()));
+
     let _ = std::fs::remove_dir_all(&tmpdir);
     mkdir_p_exec(&tmpdir.join("a/b").to_string_lossy()).unwrap();
     t(tmpdir.join("a/b").exists(), "mkdir_p_exec creates ancestors");
@@ -959,6 +961,262 @@ pub fn main() {
         t(matches!(err, StoreError::Invalid(_)) && log.is_some(),
             "storage write error Invalid + stderr");
     }
+    // ---- batch 4: S1 load/save seam, codecs, stats, twin ----
+    // Embedded file store: open loads/inits via db_persist,
+    // family write persists a real DUCKDB7 file, reopen
+    // reads it back, second write appends/reloads.
+    let file_db = tmpdir.join("filedb/opencode.db").to_string_lossy().into_owned();
+    let file_inputs = |daemon: &str, exists: bool| OpenInputs {
+        path: file_db.clone(), explicit_duck: false,
+        env_backend: None, daemon_raw: Some(daemon.to_string()),
+        duck_path_raw: None, duck_exists: exists,
+        legacy_exists: false, legacy_size: 0,
+    };
+    let mut fstore = open_store_exec(&file_inputs("off", false), 7, &mut no_import).unwrap();
+    t(fstore.switch == DaemonSwitch::Embedded && !fstore.state.is_broken()
+        && fstore.state.persist.is_some(), "embedded open loads via db_persist carrier");
+    upsert_project_exec(&mut fstore, "fp1", "/work", Some("git"), Some("FileProj"), 100).unwrap();
+    let duck_file = format!("{}.duck", file_db);
+    let magic = std::fs::read(&duck_file).unwrap();
+    t(&magic[0..7] == b"DUCKDB7" && fstore.save_calls >= 1,
+        "embedded persist writes DUCKDB7 file");
+    let size1 = magic.len();
+    drop(fstore);
+    let mut fstore2 = open_store_exec(&file_inputs("off", true), 8, &mut no_import).unwrap();
+    t(get_project_exec(&fstore2, "fp1").map(|p| p.name) == Some(Some("FileProj".to_string())),
+        "embedded reopen loads persisted project");
+    upsert_project_exec(&mut fstore2, "fp2", "/w2", None, Some("Second"), 200).unwrap();
+    t(std::fs::metadata(&duck_file).unwrap().len() as usize >= size1,
+        "second embedded persist appends or rewrites");
+    // Reload-if-changed: external writer (separate state)
+    // commits, reload_store_exec picks the row up.
+    let (mut ext, _) = backend::make_state_real_exec("ext", Some(&duck_file), Ok(()));
+    backend::replace_row_exec(&mut ext.db, "project", &["id"], {
+        let mut cells = vec![db_format::Cell::Null; 14];
+        cells[0] = backend::cell_text("fp3");
+        cells[1] = backend::cell_text("/w3");
+        cells[3] = backend::cell_text("External");
+        cells
+    }).unwrap();
+    t(backend::persist_real_exec("ext", &mut ext) == PersistAction::Saved,
+        "external embedded state persists");
+    drop(ext);
+    t(reload_store_exec("store", &mut fstore2) == backend::ReloadAction::Reloaded
+        && get_project_exec(&fstore2, "fp3").is_some(),
+        "reload-if-changed sees external commit");
+    drop(fstore2);
+    // Corrupt duck file: broken state, file untouched.
+    std::fs::write(&duck_file, b"not a duck file at all").unwrap();
+    let broken_store = open_store_exec(&file_inputs("off", true), 9, &mut no_import).unwrap();
+    t(broken_store.state.is_broken()
+        && std::fs::read(&duck_file).unwrap() == b"not a duck file at all",
+        "corrupt embedded load broken, file untouched");
+    drop(broken_store);
+    // Daemon switch: open does not load/create, persist is
+    // a noop, stats/twin never fall back to embedded.
+    let daemon_db = tmpdir.join("daemondb/opencode.db").to_string_lossy().into_owned();
+    let mut dstore = open_store_exec(&OpenInputs {
+        path: daemon_db.clone(), explicit_duck: false,
+        env_backend: None, daemon_raw: None,
+        duck_path_raw: None, duck_exists: false,
+        legacy_exists: false, legacy_size: 0,
+    }, 10, &mut no_import).unwrap();
+    t(dstore.switch == DaemonSwitch::Auto
+        && !std::path::Path::new(&format!("{}.duck", daemon_db)).exists()
+        && persist_store("project", &mut dstore) == PersistAction::Noop
+        && !std::path::Path::new(&format!("{}.duck", daemon_db)).exists(),
+        "daemon open/persist never touches embedded file");
+    t(stats_main_usage_exec(&dstore, None, &["s1".to_string()], 0, 10000).is_none()
+        && stats_main_usage_exec(&dstore,
+            Some(Err(backend::classified(ErrorKind::Io, "unreachable".to_string()))),
+            &["s1".to_string()], 0, 10000).is_none(),
+        "daemon unreachable stats None, no embedded fallback");
+    let mut emb_body = |_st: &mut StoreExec| -> Result<i64, backend::ClassifiedError> { Ok(1) };
+    let mut daemon_body = |_st: &mut StoreExec| -> Result<i64, backend::ClassifiedError> {
+        Err(backend::classified(ErrorKind::Io, "unreachable".to_string()))
+    };
+    t(embedded_twin_exec(&mut dstore, &mut emb_body, &mut daemon_body).is_err(),
+        "twin daemon failure is the answer, embedded not run");
+    // Import with the real save seam writes a loadable file.
+    let import_duck = tmpdir.join("imported.duck").to_string_lossy().into_owned();
+    let kv_data3 = ImportTableData {
+        input: ImportTableInput {
+            table: "kv", present: true, virtual_module: None,
+            sqlite_columns: vec![("key".to_string(), "text".to_string()),
+                                 ("value".to_string(), "text".to_string())],
+            duck_columns: Some(vec!["key".to_string(), "value".to_string(),
+                                    "time_created".to_string(), "time_updated".to_string()]),
+            scan_error: None, row_count: 0, import_error: None,
+        },
+        rows: vec![vec![ImportValue::Text("ik".to_string()),
+                        ImportValue::Text("iv".to_string())]],
+    };
+    let (irows, _idb) = import_legacy_real_exec(None, &[kv_data3], &digest, &digest,
+        "/x/opencode.db", &import_duck).unwrap();
+    let (istate, _) = backend::make_state_real_exec("imp", Some(&import_duck), Ok(()));
+    t(irows == 1 && backend::rows_exec(&istate.db, "kv").unwrap().len() == 1,
+        "import real save roundtrips through load");
+    // Differential fixture for the OCaml oracle (shell side):
+    if let Ok(dir) = std::env::var("S5_DIFF_DIR") {
+        let diff_duck = format!("{}/rattle-written.duck", dir);
+        let (mut dstate, _) = backend::make_state_real_exec("diff", Some(&diff_duck), Ok(()));
+        backend::put_row_exec(&mut dstate.db, "kv", &["key"], vec![
+            backend::cell_text("diff-key"), backend::cell_text("diff-value"),
+            backend::cell_int(1), backend::cell_int(2)]).unwrap();
+        let _ = backend::persist_real_exec("diff", &mut dstate);
+    }
+
+    // Record codecs wired to the store: all 28 typed
+    // all-reads answer on the schema; representative
+    // records roundtrip cells -> store -> record.
+    let mut cstore = open_store_exec(&OpenInputs {
+        path: ":memory:".to_string(), explicit_duck: false,
+        env_backend: None, daemon_raw: Some("off".to_string()),
+        duck_path_raw: None, duck_exists: false,
+        legacy_exists: false, legacy_size: 0,
+    }, 11, &mut no_import).unwrap();
+    t(permission_record_all_exec(&cstore).unwrap().is_empty()
+        && session_message_record_all_exec(&cstore).unwrap().is_empty()
+        && project_record_all_exec(&cstore).unwrap().is_empty()
+        && workspace_record_all_exec(&cstore).unwrap().is_empty()
+        && project_directory_record_all_exec(&cstore).unwrap().is_empty()
+        && worktree_record_all_exec(&cstore).unwrap().is_empty()
+        && space_record_all_exec(&cstore).unwrap().is_empty()
+        && instruction_entry_record_all_exec(&cstore).unwrap().is_empty()
+        && instruction_state_record_all_exec(&cstore).unwrap().is_empty()
+        && session_inbox_record_all_exec(&cstore).unwrap().is_empty()
+        && instruction_blob_record_all_exec(&cstore).unwrap().is_empty()
+        && job_record_all_exec(&cstore).unwrap().is_empty()
+        && account_record_all_exec(&cstore).unwrap().is_empty()
+        && control_account_record_all_exec(&cstore).unwrap().is_empty()
+        && event_record_all_exec(&cstore).unwrap().is_empty()
+        && session_asset_record_all_exec(&cstore).unwrap().is_empty()
+        && artifact_record_all_exec(&cstore).unwrap().is_empty()
+        && automation_record_all_exec(&cstore).unwrap().is_empty()
+        && blob_record_all_exec(&cstore).unwrap().is_empty()
+        && blob_ref_record_all_exec(&cstore).unwrap().is_empty()
+        && blob_v2_record_all_exec(&cstore).unwrap().is_empty()
+        && blob_ref_v2_record_all_exec(&cstore).unwrap().is_empty()
+        && codemode_repl_blob_record_all_exec(&cstore).unwrap().is_empty()
+        && codemode_repl_blob_ref_record_all_exec(&cstore).unwrap().is_empty()
+        && codemode_repl_session_record_all_exec(&cstore).unwrap().is_empty()
+        && session_part_record_all_exec(&cstore).unwrap().is_empty()
+        && credential_record_all_exec(&cstore).unwrap().is_empty()
+        && env_secret_record_all_exec(&cstore).unwrap().is_empty(),
+        "28 record codec all-reads wired to store");
+
+    // Stats seed (synthetic): fork rule, clamp, models,
+    // tools union, compaction filter.
+    upsert_project_exec(&mut cstore, "p1", "/work", None, None, 100).unwrap();
+    let mut scells = session_cells("s1", None, "root", 100);
+    put_session_row_exec(&mut cstore, scells.clone()).unwrap();
+    scells = session_cells("s2", Some("s1"), "child", 100);
+    put_session_row_exec(&mut cstore, scells.clone()).unwrap();
+    scells = session_cells("s3", None, "fork", 1000);
+    scells[4] = backend::cell_text("s1");
+    scells[27] = backend::cell_int(1000);
+    put_session_row_exec(&mut cstore, scells).unwrap();
+    let msg = |id: &str, sid: &str, ty: &str, created: i64, data: &str| {
+        domain::SessionMessageRow {
+            sm_id: id.to_string(), sm_session_id: sid.to_string(),
+            sm_type: ty.to_string(), sm_seq: created,
+            sm_created: created, sm_updated: created,
+            sm_data: data.to_string(),
+        }
+    };
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m1", "s1", "user", 200, "{}")).unwrap();
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m2", "s1", "assistant", 300,
+            "{\"model\":{\"providerID\":\"prov\",\"id\":\"mod\",\"variant\":\"v\"},\"tokens\":{\"input\":10,\"output\":-5,\"reasoning\":2,\"cache\":{\"read\":3,\"write\":4}},\"cost\":1.5,\"content\":[{\"type\":\"tool\",\"name\":\"read\",\"state\":{\"status\":\"error\"},\"time\":{\"created\":5,\"completed\":25}}]}")).unwrap();
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m3", "s2", "assistant", 400,
+            "{\"model\":{\"providerID\":\"prov\",\"id\":\"mod\"},\"tokens\":{\"input\":1,\"output\":7},\"cost\":2}")).unwrap();
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m4", "s3", "assistant", 500,
+            "{\"tokens\":{\"input\":999},\"cost\":999}")).unwrap();
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m5", "s3", "assistant", 1500,
+            "{\"model\":{\"providerID\":\"other\",\"id\":\"mod2\"},\"tokens\":{\"input\":100},\"cost\":10}")).unwrap();
+    session_message_record_replace_exec(&mut cstore, &["id"],
+        &msg("m6", "s1", "assistant", 1600, "not json")).unwrap();
+    let ids = vec!["s1".to_string(), "s2".to_string(), "s3".to_string()];
+    let main = stats_main_usage_exec(&cstore, None, &ids, 0, 10000).unwrap();
+    t(main.main_sessions == 2 && main.main_subagents == 1
+        && main.main_prompts == 1 && main.main_steps == 4
+        && main.main_input == 111.0 && main.main_output == 7.0
+        && main.main_reasoning == 2.0 && main.main_cache_read == 3.0
+        && main.main_cache_write == 4.0 && main.main_cost == 13.5,
+        "stats main: fork rule + clamp + corrupt-json step");
+    t(stats_main_usage_exec(&cstore, None, &["nope".to_string()], 0, 10000).is_none()
+        && stats_main_usage_exec(&cstore, None, &[], 0, 10000).is_none(),
+        "stats main missing/empty sessions None");
+    let activity = stats_activity_exec(&cstore, None, &ids, 0, 10000,
+        "date(time_created/1000, 'unixepoch')").unwrap();
+    t(activity == vec![("1970-01-01".to_string(), 4)]
+        && stats_activity_exec(&cstore, None, &ids, 0, 10000, "localtime").is_none(),
+        "stats activity UTC day + day_expr gate");
+    t(stats_day_key(0) == "1970-01-01" && stats_day_key(1704067200000) == "2024-01-01"
+        && stats_day_key(-86400000) == "1969-12-31", "stats day key civil conversion");
+    let models = stats_models_exec(&cstore, None, &ids, 0, 10000).unwrap();
+    t(models.len() == 3
+        && models.iter().any(|m| m.model_provider == "prov"
+            && m.model_variant.as_deref() == Some("v") && m.model_steps == 1
+            && m.model_input == 10.0 && m.model_output == 0.0)
+        && models.iter().any(|m| m.model_provider == "prov"
+            && m.model_variant.is_none() && m.model_output == 7.0)
+        && models.iter().any(|m| m.model_provider == "other" && m.model_cost == 10.0),
+        "stats models grouping provider/id/variant");
+    session_part_record_replace_exec(&mut cstore, &["message_id", "ordinal"],
+        &domain::SessionPartRow {
+            sp_message_id: "m2".to_string(), sp_session_id: "s1".to_string(),
+            sp_ordinal: 0, sp_type: "tool".to_string(), sp_call_id: None,
+            sp_created: 300, sp_updated: 300,
+            sp_data: "{\"name\":\"bash\",\"state\":{\"status\":\"completed\"},\"time\":{\"ran\":10,\"completed\":60}}".to_string(),
+        }).unwrap();
+    session_part_record_replace_exec(&mut cstore, &["message_id", "ordinal"],
+        &domain::SessionPartRow {
+            sp_message_id: "m2".to_string(), sp_session_id: "s1".to_string(),
+            sp_ordinal: 1, sp_type: "tool".to_string(), sp_call_id: None,
+            sp_created: 300, sp_updated: 300, sp_data: "broken".to_string(),
+        }).unwrap();
+    let tools = stats_tools_exec(&cstore, None, &ids, 0, 10000).unwrap();
+    t(tools.len() == 2
+        && tools.iter().any(|x| x.tool_name.as_deref() == Some("bash")
+            && x.tool_calls == 1 && x.tool_succeeded == 1
+            && x.tool_durations == vec![50.0])
+        && tools.iter().any(|x| x.tool_name.as_deref() == Some("read")
+            && x.tool_failed == 1 && x.tool_durations == vec![20.0]),
+        "stats tools part+inline union, corrupt part dropped");
+    let ev = |id: &str, created: i64, data: &str| domain::EventRow {
+        ev_id: id.to_string(), ev_aggregate_id: "s1".to_string(),
+        ev_seq: created, ev_created: created,
+        ev_type: "session.usage.recorded".to_string(),
+        ev_data: data.to_string(),
+    };
+    event_record_replace_exec(&mut cstore, &["id"],
+        &ev("e1", 300, "{\"source\":\"compaction\",\"cost\":2,\"tokens\":{\"input\":5,\"output\":6,\"reasoning\":1,\"cache\":{\"read\":2,\"write\":3}}}")).unwrap();
+    event_record_replace_exec(&mut cstore, &["id"],
+        &ev("e2", 400, "{\"source\":\"step\",\"cost\":9,\"tokens\":{\"input\":9,\"output\":9,\"reasoning\":9,\"cache\":{\"read\":9,\"write\":9}}}")).unwrap();
+    event_record_replace_exec(&mut cstore, &["id"],
+        &ev("e3", 500, "{\"source\":\"compaction\",\"cost\":9}")).unwrap();
+    let comp = stats_compaction_usage_exec(&cstore, None, &ids, 0, 10000).unwrap();
+    t(comp.usage_input == 5.0 && comp.usage_output == 6.0
+        && comp.usage_reasoning == 1.0 && comp.usage_cache_read == 2.0
+        && comp.usage_cache_write == 3.0 && comp.usage_cost == 2.0,
+        "stats compaction source+full-token filter");
+    // Codec roundtrip through the store cells bridge.
+    let m2 = session_message_record_all_exec(&cstore).unwrap()
+        .into_iter().find(|r| r.sm_id == "m2").unwrap();
+    t(session_message_record_of_cells(&session_message_record_cells(&m2))
+        .map(|r| r.sm_data) == Some(m2.sm_data.clone()),
+        "record codec store-cells roundtrip");
+    t(stats_json_parse("{\"a\":[1,\"x\\u0041\",true,null]}").is_some()
+        && stats_json_parse("{bad").is_none()
+        && stats_json_string(&stats_json_parse("{\"a\":\"first\",\"a\":\"second\"}").unwrap(),
+            &["a"]).as_deref() == Some("first"),
+        "stats json parse + first-key find");
+
     let _ = std::fs::remove_dir_all(&tmpdir);
 
     println!("s5-store checks: {} ok", n);
@@ -981,7 +1239,7 @@ EOF
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
   s5_store_test="$TMP/main.rt,core,std"
-"$TMP/s5-store-test"
+S5_DIFF_DIR="$TMP" "$TMP/s5-store-test"
 # Differential declaration counts against the OCaml reference,
 # when the reference tree is present (synthetic counts only).
 if [ -f ../lib/sqlite_store.ml ]; then
@@ -994,5 +1252,12 @@ if [ -f ../lib/sqlite_store.ml ]; then
   [ "$dispatch_sites" = 59 ]
   [ "$(grep -c 'let\* () = Duck_' ../lib/duck_backend.ml)" = 34 ]
   echo "ocaml reference counts: dispatch_sites=$dispatch_sites init_chain=34 (33 tables + domain indexes)"
+fi
+# Batch-4 differential: OCaml duck oracle reads the
+# Rattle-written embedded file (integrity + dump row).
+if [ -x ../_build/default/bin/duck_main.exe ] && [ -f "$TMP/rattle-written.duck" ]; then
+  ../_build/default/bin/duck_main.exe integrity-check "$TMP/rattle-written.duck" >/dev/null
+  ../_build/default/bin/duck_main.exe dump "$TMP/rattle-written.duck" | grep -q "diff-key"
+  echo "ocaml oracle: integrity-check + dump on rattle-written file ok"
 fi
 echo "test_s5_store: ok"

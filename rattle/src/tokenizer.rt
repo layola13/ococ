@@ -75,6 +75,90 @@
 // by the general path here; S2 side), tokenizer spec
 // string parsing (tokenizer_of_string, S2 owns the
 // Tokenizer enum), query leaves (S2).
+//
+// Batch 4 dedup: this file is the single table
+// source. fts.rt still carries its own copies
+// (FTS_FOLD_RD0/1/2, FTS_CATEGORY_RANGES and the
+// token-range lookup) from the standalone-crate
+// shape; S2 deletes those copies and references
+// the accessors below instead -- no table bytes
+// change, the accessors return the same 'static
+// slices the tok_* bodies search. Public API for
+// fts (crate::tokenizer::*, main.rt already declares
+// pub mod tokenizer; standalone test crates that
+// cat files together see the same names unqualified):
+//
+//   Tables (batch 4 accessors, 'static, sorted,
+//   binary-searchable exactly as in OCaml):
+//     tok_token_ranges()    -> &'static [(u32, u32)]
+//     tok_dropped_marks()   -> &'static [u32]
+//     tok_fold_rd0()        -> &'static [(u32, u32, i64)]
+//     tok_fold_rd1()        -> &'static [(u32, u32, i64)]
+//     tok_fold_rd2()        -> &'static [(u32, u32, i64)]
+//     tok_fold_table(rd: i64)
+//                           -> &'static [(u32, u32, i64)]
+//     tok_category_ranges() -> &'static [(u32, u32, &'static str)]
+//     tok_table_counts()    -> (usize, usize, usize,
+//                               usize, usize, usize)
+//   Classification / fold / category:
+//     tok_tokenizer_version() -> &'static str
+//     tok_is_token_cp(cp: u32) -> bool
+//     tok_is_dropped_mark(cp: u32) -> bool
+//     tok_is_cjk(cp: u32) -> bool
+//     tok_fold_cp_ascii(cp: u32) -> u32
+//     tok_fold_cp(rd: i64, cp: u32) -> u32
+//     tok_category_of_cp(cp: u32) -> Option<&'static str>
+//     tok_unicode61_is_token(opts: &TokU61Options,
+//                            cp: u32) -> bool
+//   UTF-8 (sqlite unicode61 permissive decoder):
+//     tok_utf8_decode(s: &[u8], i: usize) -> (u32, usize)
+//     tok_utf8_encode(out: &mut Vec<u8>, cp: u32)
+//     tok_trigram_decode(s: &[u8], i: usize)
+//                           -> (u32, usize)
+//     tok_trigram_encode(out: &mut Vec<u8>, cp: u32)
+//   Options (TokU61Options { remove_diacritics: i64,
+//     categories: Option<Vec<String>>,
+//     overrides: Vec<(bool, String)> }):
+//     tok_default_u61_options() -> TokU61Options
+//     tok_legacy_u61_options() -> TokU61Options
+//     tok_categories_entry_ok(entry: &str) -> bool
+//     tok_override_chars_ok(s: &[u8]) -> bool
+//     tok_override_cps(s: &[u8]) -> Vec<u32>
+//   Tokenize (span = (token, lo, hi) byte offsets):
+//     tok_tokenize(text: &[u8]) -> Vec<String>
+//     tok_tokenize_spans(text: &[u8])
+//         -> Vec<(Vec<u8>, usize, usize)>
+//     tok_tokenize_spans_u61(opts: &TokU61Options,
+//         text: &[u8]) -> Vec<(Vec<u8>, usize, usize)>
+//     tok_tokenize_spans_ascii(text: &[u8])
+//         -> Vec<(Vec<u8>, usize, usize)>
+//     tok_tokenize_spans_trigram(case_sensitive: bool,
+//         rd: i64, text: &[u8])
+//         -> Vec<(Vec<u8>, usize, usize)>
+//     tok_tokenize_emit<F: FnMut(&[u8])>(kind: u32,
+//         opts: &TokU61Options,
+//         trigram_case_sensitive: bool, trigram_rd: i64,
+//         text: &[u8], emit: &mut F)
+//     tok_tokenize_spans_emit<F: FnMut(&[u8], usize,
+//         usize)>(kind: u32, opts: &TokU61Options,
+//         trigram_case_sensitive: bool, trigram_rd: i64,
+//         text: &[u8], emit: &mut F)
+//     tok_porter_stem(word: &[u8]) -> Vec<u8>
+//     tok_stem_token(porter: bool, token: &[u8])
+//         -> Vec<u8>
+//   Length / hash (lenq4, phase-265 grouping):
+//     tok_token_len_class(token: &str) -> TokLenClass
+//     tok_token_len_class_bytes(token: &[u8])
+//         -> TokLenClass
+//     tok_doc_len_units(tokens: &Vec<String>,
+//         cjk_applies: bool) -> usize
+//     tok_doc_len_units_bytes(tokens: &Vec<Vec<u8>>,
+//         cjk_applies: bool) -> usize
+//     tok_token_hash_of_span(text: &[u8], lo: usize,
+//         len: usize) -> i64
+//     tok_token_hash_of_bytes(token: &[u8]) -> i64
+//   Kind codes for the emit forms: 0 unicode61,
+//   1 porter, 2 ascii, 3 trigram.
 
 pub fn tok_tokenizer_version() -> &'static str {
     "tok5-unicode61rd1-cjkbigram-lane128-lenq4"
@@ -2825,4 +2909,68 @@ pub fn tok_tokenize_spans_emit<F: FnMut(&[u8], usize, usize)>(
         }
         i += 1;
     }
+}
+
+// ---- batch 4: table accessors (dedup source) ----
+// The six tables above are the single copy; fts.rt
+// references these accessors and deletes its
+// FTS_* duplicates at integration. Slices are the
+// verbatim OCaml tables, sorted for the binary
+// searches tok_is_token_cp / tok_fold_cp /
+// tok_category_of_cp already run over them, so an
+// fts-side search over an accessor slice is
+// step-for-step the tok_* search.
+pub fn tok_token_ranges() -> &'static [(u32, u32)] {
+    TOK_TOKEN_RANGES
+}
+
+pub fn tok_dropped_marks() -> &'static [u32] {
+    TOK_DROPPED_MARKS
+}
+
+pub fn tok_fold_rd0() -> &'static [(u32, u32, i64)] {
+    TOK_FOLD_RD0
+}
+
+pub fn tok_fold_rd1() -> &'static [(u32, u32, i64)] {
+    TOK_FOLD_RD1
+}
+
+pub fn tok_fold_rd2() -> &'static [(u32, u32, i64)] {
+    TOK_FOLD_RD2
+}
+
+// tok_fold_cp's table choice as an accessor:
+// rd 0 -> rd0, rd 1 -> rd1, any other rd -> rd2
+// (OCaml match fallthrough), exactly the body.
+pub fn tok_fold_table(rd: i64) -> &'static [(u32, u32, i64)] {
+    if rd == 0 {
+        TOK_FOLD_RD0
+    } else if rd == 1 {
+        TOK_FOLD_RD1
+    } else {
+        TOK_FOLD_RD2
+    }
+}
+
+pub fn tok_category_ranges(
+) -> &'static [(u32, u32, &'static str)] {
+    TOK_CATEGORY_RANGES
+}
+
+// (token ranges, dropped marks, fold rd0, fold
+// rd1, fold rd2, category ranges) entry counts;
+// pinned by the S6 test so a table edit that
+// drops rows fails loudly instead of drifting
+// from the OCaml tables.
+pub fn tok_table_counts(
+) -> (usize, usize, usize, usize, usize, usize) {
+    (
+        TOK_TOKEN_RANGES.len(),
+        TOK_DROPPED_MARKS.len(),
+        TOK_FOLD_RD0.len(),
+        TOK_FOLD_RD1.len(),
+        TOK_FOLD_RD2.len(),
+        TOK_CATEGORY_RANGES.len(),
+    )
 }

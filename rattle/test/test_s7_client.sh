@@ -11,6 +11,12 @@
 # oracle differential (rattle client vs OCaml
 # daemon frames, CLI output shapes vs duck binary)
 # when duck_main.exe is present.
+# Batch 4: main command surface (standalone/reader
+# help, duck prefix, cmd_* entries, stateful convert
+# hook), process spawn/kill/wait hook seam, embedded
+# attach composed twins; oracle differential extended
+# to standalone/reader help byte-compare and real
+# truncate/dump/checkpoint/sealed-info/backup lines.
 # Synthetic data only. Builds against the precompiled
 # std .rti roots, same shape as rattle/build.sh.
 set -eu
@@ -364,6 +370,23 @@ pub fn main() {
     if argv.len() >= 2 && argv[1] == "help" {
         print!("{}", cli::help_text());
         return;
+    }
+    // Batch 4 differential modes: main-surface
+    // output/exit through run_main_exec (FakeCli
+    // backend; help/unknown/refusal shapes are
+    // backend-independent), reader help shapes.
+    if argv.len() >= 2 && argv[1] == "main" {
+        let mut fake = FakeCli { calls: Vec::new() };
+        let out = cli::run_main_exec(&mut fake, &argv[2..].to_vec(), None);
+        std::process::exit(cli::main_exit(&out));
+    }
+    if argv.len() >= 2 && argv[1] == "reader-help" {
+        let out = cli::reader_help_output();
+        std::process::exit(cli::main_exit(&out));
+    }
+    if argv.len() >= 2 && argv[1] == "reader-usage" {
+        let out = cli::reader_usage_output();
+        std::process::exit(cli::main_exit(&out));
     }
     // ---- cli: normalize_command ----
     check("normalize dot", cli::normalize_command(".dump") == "dump");
@@ -1257,7 +1280,7 @@ pub fn main() {
     let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["pragma", "a.duck", "user_version", "3", "extra"]), None);
     check("cli pragma extra usage exec", out.exit_code == 1 && out.stderr == cli::help_text());
     let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["analyze", "a.duck"]), None);
-    check("cli analyze exec", out.stdout == "alpha|idx_alpha_id 9 9 0\n"
+    check("cli analyze exec", out.stdout == "alpha|idx_alpha_id|9 9 0\n"
         && fake.calls.iter().filter(|c| c.starts_with("load") || *c == "analyze" || c.starts_with("save")).count() >= 3);
     let out = cli::run_dispatch_exec(&mut fake, &strs(vec!["reindex", "a.duck"]), None);
     check("cli reindex exec", out.stdout == "idx_alpha_id\nreindexed 1 indexes 9 rows\n");
@@ -1365,6 +1388,180 @@ pub fn main() {
     let emb_folded2 = client::fold_rows_embedded(&mut mem, "t", &cols, 0i64, &mut count_fold).unwrap();
     check("embedded fold rows", emb_folded2 == 2);
 
+    // ---- batch 4: main command surface ----
+    check("standalone help shape", cli::standalone_help_text().starts_with("DESCRIPTION\n  Duck database -- standalone binary")
+        && cli::standalone_help_text().contains("Run `duck help` for the full command list.\n"));
+    check("reader help shape", cli::reader_help_text().contains("duck-reader serve <db> <socket>")
+        && cli::reader_help_text().contains("duck-reader get <db> <table> <column> <value>"));
+    check("command surface list", cli::command_surface().len() == 23
+        && cli::command_surface().contains(&"truncate-invalid-tail")
+        && cli::command_surface().contains(&"reader-serve"));
+    check("strip leading duck", cli::strip_leading_duck(&strs(vec!["duck", "serve", "a", "s"])) == strs(vec!["serve", "a", "s"])
+        && cli::strip_leading_duck(&strs(vec!["serve", "a", "s"])) == strs(vec!["serve", "a", "s"]));
+    check("main entry shapes", matches!(cli::main_entry(&strs(vec![])), cli::MainEntry::StandaloneUsage)
+        && matches!(cli::main_entry(&strs(vec!["duck"])), cli::MainEntry::StandaloneUsage)
+        && matches!(cli::main_entry(&strs(vec!["--help"])), cli::MainEntry::StandaloneHelp)
+        && matches!(cli::main_entry(&strs(vec!["help"])), cli::MainEntry::Dispatch(_)));
+    let mut fake4 = FakeCli { calls: Vec::new() };
+    let out = cli::run_main_exec(&mut fake4, &strs(vec![]), None);
+    check("main no args usage", out.exit_code == 1 && out.stderr == cli::standalone_help_text() && out.stdout.is_empty());
+    let out = cli::run_main_exec(&mut fake4, &strs(vec!["--help"]), None);
+    check("main standalone help", out.exit_code == 0 && out.stdout == cli::standalone_help_text());
+    let out = cli::run_main_exec(&mut fake4, &strs(vec!["help"]), None);
+    check("main help full", out.exit_code == 0 && out.stdout == cli::help_text());
+    let out = cli::run_main_exec(&mut fake4, &strs(vec!["duck", "integrity-check", "a.duck"]), None);
+    check("main duck prefix dispatch", out.exit_code == 0 && out.stdout == "ok\n");
+    let out = cli::run_main_exec(&mut fake4, &strs(vec!["duck", "duck", "stop", "a.duck"]), None);
+    check("main double duck unknown", out.exit_code == 1 && out.stderr.contains("unknown duck command"));
+    check("cmd integrity", cli::cmd_integrity_check(&mut fake4, "bad.duck").exit_code == 1);
+    check("cmd truncate line", cli::cmd_truncate_invalid_tail(&mut fake4, "a.duck").stdout
+        == "truncated 7 complete-invalid tail bytes from a.duck\n");
+    check("cmd dump stdout", cli::cmd_dump(&mut fake4, "a.duck", None).stdout.contains("CREATE TABLE"));
+    check("cmd import line", cli::cmd_import(&mut fake4, "a.dump", "b.duck").stdout
+        == "imported 2 tables 9 rows into b.duck\n");
+    check("cmd backup line", cli::cmd_backup(&mut fake4, "a.duck", "b.duck").stdout.contains("backup"));
+    check("cmd checkpoint line", cli::cmd_checkpoint(&mut fake4, "a.duck", Some("full")).exit_code == 0);
+    check("cmd pragma line", cli::cmd_pragma(&mut fake4, "a.duck", "user_version", &[]).stdout == "3\n");
+    check("cmd analyze line", cli::cmd_analyze(&mut fake4, "a.duck", None).stdout == "alpha|idx_alpha_id|9 9 0\n");
+    check("cmd reindex line", cli::cmd_reindex(&mut fake4, "a.duck", None).stdout
+        == "idx_alpha_id\nreindexed 1 indexes 9 rows\n");
+    check("cmd serve busy", cli::cmd_serve(&mut fake4, "a.duck", "a.sock", 250).exit_code == 0
+        && cli::cmd_serve(&mut fake4, "a.duck", "a.sock", -1).exit_code == 1);
+    check("cmd stop seal unseal info", cli::cmd_stop(&mut fake4, "a.duck").stdout == "stopped daemon for a.duck\n"
+        && cli::cmd_seal(&mut fake4, "a.duck", None).stdout == "sealed a.duck mode=machine\n"
+        && cli::cmd_unseal(&mut fake4, "a.duck", None).exit_code == 0
+        && cli::cmd_sealed_info(&mut fake4, "plain.duck").stdout == "plaintext bytes=42\n");
+    check("cmd recover vacuum", cli::cmd_recover(&mut fake4, "a.duck", "b.duck").stdout.contains("recovered 5 rows")
+        && cli::cmd_vacuum(&mut fake4, "a.duck").exit_code == 0);
+    // Stateful convert hook capturing the backend.
+    let mut conv4 = FakeConvert { calls: Vec::new() };
+    let dst4 = format!("{}/conv4-out.duck", tmp);
+    let mut hook4 = |cmd: &str, args: &[String]| -> Option<cli::CliOutput> {
+        match convert::convert_hook_exec(&mut conv4, cmd, args) {
+            Some(o) => {
+                let (code, stdout, stderr) = convert::convert_output_tuple(o);
+                Some(cli::CliOutput { exit_code: code, stdout, stderr })
+            }
+            None => None,
+        }
+    };
+    let out = cli::run_main_exec_stateful(&mut fake4, &strs(vec!["import-sqlite", "a.db", &dst4]), Some(&mut hook4));
+    check("main stateful convert import", out.exit_code == 0 && out.stdout.starts_with("import-sqlite tables=2 rows=8"));
+    let out = cli::run_main_exec_stateful(&mut fake4, &strs(vec!["export-sqlite", "a.duck"]), Some(&mut hook4));
+    check("main stateful convert nomatch usage", out.exit_code == 1 && out.stderr == cli::help_text());
+    let dst5 = format!("{}/conv5-out.db", tmp);
+    check("cmd export sqlite", convert::cmd_export_sqlite(&mut conv4, "a.duck", &dst5, None).stdout
+        == "export-sqlite tables=2 rows=8 indexes=1 blob_cells=0\n");
+    // Reader argv surface.
+    check("reader classify", matches!(cli::classify_reader(&strs(vec!["serve", "a.duck", "a.sock"])), cli::ReaderAction::Serve(_, _))
+        && matches!(cli::classify_reader(&strs(vec!["open", "a.duck"])), cli::ReaderAction::Open(_))
+        && matches!(cli::classify_reader(&strs(vec!["get", "a.duck", "t", "c", "v"])), cli::ReaderAction::Get(_, _, _, _))
+        && matches!(cli::classify_reader(&strs(vec!["list", "a.duck", "t"])), cli::ReaderAction::List(_, _))
+        && matches!(cli::classify_reader(&strs(vec!["help"])), cli::ReaderAction::Help)
+        && matches!(cli::classify_reader(&strs(vec!["get", "a.duck"])), cli::ReaderAction::Usage));
+    check("reader help usage outputs", cli::reader_help_output().exit_code == 0
+        && cli::reader_usage_output().exit_code == 1
+        && cli::reader_usage_output().stderr == cli::reader_help_text()
+        && cli::reader_oom_line().contains("out-of-memory"));
+
+    // ---- batch 4: process hook seam ----
+    let mut no_hooks = client::NoProcessHooks;
+    check("no-hooks spawn gap shape", match client::spawn_reader_with_hooks(&mut no_hooks, "/bin/duck-reader", "a.duck", "a.sock") {
+        Err(m) => m.starts_with("cannot spawn daemon /bin/duck-reader: std process spawn unavailable"),
+        Ok(_) => false,
+    });
+    check("no-hooks kill wait gap", client::ProcessHooks::kill(&mut no_hooks, 123, client::SIGTERM).is_err()
+        && !client::child_exited_with_hooks(&mut no_hooks, 123)
+        && !client::reap_with_hooks(&mut no_hooks, 123));
+    let mut exec4 = client::new_exec_session();
+    exec4.session.spawned.push(("a.sock".to_string(), 12345));
+    check("stop auto no-hooks unconfirmed", client::stop_auto_daemons_with_hooks(&mut exec4, &mut no_hooks) == 1
+        && exec4.session.spawned.is_empty());
+    #[derive(Drop)]
+    struct FakeHooks {
+        argv: Vec<String>,
+        kills: Vec<(i64, i64)>,
+        exited: bool,
+    }
+    impl client::ProcessHooks for FakeHooks {
+        fn spawn(&mut self, argv: &[String], _env: &[String], _log: &str) -> Result<i64, String> {
+            self.argv = argv.to_vec();
+            Ok(777)
+        }
+        fn kill(&mut self, pid: i64, signal: i64) -> Result<(), String> {
+            self.kills.push((pid, signal));
+            self.exited = true;
+            Ok(())
+        }
+        fn wait_nohang(&mut self, _pid: i64) -> Result<Option<client::WaitStatus>, String> {
+            if self.exited { Ok(Some(client::wait_exited(0))) } else { Ok(None) }
+        }
+        fn wait_blocking(&mut self, _pid: i64) -> Result<client::WaitStatus, String> {
+            Ok(client::wait_signaled(client::SIGTERM))
+        }
+    }
+    let mut hooks4 = FakeHooks { argv: Vec::new(), kills: Vec::new(), exited: false };
+    let daemon_file4 = format!("{}/hooks4.duck", tmp);
+    let spawned4 = client::spawn_daemon_with_hooks(&mut hooks4, &daemon_file4, "hooks4.sock").unwrap();
+    check("spawn daemon with hooks", spawned4 == Some(777)
+        && hooks4.argv.len() >= 2
+        && hooks4.argv[hooks4.argv.len() - 2] == daemon_file4
+        && hooks4.argv[hooks4.argv.len() - 1] == "hooks4.sock");
+    let reader_pid4 = client::spawn_reader_with_hooks(&mut hooks4, "/bin/duck-reader", "a.duck", "a.sock").unwrap();
+    check("spawn reader with hooks argv", reader_pid4 == 777
+        && hooks4.argv == strs(vec!["/bin/duck-reader", "serve", "a.duck", "a.sock"]));
+    hooks4.exited = true;
+    check("reap with hooks", client::reap_with_hooks(&mut hooks4, 777));
+    let mut exec5 = client::new_exec_session();
+    exec5.session.spawned.push(("a.sock".to_string(), 777));
+    check("stop auto with hooks", client::stop_auto_daemons_with_hooks(&mut exec5, &mut hooks4) == 0
+        && hooks4.kills.contains(&(777, client::SIGTERM)));
+    check("wait status shapes", client::wait_exited(3).exit_code == 3
+        && client::wait_signaled(9).signal == 9);
+
+    // ---- batch 4: embedded attach twin composed ----
+    #[derive(Drop)]
+    struct FakeAttach {
+        mounts: Vec<(String, String, bool)>,
+        saves: i64,
+        puts: i64,
+    }
+    impl client::EmbeddedAttachTwin for FakeAttach {
+        fn attach(&mut self, name: &str, path: &str, read_only: bool) -> Result<(), client::ClassifiedError> {
+            self.mounts.push((name.to_string(), path.to_string(), read_only));
+            Ok(())
+        }
+        fn detach(&mut self, name: &str) -> Result<(), client::ClassifiedError> {
+            self.mounts.retain(|(n, _, _)| n != name);
+            Ok(())
+        }
+        fn attached(&self) -> Vec<(String, String, bool)> { self.mounts.clone() }
+        fn save_schema(&mut self, _name: &str) -> Result<(), client::ClassifiedError> { Ok(()) }
+        fn save_all(&mut self, _main: &str) -> Result<(), client::ClassifiedError> {
+            self.saves += 1;
+            Ok(())
+        }
+        fn create_table_qualified(&mut self, _q: &str, _c: &[String]) -> Result<(), client::ClassifiedError> { Ok(()) }
+        fn row_put_qualified(&mut self, _q: &str, _cells: &[Cell]) -> Result<(), client::ClassifiedError> {
+            self.puts += 1;
+            Ok(())
+        }
+        fn list_rows_qualified(&self, _q: &str) -> Result<Vec<Vec<Cell>>, client::ClassifiedError> { Ok(vec![]) }
+        fn get_row_qualified(&self, _q: &str, _p: &[(String, Cell)]) -> Result<Option<Vec<Cell>>, client::ClassifiedError> { Ok(None) }
+        fn row_replace_qualified(&mut self, _q: &str, _k: &[String], _c: &[Cell]) -> Result<(), client::ClassifiedError> { Ok(()) }
+        fn row_delete_keys_qualified(&mut self, _q: &str, _p: &[(String, Cell)]) -> Result<i64, client::ClassifiedError> { Ok(1) }
+        fn row_delete_qualified(&mut self, _q: &str, _k: &str, _key: &Cell) -> Result<i64, client::ClassifiedError> { Ok(1) }
+    }
+    let mut attach4 = FakeAttach { mounts: Vec::new(), saves: 0, puts: 0 };
+    let registered = client::attach_embedded_registered(&mut attach4, "aux", "aux.duck", false).unwrap();
+    check("embedded attach registered", registered.len() == 1 && registered[0].0 == "aux" && !registered[0].2);
+    client::row_put_qualified_commit_embedded(&mut attach4, "aux.t", &vec![Cell::Int(1)], "main.duck").unwrap();
+    check("embedded put commit saves", attach4.puts == 1 && attach4.saves == 1);
+    let deleted4 = client::row_delete_qualified_commit_embedded(&mut attach4, "aux.t", "id", &Cell::Int(1), "main.duck").unwrap();
+    check("embedded delete commit saves", deleted4 == 1 && attach4.saves == 2);
+    let detached4 = client::detach_all_embedded(&mut attach4).unwrap();
+    check("embedded detach all", detached4 == strs(vec!["aux"]) && attach4.mounts.is_empty());
+
     println!("s7 harness: all ok");
 }
 EOF
@@ -1383,7 +1580,7 @@ echo "$OUT"
 echo "$OUT" | grep -qx "s7 harness: all ok"
 COUNT="$(echo "$OUT" | grep -c '^ok ')"
 echo "s7 checks: $COUNT"
-[ "$COUNT" = "233" ]
+[ "$COUNT" = "272" ]
 
 # ---- OCaml oracle differential ----
 # Rattle client executor against the OCaml daemon
@@ -1438,6 +1635,60 @@ DUMP
   grep -Eq '^[0-9]+$' "$TMP/pragma.out"
   "$DUCK_OCAML" vacuum "$TMP/synth.duck" > "$TMP/vacuum.out"
   grep -Eq '^vacuum [0-9]+ tables [0-9]+ rows [0-9]+ -> [0-9]+ bytes \(reclaimed [0-9]+\)$' "$TMP/vacuum.out"
+  # Batch 4: standalone + reader help byte-identical,
+  # no-args/unknown/convert-refusal exit+stderr equal,
+  # real command lines on the synthetic db.
+  "$DUCK_OCAML" --help > "$TMP/o-standalone.out"
+  "$TMP/s7-test" main --help > "$TMP/r-standalone.out"
+  cmp "$TMP/o-standalone.out" "$TMP/r-standalone.out"
+  set +e
+  "$DUCK_OCAML" > "$TMP/o-noargs.out" 2> "$TMP/o-noargs.err"; OC=$?
+  "$TMP/s7-test" main > "$TMP/r-noargs.out" 2> "$TMP/r-noargs.err"; RC=$?
+  "$DUCK_OCAML" bogus x > "$TMP/o-bogus.out" 2> "$TMP/o-bogus.err"; OC2=$?
+  "$TMP/s7-test" main bogus x > "$TMP/r-bogus.out" 2> "$TMP/r-bogus.err"; RC2=$?
+  "$DUCK_OCAML" import-sqlite a.db b.duck > "$TMP/o-conv.out" 2> "$TMP/o-conv.err"; OC3=$?
+  "$TMP/s7-test" main import-sqlite a.db b.duck > "$TMP/r-conv.out" 2> "$TMP/r-conv.err"; RC3=$?
+  set -e
+  [ "$OC" = "1" ] && [ "$RC" = "1" ] && [ "$OC2" = "1" ] && [ "$RC2" = "1" ]
+  [ "$OC3" = "1" ] && [ "$RC3" = "1" ]
+  cmp "$TMP/o-noargs.err" "$TMP/r-noargs.err"
+  cmp "$TMP/o-bogus.err" "$TMP/r-bogus.err"
+  cmp "$TMP/o-conv.err" "$TMP/r-conv.err"
+  "$DUCK_OCAML" duck help > "$TMP/o-duckhelp.out"
+  "$TMP/s7-test" main duck help > "$TMP/r-duckhelp.out"
+  cmp "$TMP/o-duckhelp.out" "$TMP/r-duckhelp.out"
+  READER_OCAML="${READER_OCAML:-$HOME/workspace/ococ/_build/default/bin/duck_reader_main.exe}"
+  if [ -x "$READER_OCAML" ]; then
+    "$READER_OCAML" --help > "$TMP/o-reader.out"
+    "$TMP/s7-test" reader-help > "$TMP/r-reader.out"
+    cmp "$TMP/o-reader.out" "$TMP/r-reader.out"
+    set +e
+    "$READER_OCAML" bogus > "$TMP/o-reader2.out" 2> "$TMP/o-reader2.err"; OC=$?
+    "$TMP/s7-test" reader-usage > "$TMP/r-reader2.out" 2> "$TMP/r-reader2.err"; RC=$?
+    set -e
+    [ "$OC" = "1" ] && [ "$RC" = "1" ]
+    cmp "$TMP/o-reader2.err" "$TMP/r-reader2.err"
+    echo "reader oracle differential: ok"
+  fi
+  # Clean file: truncate-invalid-tail refuses
+  # classified (exit 1, file untouched), pinned.
+  set +e
+  "$DUCK_OCAML" truncate-invalid-tail "$TMP/synth.duck" > "$TMP/trunc.out" 2> "$TMP/trunc.err"; TC=$?
+  set -e
+  [ "$TC" = "1" ]
+  grep -Eq '^Error: truncate-invalid-tail: no complete-invalid tail in .*; file left untouched$' "$TMP/trunc.err"
+  "$DUCK_OCAML" dump "$TMP/synth.duck" > "$TMP/dump.out"
+  grep -q 'CREATE TABLE' "$TMP/dump.out"
+  grep -q "INSERT INTO" "$TMP/dump.out"
+  "$DUCK_OCAML" checkpoint "$TMP/synth.duck" > "$TMP/ckpt.out"
+  grep -Eq '^[0-9]+\|[0-9]+\|[0-9]+$' "$TMP/ckpt.out"
+  "$DUCK_OCAML" sealed-info "$TMP/synth.duck" > "$TMP/sealed-info.out"
+  grep -Eq '^plaintext bytes=[0-9]+$' "$TMP/sealed-info.out"
+  "$DUCK_OCAML" backup "$TMP/synth.duck" "$TMP/synth-backup.duck" > "$TMP/backup.out"
+  grep -Eq '^backup [0-9]+ tables [0-9]+ rows [0-9]+ bytes into ' "$TMP/backup.out"
+  "$DUCK_OCAML" analyze "$TMP/synth.duck" > "$TMP/analyze.out"
+  "$DUCK_OCAML" reindex "$TMP/synth.duck" > "$TMP/reindex.out"
+  grep -Eq '^reindexed [0-9]+ indexes [0-9]+ rows$' "$TMP/reindex.out"
   echo "ocaml oracle differential: ok"
 else
   echo "ocaml oracle differential: skipped (no duck_main.exe)"

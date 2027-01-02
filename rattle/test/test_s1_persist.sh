@@ -5,7 +5,12 @@
 # against the precompiled std .rti roots only (never
 # std source roots). The Rattle program self-checks
 # the compact codec, MD5, segment/index payload
-# codecs (P/U/V/W), snapshot plan, lazy snapshot +
+# codecs (P/U/V/W plus retired X/Y/Z), snapshot
+# plan, preserving/reuse layout, base-digest flip
+# and identical-rename rebind, symlink/read-only/
+# windows guards, cross-file txn recovery,
+# DUCKDB1/2/3 decode + migration, ack seam, lazy
+# snapshot +
 # overlay reads, FK enforcement, change feed,
 # save/load/append/compaction IO and torn vs
 # complete-invalid tail judgement on synthetic
@@ -97,12 +102,112 @@ fn print_rows(pdb: &mut PersistDb) {
     }
 }
 
-pub fn main() {
+// Sorted Y/Z payload builders (synthetic fixtures).
+fn build_sorted_block(
+    entries: &[(i64, u64, Vec<u8>, u32)],
+    covering: bool,
+) -> Vec<u8> {
+    use crate::db_format::{put_cell, put_u64};
+    let mut encoded: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < entries.len() {
+        let mut e: Vec<u8> = Vec::new();
+        put_cell(&mut e, &Cell::Int(entries[i].0));
+        put_u64(&mut e, entries[i].1);
+        db_format::put_u32(&mut e, entries[i].2.len() as u32);
+        if covering {
+            let sum = fnv1a64(&entries[i].2);
+            let mut k: usize = 0;
+            while k < 8 {
+                e.push((sum >> (56 - 8 * k)) as u8);
+                k += 1;
+            }
+        } else {
+            e.extend_from_slice(&md5(&entries[i].2)[0..4]);
+        }
+        db_format::put_u32(&mut e, entries[i].3);
+        if covering {
+            put_cell_meta_wide(
+                &mut e,
+                &Cell::Text(format!("m{}", entries[i].0).into_bytes()),
+            );
+        }
+        encoded.push(e);
+        i += 1;
+    }
+    let mut block: Vec<u8> = Vec::new();
+    db_format::put_u32(&mut block, entries.len() as u32);
+    let mut rel = 4 + 4 * entries.len();
+    let mut i: usize = 0;
+    while i < encoded.len() {
+        db_format::put_u32(&mut block, rel as u32);
+        rel += encoded[i].len();
+        i += 1;
+    }
+    let mut i: usize = 0;
+    while i < encoded.len() {
+        block.extend_from_slice(&encoded[i]);
+        i += 1;
+    }
+    block
+}
+
+fn build_sorted_payload(
+    mode: u8,
+    block: &[u8],
+    meta_cols: u32,
+    n: u32,
+) -> Vec<u8> {
+    use crate::db_format::{put_cell, put_str};
+    // Directory entry: first/last wide keys, offset,
+    // len, block checksum (16 MD5 for Y, 8 fnv Z).
+    let mut dir: Vec<u8> = Vec::new();
+    put_cell(&mut dir, &Cell::Int(0));
+    put_cell(&mut dir, &Cell::Int(1));
+    // Header length depends on meta_cols presence.
+    let mut header_probe: Vec<u8> = vec![mode];
+    put_str(&mut header_probe, b"alpha");
+    put_str(&mut header_probe, b"id");
+    db_format::put_u32(&mut header_probe, n);
+    db_format::put_u32(&mut header_probe, 512);
+    db_format::put_u32(&mut header_probe, 1);
+    let dir_len = dir.len()
+        + 4
+        + 4
+        + if mode == b'Y' { 16 } else { 8 };
+    db_format::put_u32(&mut header_probe, dir_len as u32);
+    if mode != b'Y' {
+        db_format::put_u32(&mut header_probe, meta_cols);
+    }
+    let blk_offset = header_probe.len() + 16 + dir_len;
+    db_format::put_u32(&mut dir, blk_offset as u32);
+    db_format::put_u32(&mut dir, block.len() as u32);
+    if mode == b'Y' {
+        dir.extend_from_slice(&md5(block));
+    } else {
+        let sum = fnv1a64(block);
+        let mut k: usize = 0;
+        while k < 8 {
+            dir.push((sum >> (56 - 8 * k)) as u8);
+            k += 1;
+        }
+    }
+    assert!(dir.len() == dir_len);
+    let mut payload = header_probe;
+    let mut digest_input = payload.clone();
+    digest_input.extend_from_slice(&dir);
+    payload.extend_from_slice(&md5(&digest_input));
+    payload.extend_from_slice(&dir);
+    payload.extend_from_slice(block);
+    payload
+}
+
+fn main() {
     let args: Vec<String> = std::env::try_args().unwrap().collect();
     let mode = args[1].clone();
     if mode == "dumpfile" {
         let mut pdb = load(&args[2]).unwrap();
-        print_rows(&mut pdb);
+    print_rows(&mut pdb);
         return;
     }
     // mode == "selftest", args[2] = work dir
@@ -245,11 +350,13 @@ pub fn main() {
     let last = bad_dir.len() - 1;
     bad_dir[last] ^= 0xff;
     let bad_header = parse_index_header(&bad_dir, b"alpha", b"id").unwrap();
-    c.check(
-        decode_index_entries(&bad_dir, &bad_header)
-            == Err(String::from("index block checksum mismatch")),
-        "index block checksum",
-    );
+    match decode_index_entries(&bad_dir, &bad_header) {
+        Err(e) => c.check(
+            e.contains("index block checksum mismatch at block offset"),
+            "index block checksum",
+        ),
+        Ok(_) => c.check(false, "index block checksum"),
+    }
     // W: 512 rows, 300-byte text keys overflow u16 blocks.
     let mut w_rows: Vec<Vec<Cell>> = Vec::new();
     let mut w_offsets: Vec<usize> = Vec::new();
@@ -701,6 +808,730 @@ pub fn main() {
     }
     c.check(!stale_db.db.journal.is_empty(), "stale journal retained");
 
+        // ---- Batch 4: X/Y/Z index decode ----
+    // Hand-built payloads (the OCaml oracle cannot
+    // generate retired index shapes; byte forms are
+    // pinned from lib/duck_db.ml definitions).
+    {
+        use crate::db_format::{put_cell, put_str, put_u64};
+        // X: unsorted insertion order.
+        let mut x: Vec<u8> = vec![b'X'];
+        put_str(&mut x, b"alpha");
+        put_str(&mut x, b"id");
+        db_format::put_u32(&mut x, 2);
+        let xrows: Vec<(i64, u64, Vec<u8>)> = vec![
+            (7, 100, b"row-seven".to_vec()),
+            (3, 200, b"row-three".to_vec()),
+        ];
+        let mut xi: usize = 0;
+        while xi < xrows.len() {
+            put_cell(&mut x, &Cell::Int(xrows[xi].0));
+            put_u64(&mut x, xrows[xi].1);
+            db_format::put_u32(&mut x, xrows[xi].2.len() as u32);
+            x.extend_from_slice(&md5(&xrows[xi].2)[0..4]);
+            xi += 1;
+        }
+        let xentries =
+            decode_any_index_entries(&x, b"alpha", b"id").unwrap();
+        c.check(
+            xentries.len() == 2
+                && xentries[0].key == Cell::Int(7)
+                && xentries[1].key == Cell::Int(3)
+                && xentries[0].offset == 100
+                && xentries[1].seq == 1
+                && xentries[0].checksum.len() == 4,
+            "X index decode",
+        );
+        let mut xtrail = x.clone();
+        xtrail.push(0);
+        c.check(
+            decode_any_index_entries(&xtrail, b"alpha", b"id")
+                .is_err(),
+            "X trailing refused",
+        );
+        // Y: sorted, MD5 checksums, no metadata.
+        let yblock = build_sorted_block(
+            &[(0, 500, b"r0".to_vec(), 0), (1, 600, b"r1".to_vec(), 1)],
+            false,
+        );
+        let y = build_sorted_payload(b'Y', &yblock, 0, 2);
+        let yentries =
+            decode_any_index_entries(&y, b"alpha", b"id").unwrap();
+        c.check(
+            yentries.len() == 2
+                && yentries[0].key == Cell::Int(0)
+                && yentries[1].offset == 600
+                && yentries[1].seq == 1
+                && yentries[0].meta.is_empty(),
+            "Y index decode",
+        );
+        let mut ybad = y.clone();
+        let ylast = ybad.len() - 1;
+        ybad[ylast] ^= 0xff;
+        match decode_any_index_entries(&ybad, b"alpha", b"id") {
+            Err(e) => c.check(
+                e.contains("index block checksum mismatch at block offset"),
+                "Y block checksum located",
+            ),
+            Ok(_) => c.check(false, "Y block checksum located"),
+        }
+        // Z: covering wide metadata, fnv1a64 checksums.
+        let zblock = build_sorted_block(
+            &[(0, 500, b"r0".to_vec(), 0), (1, 600, b"r1".to_vec(), 1)],
+            true,
+        );
+        let z = build_sorted_payload(b'Z', &zblock, 1, 2);
+        let zentries =
+            decode_any_index_entries(&z, b"alpha", b"id").unwrap();
+        c.check(
+            zentries.len() == 2
+                && zentries[0].meta.len() == 1
+                && zentries[0].meta[0]
+                    == CellMeta::MetaTextLen(2)
+                && zentries[1].checksum.len() == 8,
+            "Z index decode",
+        );
+        let mut zbad = z.clone();
+        let zlast = zbad.len() - 1;
+        zbad[zlast] ^= 0xff;
+        c.check(
+            decode_any_index_entries(&zbad, b"alpha", b"id").is_err(),
+            "Z block checksum",
+        );
+    }
+    // ---- Batch 4: windows path guard + key ----
+    c.check(
+        windows_path_error(40, "CON.duck").is_some()
+            && windows_path_error(40, "aux").is_some()
+            && windows_path_error(40, "com1.duck").is_some(),
+        "windows reserved strict",
+    );
+    c.check(
+        validate_write_path(40, "aux.duck").is_ok(),
+        "windows reserved posix allowed",
+    );
+    c.check(
+        windows_path_error(40, "db.duck.").is_some()
+            && windows_path_error(40, "db.duck ").is_some()
+            && windows_path_error(40, "db.duck:stream").is_some()
+            && windows_path_error(40, "C:db.duck").is_some()
+            && windows_path_error(40, "a<b.duck").is_some(),
+        "windows aliasing shapes",
+    );
+    c.check(
+        windows_path_key("\\\\?\\C:\\Foo\\..\\Bar.duck")
+            == windows_path_key("c:/bar.duck")
+            && windows_path_key("/C:/Foo.duck")
+                == windows_path_key("C:\\foo.duck")
+            && windows_path_key("\\\\?\\UNC\\Server\\Share\\Foo.duck")
+                == windows_path_key("//server/share/foo.duck")
+            && windows_path_key("C:\\..\\foo.duck")
+                == windows_path_key("c:/foo.duck")
+            && windows_path_key("../Foo.duck") == "../foo.duck",
+        "windows path key phase362",
+    );
+    // ---- Batch 4: symlink / read-only guards ----
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let target = format!("{}/link-target.duck", dir);
+        let link = format!("{}/link.duck", dir);
+        let mut lp = open_persist_db();
+        p_create_table_classified(&mut lp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut lp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut lp, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mut lp2 = load_classified(&link).unwrap();
+        p_insert(&mut lp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        save_classified(&mut lp2, &link).unwrap();
+        p_insert(&mut lp2, b"alpha", vec![Cell::Int(3)]).unwrap();
+        compact_classified(&mut lp2, &link).unwrap();
+        let link_meta = std::fs::symlink_metadata(&link).unwrap();
+        let mut lp3 = load_classified(&target).unwrap();
+        c.check(
+            link_meta.file_type().is_symlink()
+                && p_select_all(&mut lp3, b"alpha").unwrap().len()
+                    == 3,
+            "symlink db path preserved",
+        );
+        // Explicit destination replaces the link.
+        let dst = format!("{}/dst.duck", dir);
+        std::fs::write(&dst, b"sentinel").unwrap();
+        let dstlink = format!("{}/dst-link.duck", dir);
+        std::os::unix::fs::symlink(&dst, &dstlink).unwrap();
+        write_atomic(&dstlink, b"new-bytes").unwrap();
+        c.check(
+            !std::fs::symlink_metadata(&dstlink)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+                && std::fs::read(&dst).unwrap() == b"sentinel"
+                && std::fs::read(&dstlink).unwrap() == b"new-bytes",
+            "write_atomic replaces explicit link",
+        );
+        // Read-only file: append and snapshot refuse,
+        // bytes unchanged, journal retained.
+        let ro = format!("{}/readonly.duck", dir);
+        let mut rp = open_persist_db();
+        p_create_table_classified(&mut rp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut rp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut rp, &ro).unwrap();
+        let ro_bytes = std::fs::read(&ro).unwrap();
+        std::fs::set_permissions(
+            &ro,
+            std::fs::Permissions::from_mode(0o444),
+        )
+        .unwrap();
+        let mut rp2 = load_classified(&ro).unwrap();
+        p_insert(&mut rp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        let ro_err = save_classified(&mut rp2, &ro);
+        c.check(
+            ro_err.is_err()
+                && std::fs::read(&ro).unwrap() == ro_bytes
+                && !rp2.db.journal.is_empty(),
+            "read-only append refused",
+        );
+        let ro_err2 = compact_classified(&mut rp2, &ro);
+        c.check(
+            ro_err2.is_err()
+                && std::fs::read(&ro).unwrap() == ro_bytes,
+            "read-only snapshot refused",
+        );
+        std::fs::set_permissions(
+            &ro,
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        // Read-only directory: rename refused, append
+        // still works (phase 303 divergence).
+        let rodir = format!("{}/rodir", dir);
+        std::fs::create_dir(&rodir).unwrap();
+        let rodb = format!("{}/db.duck", rodir);
+        let mut dp = open_persist_db();
+        p_create_table_classified(&mut dp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut dp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut dp, &rodb).unwrap();
+        std::fs::set_permissions(
+            &rodir,
+            std::fs::Permissions::from_mode(0o555),
+        )
+        .unwrap();
+        let mut dp2 = load_classified(&rodb).unwrap();
+        p_insert(&mut dp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        let append_ok = save_classified(&mut dp2, &rodb).is_ok();
+        p_insert(&mut dp2, b"alpha", vec![Cell::Int(3)]).unwrap();
+        let compact_err = compact_classified(&mut dp2, &rodb);
+        c.check(
+            append_ok && compact_err.is_err(),
+            "read-only dir rename refused append ok",
+        );
+        std::fs::set_permissions(
+            &rodir,
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        // Permission bits preserved across rename.
+        let permdb = format!("{}/perm.duck", dir);
+        let mut pp = open_persist_db();
+        p_create_table_classified(&mut pp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut pp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut pp, &permdb).unwrap();
+        let new_mode = std::fs::metadata(&permdb).unwrap().mode()
+            & 0o777;
+        std::fs::set_permissions(
+            &permdb,
+            std::fs::Permissions::from_mode(0o640),
+        )
+        .unwrap();
+        let mut pp2 = load_classified(&permdb).unwrap();
+        p_insert(&mut pp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        compact_classified(&mut pp2, &permdb).unwrap();
+        c.check(
+            new_mode == 0o600
+                && std::fs::metadata(&permdb).unwrap().mode() & 0o777
+                    == 0o640,
+            "perm preserved new 0600",
+        );
+        // Directory rename target refused untouched.
+        let dirtarget = format!("{}/dirtarget", dir);
+        std::fs::create_dir(&dirtarget).unwrap();
+        let mut gp = open_persist_db();
+        p_create_table_classified(&mut gp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        c.check(
+            save_classified(&mut gp, &dirtarget).is_err()
+                && std::fs::metadata(&dirtarget).unwrap().is_dir(),
+            "directory target refused",
+        );
+    }
+    // ---- Batch 4: base digest flip + rebind ----
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let fpath = format!("{}/flip.duck", dir);
+        let mut fp = open_persist_db();
+        p_create_table_classified(&mut fp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut fp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut fp, &fpath).unwrap();
+        let mut fp2 = load_classified(&fpath).unwrap();
+        c.check(
+            fp2.base_digest.is_some()
+                && fp2
+                    .base_digest
+                    .as_ref()
+                    .unwrap()
+                    .starts_with("S"),
+            "base digest recorded",
+        );
+        // Same-size in-place flip.
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&fpath)
+            .unwrap();
+        f.seek(SeekFrom::Start(20)).unwrap();
+        let orig = std::fs::read(&fpath).unwrap();
+        f.write_all(&[orig[20] ^ 0xff]).unwrap();
+        f.sync_all().unwrap();
+        drop(f);
+        p_insert(&mut fp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        match save_classified(&mut fp2, &fpath) {
+            Err(e) => c.check(
+                e.message.contains("replaced under us")
+                    && !fp2.db.journal.is_empty(),
+                "same-size flip refused",
+            ),
+            Ok(()) => c.check(false, "same-size flip refused"),
+        }
+        // Identical-rename rebind.
+        let rpath = format!("{}/rebind.duck", dir);
+        let mut rp = open_persist_db();
+        p_create_table_classified(&mut rp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut rp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut rp, &rpath).unwrap();
+        let mut rp2 = load_classified(&rpath).unwrap();
+        let copy = format!("{}/rebind-copy.duck", dir);
+        std::fs::copy(&rpath, &copy).unwrap();
+        std::fs::rename(&copy, &rpath).unwrap();
+        p_insert(&mut rp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        let rebind_ok = save_classified(&mut rp2, &rpath).is_ok();
+        let mut rp3 = load_classified(&rpath).unwrap();
+        c.check(
+            rebind_ok
+                && p_select_all(&mut rp3, b"alpha").unwrap().len()
+                    == 2,
+            "identical rename rebind",
+        );
+        // Different-content rename refused.
+        let mut rp4 = load_classified(&rpath).unwrap();
+        let mut bytes = std::fs::read(&rpath).unwrap();
+        bytes[20] ^= 0xff;
+        let copy2 = format!("{}/rebind-copy2.duck", dir);
+        std::fs::write(&copy2, &bytes).unwrap();
+        std::fs::rename(&copy2, &rpath).unwrap();
+        p_insert(&mut rp4, b"alpha", vec![Cell::Int(3)]).unwrap();
+        c.check(
+            save_classified(&mut rp4, &rpath).is_err(),
+            "different rename refused",
+        );
+    }
+    // ---- Batch 4: preserving/reuse layout ----
+    {
+        let ppath = format!("{}/preserving.duck", dir);
+        let mut pp = open_persist_db();
+        p_create_table_classified(
+            &mut pp,
+            b"alpha",
+            vec![b"id".to_vec(), b"name".to_vec()],
+        )
+        .unwrap();
+        p_create_table_classified(&mut pp, b"beta", vec![b"id".to_vec()]).unwrap();
+        p_create_index_classified(&mut pp, b"alpha", b"id").unwrap();
+        // Alpha is large enough that the canonical
+        // snapshot reserves directory slack, so the
+        // grown directory still fits before the first
+        // reused frame.
+        let big = vec![b'a'; 200];
+        let mut i: i64 = 0;
+        while i < 2000 {
+            p_insert(
+                &mut pp,
+                b"alpha",
+                vec![Cell::Int(i), Cell::Text(big.clone())],
+            )
+            .unwrap();
+            if i < 50 {
+                p_insert(&mut pp, b"beta", vec![Cell::Int(i)])
+                    .unwrap();
+            }
+            i += 1;
+        }
+        save_classified(&mut pp, &ppath).unwrap();
+        let mut pp2 = load_classified(&ppath).unwrap();
+        let alpha_seg_before = pp2.lazy[0].segments[0].offset;
+        let beta_seg_before = pp2.lazy[1].segments[0].offset;
+        let alpha_idx_before = pp2.index_frames[0].2;
+        // Touch beta only: alpha full reuse, beta
+        // prefix reuse.
+        p_insert(&mut pp2, b"beta", vec![Cell::Int(100)]).unwrap();
+        save_classified(&mut pp2, &ppath).unwrap();
+        compact_classified(&mut pp2, &ppath).unwrap();
+        let stats = pp2.last_compaction.clone().unwrap();
+        c.check(
+            stats.reused_bytes > 0
+                && stats.reused_tables >= 1
+                && stats.partial_reused_bytes > 0,
+            "preserving stats",
+        );
+        c.check(
+            pp2.lazy[0].segments[0].offset == alpha_seg_before
+                && pp2.lazy[1].segments[0].offset == beta_seg_before
+                && pp2.index_frames[0].2 == alpha_idx_before,
+            "preserving offsets retained",
+        );
+        let mut pp3 = load_classified(&ppath).unwrap();
+        c.check(
+            p_select_all(&mut pp3, b"alpha").unwrap().len() == 2000
+                && p_select_all(&mut pp3, b"beta").unwrap().len()
+                    == 51
+                && p_lookup_by_classified(
+                    &mut pp3,
+                    b"alpha",
+                    b"id",
+                    &Cell::Int(7),
+                )
+                .unwrap()
+                .len()
+                    == 1,
+            "preserving rows",
+        );
+    }
+    // ---- Batch 4: cross-file txn ----
+    {
+        let main = format!("{}/txn-main.duck", dir);
+        let mount = format!("{}/txn-mount.duck", dir);
+        let mut mp = open_persist_db();
+        p_create_table_classified(&mut mp, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut mp, b"alpha", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut mp, &main).unwrap();
+        let mut np = open_persist_db();
+        p_create_table_classified(&mut np, b"beta", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut np, b"beta", vec![Cell::Int(1)]).unwrap();
+        save_classified(&mut np, &mount).unwrap();
+        let mut mp2 = load_classified(&main).unwrap();
+        let mut np2 = load_classified(&mount).unwrap();
+        p_insert(&mut mp2, b"alpha", vec![Cell::Int(2)]).unwrap();
+        p_insert(&mut np2, b"beta", vec![Cell::Int(2)]).unwrap();
+        let mut parts: Vec<(Vec<u8>, PersistDb, String, bool)> =
+            vec![
+                (b"main".to_vec(), mp2, main.clone(), true),
+                (b"mount".to_vec(), np2, mount.clone(), false),
+            ];
+        save_all_classified(&main, &mut parts).unwrap();
+        let mut mp3 = load_classified(&main).unwrap();
+        let mut np3 = load_classified(&mount).unwrap();
+        c.check(
+            p_select_all(&mut mp3, b"alpha").unwrap().len() == 2
+                && p_select_all(&mut np3, b"beta").unwrap().len()
+                    == 2
+                && !txn_recovery_pending(&main),
+            "save_all cross-file commit",
+        );
+        // Prepared intent rolls back on open.
+        let main_old = std::fs::read(&main).unwrap();
+        let mount_old = std::fs::read(&mount).unwrap();
+        let handle = txn_prepare_classified(
+            &main,
+            &[
+                (b"main".to_vec(), main.clone(), true),
+                (b"mount".to_vec(), mount.clone(), false),
+            ],
+        )
+        .unwrap();
+        // Direct save refused while pending.
+        let mut mp4 = load_classified_inner(&main).unwrap();
+        p_insert(&mut mp4, b"alpha", vec![Cell::Int(9)]).unwrap();
+        c.check(
+            save_classified(&mut mp4, &main).is_err(),
+            "txn pending direct save refused",
+        );
+        // Simulate mid-commit writes.
+        let mut grown = main_old.clone();
+        grown.extend_from_slice(b"garbage-frame");
+        std::fs::write(&main, &grown).unwrap();
+        std::fs::write(&mount, b"clobbered").unwrap();
+        let recovered = load_classified(&main).unwrap();
+        let _ = recovered;
+        c.check(
+            std::fs::read(&main).unwrap() == main_old
+                && std::fs::read(&mount).unwrap() == mount_old
+                && !txn_recovery_pending(&main),
+            "prepared txn rollback on open",
+        );
+        drop(handle);
+        // Orphan backup refuses.
+        let orphan = format!("{}.duck2pc-orphan.bak", main);
+        std::fs::write(&orphan, b"x").unwrap();
+        c.check(
+            load_classified(&main).is_err(),
+            "orphan backup refused",
+        );
+        std::fs::remove_file(&orphan).unwrap();
+        // Pointer to missing intent refuses.
+        let ptr = txn_ptr_path(&mount);
+        std::fs::write(
+            &ptr,
+            format!("{}/missing.duck-txn\n", dir),
+        )
+        .unwrap();
+        c.check(
+            load_classified(&mount).is_err(),
+            "dangling pointer refused",
+        );
+        std::fs::remove_file(&ptr).unwrap();
+    }
+    // ---- Batch 4: DUCKDB1/2 + migration ----
+    {
+        use crate::db_format::{put_cell, put_str};
+        // V1: rows newest-first, schema v0 -> migrate.
+        let mut v1: Vec<u8> = b"DUCKDB1\n".to_vec();
+        db_format::put_u32(&mut v1, 1);
+        put_str(&mut v1, b"alpha");
+        db_format::put_u32(&mut v1, 2);
+        put_str(&mut v1, b"id");
+        put_str(&mut v1, b"name");
+        db_format::put_u32(&mut v1, 3);
+        let mut r: i64 = 2;
+        while r >= 0 {
+            put_cell(&mut v1, &Cell::Int(r));
+            put_cell(
+                &mut v1,
+                &Cell::Text(format!("n{}", r).into_bytes()),
+            );
+            r -= 1;
+        }
+        let v1_trailer = md5(&v1);
+        v1.extend_from_slice(&v1_trailer);
+        let v1path = format!("{}/migrated.duck", dir);
+        std::fs::write(&v1path, &v1).unwrap();
+        let mut vp = load_classified(&v1path).unwrap();
+        let vrows = p_select_all(&mut vp, b"alpha").unwrap();
+        let migrated_bytes = std::fs::read(&v1path).unwrap();
+        let bak = std::fs::read(format!("{}.bak-v0", v1path))
+            .unwrap();
+        c.check(
+            vrows.len() == 3
+                && vrows[0][0] == Cell::Int(0)
+                && vrows[2][0] == Cell::Int(2)
+                && &migrated_bytes[0..8] == b"DUCKDB7\n"
+                && bak == v1
+                && p_select_all(&mut vp, b"kv").unwrap().is_empty(),
+            "DUCKDB1 decode migrate",
+        );
+        // V1 checksum corrupt refused untouched.
+        let mut v1bad = v1.clone();
+        v1bad[20] ^= 0xff;
+        let v1badpath = format!("{}/v1bad.duck", dir);
+        std::fs::write(&v1badpath, &v1bad).unwrap();
+        c.check(
+            load_classified(&v1badpath).is_err()
+                && std::fs::read(&v1badpath).unwrap() == v1bad,
+            "DUCKDB1 checksum refused",
+        );
+        // V2 header v1 + snapshot + journal insert.
+        let mut snap: Vec<u8> = vec![b'S'];
+        db_format::put_u32(&mut snap, 1);
+        put_str(&mut snap, b"alpha");
+        db_format::put_u32(&mut snap, 1);
+        put_str(&mut snap, b"id");
+        db_format::put_u32(&mut snap, 1);
+        put_cell(&mut snap, &Cell::Int(1));
+        let mut header: Vec<u8> = vec![b'H'];
+        db_format::put_u32(&mut header, 1);
+        db_format::put_u32(&mut header, 0);
+        let mut ins: Vec<u8> = vec![b'I'];
+        put_str(&mut ins, b"alpha");
+        db_format::put_u32(&mut ins, 1);
+        put_cell(&mut ins, &Cell::Int(2));
+        let mut v2: Vec<u8> = b"DUCKDB2\n".to_vec();
+        let mut fi: usize = 0;
+        let frames: Vec<Vec<u8>> = vec![header, snap, ins];
+        while fi < frames.len() {
+            db_format::put_u32(&mut v2, frames[fi].len() as u32);
+            v2.extend_from_slice(&frames[fi]);
+            v2.extend_from_slice(&md5(&frames[fi]));
+            fi += 1;
+        }
+        let v2path = format!("{}/v2.duck", dir);
+        std::fs::write(&v2path, &v2).unwrap();
+        let mut v2p = load_classified(&v2path).unwrap();
+        c.check(
+            v2p.base_format == 2
+                && p_select_all(&mut v2p, b"alpha").unwrap().len()
+                    == 2,
+            "DUCKDB2 decode journal",
+        );
+        // First save upgrades with .bak-fmt2.
+        p_insert(&mut v2p, b"alpha", vec![Cell::Int(3)]).unwrap();
+        save_classified(&mut v2p, &v2path).unwrap();
+        c.check(
+            std::fs::read(format!("{}.bak-fmt2", v2path)).unwrap()
+                == v2
+                && &std::fs::read(&v2path).unwrap()[0..8]
+                    == b"DUCKDB7\n",
+            "DUCKDB2 format upgrade backup",
+        );
+        // V2 torn tail dropped, complete-invalid refused.
+        let mut v2torn = v2.clone();
+        v2torn.extend_from_slice(&[0, 0, 0, 9, b'I']);
+        let v2tornpath = format!("{}/v2torn.duck", dir);
+        std::fs::write(&v2tornpath, &v2torn).unwrap();
+        let mut tp = load_classified(&v2tornpath).unwrap();
+        c.check(
+            tp.base_torn
+                && p_select_all(&mut tp, b"alpha").unwrap().len()
+                    == 2,
+            "DUCKDB2 torn tail",
+        );
+        let mut badframe: Vec<u8> = vec![b'I'];
+        put_str(&mut badframe, b"alpha");
+        db_format::put_u32(&mut badframe, 1);
+        put_cell(&mut badframe, &Cell::Int(9));
+        let mut v2bad = v2.clone();
+        db_format::put_u32(&mut v2bad, badframe.len() as u32);
+        v2bad.extend_from_slice(&badframe);
+        v2bad.extend_from_slice(&[0u8; 16]);
+        let v2badpath = format!("{}/v2bad.duck", dir);
+        std::fs::write(&v2badpath, &v2bad).unwrap();
+        match load_classified(&v2badpath) {
+            Err(e) => c.check(
+                e.message.contains("journal offset"),
+                "DUCKDB2 complete-invalid located",
+            ),
+            Ok(_) => c.check(false, "DUCKDB2 complete-invalid located"),
+        }
+    }
+    // ---- Batch 4: DUCKDB3 + X index lookup ----
+    {
+        use crate::db_format::{put_cell, put_str, put_u64};
+        // T segment with two wide rows.
+        let mut row0: Vec<u8> = Vec::new();
+        put_cell(&mut row0, &Cell::Int(0));
+        put_cell(&mut row0, &Cell::Text(b"zero".to_vec()));
+        let mut row1: Vec<u8> = Vec::new();
+        put_cell(&mut row1, &Cell::Int(1));
+        put_cell(&mut row1, &Cell::Text(b"one".to_vec()));
+        let mut seg: Vec<u8> = vec![b'T'];
+        db_format::put_u32(&mut seg, 2);
+        db_format::put_u32(&mut seg, row0.len() as u32);
+        seg.extend_from_slice(&row0);
+        db_format::put_u32(&mut seg, row1.len() as u32);
+        seg.extend_from_slice(&row1);
+        // Directory length is fixed-width; compute the
+        // segment/index offsets from it.
+        let mut dir_probe: Vec<u8> = vec![b'G'];
+        put_u64(&mut dir_probe, 0);
+        db_format::put_u32(&mut dir_probe, 1);
+        put_str(&mut dir_probe, b"alpha");
+        db_format::put_u32(&mut dir_probe, 2);
+        put_str(&mut dir_probe, b"id");
+        put_str(&mut dir_probe, b"name");
+        db_format::put_u32(&mut dir_probe, 2);
+        db_format::put_u32(&mut dir_probe, 1);
+        put_u64(&mut dir_probe, 0);
+        db_format::put_u32(&mut dir_probe, seg.len() as u32);
+        db_format::put_u32(&mut dir_probe, 2);
+        db_format::put_u32(&mut dir_probe, 1);
+        put_str(&mut dir_probe, b"alpha");
+        put_str(&mut dir_probe, b"id");
+        put_u64(&mut dir_probe, 0);
+        db_format::put_u32(&mut dir_probe, 0);
+        let dir_len = dir_probe.len();
+        let header_frame_len = 4 + 5 + 16;
+        let seg_offset = 8 + header_frame_len + 4 + dir_len + 16;
+        let idx_offset = seg_offset + 4 + seg.len() + 16;
+        let row0_off = seg_offset + 4 + 5 + 4;
+        let row1_off = row0_off + row0.len() + 4;
+        // X index payload.
+        let mut x: Vec<u8> = vec![b'X'];
+        put_str(&mut x, b"alpha");
+        put_str(&mut x, b"id");
+        db_format::put_u32(&mut x, 2);
+        put_cell(&mut x, &Cell::Int(1));
+        put_u64(&mut x, row1_off as u64);
+        db_format::put_u32(&mut x, row1.len() as u32);
+        x.extend_from_slice(&md5(&row1)[0..4]);
+        put_cell(&mut x, &Cell::Int(0));
+        put_u64(&mut x, row0_off as u64);
+        db_format::put_u32(&mut x, row0.len() as u32);
+        x.extend_from_slice(&md5(&row0)[0..4]);
+        let snapshot_end = idx_offset + 4 + x.len() + 16;
+        // Real directory with offsets.
+        let mut dirpayload: Vec<u8> = vec![b'G'];
+        put_u64(&mut dirpayload, snapshot_end as u64);
+        db_format::put_u32(&mut dirpayload, 1);
+        put_str(&mut dirpayload, b"alpha");
+        db_format::put_u32(&mut dirpayload, 2);
+        put_str(&mut dirpayload, b"id");
+        put_str(&mut dirpayload, b"name");
+        db_format::put_u32(&mut dirpayload, 2);
+        db_format::put_u32(&mut dirpayload, 1);
+        put_u64(&mut dirpayload, seg_offset as u64);
+        db_format::put_u32(&mut dirpayload, seg.len() as u32);
+        db_format::put_u32(&mut dirpayload, 2);
+        db_format::put_u32(&mut dirpayload, 1);
+        put_str(&mut dirpayload, b"alpha");
+        put_str(&mut dirpayload, b"id");
+        put_u64(&mut dirpayload, idx_offset as u64);
+        db_format::put_u32(&mut dirpayload, x.len() as u32);
+        assert!(dirpayload.len() == dir_len);
+        let mut header: Vec<u8> = vec![b'H'];
+        db_format::put_u32(&mut header, 1);
+        let mut file: Vec<u8> = b"DUCKDB3\n".to_vec();
+        let frames: Vec<Vec<u8>> = vec![header, dirpayload, seg, x];
+        let mut fi: usize = 0;
+        while fi < frames.len() {
+            db_format::put_u32(&mut file, frames[fi].len() as u32);
+            file.extend_from_slice(&frames[fi]);
+            file.extend_from_slice(&md5(&frames[fi]));
+            fi += 1;
+        }
+        let v3path = format!("{}/v3x.duck", dir);
+        std::fs::write(&v3path, &file).unwrap();
+        let mut v3p = load_classified(&v3path).unwrap();
+        let hit = p_lookup_by_classified(&mut v3p, b"alpha", b"id", &Cell::Int(1))
+            .unwrap();
+        c.check(
+            v3p.base_format == 3
+                && hit.len() == 1
+                && hit[0][1] == Cell::Text(b"one".to_vec())
+                && p_select_all(&mut v3p, b"alpha").unwrap().len()
+                    == 2,
+            "DUCKDB3 X lookup",
+        );
+    }
+    // ---- Batch 4: ack seam ----
+    {
+        let apath = format!("{}/ack.duck", dir);
+        let mut ap = open_persist_db();
+        p_create_table_classified(&mut ap, b"alpha", vec![b"id".to_vec()]).unwrap();
+        p_insert(&mut ap, b"alpha", vec![Cell::Int(1)]).unwrap();
+        let first = ack_append_classified(&mut ap, &apath).unwrap();
+        p_insert(&mut ap, b"alpha", vec![Cell::Int(2)]).unwrap();
+        let second = ack_append_classified(&mut ap, &apath).unwrap();
+        let idle = ack_append_classified(&mut ap, &apath).unwrap();
+        p_insert(&mut ap, b"alpha", vec![Cell::Int(3)]).unwrap();
+        let checkpointed =
+            ack_checkpoint_classified(&mut ap, &apath, 0).unwrap();
+        p_insert(&mut ap, b"alpha", vec![Cell::Int(4)]).unwrap();
+        ack_compact_classified(&mut ap, &apath).unwrap();
+        let mut ap2 = load_classified(&apath).unwrap();
+        c.check(
+            first == AckOutcome::Snapshot
+                && second == AckOutcome::Appended
+                && idle == AckOutcome::Noop
+                && checkpointed
+                && p_select_all(&mut ap2, b"alpha").unwrap().len()
+                    == 4,
+            "ack seam outcomes",
+        );
+    }
     print_rows(&mut pdb);
     println!("passed={} failed={}", c.passed, c.failed);
     if c.failed > 0 {
@@ -776,6 +1607,24 @@ DUMP
   # FK refusal string is the OCaml pinned string.
   grep -q "FOREIGN KEY constraint failed: %s.%s -> %s" ../lib/duck_db.ml
   echo "fk error string pinned: ok"
+  # Batch 4 oracle: preserving/migrated/txn/v3 files
+  # read back by the OCaml binary. It cannot generate
+  # retired DUCKDB1/2/3 or X/Y/Z fixtures, so those
+  # are crafted byte-by-byte in the selftest and the
+  # differential direction is OCaml reading ours.
+  "$DUCK_OCAML" integrity-check "$TMP/work/preserving.duck" >/dev/null
+  "$DUCK_OCAML" dump "$TMP/work/preserving.duck" > "$TMP/preserving.dump"
+  grep -qx "INSERT INTO \"beta\" VALUES (100);" "$TMP/preserving.dump"
+  echo "oracle preserving ok"
+  "$DUCK_OCAML" integrity-check "$TMP/work/migrated.duck" >/dev/null
+  "$DUCK_OCAML" dump "$TMP/work/migrated.duck" > "$TMP/migrated.dump"
+  grep -qx "INSERT INTO \"alpha\" VALUES (2,'n2');" "$TMP/migrated.dump"
+  echo "oracle migrated v1 ok"
+  "$DUCK_OCAML" dump "$TMP/work/txn-main.duck" > "$TMP/txn.dump"
+  grep -qx "INSERT INTO \"alpha\" VALUES (2);" "$TMP/txn.dump"
+  "$DUCK_OCAML" dump "$TMP/work/v3x.duck" > "$TMP/v3.dump"
+  grep -qx "INSERT INTO \"alpha\" VALUES (1,'one');" "$TMP/v3.dump"
+  echo "oracle txn+v3 ok"
 else
   echo "ocaml oracle differential: skipped (no duck_main.exe)"
 fi

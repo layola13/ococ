@@ -1,13 +1,50 @@
-// S8 copy batch 3: direct translation of
+// S8 copy batch 4: direct translation of
 // bin/duck_reader_main.ml (584 lines, phase 227-313) and
 // bin/duck_main.ml (115 lines, phase 198), third slice.
 // Semantic / format / protocol equivalence first; the OCaml
 // implementation is the reference. This file is a module of
 // the integrated crate (its `main` = duck-reader); it reuses
 // the S1 engine replay public surface (crate::db_engine),
-// the S4 known_schema table (crate::domain), and a pure
-// MD5 copied from S7 lookup.rt. The test scripts assemble
-// db_format + db_engine + domain + reader as one crate.
+// the S1 snapshot writer (crate::db_persist, migration
+// persist only), the S4 known_schema table
+// (crate::domain), and a pure MD5 copied from S7
+// lookup.rt. The test scripts assemble db_format +
+// db_engine + db_persist + domain + reader as one crate.
+//
+// Embedded reader twin (batch 4, for main/cli callers --
+// the in-process twin of the duck-reader worker, same
+// load judgement incl. migration persist, no socket):
+//   pub struct SnapshotRead { .. }          // opaque
+//   pub enum SnapshotCell { Null, Int(i64), Text(String) }
+//   pub struct SnapshotError { pub kind: String,
+//                              pub message: String }
+//   pub fn snapshot_open(path: &str)
+//       -> Result<SnapshotRead, SnapshotError>
+//   pub fn snapshot_reload(read: &mut SnapshotRead,
+//                          path: &str)
+//       -> Result<(), SnapshotError>  // old kept on error
+//   pub fn snapshot_counts(read: &SnapshotRead)
+//       -> Vec<(String, u32)>         // logical order
+//   pub fn snapshot_tables(read: &SnapshotRead)
+//       -> Vec<(String, Vec<String>, u32)>
+//   pub fn snapshot_scan(read: &SnapshotRead, table: &str)
+//       -> Result<Vec<Vec<SnapshotCell>>, SnapshotError>
+//   pub fn snapshot_lookup(read: &SnapshotRead,
+//       table: &str, column: &str, key: &SnapshotCell)
+//       -> Result<Vec<Vec<SnapshotCell>>, SnapshotError>
+//   pub fn snapshot_format(read: &SnapshotRead) -> u8
+//       // 0 = missing/empty, else DUCKDB format 1..7
+//   pub fn snapshot_schema_version(read: &SnapshotRead)
+//       -> u32
+//   pub fn snapshot_user_version(read: &SnapshotRead)
+//       -> u32
+//   pub fn snapshot_journal_frames(read: &SnapshotRead)
+//       -> u32
+//   pub fn snapshot_torn_bytes(read: &SnapshotRead) -> u64
+//   pub fn snapshot_cell_to_field(cell: &SnapshotCell)
+//       -> String                     // N / I<int> / T<text>
+//   pub fn snapshot_cell_of_field(field: &str)
+//       -> Result<SnapshotCell, SnapshotError>
 //
 // Translated in batch 1 (kept):
 // - Reader command surface and argument parsing, exact arity
@@ -149,10 +186,8 @@
 //   filled by column_default, column order normalised,
 //   unknown tables kept, unknown column on a known table
 //   refused with the wrapped migration message), so
-//   observable reads match the OCaml migrated db. The
-//   OCaml persist half (.bak-v0 rollback copy + atomic
-//   DUCKDB7 rewrite) is NOT done: file untouched, no
-//   rollback copy (side-effect gap below, S1 save path).
+//   observable reads match the OCaml migrated db. Batch 4
+//   adds the persist half (below).
 // - Index-probe lookup: declared index on a clean snapshot
 //   probes the sorted segment (Y/Z/W/V/U/P: directory MD5,
 //   candidate blocks only, touched-block checksum, entry
@@ -167,13 +202,56 @@
 //   the OCaml handler body (unlink socket, exit 0);
 //   SIGTERM/SIGINT keep the default disposition.
 //
+// Translated in batch 4 (this slice):
+// - Migration persist + .bak-v0 (phase 21/286/297/299/
+//   303): after the in-memory reconcile, the file is
+//   re-read and refused unchanged when its bytes moved
+//   under us; the original bytes land at <path>.bak-v0
+//   by atomic write (unique temp beside the backup name,
+//   preserved perm or 0600 new, fsync file, rename,
+//   fsync dir; a symlink backup name is replaced, never
+//   followed; read-only file/dir and non-regular backup
+//   targets refused with the OCaml messages); then the
+//   migrated db is rewritten DUCKDB7 schema 1 through
+//   the S1 snapshot writer (indexes rebuilt, user_version
+//   kept, journal folded, fsync before rename), resolving
+//   a symlinked db path so the link survives, preserving
+//   the replaced file's perm bits, read-only target/dir
+//   refused after the rollback copy lands, exactly the
+//   OCaml order and wrapped messages. The reader then
+//   re-reads the migrated file, so serve/stats/get/list
+//   run on the persisted snapshot and a second open is a
+//   plain schema-1 load (no second .bak-v0 rewrite).
+//   Applies to DUCKDB1/2/3-7 schema-0 loads alike.
+// - Replay materialization boundary narrowed to the
+//   OCaml overlay shape: journal I/C/K ops on a directory
+//   table no longer decode its segments at load --
+//   inserts land in a reader overlay (counts = directory
+//   + overlay, scan/lookup = segment rows then overlay
+//   rows, corrupt segment surfaces on touch, not on
+//   open/stats), matching apply_op_at (I/C/K overlay,
+//   D/R materialize). D/R/B/E still materialize the
+//   touched table at load; B/E keyed overlay remains
+//   the recorded boundary below. An insert run that
+//   would cross MAX_ROWS materializes instead, so the
+//   engine row bound stays exact.
+// - Embedded reader twin: the snapshot_* public surface
+//   in the file header (open/reload/counts/tables/scan/
+//   lookup/format/versions/journal shape/cell codec),
+//   sharing load_snapshot with the worker and one-shot
+//   commands; reload keeps the old snapshot on failure,
+//   as serve reload does.
+//
 // Gaps (later batches / other shards, recorded honestly,
 // never silently approximated):
-// - Migration persist: schema < 1 loads reconcile in
-//   memory only; the file is not rewritten to DUCKDB7 and
-//   no .bak-v0 rollback copy appears, where the OCaml
-//   reader (via load_classified) does both. Reads match;
-//   a second open re-reconciles the same old file.
+// - Migration persist tails: the OCaml windows-unsafe
+//   write-path validation (validate_write_path) and
+//   group preservation on the rewritten file are not
+//   copied (Linux synthetic paths; perm bits are
+//   preserved, group is the writer's); cross-file
+//   transaction recovery before load stays S1/S3 (see
+//   serve gap), so a pending commit beside a schema-0
+//   file is not recovered before migrating it.
 // - Signals: std Signal has no SIGPIPE (13) / SIGXCPU
 //   (24) and no ignore disposition, so SIGPIPE-ignore at
 //   startup and the SIGXCPU clean exit (phase 313) are
@@ -181,16 +259,19 @@
 //   no FFI decided in the copy phase. Subscription also
 //   fails if a thread already spawned (integrated shape),
 //   leaving HUP/QUIT at the default disposition.
-// - Replay materialization: a journal-touched table
-//   decodes all its segments at load, so a corrupt segment
-//   in a touched table fails load where the OCaml overlay
-//   insert/delete might answer counts first and surface
-//   the corruption on a later read. Untouched tables keep
-//   exact lazy semantics. Likewise lookup after replay /
-//   migration scans materialized rows instead of probing
-//   the persisted index with overlay reconciliation, so a
-//   corrupt index segment can surface in the OCaml where
-//   this reader answers (rows identical on intact files).
+// - Replay materialization: D/R materialize at load in
+//   both. B/E keyed-batch ops still materialize the
+//   touched table here, where the OCaml keyed hook can
+//   apply over the overlay/index without decoding every
+//   segment, so a corrupt segment in a B/E-touched table
+//   can fail load here where the OCaml answers counts.
+//   Likewise lookup after replay / migration scans
+//   instead of probing the persisted index with overlay
+//   reconciliation, so a corrupt index segment can
+//   surface in the OCaml where this reader answers
+//   (rows identical on intact files; overlay lookup
+//   probes the directory index as of batch 4, so the
+//   remaining shape is materialized-table lookup).
 // - serve: listen backlog is the std default, not OCaml
 //   16; the idle wait is a read timeout on the frame
 //   header, so a partial header held past the idle bound
@@ -217,10 +298,13 @@
 //   also rejects some placements this slice accepts.
 
 use crate::db_engine;
+use crate::db_persist;
 use crate::db_format::Cell as EngineCell;
 use crate::domain;
 use std::io::{Read, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::fs::{
+    FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
@@ -1045,12 +1129,18 @@ impl JournalTail {
 // load. rows None = still segment-backed in tables (lazy,
 // corrupt segment surfaces on touch, as in the OCaml);
 // rows Some = materialized logical rows in insertion
-// order (replay-touched, reconciled, created, or legacy).
+// order (D/R/B/E replay-touched, reconciled, created, or
+// legacy). overlay = journal inserts on a rows-None
+// directory table (the OCaml ov_inserted shape): logical
+// rows are the segment rows then the overlay rows, the
+// logical count is the directory count plus the overlay
+// length, and neither is decoded at load.
 #[derive(Drop, Clone)]
 struct MatTable {
     name: String,
     columns: Vec<String>,
     rows: Option<Vec<Vec<Cell>>>,
+    overlay: Vec<Vec<Cell>>,
 }
 
 #[derive(Drop)]
@@ -1069,6 +1159,10 @@ struct Snapshot {
     // Some after journal replay, schema migration, or a
     // DUCKDB1/2 load: the logical table list reads use.
     mat: Option<Vec<MatTable>>,
+    // Some(old) when this load reconciled schema old < 1
+    // in memory and load_snapshot still owes the OCaml
+    // persist half (.bak-v<old> + DUCKDB7 rewrite).
+    migrated_from: Option<u32>,
 }
 
 #[derive(Drop)]
@@ -1357,6 +1451,7 @@ fn mat_from_directory(snap: &Snapshot) -> Vec<MatTable> {
             name: snap.tables[i].name.clone(),
             columns: snap.tables[i].columns.clone(),
             rows: None,
+            overlay: Vec::new(),
         });
         i += 1;
     }
@@ -1400,15 +1495,53 @@ fn journal_payloads(snap: &Snapshot) -> Vec<Vec<u8>> {
     out
 }
 
-// Tables a journal payload touches (batch sub-ops too);
-// undecodable payloads contribute nothing -- replay itself
-// surfaces their error in order.
-fn journal_touched(payloads: &[Vec<u8>]) -> Vec<String> {
-    let mut touched: Vec<String> = Vec::new();
-    let mut note = |name: &[u8], touched: &mut Vec<String>| {
-        let n = String::from_utf8_lossy(name).into_owned();
-        if !touched.contains(&n) {
-            touched.push(n);
+// Journal touch classification (apply_op_at boundary):
+// I/C/K land on the overlay / create empty / register an
+// index without materializing the directory table; D/R
+// materialize it in the OCaml, and B/E keyed batches are
+// materialized here too (recorded boundary). Undecodable
+// payloads contribute nothing -- replay itself surfaces
+// their error in order. inserts counts I ops per table
+// for the MAX_ROWS materialization fallback below.
+#[derive(Drop)]
+struct JournalTouch {
+    materialize: Vec<String>,
+    inserts: Vec<(String, u32)>,
+}
+
+fn journal_touch(payloads: &[Vec<u8>]) -> JournalTouch {
+    let mut touch = JournalTouch {
+        materialize: Vec::new(),
+        inserts: Vec::new(),
+    };
+    let mut note = |op: &db_engine::JournalOp,
+                    touch: &mut JournalTouch| {
+        let name = String::from_utf8_lossy(
+            db_engine::journal_op_table(op),
+        )
+        .into_owned();
+        match op {
+            db_engine::JournalOp::JInsert(..) => {
+                let mut found = false;
+                let mut i: usize = 0;
+                while i < touch.inserts.len() {
+                    if touch.inserts[i].0 == name {
+                        touch.inserts[i].1 += 1;
+                        found = true;
+                    }
+                    i += 1;
+                }
+                if !found {
+                    touch.inserts.push((name, 1));
+                }
+            }
+            db_engine::JournalOp::JCreate(..)
+            | db_engine::JournalOp::JCreateIndex(..) => {}
+            _ => {
+                if !touch.materialize.contains(&name) {
+                    touch.materialize.push(name);
+                }
+            }
         }
     };
     let mut i: usize = 0;
@@ -1426,38 +1559,53 @@ fn journal_touched(payloads: &[Vec<u8>]) -> Vec<String> {
                 if let Ok(op) = db_engine::decode_op_payload(
                     &payload[pos + 4..pos + 4 + len],
                 ) {
-                    note(db_engine::journal_op_table(&op), &mut touched);
+                    note(&op, &mut touch);
                 }
                 pos += 4 + len;
                 k += 1;
             }
         } else if let Ok(op) = db_engine::decode_op_payload(payload) {
-            note(db_engine::journal_op_table(&op), &mut touched);
+            note(&op, &mut touch);
         }
         i += 1;
     }
-    touched
+    touch
 }
 
 // Replay the pending journal into the snapshot, reusing
 // the S1 engine (replay_journal_tail on lane64 formats,
 // apply_op per MD5 frame on DUCKDB3, whose trailer the
-// engine tail walker refuses). Only journal-touched
-// tables materialize their segments; untouched tables
-// stay lazy exactly as the OCaml overlay load leaves
-// them. A touched table's corrupt segment surfaces at
-// load here where the OCaml overlay insert might not
-// decode it until a later read (documented gap).
+// engine tail walker refuses). Materializing tables
+// (D/R/B/E) decode their segments up front; I/C/K-only
+// and untouched directory tables stay segment-backed,
+// journal inserts becoming the reader overlay exactly
+// as the OCaml ov_inserted leaves the base lazy (batch
+// 4 boundary). The one fallback: an insert run crossing
+// MAX_ROWS over the directory count materializes, so
+// the engine's row bound fires at the same op the
+// OCaml row_count bound would.
 fn replay_journal(snap: &mut Snapshot) -> Result<(), ClassifiedError> {
     let payloads = journal_payloads(snap);
-    let touched = journal_touched(&payloads);
+    let touch = journal_touch(&payloads);
+    let mut materialize: Vec<String> = touch.materialize.clone();
+    let mut ii: usize = 0;
+    while ii < touch.inserts.len() {
+        if let Some(table) = find_table(snap, &touch.inserts[ii].0) {
+            if table.row_count + touch.inserts[ii].1 > MAX_ROWS
+                && !materialize.contains(&touch.inserts[ii].0)
+            {
+                materialize.push(touch.inserts[ii].0.clone());
+            }
+        }
+        ii += 1;
+    }
     let mut db = db_engine::open_db();
     db.schema_version = snap.schema_version;
     db.user_version = snap.user_version;
     let mut ti: usize = 0;
     while ti < snap.tables.len() {
         let table = snap.tables[ti].clone();
-        let rows = if touched.contains(&table.name) {
+        let rows = if materialize.contains(&table.name) {
             let decoded = decode_table_rows(snap, &table)?;
             let mut erows: Vec<Vec<EngineCell>> = Vec::new();
             let mut ri: usize = 0;
@@ -1508,23 +1656,54 @@ fn replay_journal(snap: &mut Snapshot) -> Result<(), ClassifiedError> {
             pi += 1;
         }
     }
+    // Journal-created indexes join the directory set, so
+    // migration persist rebuilds them too.
+    let mut ki: usize = 0;
+    while ki < db.indexes.len() {
+        let table =
+            String::from_utf8_lossy(&db.indexes[ki].table).into_owned();
+        let column =
+            String::from_utf8_lossy(&db.indexes[ki].column).into_owned();
+        let mut known = false;
+        let mut si: usize = 0;
+        while si < snap.indexes.len() {
+            if snap.indexes[si].table == table
+                && snap.indexes[si].column == column
+            {
+                known = true;
+            }
+            si += 1;
+        }
+        if !known {
+            snap.indexes.push(IndexSnap {
+                table,
+                column,
+                offset: 0,
+                len: 0,
+            });
+        }
+        ki += 1;
+    }
     let mut mat: Vec<MatTable> = Vec::new();
     let mut di: usize = 0;
     while di < db.tables.len() {
         let name =
             String::from_utf8_lossy(&db.tables[di].name).into_owned();
         let was_directory = find_table(snap, &name).is_some();
-        let rows = if touched.contains(&name) || !was_directory {
-            Some(
-                db.tables[di]
-                    .rows
-                    .iter()
-                    .map(|r| r.iter().map(reader_cell).collect())
-                    .collect(),
-            )
-        } else {
-            None
-        };
+        let engine_rows: Vec<Vec<Cell>> = db.tables[di]
+            .rows
+            .iter()
+            .map(|r| r.iter().map(reader_cell).collect())
+            .collect();
+        // Directory table the journal only inserted into
+        // (or indexed): base stays lazy, engine rows are
+        // exactly the overlay inserts.
+        let (rows, overlay) =
+            if was_directory && !materialize.contains(&name) {
+                (None, engine_rows)
+            } else {
+                (Some(engine_rows), Vec::new())
+            };
         mat.push(MatTable {
             name,
             columns: db.tables[di]
@@ -1533,6 +1712,7 @@ fn replay_journal(snap: &mut Snapshot) -> Result<(), ClassifiedError> {
                 .map(|c| String::from_utf8_lossy(c).into_owned())
                 .collect(),
             rows,
+            overlay,
         });
         di += 1;
     }
@@ -1580,10 +1760,8 @@ fn migration_error(
 // Schema-version migration judgement (phase 21): the
 // OCaml load reconciles schema < 1 against known_schema
 // in memory, then persists (.bak-v<old> rollback copy +
-// atomic DUCKDB7 rewrite). This reader performs the
-// reconcile -- observable reads match the migrated db --
-// and does not persist: the file and the absent rollback
-// copy are the documented side-effect gap (S1 save path).
+// atomic DUCKDB7 rewrite, persist_migration below, run
+// by load_snapshot once the parse succeeds).
 fn migrate_in_memory(
     snap: &mut Snapshot,
 ) -> Result<(), ClassifiedError> {
@@ -1636,6 +1814,7 @@ fn migrate_in_memory(
                     name: def_name.to_string(),
                     columns: def_cols,
                     rows: Some(Vec::new()),
+                    overlay: Vec::new(),
                 });
             }
             Some(mi) => {
@@ -1658,11 +1837,16 @@ fn migrate_in_memory(
                         ),
                     ));
                 }
-                let rows = match mat[mi].rows.take() {
+                let overlay = std::mem::take(&mut mat[mi].overlay);
+                let mut rows = match mat[mi].rows.take() {
                     Some(r) => r,
                     None => {
                         // rows None only for directory
                         // tables, so find_table must hit.
+                        // Reconcile materializes the base
+                        // (the OCaml materialize_classified
+                        // in reconcile_schema); journal
+                        // overlay inserts follow it.
                         let table = find_table(snap, def_name)
                             .expect("mat row-less table is in directory")
                             .clone();
@@ -1677,6 +1861,7 @@ fn migrate_in_memory(
                         }
                     }
                 };
+                rows.extend(overlay);
                 let old_cols = mat[mi].columns.clone();
                 let mut remapped: Vec<Vec<Cell>> = Vec::new();
                 let mut ri: usize = 0;
@@ -1703,6 +1888,7 @@ fn migrate_in_memory(
     }
     snap.mat = Some(mat);
     snap.schema_version = CURRENT_SCHEMA_VERSION;
+    snap.migrated_from = Some(from_version);
     Ok(())
 }
 
@@ -1760,6 +1946,7 @@ fn parse_snapshot(
         journal,
         data,
         mat: None,
+        migrated_from: None,
     };
     // OCaml order: deserialize (journal replay) first,
     // then schema migration of the replayed db.
@@ -1822,6 +2009,7 @@ fn parse_tables_body(
             name,
             columns,
             rows: Some(rows),
+            overlay: Vec::new(),
         });
         ti += 1;
     }
@@ -1862,6 +2050,7 @@ fn legacy_snapshot(
         journal,
         data,
         mat: Some(mat),
+        migrated_from: None,
     }
 }
 
@@ -2041,6 +2230,7 @@ fn parse_v2(
                     .map(|r| r.iter().map(reader_cell).collect())
                     .collect(),
             ),
+            overlay: Vec::new(),
         })
         .collect();
     let journal = if torn {
@@ -2063,8 +2253,380 @@ fn parse_v2(
     Ok(snap)
 }
 
+
+// ---- migration persist (phase 21/286/297/299/303) ----
+// migrate_file order: reconcile already ran in memory
+// (a shape error changed nothing on disk); re-read and
+// refuse when the bytes moved; write the rollback copy
+// <path>.bak-v<old> atomically; rewrite <path> DUCKDB7
+// schema 1 through the S1 snapshot writer. Any failure
+// leaves the original file byte-identical (the rollback
+// copy may exist once its write landed, as in the
+// OCaml). load_snapshot then re-reads the migrated
+// file, so reads run on the persisted snapshot.
+
+fn dirname_of(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
+}
+
+// Unix.error_message shape for the io errors a rename
+// write can meet (Rust appends " (os error N)").
+fn io_error_message(e: &std::io::Error) -> String {
+    match e.raw_os_error() {
+        Some(1) => "Operation not permitted".to_string(),
+        Some(2) => "No such file or directory".to_string(),
+        Some(13) => "Permission denied".to_string(),
+        Some(17) => "File exists".to_string(),
+        Some(20) => "Not a directory".to_string(),
+        Some(21) => "Is a directory".to_string(),
+        Some(28) => "No space left on device".to_string(),
+        Some(30) => "Read-only file system".to_string(),
+        Some(36) => "File name too long".to_string(),
+        Some(40) => {
+            "Too many levels of symbolic links".to_string()
+        }
+        _ => format!("{}", e),
+    }
+}
+
+fn io_classified(e: &std::io::Error) -> ClassifiedError {
+    classified(ErrorKind::IoError, io_error_message(e))
+}
+
+// check_parent_dir_writable (phase 303): a directory
+// with no write bit at all is refused for every writer,
+// root included; a missing / non-directory parent keeps
+// its downstream classification.
+fn check_parent_dir_writable(
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    let dir = dirname_of(path);
+    match std::fs::metadata(&dir) {
+        Ok(m) if m.is_dir() => {
+            if m.permissions().mode() & 0o222 == 0 {
+                Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "read-only directory: {}; refusing to write (chmod +w to retry)",
+                        dir
+                    ),
+                ))
+            } else {
+                Ok(())
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+// check_rename_target + check_rename_writable (phase
+// 298/299): lstat shape -- a symlink target passes (the
+// rename replaces the link), a non-regular target is
+// refused, an existing regular target with no write
+// bit (or not append-openable by this process) is
+// read-only and refused byte-identical.
+fn check_rename_target_writable(
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    check_parent_dir_writable(path)?;
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(())
+        }
+        Err(e) => Err(io_classified(&e)),
+        Ok(m) => {
+            let t = m.file_type();
+            if t.is_symlink() {
+                Ok(())
+            } else if !t.is_file() {
+                let kind = file_kind_name(path)
+                    .unwrap_or("regular file");
+                Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "not a regular file: {} ({}); refusing",
+                        path, kind
+                    ),
+                ))
+            } else if m.permissions().mode() & 0o222 == 0 {
+                Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "read-only file: {}; refusing to write (chmod +w to retry)",
+                        path
+                    ),
+                ))
+            } else {
+                // access(W_OK) twin: append-open probes
+                // writability without truncating.
+                match std::fs::OpenOptions::new()
+                    .append(true)
+                    .open(path)
+                {
+                    Ok(_) => Ok(()),
+                    Err(_) => Err(classified(
+                        ErrorKind::IoError,
+                        format!(
+                            "read-only file: {}; refusing to write (chmod +w to retry)",
+                            path
+                        ),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+// apply_preserved_perm shape: the replaced regular
+// file's bits (0o777 mask), else private 0600.
+fn preserved_perm(path: &str) -> u32 {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() => m.permissions().mode() & 0o777,
+        _ => 0o600,
+    }
+}
+
+fn fsync_dir_hard(path: &str) -> Result<(), ClassifiedError> {
+    let dir = dirname_of(path);
+    let file = std::fs::File::open(&dir).map_err(|e| io_classified(&e))?;
+    file.sync_all().map_err(|e| io_classified(&e))
+}
+
+// write_atomic: unique temp beside the target
+// (<path>.tmp.<pid>.<counter>.<micros&0xffffff>, the
+// OCaml open_unique_tmp shape), write, settle perm,
+// fsync, rename, fsync dir. On failure the temp is
+// removed and any existing target is untouched.
+fn write_atomic(path: &str, data: &[u8]) -> Result<(), ClassifiedError> {
+    check_rename_target_writable(path)?;
+    let perm = preserved_perm(path);
+    let micros = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_micros() as u64) & 0xffffff)
+        .unwrap_or(0);
+    let mut attempt: u32 = 0;
+    let (tmp, mut file) = loop {
+        if attempt >= 100 {
+            return Err(classified(
+                ErrorKind::IoError,
+                "File exists".to_string(),
+            ));
+        }
+        attempt += 1;
+        let tmp = format!(
+            "{}.tmp.{}.{}.{}",
+            path,
+            std::process::id(),
+            attempt,
+            micros
+        );
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+        {
+            Ok(f) => break (tmp, f),
+            Err(e)
+                if e.kind()
+                    == std::io::ErrorKind::AlreadyExists =>
+            {
+                continue
+            }
+            Err(e) => return Err(io_classified(&e)),
+        }
+    };
+    let write_result = (|| -> Result<(), ClassifiedError> {
+        file.write_all(data).map_err(|e| io_classified(&e))?;
+        let _ = file.set_permissions(
+            std::fs::Permissions::from_mode(perm),
+        );
+        file.sync_all().map_err(|e| io_classified(&e))?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_classified(&e));
+    }
+    fsync_dir_hard(path)
+}
+
+// resolve_symlink_path (phase 297): a db's own path
+// follows its symlink chain (relative targets against
+// their directory, dangling final target included) so
+// the rename lands on the target and the link survives.
+fn resolve_symlink_path(path: &str) -> String {
+    let mut current = path.to_string();
+    let mut depth: u32 = 0;
+    while depth < 40 {
+        match std::fs::symlink_metadata(&current) {
+            Ok(m) if m.file_type().is_symlink() => {
+                match std::fs::read_link(&current) {
+                    Ok(target) => {
+                        let target =
+                            target.to_string_lossy().into_owned();
+                        current = if target.starts_with('/') {
+                            target
+                        } else {
+                            format!(
+                                "{}/{}",
+                                dirname_of(&current),
+                                target
+                            )
+                        };
+                        depth += 1;
+                    }
+                    Err(_) => break,
+                }
+            }
+            _ => break,
+        }
+    }
+    current
+}
+
+fn persist_migration(
+    path: &str,
+    snap: &Snapshot,
+    from_version: u32,
+) -> Result<(), ClassifiedError> {
+    let wrap = |e: ClassifiedError| -> ClassifiedError {
+        classified(
+            e.kind,
+            format!(
+                "schema migration v{}->v{} failed: {}; original file left untouched, rollback copy at {}.bak-v{}",
+                from_version,
+                CURRENT_SCHEMA_VERSION,
+                e.message,
+                path,
+                from_version
+            ),
+        )
+    };
+    // Phase 286: refuse when another writer moved the
+    // bytes between the load read and this persist.
+    let current = std::fs::read(path).ok();
+    if current.as_deref() != Some(snap.data.as_slice()) {
+        return Err(classified(
+            ErrorKind::OtherError,
+            format!(
+                "schema migration v{}->v{} failed: base file replaced under us (concurrent writer changed it); original file left untouched, reload and retry",
+                from_version, CURRENT_SCHEMA_VERSION
+            ),
+        ));
+    }
+    let backup = format!("{}.bak-v{}", path, from_version);
+    if let Err(e) = write_atomic(&backup, &snap.data) {
+        return Err(classified(
+            e.kind,
+            format!(
+                "schema migration v{}->v{} failed writing rollback copy {}: {}; original file left untouched",
+                from_version, CURRENT_SCHEMA_VERSION, backup,
+                e.message
+            ),
+        ));
+    }
+    // Save half: resolve the db symlink, refuse a
+    // read-only target/dir, then the S1 canonical
+    // DUCKDB7 writer (indexes rebuilt from the logical
+    // rows, journal folded, fsync before rename).
+    let resolved = resolve_symlink_path(path);
+    check_rename_target_writable(&resolved).map_err(&wrap)?;
+    let perm = preserved_perm(&resolved);
+    let mat = snap
+        .mat
+        .as_ref()
+        .expect("migration reconcile sets mat");
+    let mut pdb = db_persist::open_persist_db();
+    pdb.db.schema_version = CURRENT_SCHEMA_VERSION;
+    pdb.db.user_version = snap.user_version;
+    let mut mi: usize = 0;
+    while mi < mat.len() {
+        let rows = match &mat[mi].rows {
+            Some(rows) => rows.clone(),
+            None => {
+                // Unknown table the journal only inserted
+                // into (or never touched): materialize
+                // now, at save, as the OCaml snapshot
+                // plan does -- a corrupt segment here
+                // fails after the rollback copy landed.
+                let table = find_table(snap, &mat[mi].name)
+                    .expect("mat row-less table is in directory");
+                let mut rows =
+                    decode_table_rows(snap, table).map_err(&wrap)?;
+                rows.extend(mat[mi].overlay.iter().cloned());
+                rows
+            }
+        };
+        pdb.db.tables.push(db_engine::Table {
+            name: mat[mi].name.as_bytes().to_vec(),
+            columns: mat[mi]
+                .columns
+                .iter()
+                .map(|c| c.as_bytes().to_vec())
+                .collect(),
+            rows: rows
+                .iter()
+                .map(|r| r.iter().map(engine_cell).collect())
+                .collect(),
+        });
+        mi += 1;
+    }
+    let mut ii: usize = 0;
+    while ii < snap.indexes.len() {
+        let index = &snap.indexes[ii];
+        let mut exists = false;
+        let mut mi: usize = 0;
+        while mi < mat.len() {
+            if mat[mi].name == index.table
+                && mat[mi].columns.contains(&index.column)
+            {
+                exists = true;
+            }
+            mi += 1;
+        }
+        if exists {
+            pdb.db.indexes.push(db_engine::KeyIndex {
+                table: index.table.as_bytes().to_vec(),
+                column: index.column.as_bytes().to_vec(),
+                cache: None,
+            });
+        }
+        ii += 1;
+    }
+    db_persist::save_snapshot_classified(&mut pdb, &resolved)
+        .map_err(engine_error)
+        .map_err(&wrap)?;
+    // The S1 writer lands 0600; settle the preserved
+    // perm the OCaml apply_preserved_perm would have
+    // set on the temp before its fsync+rename.
+    if perm != 0o600 {
+        let _ = std::fs::set_permissions(
+            &resolved,
+            std::fs::Permissions::from_mode(perm),
+        );
+        if let Ok(f) = std::fs::File::open(&resolved) {
+            let _ = f.sync_all();
+        }
+        let _ = fsync_dir_hard(&resolved);
+    }
+    Ok(())
+}
+
 // load_snapshot: missing = empty; DUCKDB1/2 legacy,
 // DUCKDB3-7 segmented; judgement errors pass through.
+// A schema-0 load migrates and persists (.bak-v0 +
+// DUCKDB7 rewrite, persist_migration), exactly the
+// OCaml load_classified the reader worker runs.
 fn load_snapshot(path: &str) -> Result<Loaded, ClassifiedError> {
     match judge_open(path)? {
         OpenJudgement::MissingEmpty => Ok(Loaded::Empty),
@@ -2087,7 +2649,30 @@ fn load_snapshot(path: &str) -> Result<Loaded, ClassifiedError> {
                 2 => parse_v2(data, ino)?,
                 _ => parse_snapshot(data, format, ino)?,
             };
-            Ok(Loaded::Snap(snap))
+            match snap.migrated_from {
+                None => Ok(Loaded::Snap(snap)),
+                Some(from_version) => {
+                    // Phase 21 persist half, then re-read
+                    // the migrated DUCKDB7 file so the
+                    // served snapshot is the persisted
+                    // one (schema 1: no second migration).
+                    persist_migration(path, &snap, from_version)?;
+                    let ino = match std::fs::metadata(path) {
+                        Ok(m) => m.ino(),
+                        Err(_) => 0,
+                    };
+                    let data = match std::fs::read(path) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            return Err(classified(
+                                ErrorKind::IoError,
+                                format!("load: {}", e),
+                            ))
+                        }
+                    };
+                    Ok(Loaded::Snap(parse_snapshot(data, 7, ino)?))
+                }
+            }
         }
     }
 }
@@ -2222,7 +2807,10 @@ fn scan_table(
                         let table = find_table(snap, name).expect(
                             "mat row-less table is in directory",
                         );
-                        decode_table_rows(snap, table)
+                        let mut rows =
+                            decode_table_rows(snap, table)?;
+                        rows.extend(mat[i].overlay.iter().cloned());
+                        Ok(rows)
                     }
                 };
             }
@@ -3108,10 +3696,11 @@ fn index_probe(
     Ok(out)
 }
 
-// lookup_by_classified shape: declared index on a clean
-// snapshot probes the index segment; otherwise (no index,
-// or replay/migration/legacy materialized state) scans.
-// Insertion order either way.
+// lookup_by_classified shape: declared directory index
+// on a segment-backed table (clean snapshot or journal
+// overlay) probes the index segment and appends overlay
+// matches; otherwise (no index, or materialized state)
+// scans. Insertion order either way.
 fn lookup_by(
     snap: &Snapshot,
     table_name: &str,
@@ -3133,16 +3722,53 @@ fn lookup_by(
             )))
         }
     };
-    if snap.mat.is_none() {
+    // Directory-index probe whenever the table is still
+    // segment-backed: clean snapshot (mat None) or
+    // journal overlay only (rows None, batch 4). Base
+    // matches probe the persisted index -- a corrupt
+    // segment chunk surfaces only on a matched row
+    // fetch, as in the OCaml -- then overlay inserts
+    // matching the key follow in insertion order.
+    // Journal-created indexes (len 0, no persisted
+    // segment) and materialized tables scan.
+    let overlay: Option<Vec<Vec<Cell>>> = match &snap.mat {
+        None => Some(Vec::new()),
+        Some(mat) => {
+            let mut found: Option<Vec<Vec<Cell>>> = None;
+            let mut mi: usize = 0;
+            while mi < mat.len() {
+                if mat[mi].name == table_name
+                    && mat[mi].rows.is_none()
+                {
+                    found = Some(mat[mi].overlay.clone());
+                }
+                mi += 1;
+            }
+            found
+        }
+    };
+    if let Some(overlay) = overlay {
         let mut ii: usize = 0;
         while ii < snap.indexes.len() {
             if snap.indexes[ii].table == table_name
                 && snap.indexes[ii].column == column
+                && snap.indexes[ii].len > 0
             {
                 let table = find_table(snap, table_name)
                     .expect("index on directory table");
                 let index = snap.indexes[ii].clone();
-                return index_probe(snap, table, col, &index, key);
+                let mut out =
+                    index_probe(snap, table, col, &index, key)?;
+                let mut oi: usize = 0;
+                while oi < overlay.len() {
+                    if col < overlay[oi].len()
+                        && cell_eq(&overlay[oi][col], key)
+                    {
+                        out.push(overlay[oi].clone());
+                    }
+                    oi += 1;
+                }
+                return Ok(out);
             }
             ii += 1;
         }
@@ -3198,7 +3824,8 @@ fn directory_counts(
                     Some(rows) => rows.len() as u32,
                     None => find_table(snap, &mat[i].name)
                         .map(|t| t.row_count)
-                        .unwrap_or(0),
+                        .unwrap_or(0)
+                        + mat[i].overlay.len() as u32,
                 };
                 out.push((mat[i].name.clone(), count));
                 i += 1;
@@ -3216,6 +3843,191 @@ fn directory_counts(
         }
     }
     Ok(out)
+}
+
+
+// ---- embedded reader twin (batch 4) ----
+// In-process snapshot reads for main/cli callers: the
+// same load_snapshot judgement as the worker/one-shot
+// surface (missing = empty, DUCKDB1-7, journal replay
+// overlay boundary, schema-0 migration persist), with
+// classified errors as data instead of printed lines.
+// Signatures are listed in the file header.
+
+#[derive(Drop, Clone)]
+pub enum SnapshotCell {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+#[derive(Drop, Clone)]
+pub struct SnapshotError {
+    pub kind: String,
+    pub message: String,
+}
+
+#[derive(Drop)]
+pub struct SnapshotRead {
+    loaded: Loaded,
+}
+
+fn snapshot_error(e: ClassifiedError) -> SnapshotError {
+    SnapshotError {
+        kind: error_kind_to_string(&e.kind).to_string(),
+        message: e.message,
+    }
+}
+
+fn twin_cell(cell: &Cell) -> SnapshotCell {
+    match cell {
+        Cell::Null => SnapshotCell::Null,
+        Cell::Int(i) => SnapshotCell::Int(*i),
+        Cell::Text(s) => SnapshotCell::Text(s.clone()),
+    }
+}
+
+fn twin_rows(rows: Vec<Vec<Cell>>) -> Vec<Vec<SnapshotCell>> {
+    rows.iter()
+        .map(|r| r.iter().map(twin_cell).collect())
+        .collect()
+}
+
+pub fn snapshot_open(
+    path: &str,
+) -> Result<SnapshotRead, SnapshotError> {
+    match load_snapshot(path) {
+        Ok(loaded) => Ok(SnapshotRead { loaded }),
+        Err(e) => Err(snapshot_error(e)),
+    }
+}
+
+// Reload in place; a failed reload keeps the old
+// snapshot, as serve reload does.
+pub fn snapshot_reload(
+    read: &mut SnapshotRead,
+    path: &str,
+) -> Result<(), SnapshotError> {
+    match load_snapshot(path) {
+        Ok(fresh) => {
+            read.loaded = fresh;
+            Ok(())
+        }
+        Err(e) => Err(snapshot_error(e)),
+    }
+}
+
+pub fn snapshot_counts(
+    read: &SnapshotRead,
+) -> Vec<(String, u32)> {
+    match &read.loaded {
+        Loaded::Empty => Vec::new(),
+        Loaded::Snap(snap) => {
+            directory_counts(snap).unwrap_or_default()
+        }
+    }
+}
+
+pub fn snapshot_tables(
+    read: &SnapshotRead,
+) -> Vec<(String, Vec<String>, u32)> {
+    let counts = snapshot_counts(read);
+    let mut out: Vec<(String, Vec<String>, u32)> = Vec::new();
+    let mut i: usize = 0;
+    while i < counts.len() {
+        let columns = match &read.loaded {
+            Loaded::Empty => Vec::new(),
+            Loaded::Snap(snap) => {
+                logical_columns(snap, &counts[i].0)
+                    .unwrap_or_default()
+            }
+        };
+        out.push((counts[i].0.clone(), columns, counts[i].1));
+        i += 1;
+    }
+    out
+}
+
+pub fn snapshot_scan(
+    read: &SnapshotRead,
+    table: &str,
+) -> Result<Vec<Vec<SnapshotCell>>, SnapshotError> {
+    match scan_loaded(&read.loaded, table) {
+        Ok(rows) => Ok(twin_rows(rows)),
+        Err(e) => Err(snapshot_error(e)),
+    }
+}
+
+pub fn snapshot_lookup(
+    read: &SnapshotRead,
+    table: &str,
+    column: &str,
+    key: &SnapshotCell,
+) -> Result<Vec<Vec<SnapshotCell>>, SnapshotError> {
+    let key = match key {
+        SnapshotCell::Null => Cell::Null,
+        SnapshotCell::Int(i) => Cell::Int(*i),
+        SnapshotCell::Text(s) => Cell::Text(s.clone()),
+    };
+    match lookup_loaded(&read.loaded, table, column, &key) {
+        Ok(rows) => Ok(twin_rows(rows)),
+        Err(e) => Err(snapshot_error(e)),
+    }
+}
+
+pub fn snapshot_format(read: &SnapshotRead) -> u8 {
+    match &read.loaded {
+        Loaded::Empty => 0,
+        Loaded::Snap(snap) => snap.format,
+    }
+}
+
+pub fn snapshot_schema_version(read: &SnapshotRead) -> u32 {
+    match &read.loaded {
+        Loaded::Empty => CURRENT_SCHEMA_VERSION,
+        Loaded::Snap(snap) => snap.schema_version,
+    }
+}
+
+pub fn snapshot_user_version(read: &SnapshotRead) -> u32 {
+    match &read.loaded {
+        Loaded::Empty => 0,
+        Loaded::Snap(snap) => snap.user_version,
+    }
+}
+
+pub fn snapshot_journal_frames(read: &SnapshotRead) -> u32 {
+    match &read.loaded {
+        Loaded::Empty => 0,
+        Loaded::Snap(snap) => snap.journal.frames(),
+    }
+}
+
+pub fn snapshot_torn_bytes(read: &SnapshotRead) -> u64 {
+    match &read.loaded {
+        Loaded::Empty => 0,
+        Loaded::Snap(snap) => snap.journal.torn_bytes(),
+    }
+}
+
+pub fn snapshot_cell_to_field(cell: &SnapshotCell) -> String {
+    match cell {
+        SnapshotCell::Null => "N".to_string(),
+        SnapshotCell::Int(i) => format!("I{}", i),
+        SnapshotCell::Text(s) => format!("T{}", s),
+    }
+}
+
+pub fn snapshot_cell_of_field(
+    field: &str,
+) -> Result<SnapshotCell, SnapshotError> {
+    match cell_of_field(field) {
+        Ok(cell) => Ok(twin_cell(&cell)),
+        Err(message) => Err(SnapshotError {
+            kind: "other".to_string(),
+            message,
+        }),
+    }
 }
 
 // ---- generation judgement (refresh / replaced shape) ----

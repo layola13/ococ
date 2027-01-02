@@ -1,5 +1,5 @@
 #!/bin/bash
-# S6 sealed+tokenizer synthetic test (copy batches 1-3).
+# S6 sealed+tokenizer synthetic test (copy batches 1-4).
 # Builds sealed.rt + tokenizer.rt + a synthetic harness
 # as one crate against the precompiled std (.rti roots
 # only, same shape as ../build.sh; never std sources).
@@ -825,6 +825,329 @@ pub fn main() {
     });
     check(emitted_spans == tok_tokenize_spans_ascii(b"Ab cd"), "tokenizer spans emit ascii");
 
+    // --- batch 4: streaming session IO ---
+    // Big synthetic duck plaintext: one segment unit
+    // over two 64KiB chunks, one small unit, and a
+    // torn tail over one chunk (stream segment flag
+    // rides the first tail chunk only).
+    let mut big_plain: Vec<u8> = Vec::new();
+    big_plain.extend_from_slice(b"DUCKDB7\n");
+    let seg_len: usize = 150000;
+    let mut seg: Vec<u8> = Vec::new();
+    seg.push(b'T');
+    let mut si: usize = 0;
+    while si < seg_len - 1 {
+        seg.push(b'a' + (si % 26) as u8);
+        si += 1;
+    }
+    big_plain.extend_from_slice(&(seg_len as u32).to_be_bytes());
+    big_plain.extend_from_slice(&seg);
+    big_plain.extend_from_slice(&[0u8; 8]);
+    big_plain.extend_from_slice(&2u32.to_be_bytes());
+    big_plain.extend_from_slice(b"ab");
+    big_plain.extend_from_slice(&[0u8; 8]);
+    let tail_len: usize = 70000;
+    big_plain.extend_from_slice(&999999u32.to_be_bytes());
+    let mut ti: usize = 0;
+    while ti < tail_len {
+        big_plain.push(b'x');
+        ti += 1;
+    }
+    let big_src = format!("{}/big.duck", sess_dir);
+    let big_sealed = format!("{}/big.sealed", sess_dir);
+    let big_out = format!("{}/big.out", sess_dir);
+    std::fs::write(&big_src, &big_plain).expect("write big plain");
+    // seal_file streams; unseal_file streams back
+    sealed_seal_file(
+        &SealedMode::MachineUserKey,
+        Some("synth-pass"),
+        Some("synth-machine"),
+        1000,
+        &big_src,
+        &big_sealed,
+    ).expect("stream seal big");
+    check(
+        sealed_is_sealed_bytes(
+            &std::fs::read(&big_sealed).expect("read big sealed"),
+        ),
+        "stream seal envelope",
+    );
+    sealed_unseal_file(
+        Some("synth-pass"),
+        Some("synth-machine"),
+        &big_sealed,
+        &big_out,
+    ).expect("stream unseal big");
+    check(
+        std::fs::read(&big_out).expect("read big out") == big_plain,
+        "stream seal/unseal big roundtrip",
+    );
+    // bytes API reads the stream envelope identically
+    let big_env = std::fs::read(&big_sealed).expect("read env");
+    check(
+        sealed_unseal_bytes(
+            Some("synth-pass"),
+            Some("synth-machine"),
+            &big_env,
+        ).expect("bytes unseal stream env") == big_plain,
+        "bytes unseal of stream envelope",
+    );
+    // info stream == info bytes on the same envelope
+    let info_s = sealed_info_stream(&big_sealed).expect("info stream");
+    let info_b = sealed_info_bytes(&big_env).expect("info bytes");
+    check(
+        info_s.frames == info_b.frames
+            && info_s.compressed == info_b.compressed
+            && info_s.bytes == info_b.bytes
+            && info_s.journal_frames == info_b.journal_frames
+            && info_s.torn_bytes == info_b.torn_bytes
+            && info_s.iters == info_b.iters,
+        "info stream == info bytes",
+    );
+    check(info_s.frames >= 5, "info stream chunk frames");
+    // in-place seal/unseal (src == dst) via temp+rename
+    let inplace = format!("{}/inplace.duck", sess_dir);
+    std::fs::write(&inplace, &big_plain).expect("write inplace");
+    sealed_seal_file(
+        &SealedMode::UserKey,
+        Some("synth-pass"),
+        None,
+        1000,
+        &inplace,
+        &inplace,
+    ).expect("inplace seal");
+    sealed_unseal_file(
+        Some("synth-pass"),
+        None,
+        &inplace,
+        &inplace,
+    ).expect("inplace unseal");
+    check(
+        std::fs::read(&inplace).expect("read inplace") == big_plain,
+        "inplace stream roundtrip",
+    );
+    // failed stream unseal leaves dst byte-identical
+    let keep = format!("{}/keep.duck", sess_dir);
+    std::fs::write(&keep, b"keep-me").expect("write keep");
+    match sealed_unseal_file(
+        Some("wrong-pass"),
+        Some("synth-machine"),
+        &big_sealed,
+        &keep,
+    ) {
+        Err(e) => check(e.kind == "corrupt", "stream wrong factor corrupt"),
+        Ok(()) => check(false, "stream wrong factor corrupt"),
+    }
+    check(
+        std::fs::read(&keep).expect("read keep") == b"keep-me".to_vec(),
+        "failed unseal dst untouched",
+    );
+    // plaintext passthrough + already sealed + not duck
+    let pass_out = format!("{}/pass.out", sess_dir);
+    sealed_unseal_file(None, None, &big_src, &pass_out)
+        .expect("stream passthrough");
+    check(
+        std::fs::read(&pass_out).expect("read pass") == big_plain,
+        "stream plaintext passthrough",
+    );
+    match sealed_seal_file(
+        &SealedMode::NoneMode,
+        None,
+        None,
+        0,
+        &big_sealed,
+        &pass_out,
+    ) {
+        Err(e) => check(
+            e.kind == "other"
+                && e.message == sealed_already_sealed_message(),
+            "stream seal already sealed",
+        ),
+        Ok(()) => check(false, "stream seal already sealed"),
+    }
+    let notduck = format!("{}/notduck.bin", sess_dir);
+    std::fs::write(&notduck, b"hello world, not a duck")
+        .expect("write notduck");
+    match sealed_seal_file(
+        &SealedMode::NoneMode,
+        None,
+        None,
+        0,
+        &notduck,
+        &pass_out,
+    ) {
+        Err(e) => check(
+            e.kind == "other"
+                && e.message == sealed_not_duck_message(),
+            "stream seal not duck",
+        ),
+        Ok(()) => check(false, "stream seal not duck"),
+    }
+    // pinned-mode mismatch refuses before plaintext
+    {
+        let pin_out_path = format!("{}/pin.out", sess_dir);
+        let mut pin_out = std::fs::File::create(&pin_out_path)
+            .expect("create pin out");
+        match sealed_unseal_stream(
+            Some("synth-pass"),
+            Some("synth-machine"),
+            Some(&SealedMode::Machine),
+            None,
+            &big_sealed,
+            &mut pin_out,
+        ) {
+            Err(e) => check(e.kind == "corrupt", "pinned mismatch corrupt"),
+            Ok(_) => check(false, "pinned mismatch corrupt"),
+        }
+        drop(pin_out);
+        check(
+            std::fs::read(&pin_out_path).expect("read pin out").is_empty(),
+            "pinned mismatch no plaintext",
+        );
+    }
+    // read_work_range exact + shrink refusal
+    check(
+        sealed_read_work_range(&big_src, 8, 4).expect("range read")
+            == (seg_len as u32).to_be_bytes().to_vec(),
+        "read work range exact",
+    );
+    match sealed_read_work_range(&big_src, big_plain.len() - 2, 10) {
+        Err(e) => check(
+            e.kind == "other"
+                && e.message == "work file shrank mid-commit",
+            "read work range shrink other",
+        ),
+        Ok(_) => check(false, "read work range shrink other"),
+    }
+    // rebind: identical copy renamed over (new inode)
+    // commits; different same-size content refuses.
+    let db2 = format!("{}/rebind.duck", sess_dir);
+    let _ = std::fs::remove_file(&db2);
+    let mut sess3 = sealed_open_session_with(&factors, false, &db2)
+        .expect("open rebind session").expect("rebind session some");
+    std::fs::write(&sess3.work_path, &plain_big).expect("write work3");
+    sealed_commit_work(&mut sess3, &db2).expect("commit rebind base");
+    let copy_path = format!("{}/rebind-copy.duck", sess_dir);
+    std::fs::copy(&db2, &copy_path).expect("copy sealed");
+    std::fs::rename(&copy_path, &db2).expect("rename copy over");
+    let mut grown3 = plain_big.clone();
+    grown3.extend_from_slice(b"after-rebind");
+    std::fs::write(&sess3.work_path, &grown3).expect("grow work3");
+    sealed_commit_work(&mut sess3, &db2).expect("commit after rebind");
+    check(sess3.journal_frames == 1, "rebind journal continues");
+    sealed_reload_work(&mut sess3, &db2).expect("reload after rebind");
+    check(
+        std::fs::read(&sess3.work_path).expect("read work3") == grown3,
+        "rebind plaintext identical",
+    );
+    // same-size tampered copy over the top refuses
+    // (rebind proof fails authentication)
+    let mut tampered = std::fs::read(&db2).expect("read db2");
+    let tpos = tampered.len() - 1;
+    tampered[tpos] ^= 1;
+    std::fs::write(&copy_path, &tampered).expect("write tampered");
+    std::fs::rename(&copy_path, &db2).expect("rename tampered over");
+    match sealed_commit_work(&mut sess3, &db2) {
+        Err(e) => check(e.kind == "other", "foreign same-size refuse"),
+        Ok(()) => check(false, "foreign same-size refuse"),
+    }
+    sealed_cleanup_session(&sess3);
+    // scrub_env_key child-env shape (putenv semantics)
+    check(!sealed_scrub_env_key(), "scrub in-process std gap pinned");
+    let env_in: Vec<(String, String)> = vec![
+        ("A".to_string(), "1".to_string()),
+        ("OPENCODE_DUCK_KEY".to_string(), "synth".to_string()),
+        ("B".to_string(), "2".to_string()),
+    ];
+    let env_out = sealed_child_env_scrubbed(&env_in);
+    check(
+        env_out == vec![
+            ("A".to_string(), "1".to_string()),
+            ("OPENCODE_DUCK_KEY".to_string(), String::new()),
+            ("B".to_string(), "2".to_string()),
+        ],
+        "child env scrub present-empty",
+    );
+    let env_absent = sealed_child_env_scrubbed(&vec![
+        ("A".to_string(), "1".to_string()),
+    ]);
+    check(
+        env_absent == vec![
+            ("A".to_string(), "1".to_string()),
+            ("OPENCODE_DUCK_KEY".to_string(), String::new()),
+        ],
+        "child env scrub adds empty",
+    );
+    let env_exec = sealed_scrubbed_env_exec();
+    check(
+        env_exec.iter().any(|(k, v)| {
+            k == "OPENCODE_DUCK_KEY" && v.is_empty()
+        }),
+        "scrubbed env exec has empty key",
+    );
+    // hostname shape: raw nodename, no trailing newline
+    let host = sealed_hostname();
+    check(!host.ends_with('\n'), "hostname no trailing newline");
+    if let Ok(raw) = std::fs::read("/proc/sys/kernel/hostname") {
+        let want = String::from_utf8_lossy(&raw)
+            .trim_end_matches('\n')
+            .to_string();
+        check(host == want, "hostname == proc nodename");
+    }
+    // stat granularity: stable pair, nsec matters
+    let st_a = sealed_stat(&big_src).expect("stat a");
+    let st_b = sealed_stat(&big_src).expect("stat b");
+    check(sealed_stat_stable(&st_a, &st_b), "stat stable same file");
+    let st_c = SealedStat {
+        ino: st_a.ino,
+        len: st_a.len,
+        mtime: st_a.mtime,
+        mtime_nsec: st_a.mtime_nsec + 1,
+        ctime: st_a.ctime,
+        ctime_nsec: st_a.ctime_nsec,
+    };
+    check(!sealed_stat_stable(&st_a, &st_c), "stat nsec granularity");
+    check(sealed_stat("/nonexistent-s6-path").is_none(), "stat missing none");
+    // tokenizer table accessors (dedup source)
+    check(
+        tok_table_counts() == (408, 25, 628, 824, 872, 2716),
+        "tokenizer table counts pinned",
+    );
+    check(
+        tok_fold_table(0).len() == tok_fold_rd0().len()
+            && tok_fold_table(1).len() == tok_fold_rd1().len()
+            && tok_fold_table(2).len() == tok_fold_rd2().len()
+            && tok_fold_table(99).len() == tok_fold_rd2().len(),
+        "fold table accessor branch",
+    );
+    check(
+        tok_token_ranges()[0] == (0x30, 0x39)
+            && tok_dropped_marks()[0] == 0x300
+            && !tok_category_ranges().is_empty(),
+        "table accessor heads",
+    );
+    // accessor slices agree with the tok_* searches
+    let mut agree = true;
+    let mut cp: u32 = 0;
+    while cp < 0x30000 {
+        let in_table = tok_token_ranges()
+            .iter()
+            .any(|(a, b)| cp >= *a && cp <= *b);
+        let expect = if cp < 128 {
+            (cp >= 0x30 && cp <= 0x39)
+                || (cp >= 0x41 && cp <= 0x5a)
+                || (cp >= 0x61 && cp <= 0x7a)
+        } else {
+            in_table
+        };
+        if tok_is_token_cp(cp) != expect {
+            agree = false;
+            break;
+        }
+        cp += 37;
+    }
+    check(agree, "token ranges accessor agrees");
+
     println!("test_s6_sealed: all ok");
 }
 EOF
@@ -879,6 +1202,36 @@ for MODE in none user-key machine machine+user-key; do
     # sealed-info agreement on mode/frames/compressed
     OINFO="$("$DUCK" sealed-info "$TMP/rattle-$MODE.duck")"
     echo "info rattle-sealed $MODE: $OINFO"
+done
+# big-file differential: segment unit + torn tail
+# over the 64KiB stream chunk, both directions,
+# plus in-place conversion on the OCaml side shape.
+python3 - "$TMP" <<'PYEOF'
+import os, struct, sys
+tmp = sys.argv[1]
+seg = b"T" + bytes(97 + (i % 26) for i in range(149999))
+plain = b"DUCKDB7\n"
+plain += struct.pack(">I", len(seg)) + seg + b"\0" * 8
+plain += struct.pack(">I", 2) + b"ab" + b"\0" * 8
+plain += struct.pack(">I", 999999) + b"x" * 70000
+open(os.path.join(tmp, "big-plain.duck"), "wb").write(plain)
+PYEOF
+for MODE in none user-key machine machine+user-key; do
+    cp "$TMP/big-plain.duck" "$TMP/big-ocaml-$MODE.duck"
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$DUCK" seal "$TMP/big-ocaml-$MODE.duck" >/dev/null
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$TMP/s6-test" unseal "$TMP/big-ocaml-$MODE.duck" "$TMP/big-rattle-out-$MODE.duck" >/dev/null
+    cmp "$TMP/big-plain.duck" "$TMP/big-rattle-out-$MODE.duck"
+    echo "ok differential big ocaml-seal rattle-unseal $MODE"
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$TMP/s6-test" seal "$TMP/big-plain.duck" "$TMP/big-rattle-$MODE.duck" >/dev/null
+    OPENCODE_DUCK_SEALED_MODE="$MODE" OPENCODE_DUCK_KEY="synth-pass" \
+        "$DUCK" unseal "$TMP/big-rattle-$MODE.duck" "$TMP/big-ocaml-out-$MODE.duck" >/dev/null
+    cmp "$TMP/big-plain.duck" "$TMP/big-ocaml-out-$MODE.duck"
+    echo "ok differential big rattle-seal ocaml-unseal $MODE"
+    OINFO="$("$DUCK" sealed-info "$TMP/big-rattle-$MODE.duck")"
+    echo "info big rattle-sealed $MODE: $OINFO"
 done
 # wrong passphrase: OCaml refuses Rattle-sealed too
 if OPENCODE_DUCK_KEY="wrong-pass" "$DUCK" unseal "$TMP/rattle-user-key.duck" "$TMP/should-not-exist.duck" 2>/dev/null; then

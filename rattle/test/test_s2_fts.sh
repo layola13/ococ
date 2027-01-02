@@ -1,6 +1,9 @@
 #!/bin/bash
-# S2 FTS copy batches 1-3 synthetic test: builds
-# rattle/src/fts.rt standalone against the precompiled
+# S2 FTS copy batches 1-4 synthetic test: builds
+# rattle/src/fts.rt (batch 4: with crate::tokenizer,
+# via a two-module wrapper root symlinked in $TMP,
+# the same module shape main.rt declares) against
+# the precompiled
 # std (.rti roots only, never std source roots -- see
 # rattle/build.sh) and runs its self-tests, then diffs
 # printed lines against sqlite FTS5 (bm25/phrase/
@@ -20,6 +23,11 @@ RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/wrap"
+ln -s "$PWD/src/fts.rt" "$TMP/wrap/fts.rt"
+ln -s "$PWD/src/tokenizer.rt" "$TMP/wrap/tokenizer.rt"
+printf 'pub mod fts;\npub mod tokenizer;\npub fn main() { fts::main(); }\n' \
+  > "$TMP/wrap/root.rt"
 "$RATTLE" build --crate-name fts_s2 --output "$TMP/fts_s2" --unproved \
   --library-crates core,os,global,access,alloc,heap,std \
   core="$P/core.rti" \
@@ -29,7 +37,7 @@ trap 'rm -rf "$TMP"' EXIT
   alloc="$P/alloc.rti,core,global" \
   heap="$P/heap.rti,core,access,os" \
   std="$P/std.rti,core,access,alloc,global,heap,os" \
-  fts_s2=src/fts.rt,core,std
+  fts_s2="$TMP/wrap/root.rt",core,std
 OUT="$(FTS_S2_TMP="$TMP" "$TMP/fts_s2")"
 echo "$OUT"
 echo "$OUT" | grep -qx "alpha hits 1 -0.361092156 0 -0.305253163"
@@ -40,6 +48,7 @@ if echo "$OUT" | grep -q "^FAIL "; then
 fi
 echo "$OUT" | grep -E "^fts batch2 checks [0-9]+ fails 0$"
 echo "$OUT" | grep -E "^fts batch3 checks [0-9]+ fails 0$"
+echo "$OUT" | grep -E "^fts batch4 checks [0-9]+ fails 0$"
 DUCK_ORACLE="${DUCK_ORACLE:-$PWD/../_build/default/bin/duck_main.exe}"
 printf '%s\n' "$OUT" > "$TMP/out.txt"
 python3 - "$TMP" "$DUCK_ORACLE" "$TMP/fts_s2" <<'PYEOF'
@@ -49,6 +58,7 @@ tmp, duck, rattle_bin = sys.argv[1], sys.argv[2], sys.argv[3]
 lines = open(os.path.join(tmp, "out.txt")).read().splitlines()
 diff = {}
 diff3 = {}
+snip4 = {}
 sidecar_hex = sidecar3_hex = fingerprint = None
 for line in lines:
     if line.startswith("diff "):
@@ -63,6 +73,10 @@ for line in lines:
             (p.rsplit(":", 1)[0], float(p.rsplit(":", 1)[1]))
             for p in parts[2:]
         ]
+    elif line.startswith("snip4 "):
+        _, label, rest = line.split(" ", 2)
+        hid, text = rest.split("|", 1)
+        snip4.setdefault(label, []).append((hid, text))
     elif line.startswith("oracle3-sidecar-hex "):
         sidecar3_hex = line.split()[1]
     elif line.startswith("oracle-sidecar-hex "):
@@ -154,6 +168,57 @@ for label, (spec, q) in specs3.items():
         assert abs(score - wscore) < 2e-9, (label, rows, want)
     n3 += 1
 print(f"sqlite batch3 differential ok queries {n3}")
+
+# ---- sqlite FTS5 batch-4 snippet/highlight ----
+# synthetic sdocs corpus (ids s0..s4, title+body);
+# snippet() marks/window + highlight() marks must
+# match sqlite exactly, hit order included.
+sdocs = [("fox report daily",
+          "the quick brown fox jumps over the lazy dog alpha"),
+         ("beta notes",
+          "alpha beta gamma alpha beta delta epsilon zeta eta theta"),
+         ("gamma",
+          "one two three four five six seven eight nine ten alpha eleven"),
+         ("plain", "nothing relevant here at all friend"),
+         ("alpha alpha", "beta beta beta gamma")]
+con.execute("CREATE VIRTUAL TABLE sft USING fts5(title, body)")
+con.executemany(
+    "INSERT INTO sft(rowid, title, body) VALUES(?, ?, ?)",
+    [(i + 1, t, b) for i, (t, b) in enumerate(sdocs)])
+snip_cases = {
+    "snip_neg": ("alpha", "snippet(sft,-1,'[',']','...',5)"),
+    "snip_col1": ("alpha", "snippet(sft,1,'[',']','...',5)"),
+    "snip_phrase": ('"alpha beta"',
+                    "snippet(sft,1,'[',']','...',4)"),
+    "snip_or": ("alpha OR epsilon",
+                "snippet(sft,-1,'[',']','...',8)"),
+    "snip_long": ("alpha", "snippet(sft,1,'[',']','...',64)"),
+    "snip_near": ("NEAR(alpha beta, 0)",
+                  "snippet(sft,-1,'[',']','...',5)"),
+    "snip_title": ("alpha", "snippet(sft,0,'[',']','...',3)"),
+    "hl_alpha": ("alpha", "highlight(sft,1,'[',']')"),
+    "hl_phrase": ('"alpha beta"', "highlight(sft,1,'[',']')"),
+    "hl_or": ("alpha OR delta", "highlight(sft,1,'[',']')"),
+    "hl_not": ("alpha NOT beta", "highlight(sft,1,'[',']')"),
+    "hl_near": ("NEAR(alpha beta, 0)",
+                "highlight(sft,1,'[',']')"),
+    "hl_prefix": ("alph*", "highlight(sft,0,'[',']')"),
+    "hl_filter": ("title: alpha", "highlight(sft,1,'[',']')"),
+    "hl_or_branch": ("(alpha AND zeta) OR delta",
+                     "highlight(sft,1,'[',']')"),
+}
+n4 = 0
+for label, (q, fn) in snip_cases.items():
+    rows = con.execute(
+        f"SELECT rowid - 1, {fn} FROM sft WHERE sft MATCH ?"
+        " ORDER BY bm25(sft), rowid", (q,)).fetchall()
+    want = snip4[label]
+    assert len(rows) == len(want), (label, rows, want)
+    for (ord_, text), (hid, wtext) in zip(rows, want):
+        assert "s%d" % ord_ == hid and text == wtext, \
+            (label, rows, want)
+    n4 += 1
+print(f"sqlite batch4 snippet/highlight differential ok cases {n4}")
 
 # ---- OCaml sidecar differential ----
 if not os.path.isfile(duck):

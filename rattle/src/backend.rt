@@ -1108,13 +1108,11 @@ pub fn plan_lock_file(
 // real around an injected take-lock attempt.
 //
 // Seams (dependencies not yet landed, listed not hidden):
-//   - S1 persistence: Duck_db.open_file_classified /
-//     save_classified (DUCKDB7/8 load+save, journal append,
-//     fsync-before-ack) are not in db_engine yet, so load
-//     and save arrive as caller closures returning the
-//     classified shapes; every decision around them
-//     (broken, known_stat, last_error, deferred persist,
-//     reload-under-lock) executes here exactly as OCaml.
+//   - S1 persistence: batch 4 wires the real
+//     crate::db_persist load/save (see the batch-4
+//     section at the end); the closure forms remain for
+//     synthetic failure injection. DUCKDB8 sealed mount
+//     is S6, not this shard.
 //   - S4 per-table init bodies: init_tables_exec creates
 //     each table create-if-missing (p15_init, the shape
 //     every Duck_domain *_init takes) in init_tables
@@ -1648,6 +1646,16 @@ where
 pub struct StateExec {
     pub db: db_engine::Db,
     pub plan: StatePlan,
+    // Batch 4 S1 seam: the db_persist carrier (base
+    // path/len/inode, journal-base frames, lazy state)
+    // that load produced and save consumes. [db] is the
+    // materialised engine the family bodies mutate; the
+    // carrier is synced at the save boundary only, so
+    // append-vs-snapshot and the stale-base guard keep
+    // the OCaml Duck_db.save_classified shape. None for
+    // :memory:/seam-loaded states (a fresh carrier is
+    // made at first real save).
+    pub persist: Option<crate::db_persist::PersistDb>,
 }
 
 impl StateExec {
@@ -1668,12 +1676,14 @@ pub enum LoadExec {
     Loaded {
         db: db_engine::Db,
         stat: Option<StatKey>,
+        persist: Option<crate::db_persist::PersistDb>,
     },
     // Initial load after a lock failure: db loaded
     // unlocked, known_stat stays None, lock error kept.
     LoadedUnlocked {
         db: db_engine::Db,
         lock_error: ClassifiedError,
+        persist: Option<crate::db_persist::PersistDb>,
     },
     Failed(ClassifiedError),
 }
@@ -1687,23 +1697,23 @@ pub fn make_state_exec(
     load: LoadExec,
 ) -> (StateExec, Option<String>) {
     match load {
-        LoadExec::Loaded { db, stat } => {
+        LoadExec::Loaded { db, stat, persist } => {
             let (plan, line) = plan_make_state(
                 label,
                 file,
                 InitialLock::Acquired,
                 LoadOutcome::Loaded { stat },
             );
-            (StateExec { db, plan }, line)
+            (StateExec { db, plan, persist }, line)
         }
-        LoadExec::LoadedUnlocked { db, lock_error } => {
+        LoadExec::LoadedUnlocked { db, lock_error, persist } => {
             let (plan, line) = plan_make_state(
                 label,
                 file,
                 InitialLock::Failed(lock_error),
                 LoadOutcome::Loaded { stat: None },
             );
-            (StateExec { db, plan }, line)
+            (StateExec { db, plan, persist }, line)
         }
         LoadExec::Failed(e) => {
             let (plan, line) = plan_make_state(
@@ -1716,6 +1726,7 @@ pub fn make_state_exec(
                 StateExec {
                     db: db_engine::open_db(),
                     plan,
+                    persist: None,
                 },
                 line,
             )
@@ -1729,7 +1740,7 @@ pub fn memory_state_exec(label: &str) -> (StateExec, Option<String>) {
         Ok(db) => make_state_exec(
             label,
             None,
-            LoadExec::Loaded { db, stat: None },
+            LoadExec::Loaded { db, stat: None, persist: None },
         ),
         Err(e) => make_state_exec(label, None, LoadExec::Failed(e)),
     }
@@ -1774,8 +1785,9 @@ pub fn reload_exec<F: FnMut(&str) -> LoadExec + Drop>(
     }
     let path = state.plan.file.clone().unwrap();
     match load(&path) {
-        LoadExec::Loaded { db, stat } => {
+        LoadExec::Loaded { db, stat, persist } => {
             state.db = db;
+            state.persist = persist;
             plan_reload(
                 label,
                 &mut state.plan,
@@ -1783,8 +1795,9 @@ pub fn reload_exec<F: FnMut(&str) -> LoadExec + Drop>(
                 LoadOutcome::Loaded { stat },
             )
         }
-        LoadExec::LoadedUnlocked { db, .. } => {
+        LoadExec::LoadedUnlocked { db, persist, .. } => {
             state.db = db;
+            state.persist = persist;
             plan_reload(
                 label,
                 &mut state.plan,
@@ -1965,6 +1978,242 @@ impl BackendRegistry {
                     i += 1;
                 }
                 let (state, line) = make_state_exec(label, None, load(None));
+                if let Some(line) = line {
+                    eprintln!("{}", line);
+                }
+                self.memory_states.push((token, state));
+                StateHandle::Memory(self.memory_states.len() - 1)
+            }
+        }
+    }
+}
+
+// ============================================================
+// Batch 4: S1 load/save seam wired to crate::db_persist.
+// load_and_init / make_state / persist / reload /
+// state_of / transaction run the real DUCKDB7 file path
+// (open_file_classified + init_tables, save_classified
+// with journal append / snapshot, fsync-before-ack
+// inside db_persist). The advisory lockf attempt stays
+// the injected outcome (std gap, batch-3 note): callers
+// pass the lock result, every decision around it is the
+// OCaml one. Sealed DUCKDB8 files surface db_persist's
+// classified refusal (S6 mount is not this shard).
+// ============================================================
+
+// Materialise every lazy table so the engine db the
+// family bodies mutate holds all rows (OCaml Duck_db
+// keeps lazy tables inside the one duck value; here
+// residency is explicit at the load boundary, the
+// carrier keeps base/journal bookkeeping for save).
+pub fn materialize_all_exec(
+    pdb: &mut crate::db_persist::PersistDb,
+) -> Result<(), ClassifiedError> {
+    let names = db_engine::table_names(&pdb.db);
+    let mut i: usize = 0;
+    while i < names.len() {
+        if let Err(e) =
+            crate::db_persist::materialize_table_classified(pdb, &names[i])
+        {
+            return Err(map_engine_error(&e));
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+// load_and_init (duck_backend.ml): open_file_classified
+// then init_classified; the loaded carrier travels with
+// the state so the first persist appends the init
+// journal instead of rewriting the snapshot.
+pub fn load_and_init_exec(path: &str) -> LoadExec {
+    match crate::db_persist::open_file_classified(path) {
+        Err(e) => LoadExec::Failed(map_engine_error(&e)),
+        Ok(mut pdb) => {
+            if let Err(e) = materialize_all_exec(&mut pdb) {
+                return LoadExec::Failed(e);
+            }
+            if let Err(e) = init_tables_exec(&mut pdb.db) {
+                return LoadExec::Failed(e);
+            }
+            let db = std::mem::replace(&mut pdb.db, db_engine::open_db());
+            LoadExec::Loaded {
+                db,
+                stat: stat_key_exec(path),
+                persist: Some(pdb),
+            }
+        }
+    }
+}
+
+// make_state with the real load: file None is :memory:
+// init; Some path loads under the caller's lock outcome
+// (Err = load unlocked, known_stat None, lock error in
+// last_error, state not broken -- phase 36/71).
+pub fn make_state_real_exec(
+    label: &str,
+    file: Option<&str>,
+    lock: Result<(), ClassifiedError>,
+) -> (StateExec, Option<String>) {
+    match file {
+        None => memory_state_exec(label),
+        Some(path) => match lock {
+            Ok(()) => make_state_exec(label, Some(path), load_and_init_exec(path)),
+            Err(lock_error) => match load_and_init_exec(path) {
+                LoadExec::Loaded { db, persist, .. } => make_state_exec(
+                    label,
+                    Some(path),
+                    LoadExec::LoadedUnlocked { db, lock_error, persist },
+                ),
+                other => make_state_exec(label, Some(path), other),
+            },
+        },
+    }
+}
+
+// Real save of one engine db through a carrier: sync
+// [db] into the carrier, save_classified, sync back
+// (journal cleared / base advanced by db_persist on
+// success; journal retained on failure, OCaml shape).
+pub fn save_state_exec(
+    state: &mut StateExec,
+    path: &str,
+) -> Result<Option<StatKey>, ClassifiedError> {
+    let mut pdb = match state.persist.take() {
+        Some(p) => p,
+        None => crate::db_persist::open_persist_db(),
+    };
+    pdb.db = std::mem::replace(&mut state.db, db_engine::open_db());
+    let result = crate::db_persist::save_classified(&mut pdb, path);
+    state.db = std::mem::replace(&mut pdb.db, db_engine::open_db());
+    state.persist = Some(pdb);
+    match result {
+        Ok(()) => Ok(stat_key_exec(path)),
+        Err(e) => Err(map_engine_error(&e)),
+    }
+}
+
+// persist (duck_backend.ml) on the real save: deferred
+// in txn, noop :memory:/broken, else save_classified
+// and known_stat/last_error follow plan_persist.
+pub fn persist_real_exec(label: &str, state: &mut StateExec) -> PersistAction {
+    let needs_save =
+        state.plan.txn_depth == 0 && state.plan.file.is_some() && !state.is_broken();
+    let result = if needs_save {
+        let path = state.plan.file.clone().unwrap();
+        save_state_exec(state, &path)
+    } else {
+        Ok(None)
+    };
+    let action = plan_persist(label, &mut state.plan, result);
+    if let PersistAction::Failed { stderr } = &action {
+        eprintln!("{}", stderr);
+    }
+    action
+}
+
+// reload on the real load: stat moved -> load_and_init
+// replaces db+carrier; failure breaks the state, file
+// untouched (phase 7 shape via plan_reload).
+pub fn reload_real_exec(label: &str, state: &mut StateExec) -> ReloadAction {
+    let mut load = |path: &str| -> LoadExec { load_and_init_exec(path) };
+    reload_exec(label, state, &mut load)
+}
+
+// transaction on the real save (nested joins, savepoint,
+// persist exactly once iff dirty, raised rolls back).
+pub fn transaction_real_exec<T: Drop, F>(
+    label: &str,
+    state: &mut StateExec,
+    f: &mut F,
+) -> Result<T, ClassifiedError>
+where
+    F: FnMut(&mut StateExec) -> TxnBodyResult<T> + Drop,
+{
+    if state.plan.txn_depth > 0 {
+        return match f(state) {
+            TxnBodyResult::Returned(v) => Ok(v),
+            TxnBodyResult::Raised(msg) => Err(classified(ErrorKind::Other, msg)),
+        };
+    }
+    if let Err(e) =
+        db_engine::savepoint_classified(&mut state.db, TRANSACTION_SAVEPOINT.as_bytes())
+    {
+        return Err(map_engine_error(&e));
+    }
+    state.plan.txn_depth = 1;
+    state.plan.txn_dirty = false;
+    match f(state) {
+        TxnBodyResult::Raised(msg) => {
+            let _ = db_engine::rollback_to_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let _ = db_engine::release_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            state.plan.txn_depth = 0;
+            state.plan.txn_dirty = false;
+            Err(classified(ErrorKind::Other, msg))
+        }
+        TxnBodyResult::Returned(v) => {
+            let released = db_engine::release_classified(
+                &mut state.db,
+                TRANSACTION_SAVEPOINT.as_bytes(),
+            );
+            let dirty = state.plan.txn_dirty;
+            state.plan.txn_depth = 0;
+            state.plan.txn_dirty = false;
+            match released {
+                Ok(()) => {
+                    if dirty {
+                        persist_real_exec(label, state);
+                    }
+                    Ok(v)
+                }
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+    }
+}
+
+impl BackendRegistry {
+    // state_of on the real load: one state per duck file
+    // path, :memory: per token; creation loads+inits.
+    pub fn state_of_real_exec(
+        &mut self,
+        label: &str,
+        db_path: &str,
+        token: u64,
+        duck_path_raw: Option<&str>,
+        lock: Result<(), ClassifiedError>,
+    ) -> StateHandle {
+        match file_of(db_path, duck_path_raw) {
+            Some(path) => {
+                let mut i: usize = 0;
+                while i < self.file_states.len() {
+                    if self.file_states[i].0 == path {
+                        return StateHandle::File(i);
+                    }
+                    i += 1;
+                }
+                let (state, line) = make_state_real_exec(label, Some(&path), lock);
+                if let Some(line) = line {
+                    eprintln!("{}", line);
+                }
+                self.file_states.push((path, state));
+                StateHandle::File(self.file_states.len() - 1)
+            }
+            None => {
+                let mut i: usize = 0;
+                while i < self.memory_states.len() {
+                    if self.memory_states[i].0 == token {
+                        return StateHandle::Memory(i);
+                    }
+                    i += 1;
+                }
+                let (state, line) = memory_state_exec(label);
                 if let Some(line) = line {
                     eprintln!("{}", line);
                 }

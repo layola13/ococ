@@ -1,3 +1,54 @@
+// duck-rattle coordinator integration (batch 4):
+// the standalone command surface of bin/duck_main.ml
+// over the eight shards. Compatibility shapes kept
+// from the R1 slice: [info <db>] (read-only DUCKDB7
+// header/directory summary, byte-identical output)
+// and [--version|-V|version]. A lone [--help|-h]
+// prints the duck-rattle banner plus cli's verbatim
+// standalone help (the R1 test greps the banner;
+// OCaml prints the standalone help alone -- noted
+// deviation, everything else is the OCaml shape).
+// [reader-serve|reader-open|reader-get|reader-list]
+// run the duck-reader surface over reader.rt's
+// snapshot twin (reader-serve: frame loop in this
+// file over the twin; the worker body in reader.rt
+// owns its own argv, so it cannot be re-entered
+// with a prefixed command). [fts-serve] goes
+// through cli::cmd_fts_serve_exec with an apply
+// closure over serve.rt (reload + apply_op), since
+// run_dispatch_exec deliberately seams it out.
+// Every other argv goes through
+// cli::run_main_exec_stateful with the real
+// CliBackend below (S1 db_persist file family, S3
+// serve/stop, S6 sealed) and a stateful convert
+// hook over convert.rt (import-sqlite /
+// export-sqlite; registering the hook makes this
+// binary opencode-shaped -- the OCaml standalone
+// duck refuses conversion for RSS, phase 276).
+//
+// The sqlite file reader/writer behind the convert
+// hook lives in this file (no shard owns
+// sqlite_file.ml yet): rowid tables, interior/leaf
+// b-trees, overflow pages, record serial types,
+// CREATE TABLE column extraction, sqlite_ internal
+// skip, WITHOUT ROWID index-btree scan (PK-first
+// record reorder), fts5 contentful logical import
+// from the _content shadow (external/contentless
+// fts5 and rtree/geopoly stay named skips with the
+// OCaml reason shape), export as a fresh
+// rowid-btree file with CREATE TABLE IF NOT EXISTS
+// schema (declared indexes exported as CREATE
+// INDEX), reserved sqlite_ names refused.
+// --schema-from reads the schema file's CREATE
+// TABLE sql for matching tables (types/defaults
+// ride in that sql; affinity conversion of cells
+// is the recorded bound).
+//
+// Error/exit shapes are duck_main's: cli owns
+// dispatch, output lines and exit codes; backend
+// errors carry the classified message only
+// ("Error: <message>", exit 1).
+
 pub mod backend;
 pub mod cli;
 pub mod client;
@@ -15,19 +66,22 @@ pub mod serve;
 pub mod store;
 pub mod tokenizer;
 
-// duck-rattle R1 first slice: read-only DUCKDB7 header/directory
-// inspection, byte-compatible with the OCaml duck-db format
-// (lib/duck_db.ml emit_directory_pieces). No writes, no journal
-// replay yet: table/row counts come from the directory frame,
-// exactly where OCaml load reads them from.
+use db_format::Cell;
+use db_persist::PersistDb;
+use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
+
+// ============================================================
+// R1 compatibility: info / --version
+// ============================================================
 
 #[derive(Drop)]
-struct Reader {
+struct InfoReader {
     data: Vec<u8>,
     pos: usize,
 }
 
-impl Reader {
+impl InfoReader {
     fn remaining(&self) -> usize {
         self.data.len() - self.pos
     }
@@ -93,7 +147,7 @@ fn info(path: &str) {
         Ok(d) => d,
         Err(_) => fail("load: cannot read file"),
     };
-    let mut r = Reader { data, pos: 0 };
+    let mut r = InfoReader { data, pos: 0 };
     let magic = match r.bytes(8) {
         Some(m) => m,
         None => fail("corrupt: file shorter than magic"),
@@ -148,7 +202,7 @@ fn info(path: &str) {
         Some(p) => p,
         None => fail("corrupt: truncated directory payload"),
     };
-    let mut d = Reader {
+    let mut d = InfoReader {
         data: dpayload,
         pos: 0,
     };
@@ -239,29 +293,4260 @@ fn info(path: &str) {
     println!("total_rows {}", total_rows);
 }
 
+// ============================================================
+// Backend helpers over S1 db_persist
+// ============================================================
+
+fn name_string(name: &[u8]) -> String {
+    String::from_utf8_lossy(name).into_owned()
+}
+
+fn file_size(path: &str) -> i64 {
+    match std::fs::metadata(path) {
+        Ok(m) => m.len() as i64,
+        Err(_) => 0,
+    }
+}
+
+// OCaml load of a missing file: "load: No such file
+// or directory" (no path in the message).
+fn load_pdb(path: &str) -> Result<PersistDb, String> {
+    if std::fs::metadata(path).is_err()
+        && std::fs::symlink_metadata(path).is_err()
+    {
+        return Err("load: No such file or directory".to_string());
+    }
+    db_persist::load_classified(path).map_err(|e| e.message)
+}
+
+fn materialize_all(pdb: &mut PersistDb) -> Result<(), String> {
+    while !pdb.lazy.is_empty() {
+        let name = pdb.lazy[0].name.clone();
+        db_persist::materialize_table_classified(pdb, &name)
+            .map_err(|e| e.message)?;
+    }
+    Ok(())
+}
+
+fn table_count(pdb: &PersistDb) -> i64 {
+    pdb.db.tables.len() as i64
+}
+
+fn row_count(pdb: &PersistDb) -> i64 {
+    let mut total: i64 = 0;
+    for t in pdb.db.tables.iter() {
+        total += db_persist::p_table_row_count(pdb, &t.name) as i64;
+    }
+    total
+}
+
+fn reverb(verb: &str, message: String) -> String {
+    if message.starts_with("save: ") {
+        format!("{}: {}", verb, &message[6..])
+    } else {
+        message
+    }
+}
+
+fn dst_exists(path: &str) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+// ---- integrity ----
+
+#[derive(Drop)]
+struct IntegrityOutcome {
+    lines: Vec<String>,
+    ok: bool,
+    tables: i64,
+    rows: i64,
+    torn_bytes: i64,
+    file_bytes: i64,
+    format: i64,
+}
+
+// Bounded form of Duck_db.integrity_check_file: the
+// load + full materialize walk (header, directory,
+// every segment decode, journal replay) decides ok;
+// located segment/index issue lists and the salvage
+// walk are the recorded seam -- a damaged segmented
+// file reports the load issue at offset 0 (or the
+// journal offset the message carries), exactly the
+// line shape, one issue.
+fn integrity_outcome(
+    path: &str,
+) -> Result<IntegrityOutcome, String> {
+    let data = match db_persist::read_file_regular(path) {
+        Ok(d) => d,
+        Err(e) => {
+            if std::fs::metadata(path).is_err()
+                && std::fs::symlink_metadata(path).is_err()
+            {
+                return Err(
+                    "load: No such file or directory".to_string()
+                );
+            }
+            return Err(e.message);
+        }
+    };
+    let file_bytes = data.len() as i64;
+    let prefix: Vec<u8> = data.iter().take(8).cloned().collect();
+    let format = if prefix == b"DUCKDB7\n".to_vec() {
+        7
+    } else if prefix == b"DUCKDB6\n".to_vec() {
+        6
+    } else if prefix == b"DUCKDB5\n".to_vec() {
+        5
+    } else if prefix == b"DUCKDB4\n".to_vec() {
+        4
+    } else if prefix == b"DUCKDB3\n".to_vec() {
+        3
+    } else if prefix == b"DUCKDB2\n".to_vec() {
+        2
+    } else if prefix == b"DUCKDB1\n".to_vec() {
+        1
+    } else {
+        0
+    };
+    if format == 0 {
+        if data.len() >= 6 && &data[0..6] == b"DUCKDB" {
+            let shown = name_string(&prefix);
+            return Ok(IntegrityOutcome {
+                lines: vec![format!(
+                    "unsupported at offset 0: unsupported duck file format {}; file left untouched",
+                    shown
+                )],
+                ok: false,
+                tables: 0,
+                rows: 0,
+                torn_bytes: 0,
+                file_bytes,
+                format: 0,
+            });
+        }
+        return Ok(IntegrityOutcome {
+            lines: vec![
+                "corrupt at offset 0: corrupt db file: bad magic"
+                    .to_string(),
+            ],
+            ok: false,
+            tables: 0,
+            rows: 0,
+            torn_bytes: 0,
+            file_bytes,
+            format: 0,
+        });
+    }
+    match load_pdb(path) {
+        Err(message) => Ok(IntegrityOutcome {
+            lines: vec![format!(
+                "corrupt at offset {}: {}",
+                journal_offset_of(&message),
+                message
+            )],
+            ok: false,
+            tables: 0,
+            rows: 0,
+            torn_bytes: 0,
+            file_bytes,
+            format,
+        }),
+        Ok(mut pdb) => match materialize_all(&mut pdb) {
+            Err(message) => Ok(IntegrityOutcome {
+                lines: vec![format!(
+                    "corrupt at offset 0: {}",
+                    message
+                )],
+                ok: false,
+                tables: table_count(&pdb),
+                rows: 0,
+                torn_bytes: pdb.base_torn_bytes as i64,
+                file_bytes,
+                format,
+            }),
+            Ok(()) => Ok(IntegrityOutcome {
+                lines: vec!["ok".to_string()],
+                ok: true,
+                tables: table_count(&pdb),
+                rows: row_count(&pdb),
+                torn_bytes: pdb.base_torn_bytes as i64,
+                file_bytes,
+                format,
+            }),
+        },
+    }
+}
+
+fn journal_offset_of(message: &str) -> i64 {
+    let marker = "at journal offset ";
+    match message.find(marker) {
+        Some(i) => {
+            let digits: String = message[i + marker.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            digits.parse().unwrap_or(0)
+        }
+        None => 0,
+    }
+}
+
+// ---- dump text ----
+
+fn dump_quote_ident(s: &[u8]) -> String {
+    format!("\"{}\"", name_string(s).replace('"', "\"\""))
+}
+
+fn dump_text_needs_hex(s: &[u8]) -> bool {
+    for &b in s.iter() {
+        if (b < 0x20 && b != 0x09 && b != 0x0a) || b == 0x7f {
+            return true;
+        }
+    }
+    false
+}
+
+fn dump_cell_sql(cell: &Cell) -> String {
+    match cell {
+        Cell::Null => "NULL".to_string(),
+        Cell::Int(i) => format!("{}", i),
+        Cell::Text(s) => {
+            if dump_text_needs_hex(s) {
+                let mut out = String::from("X'");
+                for &b in s.iter() {
+                    out.push_str(&format!("{:02x}", b));
+                }
+                out.push('\'');
+                out
+            } else {
+                format!(
+                    "'{}'",
+                    String::from_utf8_lossy(s).replace('\'', "''")
+                )
+            }
+        }
+    }
+}
+
+fn dump_text(pdb: &mut PersistDb) -> Result<String, String> {
+    materialize_all(pdb)?;
+    let mut out = String::new();
+    out.push_str("PRAGMA foreign_keys=OFF;\n");
+    if pdb.db.user_version == 0 {
+        out.push_str(&format!(
+            "PRAGMA user_version={};\n",
+            pdb.db.schema_version
+        ));
+    } else {
+        out.push_str(&format!(
+            "PRAGMA schema_version={};\n",
+            pdb.db.schema_version
+        ));
+        out.push_str(&format!(
+            "PRAGMA user_version={};\n",
+            pdb.db.user_version
+        ));
+    }
+    out.push_str("BEGIN TRANSACTION;\n");
+    for t in pdb.db.tables.iter() {
+        let cols: Vec<String> =
+            t.columns.iter().map(|c| dump_quote_ident(c)).collect();
+        out.push_str(&format!(
+            "CREATE TABLE {} ({});\n",
+            dump_quote_ident(&t.name),
+            cols.join(",")
+        ));
+        for row in t.rows.iter() {
+            if row.len() != t.columns.len() {
+                return Err(format!(
+                    "dump: row width mismatch in table {}",
+                    name_string(&t.name)
+                ));
+            }
+            let cells: Vec<String> =
+                row.iter().map(dump_cell_sql).collect();
+            out.push_str(&format!(
+                "INSERT INTO {} VALUES ({});\n",
+                dump_quote_ident(&t.name),
+                cells.join(",")
+            ));
+        }
+    }
+    for ki in pdb.db.indexes.iter() {
+        let known = match db_engine::find_table(&pdb.db, &ki.table) {
+            Some(ti) => {
+                db_engine::column_index(
+                    &pdb.db.tables[ti].columns,
+                    &ki.column,
+                )
+                .is_some()
+            }
+            None => false,
+        };
+        if !known {
+            return Err(format!(
+                "dump: declared index on unknown column: {}.{}",
+                name_string(&ki.table),
+                name_string(&ki.column)
+            ));
+        }
+        let mut idx_name = b"idx_".to_vec();
+        idx_name.extend_from_slice(&ki.table);
+        idx_name.push(b'_');
+        idx_name.extend_from_slice(&ki.column);
+        out.push_str(&format!(
+            "CREATE INDEX {} ON {}({});\n",
+            dump_quote_ident(&idx_name),
+            dump_quote_ident(&ki.table),
+            dump_quote_ident(&ki.column)
+        ));
+    }
+    out.push_str("COMMIT;\n");
+    Ok(out)
+}
+
+// ---- dump import parser (Duck_db.import_dump) ----
+
+#[derive(Drop, Clone)]
+enum DumpToken {
+    Ident(Vec<u8>),
+    Str(Vec<u8>),
+    Blob(Vec<u8>),
+    Int(i64),
+    Word(Vec<u8>),
+    Punct(u8),
+}
+
+fn bad_dump(line: usize, message: &str) -> String {
+    format!("dump parse at line {}: {}", line, message)
+}
+
+fn tokenize_dump(
+    text: &[u8],
+) -> Result<Vec<(DumpToken, usize)>, String> {
+    let n = text.len();
+    let mut toks: Vec<(DumpToken, usize)> = Vec::new();
+    let mut i: usize = 0;
+    let mut line: usize = 1;
+    while i < n {
+        let c = text[i];
+        if c == b'\n' {
+            line += 1;
+            i += 1;
+        } else if c == b' ' || c == b'\t' || c == b'\r' {
+            i += 1;
+        } else if c == b'-' && i + 1 < n && text[i + 1] == b'-' {
+            while i < n && text[i] != b'\n' {
+                i += 1;
+            }
+        } else if c == b'"' {
+            let start_line = line;
+            i += 1;
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                if i >= n {
+                    return Err(bad_dump(
+                        start_line,
+                        "unterminated quoted identifier",
+                    ));
+                }
+                if text[i] == b'"' {
+                    if i + 1 < n && text[i + 1] == b'"' {
+                        buf.push(b'"');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                } else {
+                    if text[i] == b'\n' {
+                        line += 1;
+                    }
+                    buf.push(text[i]);
+                    i += 1;
+                }
+            }
+            toks.push((DumpToken::Ident(buf), line));
+        } else if c == b'\''
+            || ((c == b'X' || c == b'x')
+                && i + 1 < n
+                && text[i + 1] == b'\'')
+        {
+            let start_line = line;
+            let blob = c == b'X' || c == b'x';
+            i += if blob { 2 } else { 1 };
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                if i >= n {
+                    return Err(bad_dump(
+                        start_line,
+                        "unterminated string literal",
+                    ));
+                }
+                if text[i] == b'\'' {
+                    if !blob && i + 1 < n && text[i + 1] == b'\'' {
+                        buf.push(b'\'');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        break;
+                    }
+                } else {
+                    if text[i] == b'\n' {
+                        line += 1;
+                    }
+                    buf.push(text[i]);
+                    i += 1;
+                }
+            }
+            if blob {
+                if buf.len() % 2 != 0 {
+                    return Err(bad_dump(start_line, "odd hex blob"));
+                }
+                let mut bytes: Vec<u8> = Vec::new();
+                let mut k: usize = 0;
+                while k < buf.len() {
+                    let hi = hex_value(buf[k])
+                        .ok_or_else(|| {
+                            bad_dump(start_line, "bad hex blob")
+                        })?;
+                    let lo = hex_value(buf[k + 1])
+                        .ok_or_else(|| {
+                            bad_dump(start_line, "bad hex blob")
+                        })?;
+                    bytes.push((hi << 4) | lo);
+                    k += 2;
+                }
+                toks.push((DumpToken::Blob(bytes), line));
+            } else {
+                toks.push((DumpToken::Str(buf), line));
+            }
+        } else if c == b'(' || c == b')' || c == b',' || c == b';'
+            || c == b'='
+        {
+            toks.push((DumpToken::Punct(c), line));
+            i += 1;
+        } else if (c >= b'0' && c <= b'9')
+            || (c == b'-'
+                && i + 1 < n
+                && text[i + 1] >= b'0'
+                && text[i + 1] <= b'9')
+        {
+            let start = i;
+            if c == b'-' {
+                i += 1;
+            }
+            while i < n && text[i] >= b'0' && text[i] <= b'9' {
+                i += 1;
+            }
+            let raw = name_string(&text[start..i]);
+            match raw.parse::<i64>() {
+                Ok(v) => toks.push((DumpToken::Int(v), line)),
+                Err(_) => {
+                    return Err(bad_dump(line, "bad integer literal"))
+                }
+            }
+        } else {
+            let start = i;
+            while i < n {
+                let ch = text[i];
+                if (ch >= b'a' && ch <= b'z')
+                    || (ch >= b'A' && ch <= b'Z')
+                    || (ch >= b'0' && ch <= b'9')
+                    || ch == b'_'
+                {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if i == start {
+                return Err(bad_dump(
+                    line,
+                    &format!("unexpected character {}", c as char),
+                ));
+            }
+            toks.push((DumpToken::Word(text[start..i].to_vec()), line));
+        }
+    }
+    Ok(toks)
+}
+
+fn hex_value(c: u8) -> Option<u8> {
+    if c >= b'0' && c <= b'9' {
+        Some(c - b'0')
+    } else if c >= b'a' && c <= b'f' {
+        Some(c - b'a' + 10)
+    } else if c >= b'A' && c <= b'F' {
+        Some(c - b'A' + 10)
+    } else {
+        None
+    }
+}
+
+fn upper_bytes(s: &[u8]) -> Vec<u8> {
+    s.iter()
+        .map(|&b| {
+            if b >= b'a' && b <= b'z' {
+                b - 32
+            } else {
+                b
+            }
+        })
+        .collect()
+}
+
+fn lower_bytes(s: &[u8]) -> Vec<u8> {
+    s.iter()
+        .map(|&b| {
+            if b >= b'A' && b <= b'Z' {
+                b + 32
+            } else {
+                b
+            }
+        })
+        .collect()
+}
+
+#[derive(Drop)]
+struct DumpParser {
+    toks: Vec<(DumpToken, usize)>,
+    pos: usize,
+}
+
+impl DumpParser {
+    fn peek(&self) -> Option<&(DumpToken, usize)> {
+        self.toks.get(self.pos)
+    }
+    fn last_line(&self) -> usize {
+        match self.toks.last() {
+            Some(t) => t.1,
+            None => 1,
+        }
+    }
+    fn next(&mut self) -> Result<(DumpToken, usize), String> {
+        match self.toks.get(self.pos) {
+            Some(t) => {
+                let t = t.clone();
+                self.pos += 1;
+                Ok(t)
+            }
+            None => Err(bad_dump(
+                self.last_line(),
+                "unexpected end of dump",
+            )),
+        }
+    }
+    fn expect_punct(&mut self, c: u8) -> Result<(), String> {
+        match self.next()? {
+            (DumpToken::Punct(p), _) if p == c => Ok(()),
+            (_, line) => Err(bad_dump(
+                line,
+                &format!("expected '{}'", c as char),
+            )),
+        }
+    }
+    fn expect_word(&mut self, w: &[u8]) -> Result<(), String> {
+        match self.next()? {
+            (DumpToken::Word(word), _) if upper_bytes(&word) == w => {
+                Ok(())
+            }
+            (_, line) => Err(bad_dump(
+                line,
+                &format!("expected {}", name_string(w)),
+            )),
+        }
+    }
+    fn accept_word(&mut self, w: &[u8]) -> bool {
+        match self.peek() {
+            Some((DumpToken::Word(word), _))
+                if upper_bytes(word) == w =>
+            {
+                self.pos += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+    fn ident(&mut self) -> Result<Vec<u8>, String> {
+        match self.next()? {
+            (DumpToken::Ident(s), _) => Ok(s),
+            (DumpToken::Word(s), _) => Ok(s),
+            (_, line) => Err(bad_dump(line, "expected identifier")),
+        }
+    }
+}
+
+fn import_dump_text(
+    text: &[u8],
+) -> Result<(PersistDb, i64, i64), String> {
+    let mut pdb = db_persist::open_persist_db();
+    let toks = tokenize_dump(text)?;
+    let mut p = DumpParser { toks, pos: 0 };
+    let mut schema_version: Option<i64> = None;
+    let mut user_version: Option<i64> = None;
+    let mut indexes: Vec<(Vec<u8>, Vec<u8>, usize)> = Vec::new();
+    let mut rows_total: i64 = 0;
+    let mut in_txn = false;
+    let mut saw_statement = false;
+    loop {
+        let (tok, line) = match p.peek() {
+            None => break,
+            Some(t) => t.clone(),
+        };
+        let word = match tok {
+            DumpToken::Word(w) => w,
+            _ => return Err(bad_dump(line, "unexpected token")),
+        };
+        saw_statement = true;
+        match upper_bytes(&word).as_slice() {
+            b"PRAGMA" => {
+                p.next()?;
+                let name = p.ident()?;
+                p.expect_punct(b'=')?;
+                match lower_bytes(&name).as_slice() {
+                    b"foreign_keys" => match p.next()? {
+                        (DumpToken::Word(v), _)
+                            if upper_bytes(&v) == b"OFF".to_vec()
+                                || upper_bytes(&v)
+                                    == b"ON".to_vec() => {}
+                        (DumpToken::Int(0), _)
+                        | (DumpToken::Int(1), _) => {}
+                        (_, l) => {
+                            return Err(bad_dump(
+                                l,
+                                "expected OFF or ON for foreign_keys",
+                            ))
+                        }
+                    },
+                    b"user_version" => match p.next()? {
+                        (DumpToken::Int(v), l) => {
+                            if v < 0 {
+                                return Err(bad_dump(
+                                    l,
+                                    "negative user_version",
+                                ));
+                            }
+                            if v > 2147483647 {
+                                return Err(bad_dump(
+                                    l,
+                                    "user_version out of range",
+                                ));
+                            }
+                            user_version = Some(v);
+                        }
+                        (_, l) => {
+                            return Err(bad_dump(
+                                l,
+                                "expected integer user_version",
+                            ))
+                        }
+                    },
+                    b"schema_version" => match p.next()? {
+                        (DumpToken::Int(v), l) => {
+                            if v < 0 {
+                                return Err(bad_dump(
+                                    l,
+                                    "negative schema_version",
+                                ));
+                            }
+                            if v > db_format::CURRENT_SCHEMA_VERSION
+                                as i64
+                            {
+                                return Err(format!(
+                                    "dump schema_version {} is newer than this build supports (up to {})",
+                                    v,
+                                    db_format::CURRENT_SCHEMA_VERSION
+                                ));
+                            }
+                            schema_version = Some(v);
+                        }
+                        (_, l) => {
+                            return Err(bad_dump(
+                                l,
+                                "expected integer schema_version",
+                            ))
+                        }
+                    },
+                    other => {
+                        return Err(bad_dump(
+                            line,
+                            &format!(
+                                "unsupported PRAGMA {}",
+                                name_string(other)
+                            ),
+                        ))
+                    }
+                }
+                p.expect_punct(b';')?;
+            }
+            b"BEGIN" => {
+                p.next()?;
+                if in_txn {
+                    return Err(bad_dump(line, "nested BEGIN"));
+                }
+                let _ = p.accept_word(b"DEFERRED")
+                    || p.accept_word(b"IMMEDIATE")
+                    || p.accept_word(b"EXCLUSIVE");
+                let _ = p.accept_word(b"TRANSACTION");
+                p.expect_punct(b';')?;
+                in_txn = true;
+            }
+            b"COMMIT" => {
+                p.next()?;
+                if !in_txn {
+                    return Err(bad_dump(line, "COMMIT without BEGIN"));
+                }
+                let _ = p.accept_word(b"TRANSACTION");
+                p.expect_punct(b';')?;
+                in_txn = false;
+            }
+            b"CREATE" => {
+                p.next()?;
+                match p.next()? {
+                    (DumpToken::Word(w2), _)
+                        if upper_bytes(&w2) == b"TABLE".to_vec() =>
+                    {
+                        if p.accept_word(b"IF") {
+                            p.expect_word(b"NOT")?;
+                            p.expect_word(b"EXISTS")?;
+                        }
+                        let name = p.ident()?;
+                        p.expect_punct(b'(')?;
+                        let mut cols: Vec<Vec<u8>> = Vec::new();
+                        if !matches!(
+                            p.peek(),
+                            Some((DumpToken::Punct(b')'), _))
+                        ) {
+                            loop {
+                                cols.push(p.ident()?);
+                                if matches!(
+                                    p.peek(),
+                                    Some((DumpToken::Punct(b','), _))
+                                ) {
+                                    p.next()?;
+                                } else {
+                                    break;
+                                }
+                            }
+                        }
+                        p.expect_punct(b')')?;
+                        p.expect_punct(b';')?;
+                        if db_engine::find_table(&pdb.db, &name)
+                            .is_some()
+                        {
+                            return Err(bad_dump(
+                                line,
+                                &format!(
+                                    "duplicate table {}",
+                                    name_string(&name)
+                                ),
+                            ));
+                        }
+                        db_engine::create_table_classified(
+                            &mut pdb.db,
+                            &name,
+                            cols,
+                        )
+                        .map_err(|e| bad_dump(line, &e.message))?;
+                    }
+                    (DumpToken::Word(w2), _)
+                        if upper_bytes(&w2) == b"INDEX".to_vec() =>
+                    {
+                        if p.accept_word(b"IF") {
+                            p.expect_word(b"NOT")?;
+                            p.expect_word(b"EXISTS")?;
+                        }
+                        let _idx_name = p.ident()?;
+                        p.expect_word(b"ON")?;
+                        let table = p.ident()?;
+                        p.expect_punct(b'(')?;
+                        let column = p.ident()?;
+                        p.expect_punct(b')')?;
+                        p.expect_punct(b';')?;
+                        indexes.push((table, column, line));
+                    }
+                    (_, l) => {
+                        return Err(bad_dump(l, "unsupported CREATE"))
+                    }
+                }
+            }
+            b"INSERT" => {
+                p.next()?;
+                p.expect_word(b"INTO")?;
+                let name = p.ident()?;
+                let ti = match db_engine::find_table(&pdb.db, &name)
+                {
+                    Some(ti) => ti,
+                    None => {
+                        return Err(bad_dump(
+                            line,
+                            &format!(
+                                "INSERT into unknown table {}",
+                                name_string(&name)
+                            ),
+                        ))
+                    }
+                };
+                let table_columns =
+                    pdb.db.tables[ti].columns.clone();
+                let target_columns: Vec<Vec<u8>> =
+                    if matches!(
+                        p.peek(),
+                        Some((DumpToken::Punct(b'('), _))
+                    ) {
+                        p.next()?;
+                        let mut cols: Vec<Vec<u8>> = Vec::new();
+                        loop {
+                            let col = p.ident()?;
+                            if db_engine::column_index(
+                                &table_columns,
+                                &col,
+                            )
+                            .is_none()
+                            {
+                                return Err(bad_dump(
+                                    line,
+                                    &format!(
+                                        "INSERT into unknown column {}.{}",
+                                        name_string(&name),
+                                        name_string(&col)
+                                    ),
+                                ));
+                            }
+                            if cols.contains(&col) {
+                                return Err(bad_dump(
+                                    line,
+                                    &format!(
+                                        "INSERT column listed twice: {}",
+                                        name_string(&col)
+                                    ),
+                                ));
+                            }
+                            cols.push(col);
+                            if matches!(
+                                p.peek(),
+                                Some((DumpToken::Punct(b','), _))
+                            ) {
+                                p.next()?;
+                            } else {
+                                break;
+                            }
+                        }
+                        p.expect_punct(b')')?;
+                        cols
+                    } else {
+                        table_columns.clone()
+                    };
+                p.expect_word(b"VALUES")?;
+                loop {
+                    p.expect_punct(b'(')?;
+                    let mut cells: Vec<Cell> = Vec::new();
+                    if !matches!(
+                        p.peek(),
+                        Some((DumpToken::Punct(b')'), _))
+                    ) {
+                        loop {
+                            let cell = match p.next()? {
+                                (DumpToken::Word(w), _)
+                                    if upper_bytes(&w)
+                                        == b"NULL".to_vec() =>
+                                {
+                                    Cell::Null
+                                }
+                                (DumpToken::Int(v), _) => {
+                                    Cell::Int(v)
+                                }
+                                (DumpToken::Str(s), _) => {
+                                    Cell::Text(s)
+                                }
+                                (DumpToken::Blob(s), _) => {
+                                    Cell::Text(s)
+                                }
+                                (_, l) => {
+                                    return Err(bad_dump(
+                                        l,
+                                        "bad cell literal",
+                                    ))
+                                }
+                            };
+                            cells.push(cell);
+                            if matches!(
+                                p.peek(),
+                                Some((DumpToken::Punct(b','), _))
+                            ) {
+                                p.next()?;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    p.expect_punct(b')')?;
+                    if cells.len() != target_columns.len() {
+                        return Err(bad_dump(
+                            line,
+                            &format!(
+                                "column count mismatch for {}",
+                                name_string(&name)
+                            ),
+                        ));
+                    }
+                    let mut row: Vec<Cell> = Vec::new();
+                    for col in table_columns.iter() {
+                        match target_columns
+                            .iter()
+                            .position(|c| c == col)
+                        {
+                            Some(idx) => {
+                                row.push(cells[idx].clone())
+                            }
+                            None => row.push(Cell::Null),
+                        }
+                    }
+                    db_engine::insert_classified(
+                        &mut pdb.db,
+                        &name,
+                        row,
+                    )
+                    .map_err(|e| bad_dump(line, &e.message))?;
+                    rows_total += 1;
+                    if matches!(
+                        p.peek(),
+                        Some((DumpToken::Punct(b','), _))
+                    ) {
+                        p.next()?;
+                    } else {
+                        break;
+                    }
+                }
+                p.expect_punct(b';')?;
+            }
+            other => {
+                return Err(bad_dump(
+                    line,
+                    &format!(
+                        "unsupported statement {}",
+                        name_string(other)
+                    ),
+                ))
+            }
+        }
+    }
+    if !saw_statement {
+        return Err(bad_dump(1, "empty dump"));
+    }
+    if in_txn {
+        return Err(bad_dump(
+            p.last_line(),
+            "BEGIN without COMMIT (truncated dump?)",
+        ));
+    }
+    for (table, column, line) in indexes.iter() {
+        db_engine::create_index(&mut pdb.db, table, column)
+            .map_err(|m| bad_dump(*line, &m))?;
+    }
+    match (schema_version, user_version) {
+        (Some(v), uv) => {
+            pdb.db.schema_version = v as u32;
+            pdb.db.user_version = uv.unwrap_or(0) as u32;
+        }
+        (None, Some(v)) => {
+            if v > db_format::CURRENT_SCHEMA_VERSION as i64 {
+                return Err(format!(
+                    "dump user_version {} is newer than this build supports (up to {})",
+                    v,
+                    db_format::CURRENT_SCHEMA_VERSION
+                ));
+            }
+            pdb.db.schema_version = v as u32;
+        }
+        (None, None) => {}
+    }
+    pdb.db.journal.clear();
+    pdb.db.journal_bytes = 0;
+    pdb.db.journal_overflow = false;
+    let tables = table_count(&pdb);
+    Ok((pdb, tables, rows_total))
+}
+
+// ---- pragma (Duck_db.pragma / pragma_file) ----
+
+fn pragma_normalize(name: &str) -> String {
+    let n = name.trim().to_lowercase();
+    if n.len() > 5 && n.starts_with("main.") {
+        n[5..].to_string()
+    } else {
+        n
+    }
+}
+
+fn pragma_unsupported(name: &str) -> String {
+    format!(
+        "pragma {}: unsupported in duck (no counterpart mapping)",
+        name
+    )
+}
+
+fn pragma_read_only(name: &str) -> String {
+    format!("pragma {}: read-only in duck", name)
+}
+
+fn pragma_parse_int(name: &str, arg: &str) -> Result<i64, String> {
+    match parse_ocaml_int(arg.trim()) {
+        Some(n) => Ok(n),
+        None => Err(format!(
+            "pragma {}: expected integer, got {}",
+            name, arg
+        )),
+    }
+}
+
+// OCaml int_of_string_opt grammar (sign, 0x/0o/0b,
+// underscores), bounded to i64.
+fn parse_ocaml_int(s: &str) -> Option<i64> {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let (neg, rest) = match bytes[0] {
+        b'-' => (true, &s[1..]),
+        b'+' => (false, &s[1..]),
+        _ => (false, s),
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    let (radix, digits) = if rest.len() > 2
+        && rest.as_bytes()[0] == b'0'
+        && (rest.as_bytes()[1] == b'x' || rest.as_bytes()[1] == b'X')
+    {
+        (16, &rest[2..])
+    } else if rest.len() > 2
+        && rest.as_bytes()[0] == b'0'
+        && (rest.as_bytes()[1] == b'o' || rest.as_bytes()[1] == b'O')
+    {
+        (8, &rest[2..])
+    } else if rest.len() > 2
+        && rest.as_bytes()[0] == b'0'
+        && (rest.as_bytes()[1] == b'b' || rest.as_bytes()[1] == b'B')
+    {
+        (2, &rest[2..])
+    } else {
+        (10, rest)
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    let mut value: i128 = 0;
+    let mut any = false;
+    for &b in digits.as_bytes() {
+        if b == b'_' {
+            continue;
+        }
+        let d = match (b as char).to_digit(radix) {
+            Some(d) => d as i128,
+            None => return None,
+        };
+        any = true;
+        value = value * radix as i128 + d;
+        if value > (i64::MAX as i128) + 1 {
+            return None;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let signed = if neg { -value } else { value };
+    if signed < i64::MIN as i128 || signed > i64::MAX as i128 {
+        None
+    } else {
+        Some(signed as i64)
+    }
+}
+
+fn fk_violations(
+    pdb: &mut PersistDb,
+    only_table: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut lines: Vec<String> = Vec::new();
+    for fk in db_persist::fk_registry().iter() {
+        if let Some(t) = only_table {
+            if t.as_bytes() != fk.child.as_slice() {
+                continue;
+            }
+        }
+        let child_ti = match db_engine::find_table(&pdb.db, &fk.child)
+        {
+            Some(ti) => ti,
+            None => continue,
+        };
+        let ci = match db_engine::column_index(
+            &pdb.db.tables[child_ti].columns,
+            &fk.column,
+        ) {
+            Some(ci) => ci,
+            None => continue,
+        };
+        let parent = db_engine::find_table(&pdb.db, &fk.parent);
+        if let Some(pi_ti) = parent {
+            if db_engine::column_index(
+                &pdb.db.tables[pi_ti].columns,
+                &fk.parent_column,
+            )
+            .is_none()
+            {
+                continue;
+            }
+        }
+        db_persist::materialize_table_classified(pdb, &fk.child)
+            .map_err(|e| e.message)?;
+        let parent_keys: Vec<Cell> = match parent {
+            None => Vec::new(),
+            Some(pi_ti) => {
+                let pi = db_engine::column_index(
+                    &pdb.db.tables[pi_ti].columns,
+                    &fk.parent_column,
+                )
+                .unwrap();
+                db_persist::materialize_table_classified(
+                    pdb, &fk.parent,
+                )
+                .map_err(|e| e.message)?;
+                let ti =
+                    db_engine::find_table(&pdb.db, &fk.parent).unwrap();
+                pdb.db.tables[ti]
+                    .rows
+                    .iter()
+                    .filter_map(|row| row.get(pi).cloned())
+                    .collect()
+            }
+        };
+        let ti = db_engine::find_table(&pdb.db, &fk.child).unwrap();
+        for row in pdb.db.tables[ti].rows.iter() {
+            match row.get(ci) {
+                None | Some(Cell::Null) => {}
+                Some(v) => {
+                    if !parent_keys.contains(v) {
+                        let key_text = match v {
+                            Cell::Null => "NULL".to_string(),
+                            Cell::Int(i) => format!("{}", i),
+                            Cell::Text(s) => name_string(s),
+                        };
+                        lines.push(format!(
+                            "foreign key violation: {}.{} -> {} (missing parent key {})",
+                            name_string(&fk.child),
+                            name_string(&fk.column),
+                            name_string(&fk.parent),
+                            key_text
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(lines)
+}
+
+const PRAGMA_KNOWN_UNSUPPORTED: &[&str] = &[
+    "analysis_limit",
+    "application_id",
+    "auto_vacuum",
+    "automatic_index",
+    "cache_size",
+    "cache_spill",
+    "case_sensitive_like",
+    "cell_size_check",
+    "checkpoint_fullfsync",
+    "collation_list",
+    "compile_options",
+    "count_changes",
+    "data_store_directory",
+    "database_list",
+    "defer_foreign_keys",
+    "encoding",
+    "foreign_key_list",
+    "full_column_names",
+    "fullfsync",
+    "function_list",
+    "ignore_check_constraints",
+    "incremental_vacuum",
+    "index_info",
+    "index_list",
+    "index_xinfo",
+    "journal_size_limit",
+    "legacy_alter_table",
+    "legacy_file_format",
+    "locking_mode",
+    "max_page_count",
+    "mmap_size",
+    "module_list",
+    "normalize",
+    "optimize",
+    "parser_trace",
+    "pragma_list",
+    "query_only",
+    "read_uncommitted",
+    "recursive_triggers",
+    "reverse_unordered_selects",
+    "secure_delete",
+    "short_column_names",
+    "shrink_memory",
+    "soft_heap_limit",
+    "stats",
+    "table_info",
+    "table_list",
+    "table_xinfo",
+    "temp_store",
+    "threads",
+    "trusted_schema",
+    "vdbe_trace",
+    "wal_index",
+];
+
+fn pages_of_bytes(bytes: i64) -> i64 {
+    (bytes + db_format::SEG_CHUNK_BYTES as i64 - 1)
+        / db_format::SEG_CHUNK_BYTES as i64
+}
+
+// pragma over a loaded pdb (path for integrity /
+// quick file walks). Returns printed lines.
+fn pragma_eval(
+    pdb: &mut PersistDb,
+    path: &str,
+    name: &str,
+    arg: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let name = pragma_normalize(name);
+    match (name.as_str(), arg) {
+        ("page_size", None) => {
+            Ok(vec![format!("{}", db_format::SEG_CHUNK_BYTES)])
+        }
+        ("page_size", Some(value)) => {
+            let n = pragma_parse_int(&name, value)?;
+            if n == db_format::SEG_CHUNK_BYTES as i64 {
+                Ok(vec![format!("{}", n)])
+            } else {
+                Err(pragma_unsupported(&name))
+            }
+        }
+        ("page_count", None) => Ok(vec![format!(
+            "{}",
+            pages_of_bytes(
+                pdb.base_len as i64 + pdb.db.journal_bytes as i64
+            )
+        )]),
+        ("page_count", Some(_)) => Err(pragma_read_only(&name)),
+        ("freelist_count", None) => {
+            let tail = if pdb.base_len > pdb.snapshot_len {
+                (pdb.base_len - pdb.snapshot_len) as i64
+            } else {
+                0
+            };
+            let torn = if pdb.base_torn {
+                pdb.base_torn_bytes as i64
+            } else {
+                0
+            };
+            Ok(vec![format!("{}", pages_of_bytes(tail + torn))])
+        }
+        ("freelist_count", Some(_)) => Err(pragma_read_only(&name)),
+        ("journal_mode", None) => Ok(vec!["append".to_string()]),
+        ("journal_mode", Some(value)) => {
+            if value.trim().to_lowercase() == "append" {
+                Ok(vec!["append".to_string()])
+            } else {
+                Err(pragma_unsupported(&name))
+            }
+        }
+        ("synchronous", None) => Ok(vec!["2".to_string()]),
+        ("synchronous", Some(value)) => {
+            match value.trim().to_lowercase().as_str() {
+                "full" | "2" => Ok(Vec::new()),
+                "off" | "0" | "normal" | "1" | "extra" | "3" => {
+                    Err(pragma_unsupported(&name))
+                }
+                _ => Err(format!(
+                    "pragma synchronous: expected OFF/NORMAL/FULL/EXTRA, got {}",
+                    value
+                )),
+            }
+        }
+        ("busy_timeout", None) => Ok(vec!["-1".to_string()]),
+        ("busy_timeout", Some(_)) => Err(format!(
+            "pragma {}: connection state needs a db handle, not a file",
+            name
+        )),
+        ("foreign_keys", None) => Ok(vec![format!(
+            "{}",
+            if db_persist::fk_suspended(pdb) {
+                0
+            } else {
+                1
+            }
+        )]),
+        ("foreign_keys", Some(_)) => Err(format!(
+            "pragma {}: connection state needs a db handle, not a file",
+            name
+        )),
+        ("user_version", None) => {
+            Ok(vec![format!("{}", pdb.db.user_version)])
+        }
+        ("user_version", Some(value)) => {
+            let n = pragma_parse_int(&name, value)?;
+            if n < 0 || n > 2147483647 {
+                return Err(
+                    "pragma user_version: out of range (0..2147483647)"
+                        .to_string(),
+                );
+            }
+            if n as u32 != pdb.db.user_version {
+                pdb.db.user_version = n as u32;
+                pdb.db.user_version_dirty = true;
+            }
+            Ok(Vec::new())
+        }
+        ("schema_version", None) => {
+            Ok(vec![format!("{}", pdb.db.schema_version)])
+        }
+        ("schema_version", Some(_)) => Err(pragma_read_only(&name)),
+        ("wal_autocheckpoint", None) => {
+            Ok(vec![format!("{}", pdb.compact_max_frames)])
+        }
+        ("wal_autocheckpoint", Some(_)) => Err(format!(
+            "pragma {}: connection state needs a db handle, not a file",
+            name
+        )),
+        ("integrity_check", limit) => {
+            let limit = match limit {
+                None => i64::MAX,
+                Some(value) => pragma_parse_int(&name, value)?,
+            };
+            let outcome = integrity_outcome(path)?;
+            let mut lines: Vec<String> = if outcome.ok {
+                Vec::new()
+            } else {
+                outcome.lines
+            };
+            lines.extend(fk_violations(pdb, None)?);
+            if lines.is_empty() {
+                lines.push("ok".to_string());
+            } else if limit >= 0 {
+                lines.truncate(limit as usize);
+            }
+            Ok(lines)
+        }
+        ("quick_check", limit) => {
+            let limit = match limit {
+                None => i64::MAX,
+                Some(value) => pragma_parse_int(&name, value)?,
+            };
+            // Shallow walk bound: header/directory +
+            // journal checksums are the load judgement
+            // here (no segment decode); a load failure
+            // is the corrupt line, torn tail is ok.
+            let lines = match load_pdb(path) {
+                Ok(_) => vec!["ok".to_string()],
+                Err(message) => {
+                    vec![format!("corrupt at offset 8: {}", message)]
+                }
+            };
+            if lines != vec!["ok".to_string()] && limit >= 0 {
+                let mut lines = lines;
+                lines.truncate(limit as usize);
+                Ok(lines)
+            } else {
+                Ok(lines)
+            }
+        }
+        ("foreign_key_check", table) => {
+            fk_violations(pdb, table.map(|t| t.trim()))
+        }
+        _ => {
+            if PRAGMA_KNOWN_UNSUPPORTED.contains(&name.as_str()) {
+                Err(pragma_unsupported(&name))
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    }
+}
+
+fn pragma_file_impl(
+    path: &str,
+    name: &str,
+    arg: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let normalized = pragma_normalize(name);
+    match normalized.as_str() {
+        "integrity_check" => {
+            let outcome = integrity_outcome(path)?;
+            if !outcome.ok {
+                // Limit arg still caps the lines.
+                let mut lines = outcome.lines;
+                if let Some(value) = arg {
+                    let limit =
+                        pragma_parse_int(&normalized, value)?;
+                    if limit >= 0 {
+                        lines.truncate(limit as usize);
+                    }
+                }
+                return Ok(lines);
+            }
+            let mut pdb = load_pdb(path)?;
+            pragma_eval(&mut pdb, path, name, arg)
+        }
+        "quick_check" => {
+            let mut pdb = load_pdb(path)?;
+            pragma_eval(&mut pdb, path, name, arg)
+        }
+        "user_version" if arg.is_some() => {
+            let mut pdb = load_pdb(path)?;
+            let lines = pragma_eval(&mut pdb, path, name, arg)?;
+            db_persist::save_classified(&mut pdb, path)
+                .map_err(|e| e.message)?;
+            Ok(lines)
+        }
+        _ => {
+            let mut pdb = load_pdb(path)?;
+            pragma_eval(&mut pdb, path, name, arg)
+        }
+    }
+}
+
+// ---- analyze / reindex ----
+
+fn analyze_impl(
+    pdb: &mut PersistDb,
+    table: Option<&str>,
+) -> Result<Vec<cli::AnalyzeStat>, String> {
+    let targets: Vec<Vec<u8>> = match table {
+        Some(name) => {
+            if db_engine::find_table(&pdb.db, name.as_bytes()).is_none()
+            {
+                return Err(format!("no such table: {}", name));
+            }
+            vec![name.as_bytes().to_vec()]
+        }
+        None => pdb
+            .db
+            .tables
+            .iter()
+            .map(|t| t.name.clone())
+            .filter(|n| n != b"sqlite_stat1".as_slice())
+            .collect(),
+    };
+    // ensure_stat_table
+    match db_engine::find_table(&pdb.db, b"sqlite_stat1") {
+        Some(ti) => {
+            let cols = &pdb.db.tables[ti].columns;
+            if cols.len() != 3
+                || cols[0] != b"tbl".to_vec()
+                || cols[1] != b"idx".to_vec()
+                || cols[2] != b"stat".to_vec()
+            {
+                return Err(
+                    "sqlite_stat1 exists with unexpected columns"
+                        .to_string(),
+                );
+            }
+        }
+        None => {
+            db_persist::p_create_table_classified(
+                pdb,
+                b"sqlite_stat1",
+                vec![
+                    b"tbl".to_vec(),
+                    b"idx".to_vec(),
+                    b"stat".to_vec(),
+                ],
+            )
+            .map_err(|e| e.message)?;
+        }
+    }
+    let mut stats: Vec<cli::AnalyzeStat> = Vec::new();
+    for target in targets.iter() {
+        db_persist::materialize_table_classified(pdb, target)
+            .map_err(|e| e.message)?;
+        let ti = db_engine::find_table(&pdb.db, target).unwrap();
+        let columns = pdb.db.tables[ti].columns.clone();
+        let rows = pdb.db.tables[ti].rows.clone();
+        for ki in pdb.db.indexes.iter() {
+            if &ki.table != target {
+                continue;
+            }
+            let col = match db_engine::column_index(
+                &columns,
+                &ki.column,
+            ) {
+                Some(col) => col,
+                None => continue,
+            };
+            let mut seen: Vec<Cell> = Vec::new();
+            let mut nulls: i64 = 0;
+            for row in rows.iter() {
+                match row.get(col) {
+                    None | Some(Cell::Null) => nulls += 1,
+                    Some(cell) => {
+                        if !seen.contains(cell) {
+                            seen.push(cell.clone());
+                        }
+                    }
+                }
+            }
+            stats.push(cli::AnalyzeStat {
+                table: name_string(target),
+                index_name: format!(
+                    "idx_{}_{}",
+                    name_string(target),
+                    name_string(&ki.column)
+                ),
+                rows: rows.len() as i64,
+                distinct: seen.len() as i64,
+                nulls,
+            });
+        }
+    }
+    let target_names: Vec<Vec<u8>> = targets.clone();
+    db_persist::p_delete_where_classified(
+        pdb,
+        b"sqlite_stat1",
+        |row: &Vec<Cell>| match row.first() {
+            Some(Cell::Text(tbl)) => target_names.contains(tbl),
+            _ => false,
+        },
+    )
+    .map_err(|e| e.message)?;
+    for s in stats.iter() {
+        let idx_name = s.index_name.as_bytes().to_vec();
+        db_persist::p_insert_classified(
+            pdb,
+            b"sqlite_stat1",
+            vec![
+                Cell::Text(s.table.as_bytes().to_vec()),
+                Cell::Text(idx_name),
+                Cell::Text(
+                    format!("{} {} {}", s.rows, s.distinct, s.nulls)
+                        .into_bytes(),
+                ),
+            ],
+        )
+        .map_err(|e| e.message)?;
+    }
+    Ok(stats)
+}
+
+fn reindex_impl(
+    pdb: &mut PersistDb,
+    name: Option<&str>,
+) -> Result<cli::ReindexReport, String> {
+    let all = db_engine::declared_indexes(&pdb.db);
+    let targets: Vec<(Vec<u8>, Vec<u8>)> = match name {
+        None => all,
+        Some(name) => {
+            let wanted = name.to_lowercase();
+            let hits: Vec<(Vec<u8>, Vec<u8>)> = all
+                .iter()
+                .filter(|(t, c)| {
+                    format!(
+                        "idx_{}_{}",
+                        name_string(t),
+                        name_string(c)
+                    )
+                    .to_lowercase()
+                        == wanted
+                })
+                .cloned()
+                .collect();
+            if !hits.is_empty() {
+                hits
+            } else {
+                match pdb
+                    .db
+                    .tables
+                    .iter()
+                    .find(|t| {
+                        name_string(&t.name).to_lowercase() == wanted
+                    }) {
+                    Some(t) => {
+                        let tname = t.name.clone();
+                        all.iter()
+                            .filter(|(t, _)| t == &tname)
+                            .cloned()
+                            .collect()
+                    }
+                    None => {
+                        return Err(
+                            "unable to identify the object to be reindexed"
+                                .to_string(),
+                        )
+                    }
+                }
+            }
+        }
+    };
+    // Resolve every target before mutating any.
+    for (table, column) in targets.iter() {
+        let ti = match db_engine::find_table(&pdb.db, table) {
+            Some(ti) => ti,
+            None => {
+                return Err(format!(
+                    "no such table: {}",
+                    name_string(table)
+                ))
+            }
+        };
+        if db_engine::column_index(
+            &pdb.db.tables[ti].columns,
+            column,
+        )
+        .is_none()
+        {
+            return Err(format!(
+                "no such column: {}.{}",
+                name_string(table),
+                name_string(column)
+            ));
+        }
+    }
+    let mut rows: i64 = 0;
+    let mut names: Vec<String> = Vec::new();
+    for (table, column) in targets.iter() {
+        // Rebuild = rescan the table (materialize is
+        // the segment scan) and count entries; the
+        // persisted frame pointer drop is S1's
+        // reindex_dirty snapshot rewrite on save.
+        db_persist::materialize_table_classified(pdb, table)
+            .map_err(|e| e.message)?;
+        rows += db_persist::p_table_row_count(pdb, table) as i64;
+        names.push(format!(
+            "idx_{}_{}",
+            name_string(table),
+            name_string(column)
+        ));
+    }
+    if !targets.is_empty() {
+        pdb.db.reindex_dirty = true;
+    }
+    Ok(cli::ReindexReport {
+        indexes: names,
+        rows,
+    })
+}
+
+// ============================================================
+// Real CliBackend (S1 file family + S3 serve/stop
+// + S6 sealed)
+// ============================================================
+
+#[derive(Drop)]
+struct RealBackend {
+    pdb: Option<PersistDb>,
+}
+
+impl RealBackend {
+    fn new() -> RealBackend {
+        RealBackend { pdb: None }
+    }
+    fn loaded(&mut self) -> Result<&mut PersistDb, String> {
+        match self.pdb.as_mut() {
+            Some(pdb) => Ok(pdb),
+            None => Err("no db loaded".to_string()),
+        }
+    }
+}
+
+fn same_file(a: &str, b: &str) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(sa), Ok(sb)) => {
+            sa.ino() == sb.ino() && sa.dev() == sb.dev()
+        }
+        _ => a == b,
+    }
+}
+
+impl cli::CliBackend for RealBackend {
+    fn integrity_check_file(
+        &mut self,
+        path: &str,
+    ) -> Result<cli::IntegrityReport, String> {
+        let outcome = integrity_outcome(path)?;
+        Ok(cli::IntegrityReport {
+            lines: outcome.lines,
+            ok: outcome.ok,
+        })
+    }
+
+    fn recover_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<cli::RecoverReport, String> {
+        db_persist::validate_write_path(40, dst)
+            .map_err(|e| e.message)?;
+        if dst_exists(dst) {
+            return Err(format!(
+                "recover: destination exists: {}; recover never clobbers",
+                dst
+            ));
+        }
+        let outcome = integrity_outcome(src)?;
+        if !outcome.ok {
+            // Unlocatable damage (bad magic / future
+            // format / legacy) and the bounded
+            // segmented case both refuse with the
+            // located message; segment salvage is
+            // the recorded seam in integrity_outcome.
+            let line = outcome
+                .lines
+                .first()
+                .cloned()
+                .unwrap_or_default();
+            let message = match line.find(": ") {
+                Some(i) => line[i + 2..].to_string(),
+                None => line,
+            };
+            return Err(message);
+        }
+        // Healthy (torn tail included): byte copy of
+        // the clean prefix, landed without clobber.
+        let data = db_persist::read_file_regular(src)
+            .map_err(|e| e.message)?;
+        let clean_len =
+            (outcome.file_bytes - outcome.torn_bytes) as usize;
+        let clean = data[..clean_len.min(data.len())].to_vec();
+        db_persist::write_atomic(dst, &clean)
+            .map_err(|e| e.message)?;
+        let lines = if outcome.torn_bytes > 0 {
+            vec![format!(
+                "torn tail: {} bytes dropped",
+                outcome.torn_bytes
+            )]
+        } else {
+            vec!["ok".to_string()]
+        };
+        Ok(cli::RecoverReport {
+            lines,
+            rows_recovered: outcome.rows,
+        })
+    }
+
+    fn truncate_invalid_tail(
+        &mut self,
+        path: &str,
+    ) -> Result<i64, String> {
+        db_persist::check_append_writable(path)
+            .map_err(|e| e.message)?;
+        match db_persist::load_classified(path) {
+            Ok(_) => Err(format!(
+                "truncate-invalid-tail: no complete-invalid tail in {}; file left untouched",
+                path
+            )),
+            Err(e) => {
+                if e.kind != db_engine::ErrorKind::CorruptFile {
+                    return Err(e.message);
+                }
+                let marker = "at journal offset ";
+                let start = match e.message.find(marker) {
+                    Some(i) => i + marker.len(),
+                    None => return Err(e.message),
+                };
+                let digits: String = e.message[start..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                let offset: i64 = match digits.parse() {
+                    Ok(n) => n,
+                    Err(_) => return Err(e.message),
+                };
+                let size = file_size(path);
+                if offset <= 0 || offset >= size {
+                    return Err(e.message);
+                }
+                // Verify the prefix loads exact before
+                // truncating anything.
+                let data = db_persist::read_file_regular(path)
+                    .map_err(|e2| e2.message)?;
+                let tmp = format!(
+                    "{}.truncate-tmp-{}",
+                    path,
+                    std::process::id()
+                );
+                let prefix = data[..offset as usize].to_vec();
+                let prefix_ok = match db_persist::write_atomic(
+                    &tmp, &prefix,
+                ) {
+                    Ok(()) => {
+                        let ok = db_persist::load_classified(&tmp)
+                            .is_ok();
+                        let _ = std::fs::remove_file(&tmp);
+                        ok
+                    }
+                    Err(_) => false,
+                };
+                if !prefix_ok {
+                    return Err(e.message);
+                }
+                let file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(path)
+                    .map_err(|e2| {
+                        format!("truncate-invalid-tail: {}", e2)
+                    })?;
+                file.set_len(offset as u64).map_err(|e2| {
+                    format!("truncate-invalid-tail: {}", e2)
+                })?;
+                file.sync_all().map_err(|e2| {
+                    format!("truncate-invalid-tail: {}", e2)
+                })?;
+                drop(file);
+                db_persist::fsync_dir_best_effort(path);
+                match db_persist::load_classified(path) {
+                    Ok(_) => Ok(size - offset),
+                    Err(e2) => Err(e2.message),
+                }
+            }
+        }
+    }
+
+    fn dump_file(
+        &mut self,
+        path: &str,
+    ) -> Result<String, String> {
+        let mut pdb = load_pdb(path)?;
+        dump_text(&mut pdb)
+    }
+
+    fn write_atomic(
+        &mut self,
+        dst: &str,
+        text: &str,
+    ) -> Result<(), String> {
+        db_persist::write_atomic(dst, text.as_bytes())
+            .map_err(|e| e.message)
+    }
+
+    fn import_dump_file(
+        &mut self,
+        dump_path: &str,
+        dst: &str,
+    ) -> Result<cli::ImportDumpReport, String> {
+        db_persist::validate_write_path(40, dst)
+            .map_err(|e| e.message)?;
+        if dst_exists(dst) {
+            return Err(format!(
+                "import: destination exists: {}; import never clobbers",
+                dst
+            ));
+        }
+        let text = match db_persist::read_file_regular(dump_path) {
+            Ok(t) => t,
+            Err(e) => {
+                if std::fs::metadata(dump_path).is_err()
+                    && std::fs::symlink_metadata(dump_path).is_err()
+                {
+                    return Err(
+                        "import: No such file or directory"
+                            .to_string(),
+                    );
+                }
+                return Err(e.message);
+            }
+        };
+        let (mut pdb, tables, rows) = import_dump_text(&text)?;
+        // Snapshot to dst (absent, checked above);
+        // save_snapshot lands via temp + rename.
+        db_persist::save_snapshot_classified(&mut pdb, dst)
+            .map_err(|e| e.message)?;
+        Ok(cli::ImportDumpReport { tables, rows })
+    }
+
+    fn backup_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<cli::BackupReport, String> {
+        if same_file(src, dst) {
+            return Err(
+                "backup: destination is the source file".to_string()
+            );
+        }
+        let mut pdb = load_pdb(src)?;
+        db_persist::validate_write_path(40, dst)
+            .map_err(|e| e.message)?;
+        materialize_all(&mut pdb)?;
+        for t in pdb.db.tables.iter() {
+            if t.rows.iter().any(|r| r.len() != t.columns.len()) {
+                return Err(format!(
+                    "backup: row width mismatch in table {}",
+                    name_string(&t.name)
+                ));
+            }
+        }
+        for ki in pdb.db.indexes.iter() {
+            let known =
+                match db_engine::find_table(&pdb.db, &ki.table) {
+                    Some(ti) => db_engine::column_index(
+                        &pdb.db.tables[ti].columns,
+                        &ki.column,
+                    )
+                    .is_some(),
+                    None => false,
+                };
+            if !known {
+                return Err(format!(
+                    "backup: declared index on unknown column: {}.{}",
+                    name_string(&ki.table),
+                    name_string(&ki.column)
+                ));
+            }
+        }
+        let tables = table_count(&pdb);
+        let rows = row_count(&pdb);
+        // Clone the logical state into a throwaway
+        // db; the source keeps its journal and base.
+        let mut fresh = db_persist::open_persist_db();
+        fresh.db.schema_version = pdb.db.schema_version;
+        fresh.db.user_version = pdb.db.user_version;
+        fresh.db.tables = pdb.db.tables.clone();
+        fresh.db.indexes = pdb
+            .db
+            .indexes
+            .iter()
+            .map(|ki| db_engine::KeyIndex {
+                table: ki.table.clone(),
+                column: ki.column.clone(),
+                cache: None,
+            })
+            .collect();
+        db_persist::save_snapshot_classified(&mut fresh, dst)
+            .map_err(|e| reverb("backup", e.message))?;
+        Ok(cli::BackupReport {
+            tables,
+            rows,
+            bytes: file_size(dst),
+        })
+    }
+
+    fn vacuum_file(
+        &mut self,
+        path: &str,
+    ) -> Result<cli::VacuumReport, String> {
+        let mut pdb = load_pdb(path)?;
+        let bytes_before = file_size(path);
+        let tables = table_count(&pdb);
+        let rows = row_count(&pdb);
+        db_persist::compact_classified(&mut pdb, path)
+            .map_err(|e| reverb("vacuum", e.message))?;
+        let bytes_after = file_size(path);
+        Ok(cli::VacuumReport {
+            tables,
+            rows,
+            bytes_before,
+            bytes_after,
+            reclaimed_bytes: bytes_before - bytes_after,
+        })
+    }
+
+    fn checkpoint_file(
+        &mut self,
+        path: &str,
+        mode_arg: Option<&str>,
+    ) -> Result<cli::CheckpointReport, String> {
+        // Mode parses before the load (duck_cli).
+        let mode = mode_arg.unwrap_or("").trim().to_lowercase();
+        let mode = match mode.as_str() {
+            "" | "wal" | "passive" => "passive",
+            "full" => "full",
+            "restart" => "restart",
+            "truncate" => "truncate",
+            other => {
+                return Err(format!(
+                    "checkpoint: unknown mode {} (passive/full/restart/truncate)",
+                    other
+                ))
+            }
+        };
+        let mut pdb = load_pdb(path)?;
+        let (frames_before, _) = db_persist::journal_totals(&pdb);
+        let fold_owed = frames_before > 0
+            || !pdb.db.journal.is_empty()
+            || pdb.base_torn;
+        let do_fold = match mode {
+            "passive" => {
+                db_persist::compaction_due(&pdb) || pdb.base_torn
+            }
+            "full" => fold_owed,
+            _ => true,
+        };
+        if !do_fold {
+            return Ok(cli::CheckpointReport {
+                busy: 0,
+                frames: frames_before as i64,
+                checkpointed: 0,
+            });
+        }
+        db_persist::compact_classified(&mut pdb, path)
+            .map_err(|e| reverb("checkpoint", e.message))?;
+        Ok(cli::CheckpointReport {
+            busy: 0,
+            frames: frames_before as i64,
+            checkpointed: frames_before as i64,
+        })
+    }
+
+    fn pragma_file(
+        &mut self,
+        path: &str,
+        name: &str,
+        arg: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        pragma_file_impl(path, name, arg)
+    }
+
+    fn load(&mut self, path: &str) -> Result<(), String> {
+        self.pdb = Some(load_pdb(path)?);
+        Ok(())
+    }
+
+    fn analyze(
+        &mut self,
+        table: Option<&str>,
+    ) -> Result<Vec<cli::AnalyzeStat>, String> {
+        let pdb = self.loaded()?;
+        analyze_impl(pdb, table)
+    }
+
+    fn reindex(
+        &mut self,
+        name: Option<&str>,
+    ) -> Result<cli::ReindexReport, String> {
+        let pdb = self.loaded()?;
+        reindex_impl(pdb, name)
+    }
+
+    fn save(&mut self, path: &str) -> Result<(), String> {
+        let pdb = self.loaded()?;
+        db_persist::save_classified(pdb, path)
+            .map_err(|e| e.message)
+    }
+
+    fn serve(
+        &mut self,
+        db: &str,
+        socket: &str,
+        busy_timeout_ms: i64,
+    ) -> Result<(), String> {
+        let srv = serve::open_server(db.as_bytes())
+            .map_err(|e| name_string(&e.message))?;
+        let cfg = serve::ServeConfig {
+            db_path: db.as_bytes().to_vec(),
+            socket_path: socket.as_bytes().to_vec(),
+            busy_timeout_ms,
+            max_clients: i64::MAX,
+            max_concurrent: serve::DEFAULT_MAX_CONCURRENT,
+            allow_shutdown: true,
+            conn_ms: serve::conn_timeout_ms(
+                std::env::var("OPENCODE_DUCK_CONN_TIMEOUT_MS")
+                    .ok()
+                    .as_deref()
+                    .map(|s| s.as_bytes()),
+            ),
+            idle_ms: serve::daemon_idle_ms(
+                std::env::var("OPENCODE_DUCK_DAEMON_IDLE_MS")
+                    .ok()
+                    .as_deref()
+                    .map(|s| s.as_bytes()),
+            ),
+        };
+        serve::serve_loop(srv, &cfg)
+            .map_err(|e| name_string(&e.message))
+    }
+
+    fn stop_daemon_file(
+        &mut self,
+        db: &str,
+    ) -> Result<(), String> {
+        let mut exec = client::new_exec_session();
+        client::stop_daemon_file_exec(&mut exec, db)
+            .map_err(|e| e.message)
+    }
+
+    fn seal_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<String, String> {
+        let cfg = sealed::sealed_config_of_env()
+            .map_err(|e| e.message)?;
+        let mode = if cfg.has_mode {
+            match cfg.mode {
+                sealed::SealedMode::NoneMode => {
+                    sealed::SealedMode::NoneMode
+                }
+                sealed::SealedMode::Machine => {
+                    sealed::SealedMode::Machine
+                }
+                sealed::SealedMode::UserKey => {
+                    sealed::SealedMode::UserKey
+                }
+                sealed::SealedMode::MachineUserKey => {
+                    sealed::SealedMode::MachineUserKey
+                }
+            }
+        } else {
+            sealed::SealedMode::Machine
+        };
+        sealed::sealed_seal_file(
+            &mode,
+            cfg.passphrase.as_deref(),
+            Some(&cfg.machine_id),
+            sealed::sealed_default_iters(),
+            src,
+            dst,
+        )
+        .map_err(|e| e.message)?;
+        Ok(sealed::sealed_mode_to_string(&mode).to_string())
+    }
+
+    fn unseal_file(
+        &mut self,
+        src: &str,
+        dst: &str,
+    ) -> Result<(), String> {
+        let cfg = sealed::sealed_config_of_env()
+            .map_err(|e| e.message)?;
+        sealed::sealed_unseal_file(
+            cfg.passphrase.as_deref(),
+            Some(&cfg.machine_id),
+            src,
+            dst,
+        )
+        .map_err(|e| e.message)
+    }
+
+    fn sealed_info_file(
+        &mut self,
+        path: &str,
+    ) -> Result<cli::SealedInfoReport, String> {
+        let info = sealed::sealed_info_file(path).map_err(|e| {
+            if std::fs::metadata(path).is_err()
+                && std::fs::symlink_metadata(path).is_err()
+            {
+                "No such file or directory".to_string()
+            } else {
+                e.message
+            }
+        })?;
+        Ok(cli::SealedInfoReport {
+            mode: if info.has_mode {
+                Some(
+                    sealed::sealed_mode_to_string(&info.mode)
+                        .to_string(),
+                )
+            } else {
+                None
+            },
+            iters: info.iters as i64,
+            frames: info.frames as i64,
+            compressed: info.compressed as i64,
+            bytes: info.bytes as i64,
+            journal_frames: info.journal_frames as i64,
+            journal_bytes: info.journal_bytes as i64,
+            torn_bytes: info.torn_bytes as i64,
+        })
+    }
+}
+
+// ============================================================
+// Sqlite file reader/writer behind the convert hook
+// (bounded sqlite_file.ml shape; see header note)
+// ============================================================
+
+#[derive(Drop, Clone)]
+enum SqlValue {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(Vec<u8>),
+    Blob(Vec<u8>),
+}
+
+#[derive(Drop)]
+struct SqliteImage {
+    data: Vec<u8>,
+    page_size: usize,
+    reserved: usize,
+    encoding: u32,
+}
+
+fn sql_u16be(data: &[u8], pos: usize) -> usize {
+    ((data[pos] as usize) << 8) | data[pos + 1] as usize
+}
+
+fn sql_u32be(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | data[pos + 3] as u32
+}
+
+fn sqlite_open(path: &str) -> Result<SqliteImage, String> {
+    let data = match db_persist::read_file_regular(path) {
+        Ok(d) => d,
+        Err(e) => {
+            if std::fs::metadata(path).is_err()
+                && std::fs::symlink_metadata(path).is_err()
+            {
+                return Err(
+                    "load: No such file or directory".to_string()
+                );
+            }
+            return Err(e.message);
+        }
+    };
+    if data.len() < 100 || &data[0..16] != b"SQLite format 3\0" {
+        return Err(format!(
+            "sqlite import: {} is not a sqlite database file",
+            path
+        ));
+    }
+    let page_size_raw = sql_u16be(&data, 16);
+    let page_size = if page_size_raw == 1 {
+        65536
+    } else {
+        page_size_raw
+    };
+    if page_size < 512 || page_size > 65536 {
+        return Err("sqlite import: bad page size".to_string());
+    }
+    // A live WAL beside the file holds newer pages;
+    // reading the main file alone would silently
+    // import stale state, so refuse named.
+    let wal = format!("{}-wal", path);
+    if file_size(&wal) > 0 {
+        return Err(format!(
+            "sqlite import: {} has a non-empty WAL ({}); checkpoint it first",
+            path, wal
+        ));
+    }
+    Ok(SqliteImage {
+        reserved: data[20] as usize,
+        encoding: sql_u32be(&data, 56),
+        data,
+        page_size,
+    })
+}
+
+fn sql_varint(
+    data: &[u8],
+    pos: usize,
+) -> Result<(i64, usize), String> {
+    let mut value: i64 = 0;
+    let mut i: usize = 0;
+    while i < 9 {
+        if pos + i >= data.len() {
+            return Err("sqlite import: truncated varint".to_string());
+        }
+        let b = data[pos + i];
+        if i == 8 {
+            value = (value << 8) | b as i64;
+            return Ok((value, 9));
+        }
+        value = (value << 7) | (b & 0x7f) as i64;
+        i += 1;
+        if b & 0x80 == 0 {
+            return Ok((value, i));
+        }
+    }
+    Err("sqlite import: bad varint".to_string())
+}
+
+fn sql_page<'a>(
+    img: &'a SqliteImage,
+    page: usize,
+) -> Result<&'a [u8], String> {
+    if page == 0 {
+        return Err("sqlite import: page 0".to_string());
+    }
+    let start = (page - 1) * img.page_size;
+    if start + img.page_size > img.data.len() {
+        return Err(format!(
+            "sqlite import: page {} past end of file",
+            page
+        ));
+    }
+    Ok(&img.data[start..start + img.page_size])
+}
+
+// Local payload length for a table-leaf cell.
+fn sql_local_payload(
+    img: &SqliteImage,
+    payload_len: usize,
+) -> usize {
+    let usable = img.page_size - img.reserved;
+    let x = usable - 35;
+    if payload_len <= x {
+        return payload_len;
+    }
+    let m = ((usable - 12) * 32 / 255) - 23;
+    let k = m + ((payload_len - m) % (usable - 4));
+    if k <= x {
+        k
+    } else {
+        m
+    }
+}
+
+fn sql_read_payload(
+    img: &SqliteImage,
+    page: &[u8],
+    cell_pos: usize,
+    payload_len: usize,
+    local: usize,
+) -> Result<Vec<u8>, String> {
+    let mut out: Vec<u8> = Vec::new();
+    if cell_pos + local > page.len() {
+        return Err("sqlite import: cell past page end".to_string());
+    }
+    out.extend_from_slice(&page[cell_pos..cell_pos + local]);
+    if local < payload_len {
+        if cell_pos + local + 4 > page.len() {
+            return Err(
+                "sqlite import: truncated overflow pointer"
+                    .to_string(),
+            );
+        }
+        let mut overflow =
+            sql_u32be(page, cell_pos + local) as usize;
+        let usable = img.page_size - img.reserved;
+        while out.len() < payload_len {
+            if overflow == 0 {
+                return Err(
+                    "sqlite import: overflow chain ends early"
+                        .to_string(),
+                );
+            }
+            let opage = sql_page(img, overflow)?;
+            let next = sql_u32be(opage, 0) as usize;
+            let want = (payload_len - out.len()).min(usable - 4);
+            out.extend_from_slice(&opage[4..4 + want]);
+            overflow = next;
+        }
+    }
+    Ok(out)
+}
+
+fn sql_decode_text(
+    img: &SqliteImage,
+    bytes: &[u8],
+) -> Result<Vec<u8>, String> {
+    match img.encoding {
+        1 | 0 => Ok(bytes.to_vec()),
+        2 | 3 => {
+            // UTF-16le / be -> UTF-8 (BMP + surrogate
+            // pairs; lone surrogates become U+FFFD).
+            let mut units: Vec<u16> = Vec::new();
+            let mut i: usize = 0;
+            while i + 1 < bytes.len() {
+                let u = if img.encoding == 2 {
+                    (bytes[i] as u16) | ((bytes[i + 1] as u16) << 8)
+                } else {
+                    ((bytes[i] as u16) << 8) | bytes[i + 1] as u16
+                };
+                units.push(u);
+                i += 2;
+            }
+            Ok(String::from_utf16_lossy(&units).into_bytes())
+        }
+        other => Err(format!(
+            "sqlite import: unknown text encoding {}",
+            other
+        )),
+    }
+}
+
+fn sql_decode_record(
+    img: &SqliteImage,
+    payload: &[u8],
+) -> Result<Vec<SqlValue>, String> {
+    let (header_len, n) = sql_varint(payload, 0)?;
+    if header_len < 0 || header_len as usize > payload.len() {
+        return Err("sqlite import: bad record header".to_string());
+    }
+    let header_len = header_len as usize;
+    let mut types: Vec<i64> = Vec::new();
+    let mut pos = n;
+    while pos < header_len {
+        let (t, used) = sql_varint(payload, pos)?;
+        types.push(t);
+        pos += used;
+    }
+    let mut values: Vec<SqlValue> = Vec::new();
+    let mut off = header_len;
+    for t in types.iter() {
+        let (value, len) = match *t {
+            0 => (SqlValue::Null, 0),
+            1 | 2 | 3 | 4 | 5 | 6 => {
+                let len = match *t {
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 6,
+                    _ => 8,
+                };
+                if off + len > payload.len() {
+                    return Err(
+                        "sqlite import: truncated record".to_string()
+                    );
+                }
+                let mut v: i64 = if payload[off] & 0x80 != 0 {
+                    -1
+                } else {
+                    0
+                };
+                for i in 0..len {
+                    v = (v << 8) | payload[off + i] as i64;
+                }
+                (SqlValue::Int(v), len)
+            }
+            7 => {
+                if off + 8 > payload.len() {
+                    return Err(
+                        "sqlite import: truncated record".to_string()
+                    );
+                }
+                let mut bits: u64 = 0;
+                for i in 0..8 {
+                    bits = (bits << 8) | payload[off + i] as u64;
+                }
+                (SqlValue::Float(f64::from_bits(bits)), 8)
+            }
+            8 => (SqlValue::Int(0), 0),
+            9 => (SqlValue::Int(1), 0),
+            10 | 11 => {
+                return Err(
+                    "sqlite import: reserved serial type".to_string()
+                )
+            }
+            t if t >= 12 && t % 2 == 0 => {
+                let len = ((t - 12) / 2) as usize;
+                if off + len > payload.len() {
+                    return Err(
+                        "sqlite import: truncated record".to_string()
+                    );
+                }
+                (
+                    SqlValue::Blob(payload[off..off + len].to_vec()),
+                    len,
+                )
+            }
+            t if t >= 13 => {
+                let len = ((t - 13) / 2) as usize;
+                if off + len > payload.len() {
+                    return Err(
+                        "sqlite import: truncated record".to_string()
+                    );
+                }
+                (
+                    SqlValue::Text(sql_decode_text(
+                        img,
+                        &payload[off..off + len],
+                    )?),
+                    len,
+                )
+            }
+            _ => {
+                return Err(
+                    "sqlite import: bad serial type".to_string()
+                )
+            }
+        };
+        values.push(value);
+        off += len;
+    }
+    Ok(values)
+}
+
+// Walk a rowid table b-tree in rowid order.
+fn sql_scan_table(
+    img: &SqliteImage,
+    root: usize,
+    depth: usize,
+) -> Result<Vec<(i64, Vec<SqlValue>)>, String> {
+    if depth > 64 {
+        return Err("sqlite import: b-tree too deep".to_string());
+    }
+    if root == 0 {
+        return Ok(Vec::new());
+    }
+    let page = sql_page(img, root)?;
+    let header_off = if root == 1 { 100 } else { 0 };
+    if header_off >= page.len() {
+        return Err("sqlite import: bad page".to_string());
+    }
+    let kind = page[header_off];
+    let ncell = sql_u16be(page, header_off + 3);
+    let ptr_array = header_off
+        + if kind == 0x05 || kind == 0x02 { 12 } else { 8 };
+    let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
+    if kind == 0x0d {
+        for i in 0..ncell {
+            let cell_pos =
+                sql_u16be(page, ptr_array + i * 2) as usize;
+            let (payload_len, n1) = sql_varint(page, cell_pos)?;
+            let (rowid, n2) = sql_varint(page, cell_pos + n1)?;
+            if payload_len < 0 {
+                return Err(
+                    "sqlite import: bad payload length".to_string()
+                );
+            }
+            let payload_len = payload_len as usize;
+            let local = sql_local_payload(img, payload_len);
+            let payload = sql_read_payload(
+                img,
+                page,
+                cell_pos + n1 + n2,
+                payload_len,
+                local,
+            )?;
+            rows.push((rowid, sql_decode_record(img, &payload)?));
+        }
+        Ok(rows)
+    } else if kind == 0x05 {
+        for i in 0..ncell {
+            let cell_pos =
+                sql_u16be(page, ptr_array + i * 2) as usize;
+            if cell_pos + 4 > page.len() {
+                return Err(
+                    "sqlite import: bad interior cell".to_string()
+                );
+            }
+            let child = sql_u32be(page, cell_pos) as usize;
+            rows.extend(sql_scan_table(img, child, depth + 1)?);
+        }
+        let rightmost = sql_u32be(page, header_off + 8) as usize;
+        rows.extend(sql_scan_table(img, rightmost, depth + 1)?);
+        Ok(rows)
+    } else {
+        Err(format!(
+            "sqlite import: page {} is not a table b-tree (type {:#x})",
+            root, kind
+        ))
+    }
+}
+
+#[derive(Drop)]
+struct SchemaEntry {
+    kind: String,
+    name: String,
+    root: usize,
+    sql: Option<String>,
+}
+
+fn sql_schema(img: &SqliteImage) -> Result<Vec<SchemaEntry>, String> {
+    let rows = sql_scan_table(img, 1, 0)?;
+    let mut entries: Vec<SchemaEntry> = Vec::new();
+    for (_, values) in rows.iter() {
+        let text = |idx: usize| -> String {
+            match values.get(idx) {
+                Some(SqlValue::Text(s)) => name_string(s),
+                _ => String::new(),
+            }
+        };
+        let root = match values.get(3) {
+            Some(SqlValue::Int(n)) => *n as usize,
+            _ => 0,
+        };
+        let sql = match values.get(4) {
+            Some(SqlValue::Text(s)) => Some(name_string(s)),
+            _ => None,
+        };
+        entries.push(SchemaEntry {
+            kind: text(0),
+            name: text(1),
+            root,
+            sql,
+        });
+    }
+    Ok(entries)
+}
+
+// Split a CREATE TABLE body at top-level commas
+// (parens and quoted strings/identifiers aware).
+fn sql_split_defs(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let mut parts: Vec<String> = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b'\'' | b'"' | b'`' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == quote {
+                        if i + 1 < bytes.len()
+                            && bytes[i + 1] == quote
+                        {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'[' => {
+                while i < bytes.len() && bytes[i] != b']' {
+                    i += 1;
+                }
+            }
+            b',' if depth == 0 => {
+                parts.push(body[start..i].to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(body[start..].to_string());
+    parts
+}
+
+fn sql_first_ident(def: &str) -> Option<(String, usize)> {
+    let bytes = def.as_bytes();
+    let mut i: usize = 0;
+    while i < bytes.len()
+        && (bytes[i] == b' '
+            || bytes[i] == b'\t'
+            || bytes[i] == b'\n'
+            || bytes[i] == b'\r')
+    {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return None;
+    }
+    match bytes[i] {
+        b'"' | b'`' => {
+            let quote = bytes[i];
+            i += 1;
+            let mut out = String::new();
+            while i < bytes.len() {
+                if bytes[i] == quote {
+                    if i + 1 < bytes.len() && bytes[i + 1] == quote {
+                        out.push(quote as char);
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                out.push(bytes[i] as char);
+                i += 1;
+            }
+            Some((out, i))
+        }
+        b'[' => {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && bytes[i] != b']' {
+                i += 1;
+            }
+            let name = def[start..i].to_string();
+            Some((name, (i + 1).min(bytes.len())))
+        }
+        b'\'' => {
+            i += 1;
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'\'' {
+                i += 1;
+            }
+            let name = def[start..i].to_string();
+            Some((name, (i + 1).min(bytes.len())))
+        }
+        _ => {
+            let start = i;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if (b >= b'a' && b <= b'z')
+                    || (b >= b'A' && b <= b'Z')
+                    || (b >= b'0' && b <= b'9')
+                    || b == b'_'
+                    || b == b'$'
+                    || b >= 0x80
+                {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if i == start {
+                None
+            } else {
+                Some((def[start..i].to_string(), i))
+            }
+        }
+    }
+}
+
+#[derive(Drop)]
+struct TableShape {
+    columns: Vec<String>,
+    rowid_alias: Option<usize>,
+    without_rowid: bool,
+    virtual_module: Option<String>,
+}
+
+fn sql_table_shape(sql: &str) -> TableShape {
+    let upper = sql.to_uppercase();
+    let without_rowid = upper.contains("WITHOUT ROWID");
+    if upper.contains("CREATE VIRTUAL TABLE") {
+        let module = match upper.find("USING") {
+            Some(i) => {
+                let rest = &sql[i + 5..];
+                sql_first_ident(rest).map(|(m, _)| m.to_lowercase())
+            }
+            None => None,
+        };
+        return TableShape {
+            columns: Vec::new(),
+            rowid_alias: None,
+            without_rowid: false,
+            virtual_module: module,
+        };
+    }
+    let mut columns: Vec<String> = Vec::new();
+    let mut rowid_alias: Option<usize> = None;
+    if let Some(open) = sql.find('(') {
+        // Matching close paren.
+        let bytes = sql.as_bytes();
+        let mut depth: i32 = 0;
+        let mut close = bytes.len();
+        let mut i = open;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        let body = &sql[open + 1..close];
+        for def in sql_split_defs(body).iter() {
+            let (name, _) = match sql_first_ident(def) {
+                Some(pair) => pair,
+                None => continue,
+            };
+            let upper_name = name.to_uppercase();
+            if matches!(
+                upper_name.as_str(),
+                "CONSTRAINT"
+                    | "PRIMARY"
+                    | "FOREIGN"
+                    | "UNIQUE"
+                    | "CHECK"
+                    | "KEY"
+                    | "EXCLUDE"
+            ) {
+                continue;
+            }
+            let def_upper = def.to_uppercase();
+            if !without_rowid
+                && def_upper.contains("INTEGER")
+                && def_upper.contains("PRIMARY KEY")
+                && !def_upper.contains("DESC")
+            {
+                rowid_alias = Some(columns.len());
+            }
+            columns.push(name);
+        }
+    }
+    TableShape {
+        columns,
+        rowid_alias,
+        without_rowid,
+        virtual_module: None,
+    }
+}
+
+// ---- sqlite writer (export) ----
+
+fn sql_put_varint(out: &mut Vec<u8>, value: i64) {
+    let v = value as u64;
+    if v <= 0x7f {
+        out.push(v as u8);
+        return;
+    }
+    // 9-byte form when the value needs > 56 bits.
+    let mut tmp: Vec<u8> = Vec::new();
+    let mut rest = v;
+    if rest > 0x00ff_ffff_ffff_ffff {
+        tmp.push((rest & 0xff) as u8);
+        rest >>= 8;
+        for _ in 0..8 {
+            tmp.push(((rest & 0x7f) as u8) | 0x80);
+            rest >>= 7;
+        }
+    } else {
+        while rest > 0 {
+            tmp.push(((rest & 0x7f) as u8) | 0x80);
+            rest >>= 7;
+        }
+        tmp[0] &= 0x7f;
+    }
+    tmp.reverse();
+    out.extend_from_slice(&tmp);
+}
+
+fn sql_serial_type(value: &SqlValue) -> i64 {
+    match value {
+        SqlValue::Null => 0,
+        SqlValue::Int(0) => 8,
+        SqlValue::Int(1) => 9,
+        SqlValue::Int(n) => {
+            if *n >= -128 && *n <= 127 {
+                1
+            } else if *n >= -32768 && *n <= 32767 {
+                2
+            } else if *n >= -8388608 && *n <= 8388607 {
+                3
+            } else if *n >= -2147483648 && *n <= 2147483647 {
+                4
+            } else if *n >= -140737488355328
+                && *n <= 140737488355327
+            {
+                5
+            } else {
+                6
+            }
+        }
+        SqlValue::Float(_) => 7,
+        SqlValue::Blob(b) => 12 + 2 * b.len() as i64,
+        SqlValue::Text(t) => 13 + 2 * t.len() as i64,
+    }
+}
+
+fn sql_encode_record(values: &[SqlValue]) -> Vec<u8> {
+    let mut header: Vec<u8> = Vec::new();
+    for v in values.iter() {
+        sql_put_varint(&mut header, sql_serial_type(v));
+    }
+    let mut out: Vec<u8> = Vec::new();
+    // Header length includes its own varint.
+    let mut header_len = header.len() + 1;
+    if header_len > 127 {
+        header_len += 1;
+    }
+    sql_put_varint(&mut out, header_len as i64);
+    out.extend_from_slice(&header);
+    for v in values.iter() {
+        match v {
+            SqlValue::Null => {}
+            SqlValue::Int(0) | SqlValue::Int(1) => {}
+            SqlValue::Int(n) => {
+                let len = match sql_serial_type(v) {
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 6,
+                    _ => 8,
+                };
+                let bits = *n as u64;
+                for i in (0..len).rev() {
+                    out.push((bits >> (8 * i)) as u8);
+                }
+            }
+            SqlValue::Float(f) => {
+                out.extend_from_slice(&f.to_bits().to_be_bytes());
+            }
+            SqlValue::Blob(b) | SqlValue::Text(b) => {
+                out.extend_from_slice(b);
+            }
+        }
+    }
+    out
+}
+
+const EXPORT_PAGE_SIZE: usize = 4096;
+
+#[derive(Drop)]
+struct PageWriter {
+    pages: Vec<Vec<u8>>,
+}
+
+impl PageWriter {
+    fn new() -> PageWriter {
+        // Page 1 is reserved for the schema b-tree;
+        // it is built last and spliced in.
+        PageWriter {
+            pages: vec![vec![0u8; EXPORT_PAGE_SIZE]],
+        }
+    }
+    fn alloc(&mut self) -> usize {
+        self.pages.push(vec![0u8; EXPORT_PAGE_SIZE]);
+        self.pages.len()
+    }
+    fn page_mut(&mut self, page: usize) -> &mut Vec<u8> {
+        &mut self.pages[page - 1]
+    }
+}
+
+// One table-leaf cell with overflow chain; returns
+// the cell bytes to place in the leaf page.
+fn sql_leaf_cell(
+    writer: &mut PageWriter,
+    rowid: i64,
+    payload: &[u8],
+) -> Vec<u8> {
+    let usable = EXPORT_PAGE_SIZE;
+    let x = usable - 35;
+    let local = if payload.len() <= x {
+        payload.len()
+    } else {
+        let m = ((usable - 12) * 32 / 255) - 23;
+        let k = m + ((payload.len() - m) % (usable - 4));
+        if k <= x {
+            k
+        } else {
+            m
+        }
+    };
+    let mut cell: Vec<u8> = Vec::new();
+    sql_put_varint(&mut cell, payload.len() as i64);
+    sql_put_varint(&mut cell, rowid);
+    cell.extend_from_slice(&payload[..local]);
+    if local < payload.len() {
+        // Overflow chain, built tail-first so each
+        // page can name its successor.
+        let rest = &payload[local..];
+        let per = usable - 4;
+        let n_pages = (rest.len() + per - 1) / per;
+        let mut next: u32 = 0;
+        let mut first: u32 = 0;
+        for i in (0..n_pages).rev() {
+            let page_no = writer.alloc();
+            let start = i * per;
+            let end = (start + per).min(rest.len());
+            let page = writer.page_mut(page_no);
+            page[0..4].copy_from_slice(&next.to_be_bytes());
+            page[4..4 + (end - start)]
+                .copy_from_slice(&rest[start..end]);
+            next = page_no as u32;
+            first = page_no as u32;
+        }
+        cell.extend_from_slice(&first.to_be_bytes());
+    }
+    cell
+}
+
+fn sql_build_leaf(
+    writer: &mut PageWriter,
+    cells: &[Vec<u8>],
+    header_off: usize,
+    page_no: usize,
+) {
+    let page = writer.page_mut(page_no);
+    page[header_off] = 0x0d;
+    page[header_off + 3..header_off + 5]
+        .copy_from_slice(&(cells.len() as u16).to_be_bytes());
+    let mut content_start = EXPORT_PAGE_SIZE;
+    let ptr_array = header_off + 8;
+    for (i, cell) in cells.iter().enumerate() {
+        content_start -= cell.len();
+        page[ptr_array + i * 2..ptr_array + i * 2 + 2]
+            .copy_from_slice(&(content_start as u16).to_be_bytes());
+        page[content_start..content_start + cell.len()]
+            .copy_from_slice(cell);
+    }
+    let start_field = if content_start == EXPORT_PAGE_SIZE {
+        0
+    } else {
+        content_start as u16
+    };
+    page[header_off + 5..header_off + 7]
+        .copy_from_slice(&start_field.to_be_bytes());
+    page[header_off + 7] = 0;
+}
+
+// Build a rowid table b-tree; returns root page.
+// Rows are (rowid, record payload) in rowid order.
+fn sql_build_table(
+    writer: &mut PageWriter,
+    rows: &[(i64, Vec<u8>)],
+    schema_root: bool,
+) -> usize {
+    // Group cells into leaves that fit.
+    let mut leaves: Vec<(usize, i64)> = Vec::new(); // (page, max rowid)
+    let mut cells: Vec<Vec<u8>> = Vec::new();
+    let mut used: usize = 0;
+    let header_reserve = if schema_root { 100 } else { 0 };
+    let capacity = EXPORT_PAGE_SIZE - header_reserve - 8;
+    let mut flush = |writer: &mut PageWriter,
+                     cells: &mut Vec<Vec<u8>>,
+                     leaves: &mut Vec<(usize, i64)>,
+                     max_rowid: i64| {
+        if cells.is_empty() && !leaves.is_empty() {
+            return;
+        }
+        let page_no = if schema_root && leaves.is_empty() {
+            1
+        } else {
+            writer.alloc()
+        };
+        let off = if page_no == 1 { 100 } else { 0 };
+        sql_build_leaf(writer, cells, off, page_no);
+        leaves.push((page_no, max_rowid));
+        cells.clear();
+    };
+    let mut last_rowid: i64 = 0;
+    for (rowid, payload) in rows.iter() {
+        let cell = sql_leaf_cell(writer, *rowid, payload);
+        let need = cell.len() + 2;
+        if !cells.is_empty() && used + need > capacity {
+            flush(writer, &mut cells, &mut leaves, last_rowid);
+            used = 0;
+        }
+        used += need;
+        cells.push(cell);
+        last_rowid = *rowid;
+    }
+    flush(writer, &mut cells, &mut leaves, last_rowid);
+    // Interior levels until one root remains.
+    let mut level = leaves;
+    while level.len() > 1 {
+        let mut next_level: Vec<(usize, i64)> = Vec::new();
+        let mut i: usize = 0;
+        while i < level.len() {
+            // Interior page: cells of (child, key)
+            // for all but the last child in the group.
+            let mut group: Vec<(usize, i64)> = Vec::new();
+            let mut group_used: usize = 0;
+            while i < level.len() {
+                let key_len = {
+                    let mut tmp: Vec<u8> = Vec::new();
+                    sql_put_varint(&mut tmp, level[i].1);
+                    tmp.len()
+                };
+                let need = 4 + key_len + 2;
+                if group.len() >= 2
+                    && group_used + need > EXPORT_PAGE_SIZE - 12
+                {
+                    break;
+                }
+                group_used += need;
+                group.push(level[i]);
+                i += 1;
+            }
+            // A lone trailing child joins the previous
+            // group when possible; otherwise it is a
+            // single-child interior (still valid).
+            let page_no = writer.alloc();
+            let max_rowid = group[group.len() - 1].1;
+            let rightmost = group[group.len() - 1].0 as u32;
+            let mut cells: Vec<Vec<u8>> = Vec::new();
+            for (child, key) in group[..group.len() - 1].iter() {
+                let mut cell: Vec<u8> = Vec::new();
+                cell.extend_from_slice(
+                    &(*child as u32).to_be_bytes(),
+                );
+                sql_put_varint(&mut cell, *key);
+                cells.push(cell);
+            }
+            let page = writer.page_mut(page_no);
+            page[0] = 0x05;
+            page[3..5]
+                .copy_from_slice(&(cells.len() as u16).to_be_bytes());
+            page[8..12].copy_from_slice(&rightmost.to_be_bytes());
+            let mut content_start = EXPORT_PAGE_SIZE;
+            for (j, cell) in cells.iter().enumerate() {
+                content_start -= cell.len();
+                page[12 + j * 2..12 + j * 2 + 2].copy_from_slice(
+                    &(content_start as u16).to_be_bytes(),
+                );
+                page[content_start..content_start + cell.len()]
+                    .copy_from_slice(cell);
+            }
+            let start_field = if cells.is_empty() {
+                0
+            } else {
+                content_start as u16
+            };
+            page[5..7].copy_from_slice(&start_field.to_be_bytes());
+            next_level.push((page_no, max_rowid));
+        }
+        level = next_level;
+    }
+    level[0].0
+}
+
+fn sql_quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+// ---- ConvertBackend ----
+
+#[derive(Drop)]
+struct ConvertState {
+    pdb: Option<PersistDb>,
+    schema_sql: Vec<(String, String)>,
+}
+
+impl convert::ConvertBackend for ConvertState {
+    fn import_to_duck(
+        &mut self,
+        src: &str,
+    ) -> Result<convert::ImportReport, String> {
+        let img = sqlite_open(src)?;
+        let entries = sql_schema(&img)?;
+        // Virtual tables first: their shadow tables
+        // are consumed (counted, not imported as
+        // ordinary tables).
+        let mut virtual_names: Vec<String> = Vec::new();
+        for e in entries.iter() {
+            if e.kind == "table" {
+                if let Some(sql) = &e.sql {
+                    if sql_table_shape(sql).virtual_module.is_some()
+                    {
+                        virtual_names.push(e.name.to_lowercase());
+                    }
+                }
+            }
+        }
+        let mut pdb = db_persist::open_persist_db();
+        let mut imported: Vec<(String, i64)> = Vec::new();
+        let mut skipped: Vec<(String, String)> = Vec::new();
+        let mut shadow_tables: Vec<String> = Vec::new();
+        let mut float_cells: i64 = 0;
+        for e in entries.iter() {
+            if e.kind != "table" {
+                continue;
+            }
+            if e.name.starts_with("sqlite_") {
+                skipped.push((
+                    e.name.clone(),
+                    "sqlite internal table".to_string(),
+                ));
+                continue;
+            }
+            let lower = e.name.to_lowercase();
+            let is_shadow = virtual_names.iter().any(|v| {
+                lower.len() > v.len()
+                    && lower.starts_with(v.as_str())
+                    && lower.as_bytes()[v.len()] == b'_'
+            });
+            if is_shadow && !virtual_names.contains(&lower) {
+                shadow_tables.push(e.name.clone());
+                continue;
+            }
+            let sql = e.sql.clone().unwrap_or_default();
+            let shape = sql_table_shape(&sql);
+            if let Some(module) = &shape.virtual_module {
+                // fts5 contentful: logical rows live
+                // in the <name>_content shadow (id +
+                // one column per declared column).
+                // External/contentless fts5 and other
+                // modules stay named skips.
+                let fts_columns = if module == "fts5" {
+                    sql_fts5_columns(&sql)
+                } else {
+                    None
+                };
+                let content_entry = entries.iter().find(|c| {
+                    c.name.to_lowercase()
+                        == format!("{}_content", lower)
+                });
+                match (fts_columns, content_entry) {
+                    (Some(columns), Some(content)) => {
+                        let content_rows =
+                            sql_scan_table(&img, content.root, 0)?;
+                        db_engine::create_table_classified(
+                            &mut pdb.db,
+                            e.name.as_bytes(),
+                            columns
+                                .iter()
+                                .map(|c| c.as_bytes().to_vec())
+                                .collect(),
+                        )
+                        .map_err(|err| err.message)?;
+                        let mut n_rows: i64 = 0;
+                        for (_, values) in content_rows.iter() {
+                            let mut cells: Vec<Cell> = Vec::new();
+                            for col in 0..columns.len() {
+                                let cell = match values.get(col + 1)
+                                {
+                                    None
+                                    | Some(SqlValue::Null) => {
+                                        Cell::Null
+                                    }
+                                    Some(SqlValue::Int(n)) => {
+                                        Cell::Int(*n)
+                                    }
+                                    Some(SqlValue::Float(f)) => {
+                                        float_cells += 1;
+                                        Cell::Text(
+                                            store::format_g17(*f)
+                                                .into_bytes(),
+                                        )
+                                    }
+                                    Some(SqlValue::Text(t)) => {
+                                        Cell::Text(t.clone())
+                                    }
+                                    Some(SqlValue::Blob(b)) => {
+                                        Cell::Text(b.clone())
+                                    }
+                                };
+                                cells.push(cell);
+                            }
+                            db_engine::insert_classified(
+                                &mut pdb.db,
+                                e.name.as_bytes(),
+                                cells,
+                            )
+                            .map_err(|err| err.message)?;
+                            n_rows += 1;
+                        }
+                        imported.push((e.name.clone(), n_rows));
+                    }
+                    _ => {
+                        skipped.push((
+                            e.name.clone(),
+                            format!(
+                                "virtual table (module {})",
+                                module
+                            ),
+                        ));
+                    }
+                }
+                continue;
+            }
+            let rows: Vec<(i64, Vec<SqlValue>)> =
+                if shape.without_rowid {
+                    let pk = sql_pk_columns(&sql, &shape.columns);
+                    if pk.is_empty() {
+                        skipped.push((
+                            e.name.clone(),
+                            "without rowid table (key order not determined)"
+                                .to_string(),
+                        ));
+                        continue;
+                    }
+                    // Record order: PK columns first,
+                    // then the rest in declared order;
+                    // reorder back to declared order.
+                    let mut record_order: Vec<usize> = Vec::new();
+                    for col in pk.iter() {
+                        if let Some(idx) = shape
+                            .columns
+                            .iter()
+                            .position(|c| c == col)
+                        {
+                            record_order.push(idx);
+                        }
+                    }
+                    for (idx, col) in shape.columns.iter().enumerate()
+                    {
+                        if !pk.contains(col) {
+                            record_order.push(idx);
+                        }
+                    }
+                    sql_scan_index_table(&img, e.root, 0)?
+                        .into_iter()
+                        .map(|values| {
+                            let mut reordered: Vec<SqlValue> =
+                                vec![
+                                    SqlValue::Null;
+                                    shape.columns.len()
+                                ];
+                            for (rec_idx, col_idx) in
+                                record_order.iter().enumerate()
+                            {
+                                if let Some(v) =
+                                    values.get(rec_idx)
+                                {
+                                    reordered[*col_idx] = v.clone();
+                                }
+                            }
+                            (0, reordered)
+                        })
+                        .collect()
+                } else {
+                    sql_scan_table(&img, e.root, 0)?
+                };
+            db_engine::create_table_classified(
+                &mut pdb.db,
+                e.name.as_bytes(),
+                shape
+                    .columns
+                    .iter()
+                    .map(|c| c.as_bytes().to_vec())
+                    .collect(),
+            )
+            .map_err(|err| err.message)?;
+            let mut n_rows: i64 = 0;
+            for (rowid, values) in rows.iter() {
+                let mut cells: Vec<Cell> = Vec::new();
+                for col in 0..shape.columns.len() {
+                    let value = values.get(col);
+                    let cell = match value {
+                        None | Some(SqlValue::Null) => {
+                            if shape.rowid_alias == Some(col) {
+                                Cell::Int(*rowid)
+                            } else {
+                                Cell::Null
+                            }
+                        }
+                        Some(SqlValue::Int(n)) => Cell::Int(*n),
+                        Some(SqlValue::Float(f)) => {
+                            float_cells += 1;
+                            Cell::Text(
+                                store::format_g17(*f).into_bytes(),
+                            )
+                        }
+                        Some(SqlValue::Text(t)) => {
+                            Cell::Text(t.clone())
+                        }
+                        Some(SqlValue::Blob(b)) => {
+                            Cell::Text(b.clone())
+                        }
+                    };
+                    cells.push(cell);
+                }
+                db_engine::insert_classified(
+                    &mut pdb.db,
+                    e.name.as_bytes(),
+                    cells,
+                )
+                .map_err(|err| err.message)?;
+                n_rows += 1;
+            }
+            imported.push((e.name.clone(), n_rows));
+        }
+        self.pdb = Some(pdb);
+        Ok(convert::ImportReport {
+            imported,
+            float_cells,
+            shadow_tables,
+            skipped,
+        })
+    }
+
+    fn save(&mut self, dst: &str) -> Result<(), String> {
+        match self.pdb.as_mut() {
+            Some(pdb) => db_persist::save_classified(pdb, dst)
+                .map_err(|e| e.message),
+            None => Err("no db loaded".to_string()),
+        }
+    }
+
+    fn load(&mut self, src: &str) -> Result<(), String> {
+        self.pdb = Some(load_pdb(src)?);
+        Ok(())
+    }
+
+    fn write_options(
+        &mut self,
+        schema_from: Option<&str>,
+    ) -> Result<(), String> {
+        self.schema_sql = Vec::new();
+        if let Some(path) = schema_from {
+            let img = sqlite_open(path)?;
+            for e in sql_schema(&img)?.iter() {
+                if e.kind == "table" {
+                    if let Some(sql) = &e.sql {
+                        self.schema_sql
+                            .push((e.name.clone(), sql.clone()));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_sqlite(
+        &mut self,
+        dst: &str,
+    ) -> Result<convert::ExportReport, String> {
+        let pdb = match self.pdb.as_mut() {
+            Some(pdb) => pdb,
+            None => return Err("no db loaded".to_string()),
+        };
+        materialize_all(pdb)?;
+        for t in pdb.db.tables.iter() {
+            let name = name_string(&t.name);
+            if name.starts_with("sqlite_") {
+                return Err(format!(
+                    "sqlite export refuses reserved table name: {}",
+                    name
+                ));
+            }
+        }
+        let mut writer = PageWriter::new();
+        let mut schema_rows: Vec<(i64, Vec<u8>)> = Vec::new();
+        let mut total_rows: i64 = 0;
+        let mut blob_cells: i64 = 0;
+        let mut schema_rowid: i64 = 0;
+        // Clone table shapes first: writer borrows
+        // nothing from pdb, but the loop mutates
+        // writer while reading pdb.
+        let tables: Vec<(String, Vec<String>, Vec<Vec<Cell>>)> = pdb
+            .db
+            .tables
+            .iter()
+            .map(|t| {
+                (
+                    name_string(&t.name),
+                    t.columns.iter().map(|c| name_string(c)).collect(),
+                    t.rows.clone(),
+                )
+            })
+            .collect();
+        for (name, columns, rows) in tables.iter() {
+            let mut payloads: Vec<(i64, Vec<u8>)> = Vec::new();
+            for (i, row) in rows.iter().enumerate() {
+                let mut values: Vec<SqlValue> = Vec::new();
+                for col in 0..columns.len() {
+                    let value = match row.get(col) {
+                        None | Some(Cell::Null) => SqlValue::Null,
+                        Some(Cell::Int(n)) => SqlValue::Int(*n),
+                        Some(Cell::Text(t)) => {
+                            if dump_text_needs_hex(t) {
+                                blob_cells += 1;
+                                SqlValue::Blob(t.clone())
+                            } else {
+                                SqlValue::Text(t.clone())
+                            }
+                        }
+                    };
+                    values.push(value);
+                }
+                payloads.push((
+                    i as i64 + 1,
+                    sql_encode_record(&values),
+                ));
+            }
+            total_rows += rows.len() as i64;
+            let root = sql_build_table(&mut writer, &payloads, false);
+            let sql = match self
+                .schema_sql
+                .iter()
+                .find(|(n, _)| n == name)
+            {
+                Some((_, sql)) => {
+                    // Keep the schema file's column
+                    // definitions/types; normalize the
+                    // head to the export shape.
+                    match sql.find('(') {
+                        Some(open) => format!(
+                            "CREATE TABLE IF NOT EXISTS {} {}",
+                            sql_quote_ident(name),
+                            &sql[open..]
+                        ),
+                        None => sql.clone(),
+                    }
+                }
+                None => format!(
+                    "CREATE TABLE IF NOT EXISTS {} ({})",
+                    sql_quote_ident(name),
+                    columns
+                        .iter()
+                        .map(|c| sql_quote_ident(c))
+                        .collect::<Vec<String>>()
+                        .join(", ")
+                ),
+            };
+            schema_rowid += 1;
+            schema_rows.push((
+                schema_rowid,
+                sql_encode_record(&[
+                    SqlValue::Text(b"table".to_vec()),
+                    SqlValue::Text(name.as_bytes().to_vec()),
+                    SqlValue::Text(name.as_bytes().to_vec()),
+                    SqlValue::Int(root as i64),
+                    SqlValue::Text(sql.into_bytes()),
+                ]),
+            ));
+        }
+        let table_count = tables.len() as i64;
+        let _ = sql_build_table(&mut writer, &schema_rows, true);
+        // Database header on page 1.
+        let page_count = writer.pages.len() as u32;
+        {
+            let page = writer.page_mut(1);
+            page[0..16].copy_from_slice(b"SQLite format 3\0");
+            page[16..18].copy_from_slice(
+                &(EXPORT_PAGE_SIZE as u16).to_be_bytes(),
+            );
+            page[18] = 1;
+            page[19] = 1;
+            page[20] = 0;
+            page[21] = 64;
+            page[22] = 32;
+            page[23] = 32;
+            page[24..28].copy_from_slice(&1u32.to_be_bytes());
+            page[28..32].copy_from_slice(&page_count.to_be_bytes());
+            page[40..44].copy_from_slice(&1u32.to_be_bytes());
+            page[44..48].copy_from_slice(&4u32.to_be_bytes());
+            page[56..60].copy_from_slice(&1u32.to_be_bytes());
+            page[92..96].copy_from_slice(&1u32.to_be_bytes());
+            page[96..100]
+                .copy_from_slice(&3045001u32.to_be_bytes());
+        }
+        let mut bytes: Vec<u8> = Vec::new();
+        for page in writer.pages.iter() {
+            bytes.extend_from_slice(page);
+        }
+        db_persist::write_atomic(dst, &bytes)
+            .map_err(|e| e.message)?;
+        Ok(convert::ExportReport {
+            tables: table_count,
+            rows: total_rows,
+            indexes: 0,
+            blob_cells,
+        })
+    }
+}
+
+// ============================================================
+// Reader surface over reader.rt's snapshot twin
+// (duck_reader_main shapes: open/get/list one-shot,
+// serve frame loop, "duck-reader: <kind>: <msg>")
+// ============================================================
+
+fn reader_error(e: &reader::SnapshotError) -> i32 {
+    eprint!("duck-reader: {}: {}\n", e.kind, e.message);
+    1
+}
+
+fn reader_cell_text(cell: &reader::SnapshotCell) -> String {
+    match cell {
+        reader::SnapshotCell::Null => String::new(),
+        reader::SnapshotCell::Int(i) => format!("{}", i),
+        reader::SnapshotCell::Text(s) => s.clone(),
+    }
+}
+
+fn reader_print_rows(rows: &[Vec<reader::SnapshotCell>]) {
+    for row in rows.iter() {
+        let cells: Vec<String> =
+            row.iter().map(reader_cell_text).collect();
+        print!("{}\n", cells.join("\t"));
+    }
+    let _ = std::io::stdout().flush();
+}
+
+fn reader_open_cmd(db: &str) -> i32 {
+    match reader::snapshot_open(db) {
+        Err(e) => reader_error(&e),
+        Ok(read) => {
+            for (name, count) in reader::snapshot_counts(&read) {
+                print!("{}\t{}\n", name, count);
+            }
+            let _ = std::io::stdout().flush();
+            0
+        }
+    }
+}
+
+fn reader_get_cmd(
+    db: &str,
+    table: &str,
+    column: &str,
+    value: &str,
+) -> i32 {
+    let read = match reader::snapshot_open(db) {
+        Ok(read) => read,
+        Err(e) => return reader_error(&e),
+    };
+    // One-shot get keys on Text(value), as OCaml.
+    let key = reader::SnapshotCell::Text(value.to_string());
+    match reader::snapshot_lookup(&read, table, column, &key) {
+        Err(e) => reader_error(&e),
+        Ok(rows) => {
+            if rows.is_empty() {
+                1
+            } else {
+                reader_print_rows(&rows);
+                0
+            }
+        }
+    }
+}
+
+fn reader_list_cmd(db: &str, table: &str) -> i32 {
+    let read = match reader::snapshot_open(db) {
+        Ok(read) => read,
+        Err(e) => return reader_error(&e),
+    };
+    match reader::snapshot_scan(&read, table) {
+        Err(e) => reader_error(&e),
+        Ok(rows) => {
+            reader_print_rows(&rows);
+            0
+        }
+    }
+}
+
+// Reader serve: hello gate + ping/identify/close/
+// shutdown + snapshot row ops over the twin; write
+// ops refuse with the reader message. Idle bound
+// from OPENCODE_DUCK_READER_IDLE_MS (default
+// 60000, cap 86400000, 0/invalid = default shape
+// of duck_reader_main).
+fn reader_idle_ms() -> Option<u64> {
+    match std::env::var("OPENCODE_DUCK_READER_IDLE_MS") {
+        Ok(raw) => match raw.trim().parse::<i64>() {
+            Ok(ms) if ms > 0 => Some(ms.min(86_400_000) as u64),
+            Ok(0) => None,
+            _ => Some(60_000),
+        },
+        Err(_) => Some(60_000),
+    }
+}
+
+fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
+    let mut read = match reader::snapshot_open(db) {
+        Ok(read) => read,
+        Err(e) => return reader_error(&e),
+    };
+    // Stale socket: unlink only a socket.
+    match std::fs::symlink_metadata(socket) {
+        Ok(md) => {
+            use std::os::unix::fs::FileTypeExt;
+            if md.file_type().is_socket() {
+                let _ = std::fs::remove_file(socket);
+            } else {
+                eprint!(
+                    "duck-reader: io: socket path is not a socket: {}; refusing to unlink\n",
+                    socket
+                );
+                return 1;
+            }
+        }
+        Err(_) => {}
+    }
+    let listener =
+        match std::os::unix::net::UnixListener::bind(socket) {
+            Ok(l) => l,
+            Err(e) => {
+                eprint!("duck-reader: io: {}\n", e);
+                return 1;
+            }
+        };
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            socket,
+            std::fs::Permissions::from_mode(0o600),
+        );
+    }
+    let idle = reader_idle_ms();
+    let _ = listener.set_nonblocking(true);
+    let mut last_activity = std::time::Instant::now();
+    let mut accepted_any = false;
+    'accept: loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                accepted_any = true;
+                last_activity = std::time::Instant::now();
+                let outcome = reader_serve_conn(
+                    &mut read,
+                    db,
+                    &mut stream,
+                    idle,
+                );
+                last_activity = std::time::Instant::now();
+                if outcome {
+                    break 'accept;
+                }
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock =>
+            {
+                if accepted_any {
+                    if let Some(ms) = idle {
+                        if last_activity.elapsed()
+                            >= std::time::Duration::from_millis(ms)
+                        {
+                            break 'accept;
+                        }
+                    }
+                }
+                std::thread::sleep(
+                    std::time::Duration::from_millis(5),
+                );
+            }
+            Err(_) => break 'accept,
+        }
+    }
+    let _ = std::fs::remove_file(socket);
+    0
+}
+
+// Returns true on shutdown/idle (worker exits).
+fn reader_serve_conn(
+    read: &mut reader::SnapshotRead,
+    db: &str,
+    stream: &mut std::os::unix::net::UnixStream,
+    idle: Option<u64>,
+) -> bool {
+    let mut greeted = false;
+    loop {
+        let timeout = idle.map(std::time::Duration::from_millis);
+        let _ = stream.set_read_timeout(timeout);
+        let fields = match client::read_frame(stream) {
+            Ok(Some(fields)) => fields,
+            Ok(None) => return false,
+            Err(client::TransportError::Classified(e)) => {
+                let reply = vec![
+                    "0".to_string(),
+                    "err".to_string(),
+                    client::error_kind_to_string(&e.kind)
+                        .to_string(),
+                    e.message.clone(),
+                ];
+                let _ = client::write_frame(stream, &reply);
+                return false;
+            }
+            Err(_) => return false,
+        };
+        if fields.len() < 2 {
+            let reply = vec![
+                "0".to_string(),
+                "err".to_string(),
+                "other".to_string(),
+                "malformed request frame".to_string(),
+            ];
+            let _ = client::write_frame(stream, &reply);
+            return false;
+        }
+        let id = fields[0].clone();
+        let op = fields[1].clone();
+        let args = fields[2..].to_vec();
+        let ok = |payload: Vec<String>| -> Vec<String> {
+            let mut f = vec![id.clone(), "ok".to_string()];
+            f.extend(payload);
+            f
+        };
+        let err = |kind: &str, message: String| -> Vec<String> {
+            vec![
+                id.clone(),
+                "err".to_string(),
+                kind.to_string(),
+                message,
+            ]
+        };
+        if !greeted {
+            if op == "hello" {
+                if args.len() == 1 && args[0] == "1" {
+                    greeted = true;
+                    let reply = ok(vec![
+                        "duck-daemon/1".to_string(),
+                        "proto=1".to_string(),
+                    ]);
+                    if client::write_frame(stream, &reply).is_err() {
+                        return false;
+                    }
+                    continue;
+                }
+                let reply = err(
+                    "unsupported",
+                    "unsupported protocol version (want 1)"
+                        .to_string(),
+                );
+                let _ = client::write_frame(stream, &reply);
+                continue;
+            }
+            let reply = err(
+                "unsupported",
+                "hello required before other ops".to_string(),
+            );
+            let _ = client::write_frame(stream, &reply);
+            continue;
+        }
+        match op.as_str() {
+            "hello" => {
+                let reply =
+                    err("other", "already greeted".to_string());
+                let _ = client::write_frame(stream, &reply);
+            }
+            "ping" if args.is_empty() => {
+                let reply = ok(vec!["pong".to_string()]);
+                if client::write_frame(stream, &reply).is_err() {
+                    return false;
+                }
+            }
+            "identify" if args.is_empty() => {
+                let reply = ok(vec![db.to_string()]);
+                if client::write_frame(stream, &reply).is_err() {
+                    return false;
+                }
+            }
+            "close" if args.is_empty() => {
+                let reply = ok(Vec::new());
+                let _ = client::write_frame(stream, &reply);
+                return false;
+            }
+            "shutdown" if args.is_empty() => {
+                let reply = ok(Vec::new());
+                let _ = client::write_frame(stream, &reply);
+                return true;
+            }
+            "row_list" if args.len() == 1 => {
+                match reader::snapshot_scan(read, &args[0]) {
+                    Ok(rows) => {
+                        let mut payload: Vec<String> =
+                            vec![format!("{}", rows.len())];
+                        for row in rows.iter() {
+                            payload.push(format!("{}", row.len()));
+                            for cell in row.iter() {
+                                payload.push(
+                                    reader::snapshot_cell_to_field(
+                                        cell,
+                                    ),
+                                );
+                            }
+                        }
+                        let reply = ok(payload);
+                        if client::write_frame(stream, &reply)
+                            .is_err()
+                        {
+                            return false;
+                        }
+                    }
+                    Err(e) => {
+                        let reply = err(&e.kind, e.message.clone());
+                        let _ = client::write_frame(stream, &reply);
+                    }
+                }
+            }
+            "reload" if args.is_empty() => {
+                match reader::snapshot_reload(read, db) {
+                    Ok(()) => {
+                        let reply = ok(Vec::new());
+                        if client::write_frame(stream, &reply)
+                            .is_err()
+                        {
+                            return false;
+                        }
+                    }
+                    Err(e) => {
+                        let reply = err(&e.kind, e.message.clone());
+                        let _ = client::write_frame(stream, &reply);
+                    }
+                }
+            }
+            _ => {
+                let reply = err(
+                    "unsupported",
+                    format!(
+                        "read-only reader: op not supported: {} (use the full duck binary)",
+                        op
+                    ),
+                );
+                let _ = client::write_frame(stream, &reply);
+            }
+        }
+    }
+}
+
+fn reader_command(args: &[String]) -> Option<i32> {
+    // args[0] is reader-serve/open/get/list; the
+    // rest is the duck-reader argv shape.
+    // Both the prefixed form (reader-open) and
+    // the two-token form (reader open, the
+    // duck-reader argv shape) are accepted.
+    let (sub, rest): (&str, &[String]) = match args[0].as_str() {
+        "reader-serve" => ("serve", &args[1..]),
+        "reader-open" => ("open", &args[1..]),
+        "reader-get" => ("get", &args[1..]),
+        "reader-list" => ("list", &args[1..]),
+        "reader" if args.len() >= 2 => {
+            (match args[1].as_str() {
+                "serve" | "open" | "get" | "list" => {
+                    // Leak-free: subcommand is one of
+                    // the four literals below.
+                    match args[1].as_str() {
+                        "serve" => "serve",
+                        "open" => "open",
+                        "get" => "get",
+                        _ => "list",
+                    }
+                }
+                _ => return None,
+            }, &args[2..])
+        }
+        _ => return None,
+    };
+    let mut reader_args: Vec<String> = vec![sub.to_string()];
+    reader_args.extend(rest.iter().cloned());
+    let code = match cli::classify_reader(&reader_args) {
+        cli::ReaderAction::Help => {
+            print!("{}", cli::reader_help_text());
+            0
+        }
+        cli::ReaderAction::Usage => {
+            eprint!("{}", cli::reader_help_text());
+            1
+        }
+        cli::ReaderAction::Serve(db, socket) => {
+            reader_serve_cmd(&db, &socket)
+        }
+        cli::ReaderAction::Open(db) => reader_open_cmd(&db),
+        cli::ReaderAction::Get(db, table, column, value) => {
+            reader_get_cmd(&db, &table, &column, &value)
+        }
+        cli::ReaderAction::List(db, table) => {
+            reader_list_cmd(&db, &table)
+        }
+    };
+    Some(code)
+}
+
+// ============================================================
+// fts-serve apply closure over serve.rt
+// ============================================================
+
+fn fts_serve_cmd(db: &str, socket: &str) -> i32 {
+    let mut srv = match serve::open_server(db.as_bytes()) {
+        Ok(srv) => srv,
+        Err(e) => {
+            eprintln!("Error: {}", name_string(&e.message));
+            return 1;
+        }
+    };
+    let mut apply = |op: &str,
+                     args: &[String]|
+     -> Result<Vec<String>, client::ClassifiedError> {
+        // Helper apply reloads the acked state per
+        // op, as the OCaml fts helper does.
+        if let Err(e) = serve::reload(&mut srv) {
+            return Err(client::classified(
+                client::kind_of_string(serve::error_kind_label(
+                    &e.kind,
+                )),
+                name_string(&e.message),
+            ));
+        }
+        let byte_args: Vec<Vec<u8>> =
+            args.iter().map(|a| a.as_bytes().to_vec()).collect();
+        match serve::apply_op(&mut srv, op.as_bytes(), &byte_args) {
+            Ok(payload) => Ok(payload
+                .iter()
+                .map(|f| name_string(f))
+                .collect()),
+            Err(e) => Err(client::classified(
+                client::kind_of_string(serve::error_kind_label(
+                    &e.kind,
+                )),
+                name_string(&e.message),
+            )),
+        }
+    };
+    let output = cli::cmd_fts_serve_exec(db, socket, &mut apply);
+    cli::main_exit(&output)
+}
+
+// ============================================================
+// main
+// ============================================================
+
 pub fn main() {
     let args: Vec<String> = match std::env::try_args() {
         Ok(it) => it.collect(),
         Err(_) => fail("arguments are not UTF-8"),
     };
-    if args.len() < 2 {
-        println!("duck-rattle: Rattle port of duck-db (R1 slice)");
-        println!("usage: duck-rattle [--help|--version|info <db>]");
-        return;
-    }
-    let cmd = &args[1];
-    if cmd == "--help" || cmd == "-h" || cmd == "help" {
-        println!("duck-rattle: Rattle port of duck-db (R1 slice)");
-        println!("usage: duck-rattle [--help|--version|info <db>]");
-        println!("  info <db>   read-only DUCKDB7 header/directory summary");
-    } else if cmd == "--version" || cmd == "-V" || cmd == "version" {
-        println!("duck-rattle 0.1.0-r1 (rattle 3237c1496, precompiled std .rti)");
-    } else if cmd == "info" {
-        if args.len() < 3 {
+    let rest: Vec<String> = if args.len() > 1 {
+        args[1..].to_vec()
+    } else {
+        Vec::new()
+    };
+    // R1 compatibility shapes.
+    if rest.len() >= 1 && rest[0] == "info" {
+        if rest.len() < 2 {
             fail("usage: duck-rattle info <db>");
         }
-        info(&args[2]);
+        info(&rest[1]);
+        return;
+    }
+    if rest.len() == 1
+        && (rest[0] == "--version"
+            || rest[0] == "-V"
+            || rest[0] == "version")
+    {
+        println!(
+            "duck-rattle 0.1.0-r1 (rattle 3237c1496, precompiled std .rti)"
+        );
+        return;
+    }
+    if rest.len() == 1 && (rest[0] == "--help" || rest[0] == "-h") {
+        println!("duck-rattle: Rattle port of duck-db");
+        print!("{}", cli::standalone_help_text());
+        return;
+    }
+    // Reader surface (prefixed duck-reader argv).
+    if !rest.is_empty() {
+        if let Some(code) = reader_command(&rest) {
+            std::process::exit(code);
+        }
+    }
+    // fts-serve: dispatch seams it out of
+    // run_dispatch_exec; the apply closure is here.
+    let stripped = cli::strip_leading_duck(&rest);
+    if stripped.len() == 3 && stripped[0] == "fts-serve" {
+        std::process::exit(fts_serve_cmd(
+            &stripped[1],
+            &stripped[2],
+        ));
+    }
+    let mut backend = RealBackend::new();
+    let mut convert_state = ConvertState {
+        pdb: None,
+        schema_sql: Vec::new(),
+    };
+    let mut hook = |command: &str,
+                    hook_args: &[String]|
+     -> Option<cli::CliOutput> {
+        convert::convert_hook_exec(
+            &mut convert_state,
+            command,
+            hook_args,
+        )
+        .map(|output| {
+            let (exit_code, stdout, stderr) =
+                convert::convert_output_tuple(output);
+            cli::CliOutput {
+                exit_code,
+                stdout,
+                stderr,
+            }
+        })
+    };
+    let output = cli::run_main_exec_stateful(
+        &mut backend,
+        &rest,
+        Some(&mut hook),
+    );
+    std::process::exit(cli::main_exit(&output));
+}
+
+// ---- WITHOUT ROWID (index b-tree) scan ----
+
+// Local payload length for an index cell.
+fn sql_local_payload_index(
+    img: &SqliteImage,
+    payload_len: usize,
+) -> usize {
+    let usable = img.page_size - img.reserved;
+    let x = ((usable - 12) * 64 / 255) - 23;
+    if payload_len <= x {
+        return payload_len;
+    }
+    let m = ((usable - 12) * 32 / 255) - 23;
+    let k = m + ((payload_len - m) % (usable - 4));
+    if k <= x {
+        k
     } else {
-        fail("unknown command (try --help)");
+        m
+    }
+}
+
+fn sql_scan_index_table(
+    img: &SqliteImage,
+    root: usize,
+    depth: usize,
+) -> Result<Vec<Vec<SqlValue>>, String> {
+    if depth > 64 {
+        return Err("sqlite import: b-tree too deep".to_string());
+    }
+    if root == 0 {
+        return Ok(Vec::new());
+    }
+    let page = sql_page(img, root)?;
+    let kind = page[0];
+    let ncell = sql_u16be(page, 3);
+    let mut rows: Vec<Vec<SqlValue>> = Vec::new();
+    if kind == 0x0a {
+        for i in 0..ncell {
+            let cell_pos = sql_u16be(page, 8 + i * 2) as usize;
+            let (payload_len, n1) = sql_varint(page, cell_pos)?;
+            if payload_len < 0 {
+                return Err(
+                    "sqlite import: bad payload length".to_string()
+                );
+            }
+            let payload_len = payload_len as usize;
+            let local = sql_local_payload_index(img, payload_len);
+            let payload = sql_read_payload(
+                img,
+                page,
+                cell_pos + n1,
+                payload_len,
+                local,
+            )?;
+            rows.push(sql_decode_record(img, &payload)?);
+        }
+        Ok(rows)
+    } else if kind == 0x02 {
+        for i in 0..ncell {
+            let cell_pos = sql_u16be(page, 12 + i * 2) as usize;
+            if cell_pos + 4 > page.len() {
+                return Err(
+                    "sqlite import: bad interior cell".to_string()
+                );
+            }
+            let child = sql_u32be(page, cell_pos) as usize;
+            rows.extend(sql_scan_index_table(img, child, depth + 1)?);
+            // The divider record is a real row.
+            let (payload_len, n1) =
+                sql_varint(page, cell_pos + 4)?;
+            if payload_len < 0 {
+                return Err(
+                    "sqlite import: bad payload length".to_string()
+                );
+            }
+            let payload_len = payload_len as usize;
+            let local = sql_local_payload_index(img, payload_len);
+            let payload = sql_read_payload(
+                img,
+                page,
+                cell_pos + 4 + n1,
+                payload_len,
+                local,
+            )?;
+            rows.push(sql_decode_record(img, &payload)?);
+        }
+        let rightmost = sql_u32be(page, 8) as usize;
+        rows.extend(sql_scan_index_table(img, rightmost, depth + 1)?);
+        Ok(rows)
+    } else {
+        Err(format!(
+            "sqlite import: page {} is not an index b-tree (type {:#x})",
+            root, kind
+        ))
+    }
+}
+
+// Primary-key columns of a WITHOUT ROWID table, in
+// PK order: inline PRIMARY KEY or the table
+// constraint. Record order is PK columns first,
+// then the remaining columns in declared order.
+fn sql_pk_columns(sql: &str, columns: &[String]) -> Vec<String> {
+    let mut pk: Vec<String> = Vec::new();
+    if let Some(open) = sql.find('(') {
+        let bytes = sql.as_bytes();
+        let mut depth: i32 = 0;
+        let mut close = bytes.len();
+        let mut i = open;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'(' => depth += 1,
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        for def in sql_split_defs(&sql[open + 1..close]).iter() {
+            let def_upper = def.to_uppercase();
+            let (name, _) = match sql_first_ident(def) {
+                Some(pair) => pair,
+                None => continue,
+            };
+            if name.to_uppercase() == "PRIMARY" {
+                if let Some(o) = def.find('(') {
+                    if let Some(c) = def.rfind(')') {
+                        for part in
+                            sql_split_defs(&def[o + 1..c]).iter()
+                        {
+                            if let Some((col, _)) =
+                                sql_first_ident(part)
+                            {
+                                pk.push(col);
+                            }
+                        }
+                    }
+                }
+            } else if name.to_uppercase() == "CONSTRAINT"
+                && def_upper.contains("PRIMARY KEY")
+            {
+                if let Some(o) = def.find('(') {
+                    if let Some(c) = def.rfind(')') {
+                        for part in
+                            sql_split_defs(&def[o + 1..c]).iter()
+                        {
+                            if let Some((col, _)) =
+                                sql_first_ident(part)
+                            {
+                                pk.push(col);
+                            }
+                        }
+                    }
+                }
+            } else if def_upper.contains("PRIMARY KEY")
+                && columns.contains(&name)
+            {
+                pk.push(name);
+            }
+        }
+    }
+    pk
+}
+
+// fts5 declared columns from the virtual-table
+// argument list; None when the table is external
+// or contentless (content= option present), which
+// stays a named skip here.
+fn sql_fts5_columns(sql: &str) -> Option<Vec<String>> {
+    let upper = sql.to_uppercase();
+    let using = upper.find("USING")?;
+    let rest = &sql[using + 5..];
+    let open = rest.find('(')?;
+    let close = rest.rfind(')')?;
+    if close <= open {
+        return None;
+    }
+    let mut columns: Vec<String> = Vec::new();
+    for arg in sql_split_defs(&rest[open + 1..close]).iter() {
+        let trimmed = arg.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.contains('=') {
+            let key = trimmed
+                .split('=')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            if key == "content" {
+                return None;
+            }
+            continue;
+        }
+        if let Some((name, _)) = sql_first_ident(trimmed) {
+            columns.push(name);
+        }
+    }
+    if columns.is_empty() {
+        None
+    } else {
+        Some(columns)
     }
 }

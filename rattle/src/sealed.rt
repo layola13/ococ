@@ -50,13 +50,22 @@
 // env+file execution, session IO (open/reload/
 // reseal/append+fsync/commit/stale+rebind/cleanup,
 // sweep/make tmp dir), seal/unseal/info file.
-// Bounds: whole-buffer session IO (OCaml streams,
-// phase 220; semantics/fsync-before-ack same, peak
-// memory differs), Duck_db write-path guards and
-// attach registry are S1/S4 shapes, hostname via
-// /proc, stat stability sec-granular, no libcrypto
-// constant-time claim. Std still has no crypto
-// (verified batch 2); nothing here needs it.
+// Bounds: Duck_db write-path guards and attach
+// registry are S1/S4 shapes, hostname via /proc
+// (same nodename, unreadable-/proc bound), no
+// libcrypto constant-time claim. Std still has no
+// crypto (verified batch 2); nothing here needs it.
+//
+// Batch 4 closes the batch-3 gaps: session IO
+// streams record-by-record (seal_stream /
+// unseal_stream / info_file, phase 220; one record
+// or 64KiB chunk in memory, fsync-before-ack and
+// torn-tail recovery unchanged), stat stability
+// at (sec, nsec) granularity, hostname bounded
+// raw-nodename shape, scrub_env_key child-env
+// shape (in-process putenv still a std gap, see
+// below). Tokenizer tables get a public accessor
+// API in tokenizer.rt for the fts dedup.
 
 #[derive(Drop)]
 pub struct SealedHeader {
@@ -3482,31 +3491,1241 @@ pub fn sealed_build_journal_frame_exec(
     }
 }
 
+// ---- copy batch 4: streaming session IO ----
+// Direct translation of duck_sealed.ml phase-220
+// stream entry points (seal_stream / unseal_stream /
+// info_file) plus read_work_range and the phase-295
+// rebind proof shape. Peak memory is one record /
+// one 64KiB chunk, not the whole envelope: base
+// records are at most 64KiB of plaintext in files
+// this code writes; older files carry whole duck
+// frames, still bounded by the 256MiB record cap
+// (max_base_record_bytes, refused past it exactly
+// as OCaml). Journal payloads are bounded by the
+// 8MiB delta cap + prefix. Semantics -- error
+// classification, torn journal tail, terminator
+// validation, plaintext passthrough, mode pinning
+// before any plaintext lands -- mirror OCaml; the
+// bytes APIs above stay for callers that already
+// hold the bytes. Callers write to a temp sibling
+// and rename, so a mid-stream failure leaves the
+// destination untouched (write_atomic_with shape;
+// symlink/headroom guards stay S1's).
+
+// open_read_regular shape: open, then refuse a
+// non-regular file (FIFO/device/dir) instead of
+// blocking or streaming it. The exact classified
+// message is Duck_db's (S1); kind is io here.
+fn sealed_open_read_regular(
+    path: &str,
+) -> Result<(std::fs::File, usize), SealedError> {
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    };
+    match file.metadata() {
+        Ok(m) => {
+            if !m.is_file() {
+                return Err(sealed_io_error(format!(
+                    "not a regular file: {}",
+                    path
+                )));
+            }
+            Ok((file, m.len() as usize))
+        }
+        Err(e) => Err(sealed_io_error(format!("{}", e))),
+    }
+}
+
+// read_string_at: seek + exact read; Ok(None) is a
+// short read (EOF before len), Err is an io error.
+// OCaml callers turn None into the unified refusal
+// (or torn-tail accounting); io errors propagate.
+fn sealed_read_exact_at(
+    file: &mut std::fs::File,
+    pos: usize,
+    len: usize,
+) -> Result<Option<Vec<u8>>, SealedError> {
+    use std::io::{Read, Seek, SeekFrom};
+    match file.seek(SeekFrom::Start(pos as u64)) {
+        Ok(_) => {}
+        Err(e) => {
+            return Err(sealed_io_error(format!("{}", e)))
+        }
+    }
+    let mut buf: Vec<u8> = vec![0; len];
+    let mut got: usize = 0;
+    while got < len {
+        match file.read(&mut buf[got..]) {
+            Ok(0) => return Ok(None),
+            Ok(k) => got += k,
+            Err(e) => {
+                return Err(sealed_io_error(format!("{}", e)))
+            }
+        }
+    }
+    Ok(Some(buf))
+}
+
+// write_string_fd: write_all; a zero write is an
+// ENOSPC io error, not a spin (phase 296). The std
+// write_all already fails on WriteZero; the class
+// stays io either way.
+fn sealed_write_all(
+    file: &mut std::fs::File,
+    data: &[u8],
+) -> Result<(), SealedError> {
+    use std::io::Write;
+    match file.write_all(data) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(sealed_io_error(format!("{}", e))),
+    }
+}
+
+// Bounded chunked read for small config files
+// (machine-id, hostname, key file): at most cap
+// bytes are materialized however large the file
+// is. None on open/read failure.
+fn sealed_read_bounded(
+    path: &str,
+    cap: usize,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return None,
+    };
+    let mut out: Vec<u8> = Vec::new();
+    let mut buf: Vec<u8> = vec![0; 8192];
+    while out.len() < cap {
+        let want = if cap - out.len() < buf.len() {
+            cap - out.len()
+        } else {
+            buf.len()
+        };
+        match file.read(&mut buf[..want]) {
+            Ok(0) => break,
+            Ok(k) => out.extend_from_slice(&buf[..k]),
+            Err(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+// Unix.gethostname shape: the kernel nodename.
+// Std has no hostname call in this preview (batch 4
+// re-verified: no std::env::set_var either, see
+// scrub below); /proc/sys/kernel/hostname is the
+// same nodename gethostname returns, plus one
+// trailing newline, which is stripped -- and only
+// that, no trim, matching gethostname's raw return.
+// Bounded at 128 bytes (kernel nodename cap is 64
+// chars). Unreadable /proc yields "" where OCaml
+// would still answer: the one registered bound.
+pub fn sealed_hostname() -> String {
+    match sealed_read_bounded(
+        "/proc/sys/kernel/hostname",
+        128,
+    ) {
+        Some(bytes) => {
+            let mut s =
+                String::from_utf8_lossy(&bytes).to_string();
+            if s.ends_with('\n') {
+                s.truncate(s.len() - 1);
+            }
+            s
+        }
+        None => String::new(),
+    }
+}
+
+// Stat snapshot at OCaml granularity: st_mtime /
+// st_ctime are float seconds (sec + nsec/1e9) in
+// OCaml; the (sec, nsec) pair here is the exact
+// form of the same instant. Pair equality is
+// stricter than float equality only below float64
+// resolution at the current epoch (~238ns), i.e.
+// it can refuse a rebind OCaml would accept when
+// the file changed inside that window -- the safe
+// direction, registered.
+#[derive(Drop)]
+pub struct SealedStat {
+    pub ino: u64,
+    pub len: u64,
+    pub mtime: i64,
+    pub mtime_nsec: i64,
+    pub ctime: i64,
+    pub ctime_nsec: i64,
+}
+
+pub fn sealed_stat(path: &str) -> Option<SealedStat> {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(path) {
+        Ok(m) => Some(SealedStat {
+            ino: m.ino(),
+            len: m.len(),
+            mtime: m.mtime(),
+            mtime_nsec: m.mtime_nsec(),
+            ctime: m.ctime(),
+            ctime_nsec: m.ctime_nsec(),
+        }),
+        Err(_) => None,
+    }
+}
+
+// Phase-295 stat-stable check: ino, size, mtime
+// and ctime all unchanged across the proof.
+pub fn sealed_stat_stable(
+    before: &SealedStat,
+    after: &SealedStat,
+) -> bool {
+    after.ino == before.ino
+        && after.len == before.len
+        && after.mtime == before.mtime
+        && after.mtime_nsec == before.mtime_nsec
+        && after.ctime == before.ctime
+        && after.ctime_nsec == before.ctime_nsec
+}
+
+fn sealed_stream_record_plain(
+    key: &Option<Vec<u8>>,
+    encrypted: bool,
+    compressed: bool,
+    orig_len: usize,
+    nonce: &[u8],
+    tag: &[u8],
+    stored: &[u8],
+) -> Option<Vec<u8>> {
+    let body = match key {
+        Some(k) => {
+            if !encrypted {
+                return None;
+            }
+            sealed_aes_gcm_decrypt(k, nonce, stored, tag)?
+        }
+        None => {
+            if encrypted {
+                return None;
+            }
+            stored.to_vec()
+        }
+    };
+    if compressed {
+        sealed_zlib_uncompress(&body, orig_len)
+    } else if body.len() == orig_len {
+        Some(body)
+    } else {
+        None
+    }
+}
+
+// unseal_stream state: pending_base holds back the
+// last base record until the terminator resolves
+// it (journal start or EOF), exactly as OCaml.
+#[derive(Drop)]
+struct SealedUnsealState {
+    err: bool,
+    torn: usize,
+    journal_start: Option<usize>,
+    journal_frames: usize,
+    expected_seq: u32,
+    plain_len: usize,
+    pending_base: Option<Vec<u8>>,
+    resolved: bool,
+    terminator: bool,
+    md5: SealedMd5,
+}
+
+fn sealed_unseal_append_base(
+    st: &mut SealedUnsealState,
+    out: &mut std::fs::File,
+    unit: &[u8],
+) -> Result<(), SealedError> {
+    sealed_write_all(out, unit)?;
+    sealed_md5_update(&mut st.md5, unit);
+    st.plain_len += unit.len();
+    Ok(())
+}
+
+fn sealed_unseal_resolve_pending(
+    st: &mut SealedUnsealState,
+    out: &mut std::fs::File,
+) -> Result<(), SealedError> {
+    if st.resolved {
+        return Ok(());
+    }
+    st.resolved = true;
+    match st.pending_base.take() {
+        None => {
+            if st.terminator {
+                st.err = true;
+            }
+            Ok(())
+        }
+        Some(unit) => {
+            if st.terminator {
+                let digest = sealed_md5_final(&mut st.md5);
+                if !sealed_check_terminator(
+                    &unit,
+                    st.plain_len as i64,
+                    &digest,
+                ) {
+                    st.err = true;
+                }
+                Ok(())
+            } else {
+                sealed_unseal_append_base(st, out, &unit)
+            }
+        }
+    }
+}
+
+// unseal_stream: unseal src_path into out (already
+// open, truncated by the caller). Returns journal
+// meta, derived key, header (None for a plaintext
+// passthrough) and the sealed file length. Mode
+// pinning is checked from the header before any
+// plaintext is written.
+pub fn sealed_unseal_stream(
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    pinned_mode: Option<&SealedMode>,
+    declared_mode: Option<&SealedMode>,
+    src_path: &str,
+    out: &mut std::fs::File,
+) -> Result<
+    (SealedJournalMeta, Option<Vec<u8>>, Option<SealedHeader>, usize),
+    SealedError,
+> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (mut file, n) = sealed_open_read_regular(src_path)?;
+    let head_len = if n < 61 + 4096 { n } else { 61 + 4096 };
+    let head = match sealed_read_exact_at(&mut file, 0, head_len)? {
+        Some(h) => h,
+        None => return Err(sealed_key_error()),
+    };
+    if !sealed_is_sealed_bytes(&head) {
+        // Plaintext passthrough, chunked copy.
+        match file.seek(SeekFrom::Start(0)) {
+            Ok(_) => {}
+            Err(e) => {
+                return Err(sealed_io_error(format!("{}", e)))
+            }
+        }
+        let mut buf: Vec<u8> =
+            vec![0; sealed_stream_chunk_bytes()];
+        loop {
+            match file.read(&mut buf[..]) {
+                Ok(0) => break,
+                Ok(k) => sealed_write_all(out, &buf[..k])?,
+                Err(e) => {
+                    return Err(sealed_io_error(format!(
+                        "{}",
+                        e
+                    )))
+                }
+            }
+        }
+        return Ok((
+            SealedJournalMeta {
+                base_bytes: n,
+                journal_frames: 0,
+                journal_bytes: 0,
+                torn_bytes: 0,
+                plain_bytes: n,
+            },
+            None,
+            None,
+            n,
+        ));
+    }
+    let hdr = match sealed_parse_header(&head) {
+        Some(h) => h,
+        None => return Err(sealed_key_error()),
+    };
+    let pinned_bad = match pinned_mode {
+        Some(m) => {
+            sealed_mode_byte(m) != sealed_mode_byte(&hdr.mode)
+        }
+        None => false,
+    };
+    let declared_bad = match declared_mode {
+        Some(m) => {
+            sealed_mode_byte(m) != sealed_mode_byte(&hdr.mode)
+        }
+        None => false,
+    };
+    if pinned_bad || declared_bad {
+        return Err(sealed_key_error());
+    }
+    let key: Option<Vec<u8>> = match sealed_verify_key(
+        &hdr,
+        passphrase,
+        machine_id,
+    ) {
+        SealedVerify::NoKey => None,
+        SealedVerify::Key(k) => Some(k),
+        SealedVerify::Refuse => {
+            return Err(sealed_key_error())
+        }
+    };
+    let mut st = SealedUnsealState {
+        err: false,
+        torn: 0,
+        journal_start: None,
+        journal_frames: 0,
+        expected_seq: 1,
+        plain_len: 0,
+        pending_base: None,
+        resolved: false,
+        terminator: hdr.terminator,
+        md5: sealed_md5_init(),
+    };
+    let mut pos = hdr.header_len;
+    while !st.err && st.torn == 0 && pos < n {
+        let flag_s =
+            match sealed_read_exact_at(&mut file, pos, 1)? {
+                Some(f) => f,
+                None => {
+                    st.err = true;
+                    break;
+                }
+            };
+        let flags = flag_s[0];
+        let encrypted = flags & 2 != 0;
+        let compressed = flags & 1 != 0;
+        if flags & !15u8 != 0 || encrypted != key.is_some() {
+            st.err = true;
+        } else if flags & sealed_journal_flag() != 0 {
+            if st.journal_start.is_none()
+                && st.journal_frames == 0
+            {
+                sealed_unseal_resolve_pending(&mut st, out)?;
+            }
+            if flags & 4 != 0 {
+                st.err = true;
+            } else if n - pos < sealed_journal_header_len() {
+                st.torn = n - pos;
+            } else {
+                let jhdr = sealed_read_exact_at(
+                    &mut file,
+                    pos,
+                    sealed_journal_header_len(),
+                )?;
+                match jhdr {
+                    None => st.err = true,
+                    Some(jhdr) => {
+                        let orig_len =
+                            sealed_get_u32be(&jhdr, 1) as usize;
+                        let stored_len =
+                            sealed_get_u32be(&jhdr, 5) as usize;
+                        let seq = sealed_get_u32be(&jhdr, 9);
+                        let base_len =
+                            sealed_get_u64(&jhdr, 13);
+                        if orig_len
+                            < sealed_journal_payload_prefix()
+                            || orig_len
+                                > sealed_max_journal_delta_bytes()
+                                    + sealed_journal_payload_prefix()
+                            || seq != st.expected_seq
+                            || base_len != st.plain_len as i64
+                        {
+                            st.err = true;
+                        } else {
+                            let header_len =
+                                sealed_journal_header_len()
+                                    + if encrypted { 28 } else { 0 };
+                            if n - pos < header_len + stored_len {
+                                st.torn = n - pos;
+                            } else {
+                                if st.journal_start.is_none() {
+                                    st.journal_start = Some(pos);
+                                }
+                                let payload_pos =
+                                    pos + header_len;
+                                let nonce_tag = if encrypted {
+                                    sealed_read_exact_at(
+                                        &mut file,
+                                        pos + sealed_journal_header_len(),
+                                        28,
+                                    )?
+                                } else {
+                                    Some(Vec::new())
+                                };
+                                let stored = sealed_read_exact_at(
+                                    &mut file,
+                                    payload_pos,
+                                    stored_len,
+                                )?;
+                                match (nonce_tag, stored) {
+                                    (Some(nt), Some(stored)) => {
+                                        let (nonce, tag) =
+                                            if encrypted {
+                                                (
+                                                    sealed_slice(&nt, 0, 12),
+                                                    sealed_slice(&nt, 12, 16),
+                                                )
+                                            } else {
+                                                (Vec::new(), Vec::new())
+                                            };
+                                        match sealed_stream_record_plain(
+                                            &key,
+                                            encrypted,
+                                            compressed,
+                                            orig_len,
+                                            &nonce,
+                                            &tag,
+                                            &stored,
+                                        ) {
+                                            Some(payload)
+                                                if payload.len()
+                                                    == orig_len =>
+                                            {
+                                                let delta = sealed_slice(
+                                                    &payload,
+                                                    sealed_journal_payload_prefix(),
+                                                    orig_len
+                                                        - sealed_journal_payload_prefix(),
+                                                );
+                                                let digest =
+                                                    sealed_md5(&delta);
+                                                match sealed_journal_delta(
+                                                    &payload,
+                                                    seq,
+                                                    base_len,
+                                                    &digest,
+                                                ) {
+                                                    Some(d) => {
+                                                        sealed_write_all(
+                                                            out, &d,
+                                                        )?;
+                                                        st.plain_len +=
+                                                            d.len();
+                                                        st.journal_frames += 1;
+                                                        st.expected_seq += 1;
+                                                        pos = payload_pos
+                                                            + stored_len;
+                                                    }
+                                                    None => {
+                                                        st.err = true
+                                                    }
+                                                }
+                                            }
+                                            _ => st.err = true,
+                                        }
+                                    }
+                                    _ => st.err = true,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if st.journal_start.is_some() {
+            st.err = true;
+        } else if pos + 9 > n {
+            st.err = true;
+        } else {
+            let rhdr =
+                sealed_read_exact_at(&mut file, pos, 9)?;
+            match rhdr {
+                None => st.err = true,
+                Some(rhdr) => {
+                    let orig_len =
+                        sealed_get_u32be(&rhdr, 1) as usize;
+                    let stored_len =
+                        sealed_get_u32be(&rhdr, 5) as usize;
+                    let start =
+                        pos + 9 + if encrypted { 28 } else { 0 };
+                    if orig_len > sealed_max_base_record_bytes()
+                        || start + stored_len > n
+                    {
+                        st.err = true;
+                    } else {
+                        let nonce_tag = if encrypted {
+                            sealed_read_exact_at(
+                                &mut file,
+                                pos + 9,
+                                28,
+                            )?
+                        } else {
+                            Some(Vec::new())
+                        };
+                        let stored = sealed_read_exact_at(
+                            &mut file,
+                            start,
+                            stored_len,
+                        )?;
+                        match (nonce_tag, stored) {
+                            (Some(nt), Some(stored)) => {
+                                let (nonce, tag) = if encrypted {
+                                    (
+                                        sealed_slice(&nt, 0, 12),
+                                        sealed_slice(&nt, 12, 16),
+                                    )
+                                } else {
+                                    (Vec::new(), Vec::new())
+                                };
+                                match sealed_stream_record_plain(
+                                    &key,
+                                    encrypted,
+                                    compressed,
+                                    orig_len,
+                                    &nonce,
+                                    &tag,
+                                    &stored,
+                                ) {
+                                    Some(unit)
+                                        if unit.len()
+                                            == orig_len =>
+                                    {
+                                        match st
+                                            .pending_base
+                                            .take()
+                                        {
+                                            Some(prev) => {
+                                                sealed_unseal_append_base(
+                                                    &mut st,
+                                                    out,
+                                                    &prev,
+                                                )?;
+                                                st.pending_base =
+                                                    Some(unit);
+                                            }
+                                            None => {
+                                                st.pending_base =
+                                                    Some(unit);
+                                            }
+                                        }
+                                        pos = start + stored_len;
+                                    }
+                                    _ => st.err = true,
+                                }
+                            }
+                            _ => st.err = true,
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !st.err && st.journal_frames == 0 {
+        sealed_unseal_resolve_pending(&mut st, out)?;
+    }
+    if st.err {
+        return Err(sealed_key_error());
+    }
+    let base_bytes = match st.journal_start {
+        Some(start) => start,
+        None => n - st.torn,
+    };
+    Ok((
+        SealedJournalMeta {
+            base_bytes,
+            journal_frames: st.journal_frames,
+            journal_bytes: n - st.torn - base_bytes,
+            torn_bytes: st.torn,
+            plain_bytes: st.plain_len,
+        },
+        key,
+        Some(hdr),
+        n,
+    ))
+}
+
+#[derive(Drop)]
+pub struct SealedSealStreamOut {
+    pub key: Option<Vec<u8>>,
+    pub salt: Vec<u8>,
+    pub iters: u32,
+    pub plain_len: usize,
+    pub sealed_len: usize,
+}
+
+#[derive(Drop)]
+struct SealedEmitState {
+    sealed_len: usize,
+    failed: bool,
+}
+
+fn sealed_stream_emit_raw(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    data: &[u8],
+) -> Result<(), SealedError> {
+    sealed_write_all(out, data)?;
+    st.sealed_len += data.len();
+    Ok(())
+}
+
+// emit_chunk: segment frames try the zlib candidate
+// (kept only when strictly smaller, compress-then-
+// encrypt); a nonce/encrypt failure sets failed and
+// later chunks emit nothing, exactly as OCaml --
+// the caller discards the temp on the final error.
+fn sealed_stream_emit_chunk(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    key: &Option<Vec<u8>>,
+    segment: bool,
+    chunk: &[u8],
+) -> Result<(), SealedError> {
+    if st.failed {
+        return Ok(());
+    }
+    let candidate = if segment {
+        Some(sealed_zlib_compress(chunk))
+    } else {
+        None
+    };
+    let (body, compressed) = match &candidate {
+        Some(c) if c.len() < chunk.len() => (c.clone(), true),
+        _ => (chunk.to_vec(), false),
+    };
+    let record = match key {
+        None => sealed_build_base_record(
+            compressed,
+            false,
+            segment,
+            chunk.len() as u32,
+            &body,
+            &[],
+            &[],
+        ),
+        Some(k) => match sealed_random_bytes(12) {
+            None => None,
+            Some(nonce) => {
+                match sealed_aes_gcm_encrypt(k, &nonce, &body) {
+                    Some((ct, tag)) => sealed_build_base_record(
+                        compressed,
+                        true,
+                        segment,
+                        chunk.len() as u32,
+                        &ct,
+                        &nonce,
+                        &tag,
+                    ),
+                    None => None,
+                }
+            }
+        },
+    };
+    match record {
+        Some(rec) => sealed_stream_emit_raw(st, out, &rec),
+        None => {
+            st.failed = true;
+            Ok(())
+        }
+    }
+}
+
+// feed: digest + length + chunked records, segment
+// flag on the first chunk only (stream shape; the
+// bytes path rides it on every chunk -- pinned
+// apart in batch 2, equivalence first).
+fn sealed_stream_feed(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    key: &Option<Vec<u8>>,
+    md5: &mut SealedMd5,
+    plain_len: &mut usize,
+    segment_first: bool,
+    data: &[u8],
+) -> Result<(), SealedError> {
+    sealed_md5_update(md5, data);
+    *plain_len += data.len();
+    let plan =
+        sealed_chunk_plan_stream_feed(data.len(), segment_first);
+    let mut i: usize = 0;
+    while i < plan.len() {
+        let (off, len, segment) = plan[i];
+        sealed_stream_emit_chunk(
+            st,
+            out,
+            key,
+            segment,
+            &data[off..off + len],
+        )?;
+        i += 1;
+    }
+    Ok(())
+}
+
+// seal_stream: seal plaintext file src_path into
+// out. Error messages mirror seal_bytes_internal.
+// The plaintext is walked as magic + frame units
+// (length+payload+trailer) + torn tail, each unit
+// chunked at 64KiB with the segment flag decided
+// from its first chunk; the terminator digest is
+// fed incrementally.
+pub fn sealed_seal_stream(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+    iters: u32,
+    src_path: &str,
+    out: &mut std::fs::File,
+) -> Result<SealedSealStreamOut, SealedError> {
+    let (mut file, n) = sealed_open_read_regular(src_path)?;
+    let magic_len = if n < 8 { n } else { 8 };
+    let magic =
+        match sealed_read_exact_at(&mut file, 0, magic_len)? {
+            Some(m) => m,
+            None => {
+                return Err(sealed_other_error(
+                    sealed_not_duck_message().to_string(),
+                ))
+            }
+        };
+    if sealed_is_sealed_bytes(&magic) {
+        return Err(sealed_other_error(
+            sealed_already_sealed_message().to_string(),
+        ));
+    }
+    if magic.len() != 8 || &magic[0..6] != b"DUCKDB" {
+        return Err(sealed_other_error(
+            sealed_not_duck_message().to_string(),
+        ));
+    }
+    let iters = match mode {
+        SealedMode::NoneMode => 0,
+        _ => iters,
+    };
+    let salt = match sealed_random_bytes(16) {
+        Some(s) => s,
+        None => {
+            return Err(sealed_other_error(
+                sealed_crypto_unavailable_message().to_string(),
+            ))
+        }
+    };
+    let key: Option<Vec<u8>> = match mode {
+        SealedMode::NoneMode => None,
+        _ => match sealed_derive_key(
+            mode,
+            passphrase,
+            machine_id,
+            &salt,
+            iters,
+        ) {
+            Some(k) => Some(k),
+            None => {
+                return Err(sealed_other_error(
+                    sealed_missing_factor_message(mode)
+                        .unwrap_or_else(|| {
+                            "sealed mode: missing factor"
+                                .to_string()
+                        }),
+                ))
+            }
+        },
+    };
+    let mut st = SealedEmitState {
+        sealed_len: 0,
+        failed: false,
+    };
+    let header = match &key {
+        None => sealed_build_header(
+            mode,
+            0,
+            &salt,
+            &[],
+            &[],
+            &[],
+            true,
+        ),
+        Some(k) => match sealed_random_bytes(12) {
+            None => None,
+            Some(nonce) => match sealed_aes_gcm_encrypt(
+                k,
+                &nonce,
+                sealed_verifier_plain().as_bytes(),
+            ) {
+                Some((ct, tag)) => sealed_build_header(
+                    mode,
+                    iters,
+                    &salt,
+                    &nonce,
+                    &tag,
+                    &ct,
+                    true,
+                ),
+                None => None,
+            },
+        },
+    };
+    let header = match header {
+        Some(h) => h,
+        None => {
+            return Err(sealed_other_error(
+                "sealed mode: verifier encryption failed"
+                    .to_string(),
+            ))
+        }
+    };
+    sealed_stream_emit_raw(&mut st, out, &header)?;
+    let mut md5 = sealed_md5_init();
+    let mut plain_len: usize = 0;
+    sealed_stream_feed(
+        &mut st,
+        out,
+        &key,
+        &mut md5,
+        &mut plain_len,
+        false,
+        &magic,
+    )?;
+    let trailer: usize = if &magic[..] == b"DUCKDB3\n" {
+        16
+    } else {
+        8
+    };
+    let mut pos: usize = 8;
+    let mut stop = false;
+    while !stop && pos + 4 <= n {
+        let len_s =
+            sealed_read_exact_at(&mut file, pos, 4)?;
+        match len_s {
+            None => stop = true,
+            Some(len_s) => {
+                let len =
+                    sealed_get_u32be(&len_s, 0) as usize;
+                if pos + 4 + len + trailer > n {
+                    stop = true;
+                } else {
+                    let unit_len = 4 + len + trailer;
+                    let mut off: usize = 0;
+                    let mut segment: Option<bool> = None;
+                    while off < unit_len {
+                        let take = if unit_len - off
+                            > sealed_stream_chunk_bytes()
+                        {
+                            sealed_stream_chunk_bytes()
+                        } else {
+                            unit_len - off
+                        };
+                        let chunk = sealed_read_exact_at(
+                            &mut file,
+                            pos + off,
+                            take,
+                        )?;
+                        match chunk {
+                            None => {
+                                st.failed = true;
+                            }
+                            Some(chunk) => {
+                                let seg = match segment {
+                                    Some(s) => s,
+                                    None => {
+                                        let s =
+                                            sealed_is_segment_unit(
+                                                &chunk,
+                                            );
+                                        segment = Some(s);
+                                        s
+                                    }
+                                };
+                                sealed_md5_update(
+                                    &mut md5, &chunk,
+                                );
+                                plain_len += take;
+                                sealed_stream_emit_chunk(
+                                    &mut st,
+                                    out,
+                                    &key,
+                                    seg,
+                                    &chunk,
+                                )?;
+                            }
+                        }
+                        off += take;
+                    }
+                    pos += unit_len;
+                }
+            }
+        }
+    }
+    if pos < n {
+        // Torn tail rides as raw records.
+        let mut off = pos;
+        let mut first = true;
+        while off < n {
+            let take = if n - off > sealed_stream_chunk_bytes() {
+                sealed_stream_chunk_bytes()
+            } else {
+                n - off
+            };
+            let chunk =
+                sealed_read_exact_at(&mut file, off, take)?;
+            match chunk {
+                None => {
+                    st.failed = true;
+                }
+                Some(chunk) => {
+                    let segment_first =
+                        first && sealed_is_segment_unit(&chunk);
+                    sealed_stream_feed(
+                        &mut st,
+                        out,
+                        &key,
+                        &mut md5,
+                        &mut plain_len,
+                        segment_first,
+                        &chunk,
+                    )?;
+                }
+            }
+            first = false;
+            off += take;
+        }
+    }
+    let digest = sealed_md5_final(&mut md5);
+    match sealed_build_terminator(plain_len as u64, &digest) {
+        Some(term) => {
+            sealed_stream_emit_chunk(
+                &mut st,
+                out,
+                &key,
+                false,
+                &term,
+            )?;
+        }
+        None => {
+            st.failed = true;
+        }
+    }
+    if st.failed {
+        return Err(sealed_other_error(
+            "sealed mode: frame encryption failed".to_string(),
+        ));
+    }
+    Ok(SealedSealStreamOut {
+        key,
+        salt,
+        iters,
+        plain_len,
+        sealed_len: st.sealed_len,
+    })
+}
+
+// info_file: streaming info_bytes -- record headers
+// only, payloads skipped by offset arithmetic.
+pub fn sealed_info_stream(
+    path: &str,
+) -> Result<SealedInfo, SealedError> {
+    let (mut file, n) = sealed_open_read_regular(path)?;
+    let head_len = if n < 61 + 4096 { n } else { 61 + 4096 };
+    let head = match sealed_read_exact_at(&mut file, 0, head_len)? {
+        Some(h) => h,
+        None => return Err(sealed_key_error()),
+    };
+    if !sealed_is_sealed_bytes(&head) {
+        return Ok(SealedInfo {
+            has_mode: false,
+            mode: SealedMode::NoneMode,
+            iters: 0,
+            frames: 0,
+            compressed: 0,
+            bytes: n,
+            journal_frames: 0,
+            journal_bytes: 0,
+            torn_bytes: 0,
+        });
+    }
+    let hdr = match sealed_parse_header(&head) {
+        Some(h) => h,
+        None => return Err(sealed_key_error()),
+    };
+    let encrypted_expected = match hdr.mode {
+        SealedMode::NoneMode => false,
+        _ => true,
+    };
+    let mut pos = hdr.header_len;
+    let mut frames: usize = 0;
+    let mut comp: usize = 0;
+    let mut bad = false;
+    let mut torn: usize = 0;
+    let mut journal_start: Option<usize> = None;
+    let mut journal_frames: usize = 0;
+    let mut expected_seq: u32 = 1;
+    let mut plain_len: i64 = 0;
+    let mut last_base_orig_len: i64 = 0;
+    let mut terminator_adjusted = false;
+    while !bad && torn == 0 && pos < n {
+        let want = if n - pos < sealed_journal_header_len() {
+            n - pos
+        } else {
+            sealed_journal_header_len()
+        };
+        let rhdr = sealed_read_exact_at(&mut file, pos, want)?;
+        match rhdr {
+            None => bad = true,
+            Some(rhdr) => {
+                let flags = rhdr[0];
+                let encrypted = flags & 2 != 0;
+                if flags & !15u8 != 0
+                    || encrypted != encrypted_expected
+                {
+                    bad = true;
+                } else if flags & sealed_journal_flag() != 0 {
+                    if hdr.terminator && !terminator_adjusted {
+                        terminator_adjusted = true;
+                        if frames == 0 {
+                            bad = true;
+                        } else {
+                            frames -= 1;
+                            plain_len -= last_base_orig_len;
+                        }
+                    }
+                    if !bad {
+                        if flags & 4 != 0 {
+                            bad = true;
+                        } else if n - pos
+                            < sealed_journal_header_len()
+                        {
+                            torn = n - pos;
+                        } else {
+                            let orig_len =
+                                sealed_get_u32be(&rhdr, 1)
+                                    as i64;
+                            let stored_len =
+                                sealed_get_u32be(&rhdr, 5)
+                                    as usize;
+                            let seq =
+                                sealed_get_u32be(&rhdr, 9);
+                            let base_len =
+                                sealed_get_u64(&rhdr, 13);
+                            if orig_len
+                                < sealed_journal_payload_prefix()
+                                    as i64
+                                || seq != expected_seq
+                                || base_len != plain_len
+                            {
+                                bad = true;
+                            } else {
+                                let header_len =
+                                    sealed_journal_header_len()
+                                        + if encrypted {
+                                            28
+                                        } else {
+                                            0
+                                        };
+                                if n - pos
+                                    < header_len + stored_len
+                                {
+                                    torn = n - pos;
+                                } else {
+                                    if journal_start.is_none() {
+                                        journal_start =
+                                            Some(pos);
+                                    }
+                                    journal_frames += 1;
+                                    expected_seq += 1;
+                                    plain_len += orig_len
+                                        - sealed_journal_payload_prefix()
+                                            as i64;
+                                    if flags & 1 != 0 {
+                                        comp += 1;
+                                    }
+                                    pos +=
+                                        header_len + stored_len;
+                                }
+                            }
+                        }
+                    }
+                } else if journal_start.is_some() {
+                    bad = true;
+                } else if pos + 9 > n {
+                    bad = true;
+                } else {
+                    let orig_len =
+                        sealed_get_u32be(&rhdr, 1) as i64;
+                    let stored_len =
+                        sealed_get_u32be(&rhdr, 5) as usize;
+                    let start = pos
+                        + 9
+                        + if encrypted { 28 } else { 0 };
+                    if start + stored_len > n {
+                        bad = true;
+                    } else {
+                        frames += 1;
+                        if flags & 1 != 0 {
+                            comp += 1;
+                        }
+                        plain_len += orig_len;
+                        last_base_orig_len = orig_len;
+                        pos = start + stored_len;
+                    }
+                }
+            }
+        }
+    }
+    if hdr.terminator && !terminator_adjusted {
+        if frames == 0 {
+            bad = true;
+        } else {
+            frames -= 1;
+        }
+    }
+    if bad {
+        return Err(sealed_key_error());
+    }
+    let base_bytes = match journal_start {
+        Some(start) => start,
+        None => n - torn,
+    };
+    Ok(SealedInfo {
+        has_mode: true,
+        mode: hdr.mode,
+        iters: hdr.iters,
+        frames,
+        compressed: comp,
+        bytes: n,
+        journal_frames,
+        journal_bytes: n - torn - base_bytes,
+        torn_bytes: torn,
+    })
+}
+
+// read_work_range: exact range read for the journal
+// delta (bounded by the 8MiB delta cap at the call
+// site); a short read is the mid-commit shrink.
+pub fn sealed_read_work_range(
+    work_path: &str,
+    offset: usize,
+    len: usize,
+) -> Result<Vec<u8>, SealedError> {
+    let (mut file, _) = sealed_open_read_regular(work_path)?;
+    match sealed_read_exact_at(&mut file, offset, len)? {
+        Some(data) => Ok(data),
+        None => Err(sealed_other_error(
+            "work file shrank mid-commit".to_string(),
+        )),
+    }
+}
+
 // ---- config / machine code execution ----
 // config_of_env + machine_code over the real
 // environment and files; resolution shapes are the
 // batch-2 pure functions above.
 pub fn sealed_machine_code_exec() -> String {
     let env_value = std::env::var("DUCK_MACHINE_ID").ok();
-    let etc = std::fs::read("/etc/machine-id")
-        .ok()
+    // Bounded reads (batch 4): a machine-id file is
+    // 33 bytes in practice; 8KiB materialized at
+    // most however large the file is. Trim/nonempty
+    // resolution is the batch-2 pure shape.
+    let etc = sealed_read_bounded("/etc/machine-id", 8192)
         .and_then(|b| String::from_utf8(b).ok());
-    let dbus = std::fs::read("/var/lib/dbus/machine-id")
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok());
-    // Unix.gethostname: /proc/sys/kernel/hostname on
-    // Linux (std has no hostname call in this
-    // preview); trimmed, empty falls through to "".
-    let hostname = std::fs::read("/proc/sys/kernel/hostname")
-        .ok()
-        .and_then(|b| String::from_utf8(b).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
+    let dbus =
+        sealed_read_bounded("/var/lib/dbus/machine-id", 8192)
+            .and_then(|b| String::from_utf8(b).ok());
     sealed_machine_code(
         env_value.as_deref(),
         etc.as_deref(),
         dbus.as_deref(),
-        &hostname,
+        &sealed_hostname(),
     )
 }
 
@@ -3516,10 +4735,19 @@ pub fn sealed_config_of_env(
         std::env::var("OPENCODE_DUCK_SEALED_MODE").ok();
     let key_file =
         std::env::var("OPENCODE_DUCK_KEY_FILE").ok();
+    // Bounded at 64KiB + 3 (batch 4): the resolve
+    // shape strips at most 2 trailing bytes then
+    // refuses a trimmed length over 65536, so any
+    // raw length >= 65539 refuses on the bound
+    // whatever follows; reading 65539 bytes
+    // preserves the empty/bound/passphrase
+    // classification exactly without materializing
+    // an unbounded key file.
     let key_file_content = match &key_file {
-        Some(path) if !path.is_empty() => std::fs::read(path)
-            .ok()
-            .and_then(|b| String::from_utf8(b).ok()),
+        Some(path) if !path.is_empty() => {
+            sealed_read_bounded(path, 65539)
+                .and_then(|b| String::from_utf8(b).ok())
+        }
         _ => None,
     };
     let key_env = std::env::var("OPENCODE_DUCK_KEY").ok();
@@ -3536,21 +4764,71 @@ pub fn sealed_config_of_env(
 }
 
 // scrub_env_key: children must not inherit the key.
-// Std gap (verified batch 3): std::env is read-only
-// in this preview (no set_var/remove_var), so the
-// scrub cannot land here; returns false until std
-// grows it or S3's process spawn scrubs the child
-// environment explicitly. Registered, not faked.
+// OCaml is Unix.putenv "OPENCODE_DUCK_KEY" "" -- the
+// variable stays present with an empty value (the
+// config reader counts empty as unset), it is not
+// removed. Std gap (re-verified batch 4 by probe
+// build): std::env is read-only in this preview
+// (no set_var/remove_var, no raw putenv syscall in
+// std::os::linux), so the in-process scrub cannot
+// land here and returns false, registered not
+// faked. What lands instead is the exact child-
+// environment shape for the spawn seam (S3/S7 own
+// process spawn): sealed_child_env_scrubbed maps
+// any environment list to the putenv result, and
+// sealed_scrubbed_env_exec snapshots this process's
+// environment through it. A daemon that spawns
+// children with that list gets OCaml's observable
+// child environment; a child inheriting this
+// process's environment directly still sees the
+// key until std grows putenv -- the bound.
 pub fn sealed_scrub_env_key() -> bool {
     false
 }
 
+pub fn sealed_child_env_scrubbed(
+    vars: &Vec<(String, String)>,
+) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut seen = false;
+    let mut i: usize = 0;
+    while i < vars.len() {
+        if vars[i].0 == "OPENCODE_DUCK_KEY" {
+            seen = true;
+            out.push((
+                "OPENCODE_DUCK_KEY".to_string(),
+                String::new(),
+            ));
+        } else {
+            out.push(vars[i].clone());
+        }
+        i += 1;
+    }
+    if !seen {
+        // putenv adds the variable when absent.
+        out.push((
+            "OPENCODE_DUCK_KEY".to_string(),
+            String::new(),
+        ));
+    }
+    out
+}
+
+pub fn sealed_scrubbed_env_exec() -> Vec<(String, String)> {
+    let vars: Vec<(String, String)> =
+        std::env::vars().collect();
+    sealed_child_env_scrubbed(&vars)
+}
+
 // ---- session execution ----
-// Whole-buffer form of the session IO (the OCaml
-// streams record-by-record, phase 220; observable
-// semantics, error classes, fsync-before-ack and
-// torn-tail recovery are the same, peak memory is
-// the registered bound). Duck_db-side guards
+// Streaming form of the session IO (batch 4,
+// phase 220 shape): unseal/reseal/info stream
+// record-by-record through temp+rename, the
+// journal delta is an exact range read, the
+// rebind proof streams and compares in 64KiB
+// chunks. Observable semantics, error classes,
+// fsync-before-ack and torn-tail recovery are
+// OCaml's. Duck_db-side guards
 // (validate_write_path, check_append_writable,
 // recover_txn_for_path, write_atomic symlink rules)
 // are S1's; the shapes used here are regular-file
@@ -3625,13 +4903,22 @@ fn sealed_stat_ino(path: &str) -> Option<u64> {
     }
 }
 
-fn sealed_write_file_sync(
+// Open a temp sibling for streaming write: create/
+// truncate, 0600 (unseal_to_work / write_atomic
+// temp shape). Caller fsyncs, renames, fsyncs dir;
+// on error the caller unlinks the temp. Batch 4
+// removed the whole-buffer write helper: every
+// session/file write now streams through here.
+fn sealed_open_tmp_write(
     path: &str,
-    data: &[u8],
-) -> Result<(), SealedError> {
-    use std::io::Write;
+) -> Result<std::fs::File, SealedError> {
     use std::os::unix::fs::PermissionsExt;
-    let mut file = match std::fs::File::create(path) {
+    let file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)
+    {
         Ok(f) => f,
         Err(e) => {
             return Err(sealed_io_error(format!("{}", e)))
@@ -3641,15 +4928,30 @@ fn sealed_write_file_sync(
         path,
         std::fs::Permissions::from_mode(0o600),
     );
-    match file.write_all(data) {
+    Ok(file)
+}
+
+fn sealed_finish_tmp(
+    file: &std::fs::File,
+    tmp_path: &str,
+    dst_path: &str,
+) -> Result<(), SealedError> {
+    match file.sync_all() {
         Ok(()) => {}
         Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
+            let _ = std::fs::remove_file(tmp_path);
+            return Err(sealed_io_error(format!("{}", e)));
         }
     }
-    match file.sync_all() {
-        Ok(()) => Ok(()),
-        Err(e) => Err(sealed_io_error(format!("{}", e))),
+    match std::fs::rename(tmp_path, dst_path) {
+        Ok(()) => {
+            sealed_fsync_dir_of(dst_path);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(tmp_path);
+            Err(sealed_io_error(format!("{}", e)))
+        }
     }
 }
 
@@ -3847,10 +5149,13 @@ fn sealed_adopt_unsealed(
     s.work_ino = sealed_stat_ino(&s.work_path);
 }
 
-// Unseal db_path into the work file via temp sibling
-// + rename (a failed unseal leaves the previous work
-// file byte-identical). Mode pinning checked from
-// the header before plaintext lands.
+// unseal_to_work (phase 220): stream db_path into
+// the work file via temp sibling + rename, so a
+// failed unseal (wrong factor, tampering) leaves
+// the previous work file byte-identical and the
+// temp is unlinked. Mode pinning is checked from
+// the header before plaintext lands (inside
+// sealed_unseal_stream).
 fn sealed_unseal_to_work(
     s: &SealedSession,
     db_path: &str,
@@ -3860,46 +5165,26 @@ fn sealed_unseal_to_work(
     (SealedJournalMeta, Option<Vec<u8>>, Option<SealedHeader>, usize),
     SealedError,
 > {
-    let data = match std::fs::read(db_path) {
-        Ok(d) => d,
-        Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
-        }
-    };
-    let file_len = data.len();
-    if sealed_is_sealed_bytes(&data) {
-        let hdr = match sealed_parse_header(&data) {
-            Some(h) => h,
-            None => return Err(sealed_key_error()),
-        };
-        let want = match pinned_mode {
-            Some(m) => Some(m),
-            None => declared_mode,
-        };
-        if let Some(m) = want {
-            if sealed_mode_byte(m)
-                != sealed_mode_byte(&hdr.mode)
-            {
-                return Err(sealed_key_error());
-            }
-        }
-    }
-    let out = sealed_unseal_full(
+    let tmp_path = format!("{}.unseal-tmp", s.work_path);
+    let mut tmp = sealed_open_tmp_write(&tmp_path)?;
+    let result = sealed_unseal_stream(
         s.passphrase.as_deref(),
         Some(&s.machine_id),
-        &data,
-    )?;
-    let tmp_path = format!("{}.unseal-tmp", s.work_path);
-    sealed_write_file_sync(&tmp_path, &out.plain)?;
-    match std::fs::rename(&tmp_path, &s.work_path) {
-        Ok(()) => {}
+        pinned_mode,
+        declared_mode,
+        db_path,
+        &mut tmp,
+    );
+    match result {
         Err(e) => {
             let _ = std::fs::remove_file(&tmp_path);
-            return Err(sealed_io_error(format!("{}", e)));
+            Err(e)
+        }
+        Ok(out) => {
+            sealed_finish_tmp(&tmp, &tmp_path, &s.work_path)?;
+            Ok(out)
         }
     }
-    sealed_fsync_dir_of(&s.work_path);
-    Ok((out.meta, out.key, out.header, file_len))
 }
 
 #[derive(Drop)]
@@ -4107,42 +5392,42 @@ pub fn sealed_reload_work(
     Ok(())
 }
 
-// Whole reseal: fresh salt, atomic temp+rename,
-// journal resets. (OCaml streams through
-// write_atomic_with; symlink-follow and headroom
-// guards are S1 Duck_db shapes, registered.)
+// reseal_work: whole reseal, fresh salt, journal
+// resets. Streams the work file through the
+// envelope into the atomic temp (phase 220; peak
+// is one record). Symlink-follow and headroom
+// guards are S1 Duck_db shapes, registered.
 pub fn sealed_reseal_work(
     s: &mut SealedSession,
     db_path: &str,
 ) -> Result<(), SealedError> {
-    let plain = match std::fs::read(&s.work_path) {
-        Ok(p) => p,
-        Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
-        }
-    };
-    let out = sealed_seal_bytes_internal(
+    let tmp_path = format!(
+        "{}.seal-tmp-{}",
+        db_path,
+        std::process::id()
+    );
+    let mut tmp = sealed_open_tmp_write(&tmp_path)?;
+    let result = sealed_seal_stream(
         &s.mode,
         s.passphrase.as_deref(),
         Some(&s.machine_id),
         s.iters,
-        &plain,
-    )?;
-    let tmp_path = format!("{}.seal-tmp-{}", db_path, std::process::id());
-    sealed_write_file_sync(&tmp_path, &out.bytes)?;
-    match std::fs::rename(&tmp_path, db_path) {
-        Ok(()) => {}
+        &s.work_path,
+        &mut tmp,
+    );
+    let out = match result {
         Err(e) => {
             let _ = std::fs::remove_file(&tmp_path);
-            return Err(sealed_io_error(format!("{}", e)));
+            return Err(e);
         }
-    }
-    sealed_fsync_dir_of(db_path);
+        Ok(out) => out,
+    };
+    sealed_finish_tmp(&tmp, &tmp_path, db_path)?;
     s.key = out.key;
     s.iters = out.iters;
     s.has_base = true;
-    s.committed_len = plain.len();
-    s.sealed_len = out.bytes.len();
+    s.committed_len = out.plain_len;
+    s.sealed_len = out.sealed_len;
     s.journal_frames = 0;
     s.journal_bytes = 0;
     s.sealed_ino = sealed_stat_ino(db_path);
@@ -4230,80 +5515,107 @@ pub fn sealed_append_journal_frame(
 // factors to exactly the acked plaintext with same
 // key/mode/iters/journal stats, no torn tail, stat
 // stable across the unseal. FULL_DIGEST=off keeps
-// the refusal. Stat stability here is sec-granular
-// mtime/ctime (OCaml compares float times; bound).
+// the refusal. Batch 4 streams the proof exactly
+// as OCaml: unseal to work.rebind-tmp, plaintext
+// equality against the acked work prefix in 64KiB
+// chunks, (sec, nsec) stat stability.
 fn sealed_rebind_identical(
     s: &mut SealedSession,
     db_path: &str,
     old_ino: u64,
 ) -> bool {
-    use std::os::unix::fs::MetadataExt;
     if let Ok(v) = std::env::var("OPENCODE_DUCK_FULL_DIGEST") {
         let lv = v.to_lowercase();
         if lv == "off" || lv == "0" || lv == "false" {
             return false;
         }
     }
-    let before = match std::fs::metadata(db_path) {
-        Ok(m) => m,
-        Err(_) => return false,
-    };
-    if before.ino() == old_ino
-        || before.len() as usize != s.sealed_len
-    {
-        return false;
-    }
-    let data = match std::fs::read(db_path) {
-        Ok(d) => d,
-        Err(_) => return false,
-    };
-    let out = match sealed_unseal_full(
-        s.passphrase.as_deref(),
-        Some(&s.machine_id),
-        &data,
-    ) {
-        Ok(o) => o,
-        Err(_) => return false,
-    };
-    let hdr = match &out.header {
-        Some(h) => h,
+    let before = match sealed_stat(db_path) {
+        Some(st) => st,
         None => return false,
     };
-    if data.len() != s.sealed_len
-        || out.meta.torn_bytes != 0
-        || out.meta.plain_bytes != s.committed_len
-        || out.meta.journal_frames != s.journal_frames
-        || out.meta.journal_bytes != s.journal_bytes
-        || out.key != s.key
-        || sealed_mode_byte(&hdr.mode)
-            != sealed_mode_byte(&s.mode)
-        || hdr.iters != s.iters
+    if before.ino == old_ino
+        || before.len as usize != s.sealed_len
     {
         return false;
     }
-    let work = match std::fs::read(&s.work_path) {
-        Ok(w) => w,
+    let tmp_path = format!("{}.rebind-tmp", s.work_path);
+    let mut tmp = match sealed_open_tmp_write(&tmp_path) {
+        Ok(f) => f,
         Err(_) => return false,
     };
-    if work.len() < s.committed_len
-        || work[..s.committed_len] != out.plain[..]
-    {
+    let unsealed = sealed_unseal_stream(
+        s.passphrase.as_deref(),
+        Some(&s.machine_id),
+        None,
+        None,
+        db_path,
+        &mut tmp,
+    );
+    let proven = match unsealed {
+        Ok((meta, key, Some(hdr), file_len)) => {
+            file_len == s.sealed_len
+                && meta.torn_bytes == 0
+                && meta.plain_bytes == s.committed_len
+                && meta.journal_frames == s.journal_frames
+                && meta.journal_bytes == s.journal_bytes
+                && key == s.key
+                && sealed_mode_byte(&hdr.mode)
+                    == sealed_mode_byte(&s.mode)
+                && hdr.iters == s.iters
+                && sealed_prefix_equal(
+                    &tmp_path,
+                    &s.work_path,
+                    s.committed_len,
+                )
+        }
+        _ => false,
+    };
+    let _ = std::fs::remove_file(&tmp_path);
+    if !proven {
         return false;
     }
-    let after = match std::fs::metadata(db_path) {
-        Ok(m) => m,
+    match sealed_stat(db_path) {
+        Some(after) if sealed_stat_stable(&before, &after) => {
+            s.sealed_ino = Some(before.ino);
+            true
+        }
+        _ => false,
+    }
+}
+
+// Plaintext equality of the first len bytes of two
+// files, streamed in 64KiB chunks (phase 295).
+fn sealed_prefix_equal(
+    a_path: &str,
+    b_path: &str,
+    len: usize,
+) -> bool {
+    let (mut a, _) = match sealed_open_read_regular(a_path) {
+        Ok(v) => v,
         Err(_) => return false,
     };
-    if after.ino() == before.ino()
-        && after.len() == before.len()
-        && after.mtime() == before.mtime()
-        && after.ctime() == before.ctime()
-    {
-        s.sealed_ino = Some(before.ino());
-        true
-    } else {
-        false
+    let (mut b, _) = match sealed_open_read_regular(b_path) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let mut pos: usize = 0;
+    while pos < len {
+        let want = if len - pos > sealed_stream_chunk_bytes() {
+            sealed_stream_chunk_bytes()
+        } else {
+            len - pos
+        };
+        let ca = sealed_read_exact_at(&mut a, pos, want);
+        let cb = sealed_read_exact_at(&mut b, pos, want);
+        match (ca, cb) {
+            (Ok(Some(x)), Ok(Some(y))) if x == y => {
+                pos += want;
+            }
+            _ => return false,
+        }
     }
+    true
 }
 
 fn sealed_stale(s: &mut SealedSession, db_path: &str) -> bool {
@@ -4378,25 +5690,12 @@ pub fn sealed_commit_work(
         }
         SealedCommitDecision::Noop => Ok(()),
         SealedCommitDecision::AppendJournal(delta_len) => {
-            let work = match std::fs::read(&s.work_path) {
-                Ok(w) => w,
-                Err(e) => {
-                    return Err(sealed_io_error(format!(
-                        "{}",
-                        e
-                    )))
-                }
-            };
-            if work.len() < s.committed_len + delta_len {
-                return Err(sealed_other_error(
-                    "work file shrank mid-commit".to_string(),
-                ));
-            }
-            let delta = sealed_slice(
-                &work,
+            // read_work_range: O(delta), not O(work).
+            let delta = sealed_read_work_range(
+                &s.work_path,
                 s.committed_len,
                 delta_len,
-            );
+            )?;
             sealed_append_journal_frame(s, db_path, &delta)
         }
     }
@@ -4414,8 +5713,10 @@ pub fn sealed_open_session(
 }
 
 // seal_file / unseal_file / info_file execution
-// (whole-buffer; atomic temp+rename so src == dst
-// in-place conversion is safe).
+// (batch 4 streaming; atomic temp+rename so
+// src == dst in-place conversion is safe, and a
+// mid-stream failure leaves dst untouched).
+// validate_write_path headroom is S1's shape.
 pub fn sealed_seal_file(
     mode: &SealedMode,
     passphrase: Option<&str>,
@@ -4424,25 +5725,21 @@ pub fn sealed_seal_file(
     src: &str,
     dst: &str,
 ) -> Result<(), SealedError> {
-    let plain = match std::fs::read(src) {
-        Ok(p) => p,
-        Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
-        }
-    };
-    let sealed =
-        sealed_seal_bytes(mode, passphrase, machine_id, iters, &plain)?;
     let tmp_path =
         format!("{}.seal-tmp-{}", dst, std::process::id());
-    sealed_write_file_sync(&tmp_path, &sealed)?;
-    match std::fs::rename(&tmp_path, dst) {
-        Ok(()) => {
-            sealed_fsync_dir_of(dst);
-            Ok(())
-        }
+    let mut tmp = sealed_open_tmp_write(&tmp_path)?;
+    match sealed_seal_stream(
+        mode,
+        passphrase,
+        machine_id,
+        iters,
+        src,
+        &mut tmp,
+    ) {
+        Ok(_) => sealed_finish_tmp(&tmp, &tmp_path, dst),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp_path);
-            Err(sealed_io_error(format!("{}", e)))
+            Err(e)
         }
     }
 }
@@ -4453,25 +5750,21 @@ pub fn sealed_unseal_file(
     src: &str,
     dst: &str,
 ) -> Result<(), SealedError> {
-    let data = match std::fs::read(src) {
-        Ok(d) => d,
-        Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
-        }
-    };
-    let plain =
-        sealed_unseal_bytes(passphrase, machine_id, &data)?;
     let tmp_path =
         format!("{}.unseal-tmp-{}", dst, std::process::id());
-    sealed_write_file_sync(&tmp_path, &plain)?;
-    match std::fs::rename(&tmp_path, dst) {
-        Ok(()) => {
-            sealed_fsync_dir_of(dst);
-            Ok(())
-        }
+    let mut tmp = sealed_open_tmp_write(&tmp_path)?;
+    match sealed_unseal_stream(
+        passphrase,
+        machine_id,
+        None,
+        None,
+        src,
+        &mut tmp,
+    ) {
+        Ok(_) => sealed_finish_tmp(&tmp, &tmp_path, dst),
         Err(e) => {
             let _ = std::fs::remove_file(&tmp_path);
-            Err(sealed_io_error(format!("{}", e)))
+            Err(e)
         }
     }
 }
@@ -4479,16 +5772,7 @@ pub fn sealed_unseal_file(
 pub fn sealed_info_file(
     path: &str,
 ) -> Result<SealedInfo, SealedError> {
-    let data = match std::fs::read(path) {
-        Ok(d) => d,
-        Err(e) => {
-            return Err(sealed_io_error(format!("{}", e)))
-        }
-    };
-    match sealed_info_bytes(&data) {
-        Some(info) => Ok(info),
-        None => Err(sealed_key_error()),
-    }
+    sealed_info_stream(path)
 }
 
 // attach_mount: the mount session half is

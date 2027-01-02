@@ -1,9 +1,10 @@
 #!/bin/bash
 # S3 serve shard synthetic test.
 # 1) Build serve.rt in a test crate assembled from
-#    db_format/db_engine/fts/cli/client/lookup/serve
-#    (batch 3 apply_op depends on the S1 engine, S2
-#    fts index and S7 lookup md5 public surfaces)
+#    db_format/db_engine/db_persist/fts/cli/client/
+#    lookup/sealed/tokenizer/serve (batch 4 wires
+#    S1 persistence, S2 FTS manager and S6 sealed
+#    sessions into serve)
 #    against the precompiled Rattle std (.rti roots
 #    only, mirroring rattle/build.sh; never std
 #    source roots) and run its self-test: frame
@@ -34,16 +35,19 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$TMP/src"
-for f in db_format db_engine fts cli client lookup serve; do
+for f in db_format db_engine db_persist fts cli client lookup sealed tokenizer serve; do
   cp "src/$f.rt" "$TMP/src/$f.rt"
 done
 cat > "$TMP/src/main.rt" <<'EOF'
 mod db_format;
 mod db_engine;
+mod db_persist;
 mod fts;
 mod cli;
 mod client;
 mod lookup;
+mod sealed;
+mod tokenizer;
 mod serve;
 pub fn main() { serve::main(); }
 EOF
@@ -147,10 +151,13 @@ cmp "$TMP/want7.bin" "$TMP/got7.bin"
 echo "test_s3_serve differential: 7 sequences byte-identical vs OCaml daemon"
 
 
-# Sequence 8 (batch 3): apply_op sequence, same bytes
-# to the Rattle daemon and the OCaml daemon, replies
-# byte-identical. Rattle first (attach creates the
-# mount file shape OCaml then reuses).
+# Sequence 8 (batch 3+4): apply_op sequence, same
+# bytes to the Rattle daemon and the OCaml daemon,
+# replies byte-identical (fts_stats included since
+# batch 4 manager wiring). The aux mount file is
+# removed between runs: batch 4 attach really
+# persists it, so the second daemon would attach
+# the first run's notes table.
 emit_frame() {
   local payload="" f total=0
   for f in "$@"; do
@@ -191,10 +198,7 @@ emit_frame() {
   emit_frame 29 fts_list
   emit_frame 30 fts_search ft quick
   emit_frame 31 fts_bm25 ft the
-  # fts_stats excluded: OCaml answers manager
-  # source=cache/persisted=1, Rattle in-process
-  # build answers rebuild/0 (S2 sidecar gap);
-  # shape is pinned in the self-test.
+  emit_frame 32 fts_stats ft
   emit_frame 33 fts_highlight ft quick 10 0 "[" "]"
   emit_frame 34 fts_snippet ft quick 10 0 "[" "]" "..." 10
   emit_frame 35 fts_drop ft
@@ -228,9 +232,114 @@ done
 timeout 5 nc -U "$TMP/rattle.sock" < "$TMP/seq8.bin" > "$TMP/got8-rattle.bin"
 kill "$RSRV" 2>/dev/null || true
 wait "$RSRV" 2>/dev/null || true
+rm -f "$TMP/aux.duck" "$TMP/aux.duck.ftsidx"
 timeout 5 nc -U "$TMP/synth.sock" < "$TMP/seq8.bin" > "$TMP/got8-ocaml.bin"
 cmp "$TMP/got8-ocaml.bin" "$TMP/got8-rattle.bin"
 echo "test_s3_serve differential: sequence 8 apply_op replies byte-identical (rattle vs OCaml daemon)"
+
+
+# Sequence 9 (batch 4): end-to-end synthetic flow on
+# fresh files both sides -- create/write/FTS, one
+# >128KiB batch frame (spool path), then daemon
+# restart and read-back. Replies cmp-equal at each
+# stage (fts_stats excluded after restart: manager
+# source after sidecar reload is the located
+# divergence, pinned in the self-test).
+{
+  emit_frame 1 hello 1
+  emit_frame 2 create_table docs body
+  emit_frame 3 row_put docs "Tthe quick brown fox"
+  emit_frame 4 row_put docs "Tthe lazy dog"
+  emit_frame 5 kv_set k1 v1
+  emit_frame 6 fts_create ft docs body
+  emit_frame 7 fts_search ft quick
+  emit_frame 8 fts_stats ft
+} > "$TMP/seq9a.bin"
+# Big batch frame: [20 batch 2000 (row_put 2 docs
+# T<80 x>)*2000], payload > 128KiB so both daemons
+# take the spool path.
+python3 - "$TMP/seq9big.bin" <<'PYEOF'
+import struct, sys
+def field(b):
+    return struct.pack(">I", len(b)) + b
+parts = [field(b"20"), field(b"batch"), field(b"2000")]
+row = field(b"row_put") + field(b"2") + field(b"docs") + field(b"T" + b"x" * 80)
+payload = b"".join(parts) + row * 2000
+assert len(payload) > 128 * 1024, len(payload)
+open(sys.argv[1], "wb").write(struct.pack(">I", len(payload)) + payload)
+PYEOF
+{
+  emit_frame 21 kv_get k1
+  emit_frame 22 stats
+  emit_frame 23 close
+} > "$TMP/seq9c.bin"
+cat "$TMP/seq9a.bin" "$TMP/seq9big.bin" "$TMP/seq9c.bin" > "$TMP/seq9.bin"
+{
+  emit_frame 1 hello 1
+  emit_frame 2 kv_get k1
+  emit_frame 3 fts_search ft quick
+  emit_frame 4 stats
+  emit_frame 5 close
+} > "$TMP/seq9-restart.bin"
+
+run_daemon_seq() {
+  # $1 = rattle|ocaml, $2 = db, $3 = sock, $4 = seq, $5 = out
+  rm -f "$3"
+  if [ "$1" = rattle ]; then
+    "$TMP/serve-s3" serve "$2" "$3" &
+  else
+    "$DUCK_OCAML" serve "$2" "$3" &
+  fi
+  local pid=$!
+  local i=0
+  while [ ! -S "$3" ]; do
+    i=$((i + 1))
+    if [ "$i" -gt 100 ]; then echo "FAIL: socket $3 never appeared" >&2; exit 1; fi
+    sleep 0.1
+  done
+  timeout 15 nc -U "$3" < "$4" > "$5"
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+run_daemon_seq rattle "$TMP/e2e-rattle.duck" "$TMP/e2e-rattle.sock" "$TMP/seq9.bin" "$TMP/got9-rattle.bin"
+run_daemon_seq ocaml "$TMP/e2e-ocaml.duck" "$TMP/e2e-ocaml.sock" "$TMP/seq9.bin" "$TMP/got9-ocaml.bin"
+cmp "$TMP/got9-ocaml.bin" "$TMP/got9-rattle.bin"
+echo "test_s3_serve differential: sequence 9 e2e (create/write/FTS/spool batch) replies byte-identical"
+run_daemon_seq rattle "$TMP/e2e-rattle.duck" "$TMP/e2e-rattle.sock" "$TMP/seq9-restart.bin" "$TMP/got9r-rattle.bin"
+run_daemon_seq ocaml "$TMP/e2e-ocaml.duck" "$TMP/e2e-ocaml.sock" "$TMP/seq9-restart.bin" "$TMP/got9r-ocaml.bin"
+cmp "$TMP/got9r-ocaml.bin" "$TMP/got9r-rattle.bin"
+echo "test_s3_serve differential: sequence 9 restart recovery replies byte-identical"
+
+# Sequence 10 (batch 4): sealed main (machine mode
+# declared by env on both sides), write + FTS +
+# restart read-back; envelope magic checked.
+{
+  emit_frame 1 hello 1
+  emit_frame 2 create_table docs body
+  emit_frame 3 row_put docs "Tsealed quick fox"
+  emit_frame 4 kv_set sk sv
+  emit_frame 5 fts_create ft docs body
+  emit_frame 6 fts_search ft quick
+  emit_frame 7 close
+} > "$TMP/seq10.bin"
+{
+  emit_frame 1 hello 1
+  emit_frame 2 kv_get sk
+  emit_frame 3 row_list docs
+  emit_frame 4 fts_search ft quick
+  emit_frame 5 close
+} > "$TMP/seq10-restart.bin"
+export OPENCODE_DUCK_SEALED_MODE=machine
+run_daemon_seq rattle "$TMP/sealed-rattle.duck" "$TMP/sealed-rattle.sock" "$TMP/seq10.bin" "$TMP/got10-rattle.bin"
+run_daemon_seq ocaml "$TMP/sealed-ocaml.duck" "$TMP/sealed-ocaml.sock" "$TMP/seq10.bin" "$TMP/got10-ocaml.bin"
+cmp "$TMP/got10-ocaml.bin" "$TMP/got10-rattle.bin"
+head -c 8 "$TMP/sealed-rattle.duck" | grep -q "DUCKDB8"
+head -c 8 "$TMP/sealed-ocaml.duck" | grep -q "DUCKDB8"
+run_daemon_seq rattle "$TMP/sealed-rattle.duck" "$TMP/sealed-rattle.sock" "$TMP/seq10-restart.bin" "$TMP/got10r-rattle.bin"
+run_daemon_seq ocaml "$TMP/sealed-ocaml.duck" "$TMP/sealed-ocaml.sock" "$TMP/seq10-restart.bin" "$TMP/got10r-ocaml.bin"
+cmp "$TMP/got10r-ocaml.bin" "$TMP/got10r-rattle.bin"
+unset OPENCODE_DUCK_SEALED_MODE
+echo "test_s3_serve differential: sequence 10 sealed main + restart replies byte-identical"
 
 kill "$SRV" 2>/dev/null || true
 wait "$SRV" 2>/dev/null || true

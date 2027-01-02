@@ -89,41 +89,122 @@
 // kept for replayed inserts only (the arena is a
 // residency shape; observable order/bytes are the
 // same). Snapshot save materializes lazy tables
-// first and writes the canonical contiguous layout:
-// the OCaml preserving/reuse layout (verbatim frame
-// copy, kernel copy, hole punch, index merge,
-// lazy-append plan) produces different offsets for
-// the same logical snapshot; both load identically
-// in either implementation. That layout family, the
-// base-digest stale-base family (same-size flip
-// detection, identical-rename rebind), lockf on the
-// base file, symlink resolution, read-only-target
-// guards, windows path validation, cross-file txn
-// recovery, DUCKDB1/2 decode + schema migration,
-// MD5-trailer format 3, 'X'/'Y'/'Z' index decode,
-// covering-metadata probe paths, and the streamed
-// (bounded-buffer) forms are gaps recorded here, not
-// improvised. Std gaps: no MD5 (pure Rattle above),
-// no lockf/flock, no copy_file_range/punch_hole, no
-// O_NONBLOCK regular-file open guard shape; fsync is
-// File::sync_all, rename is std::fs::rename.
+// first and writes the canonical contiguous layout
+// unless the preserving/reuse layout below applies.
+//
+// Batch 4 (second half of this file) closes the S1
+// remainder families:
+//   - preserving/reuse layout: full-table frame reuse
+//     (phase 136) and append-only prefix segment reuse
+//     (phase 142) at their old offsets, directory
+//     growth into slack up to the first reused frame,
+//     dead-byte reclaim threshold, verbatim frame copy
+//     with checksum verification before the rename,
+//     canonical fallback otherwise. Kernel copy /
+//     hole punch / index block merge are residency
+//     shapes with no std counterpart (recorded std
+//     gap): reused frames copy through userspace and
+//     prefix-table indexes rebuild canonical, which
+//     is byte-identical output, only slower.
+//   - base digest (phase 281-284/287): segmented
+//     lane128 digest of [0, base_len), stat-fingerprint
+//     skip with the young/coarse-timestamp trust rule,
+//     same-size flip refusal via stale_base, and
+//     identical-rename rebind (digest proven through
+//     an opened fd before base_ino moves).
+//   - path guards: symlink chain resolution for a
+//     db's own path (phase 297; explicit destinations
+//     replace the link, phase 193), read-only file /
+//     directory refusal + permission preservation
+//     (phase 299/303), non-regular rename-target
+//     refusal (phase 298), windows path validation +
+//     case-insensitive path key (phase 217/362;
+//     reserved stems / MAX_PATH enforced only on
+//     Windows, as OCaml Sys.win32 gates them -- this
+//     std is Linux, so those two stay strict-check
+//     only here).
+//   - cross-file two-phase commit (phase 214/217):
+//     intent/pointer/backup protocol, preparing /
+//     prepared / committed recovery, orphan refusal,
+//     direct-save refusal while recovery is pending.
+//   - DUCKDB1/2 decode (whole-file MD5 trailer /
+//     append-only log with MD5 frames, torn tail,
+//     header-or-snapshot first record) + schema
+//     migration v0->v1 (reconcile, .bak-v0 rollback
+//     copy, format-upgrade .bak-fmt<old> on save) and
+//     MD5-trailer DUCKDB3 segmented load.
+//   - 'X'/'Y'/'Z' index decode (phase 25/28/29):
+//     sorted header for Y (16-byte MD5 block
+//     checksums, no meta columns) and Z (fnv1a64
+//     block/row checksums, wide metadata), X
+//     insertion-order entries with MD5-prefix row
+//     checksums; p_lookup_by verifies the row
+//     checksum in the mode's own form.
+//
+// Serve ack integration seam (S3 calls these; the
+// ack for a commit may only be sent after Ok):
+//   pub fn ack_append_classified(
+//       pdb: &mut PersistDb, path: &str)
+//       -> Result<AckOutcome, ClassifiedError>
+//     Journal append + fsync before ack, or the
+//     snapshot/compact rewrite when save_classified's
+//     decision requires it; AckOutcome says which
+//     landed (Noop / Appended / Snapshot). Stale-base,
+//     windows-path, read-only and txn-pending guards
+//     all run inside; on Err the journal is retained
+//     and the caller must not ack.
+//   pub fn ack_checkpoint_classified(
+//       pdb: &mut PersistDb, path: &str,
+//       threshold_bytes: usize)
+//       -> Result<bool, ClassifiedError>
+//     Phase 225 save+checkpoint in one fsync: when
+//     tail + pending journal crosses the threshold
+//     the snapshot lands directly (Ok(true)), else
+//     exactly ack_append's save (Ok(false)).
+//   pub fn ack_compact_classified(
+//       pdb: &mut PersistDb, path: &str)
+//       -> Result<(), ClassifiedError>
+//     Forced compaction fold (temp + fsync + rename +
+//     hard directory fsync) before ack.
+//   pub fn txn_prepare_classified(main_path: &str,
+//       specs: &[(Vec<u8>, String, bool)])
+//       -> Result<TxnHandle, ClassifiedError>
+//   pub fn txn_commit_classified(handle: &TxnHandle)
+//       -> Result<(), ClassifiedError>
+//   pub fn txn_abort(handle: &TxnHandle)
+//     Cross-file commit for multi-participant ack:
+//     prepare, save each participant through the ack
+//     functions above, then commit; the ack waits
+//     for txn_commit_classified Ok. Recovery on open
+//     is recover_txn_for_path_classified, already
+//     wired into load/open_file.
+//
+// Remaining recorded gaps: lockf on the base file
+// (S3 owns the daemon lock), covering-metadata probe
+// fast paths, streamed bounded-buffer forms, and
+// the kernel-copy/punch/index-merge residency
+// shapes above. Std gaps: no MD5 (pure Rattle
+// above), no lockf/flock, no copy_file_range /
+// punch_hole, no O_NONBLOCK regular-file open guard
+// shape; fsync is File::sync_all, rename is
+// std::fs::rename.
 
 use crate::db_engine::{
     apply_op, cells_bytes, classified, create_index, create_table, declared_indexes,
     delete_where, encode_save_frame, find_table, insert, invalidate_indexes, journal,
-    lookup_by, map_rows_journal, open_db, replay_journal_tail, select_all, table_columns,
-    ClassifiedError, Db, ErrorKind, JournalOp,
+    journal_op_table, lookup_by, map_rows_journal, open_db, replay_journal_tail,
+    select_all, table_columns, ClassifiedError, Db, ErrorKind, JournalOp,
 };
 use crate::db_format::{
     compare_cell, emit_directory, format_of_magic, frame, header_payload, lane64,
     lane64_sub, parse_directory, parse_frame_at, parse_frame_seq, parse_header_payload,
     put_cell, put_str, put_u16, put_u32, put_u64, Cell, Cursor, Directory, IndexDir,
     SegmentDir, TableDir, CURRENT_SCHEMA_VERSION, INDEX_BLOCK_ENTRIES, MAGIC_V1, MAGIC_V7,
-    MAX_CELL_BYTES, MAX_COLUMNS, MAX_NAME_BYTES, MAX_RECORD_BYTES, MAX_ROWS,
+    MAX_CELL_BYTES, MAX_COLUMNS, MAX_NAME_BYTES, MAX_RECORD_BYTES, MAX_ROWS, MAX_TABLES,
     PACKED_MAX_AVG_ROW, SEGMENT_MAX_BYTES, SEGMENT_MAX_ROWS, SEG_CHUNK_BYTES,
 };
-use std::io::{Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
 fn other(message: String) -> ClassifiedError {
     classified(ErrorKind::OtherError, message)
@@ -617,18 +698,35 @@ pub fn emit_segment_payload(
 // one lane64 per SEG_CHUNK_BYTES slice, 8-byte
 // big-endian each (directory form).
 pub fn segment_chunk_table(payload: &[u8]) -> Vec<u8> {
+    segment_chunk_table_sized(payload, SEG_CHUNK_BYTES)
+}
+
+// DUCKDB6 chunk tables slice at 2048 bytes, DUCKDB7
+// at 256.
+pub fn segment_chunk_table_sized(
+    payload: &[u8],
+    chunk_bytes: usize,
+) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mut pos: usize = 0;
     while pos < payload.len() {
-        let take = if payload.len() - pos < SEG_CHUNK_BYTES {
+        let take = if payload.len() - pos < chunk_bytes {
             payload.len() - pos
         } else {
-            SEG_CHUNK_BYTES
+            chunk_bytes
         };
         put_u64(&mut out, lane64_sub(payload, pos, take));
         pos += take;
     }
     out
+}
+
+pub fn chunk_bytes_for_format(format: u32) -> usize {
+    if format == 6 {
+        2048
+    } else {
+        SEG_CHUNK_BYTES
+    }
 }
 
 // parse_segment: 'S' compact / 'T' plain, exact row
@@ -1156,23 +1254,29 @@ pub struct IndexHeader {
     pub blocks: Vec<IndexBlockDir>,
 }
 
-// parse_sorted_header for the covering modes this
-// batch writes ('P'/'U'/'V'/'W'); 'Y'/'Z'/'X' are a
-// recorded gap. Validations and messages verbatim.
+// parse_sorted_header for every sorted mode:
+// 'Y' (phase 28, MD5 block checksums, no meta
+// columns), 'Z' (phase 29, fnv1a64, wide meta),
+// 'W'/'V'/'U'/'P' covering modes. 'X' is the
+// unsorted phase-25 form (decode_x_index_entries).
+// Validations and messages verbatim.
 pub fn parse_index_header(
     payload: &[u8],
     table: &[u8],
     column: &[u8],
 ) -> Result<IndexHeader, String> {
     if payload.is_empty()
-        || (payload[0] != b'P'
-            && payload[0] != b'U'
+        || (payload[0] != b'Y'
+            && payload[0] != b'Z'
+            && payload[0] != b'W'
             && payload[0] != b'V'
-            && payload[0] != b'W')
+            && payload[0] != b'U'
+            && payload[0] != b'P')
     {
         return Err(String::from("bad index record type"));
     }
     let mode = payload[0];
+    let covering = mode != b'Y';
     let compact = mode == b'U' || mode == b'P';
     let mut cur = Cursor::with_limit(payload.to_vec(), 1, payload.len());
     let t = cur.get_str().map_err(String::from)?;
@@ -1198,7 +1302,11 @@ pub fn parse_index_header(
         return Err(String::from("index block count mismatch"));
     }
     let dir_len = cur.get_u32().map_err(String::from)? as usize;
-    let meta_cols = cur.get_u32().map_err(String::from)? as usize;
+    let meta_cols = if covering {
+        cur.get_u32().map_err(String::from)? as usize
+    } else {
+        0
+    };
     if meta_cols > MAX_COLUMNS as usize {
         return Err(String::from(
             "index meta column count out of range",
@@ -1244,10 +1352,12 @@ pub fn parse_index_header(
         };
         let blk_offset = cur.get_u32().map_err(String::from)? as usize;
         let blk_len = cur.get_u32().map_err(String::from)? as usize;
-        cur.need(8).map_err(String::from)?;
+        let checksum_len = if covering { 8 } else { 16 };
+        cur.need(checksum_len).map_err(String::from)?;
         let mut checksum: Vec<u8> = Vec::new();
-        checksum.extend_from_slice(&cur.data[cur.pos..cur.pos + 8]);
-        cur.pos += 8;
+        checksum
+            .extend_from_slice(&cur.data[cur.pos..cur.pos + checksum_len]);
+        cur.pos += checksum_len;
         if compare_cell(&first, &last) > 0 {
             return Err(String::from("index block key range inverted"));
         }
@@ -1290,15 +1400,24 @@ pub struct IndexEntryDecoded {
     pub key: Cell,
     pub offset: usize,
     pub len: usize,
-    // 8-byte lane64 row checksum; empty for 'P'.
+    // Row checksum in the mode's own form: 8-byte
+    // lane64 ('U'/'V'/'W'), 8-byte fnv1a64 ('Z'),
+    // 4-byte MD5 prefix ('X'/'Y'); empty for 'P'
+    // (chunk table verifies instead).
     pub checksum: Vec<u8>,
     pub meta: Vec<CellMeta>,
+    // Insertion seq ('X'/'Y'/'Z'/'W'); 0 where the
+    // mode stores none ('P'/'U'/'V', entry order is
+    // insertion order for equal keys).
+    pub seq: usize,
 }
 
-// Full entry decode of a 'P'/'U'/'V'/'W' payload in
-// entry (sorted) order; each block's lane64 is
-// verified before its entries decode, as the probe
-// path verifies a block before searching it.
+// Full entry decode of a sorted payload
+// ('Y'/'Z'/'W'/'V'/'U'/'P') in entry order; each
+// block's checksum (MD5 'Y', fnv1a64 'Z', lane64
+// otherwise) is verified in full before its entries
+// decode, as the probe path verifies a block before
+// searching it (verify_block_view, located message).
 pub fn decode_index_entries(
     payload: &[u8],
     header: &IndexHeader,
@@ -1309,27 +1428,67 @@ pub fn decode_index_entries(
     while b < header.blocks.len() {
         let blk = &header.blocks[b];
         let block = &payload[blk.offset..blk.offset + blk.len];
-        let mut stored: u64 = 0;
-        let mut i: usize = 0;
-        while i < 8 {
-            stored = (stored << 8) | (blk.checksum[i] as u64);
-            i += 1;
-        }
-        if lane64(block) != stored {
-            return Err(String::from("index block checksum mismatch"));
+        let (actual_hex, checksum_ok) = if mode == b'Y' {
+            let actual = md5(block);
+            (hex_of(&actual), actual == blk.checksum)
+        } else if mode == b'Z' {
+            let actual = fnv1a64(block);
+            let mut stored: u64 = 0;
+            let mut i: usize = 0;
+            while i < 8 {
+                stored = (stored << 8) | (blk.checksum[i] as u64);
+                i += 1;
+            }
+            (format!("{:016x}", actual), actual == stored)
+        } else {
+            let actual = lane64(block);
+            let mut stored: u64 = 0;
+            let mut i: usize = 0;
+            while i < 8 {
+                stored = (stored << 8) | (blk.checksum[i] as u64);
+                i += 1;
+            }
+            (format!("{:016x}", actual), actual == stored)
+        };
+        if !checksum_ok {
+            return Err(format!(
+                "index block checksum mismatch at block offset {} (block {} bytes, expected {}, actual {})",
+                blk.offset,
+                blk.len,
+                hex_of(&blk.checksum),
+                actual_hex
+            ));
         }
         let mut cur =
             Cursor::with_limit(payload.to_vec(), blk.offset, blk.offset + blk.len);
         let count = cur.get_u32().map_err(String::from)? as usize;
-        // entry offset/length table
+        let table_entry = if mode == b'P' {
+            1
+        } else if mode == b'V' || mode == b'U' {
+            2
+        } else {
+            4
+        };
+        if count < 1 || 4 + table_entry * count > blk.len {
+            return Err(String::from(
+                "index block entry count out of range",
+            ));
+        }
+        // entry offset table ('P': entry lengths)
         let mut table_vals: Vec<usize> = Vec::new();
         let mut i: usize = 0;
         while i < count {
             if mode == b'P' {
                 cur.need(1).map_err(String::from)?;
-                table_vals.push(cur.data[cur.pos] as usize);
+                let len = cur.data[cur.pos] as usize;
+                if len < 1 {
+                    return Err(String::from(
+                        "packed entry length out of range",
+                    ));
+                }
+                table_vals.push(len);
                 cur.pos += 1;
-            } else if mode == b'W' {
+            } else if mode == b'W' || mode == b'Y' || mode == b'Z' {
                 table_vals.push(cur.get_u32().map_err(String::from)? as usize);
             } else {
                 cur.need(2).map_err(String::from)?;
@@ -1344,6 +1503,13 @@ pub fn decode_index_entries(
         let mut prev_offset: usize = 0;
         let mut i: usize = 0;
         while i < count {
+            if mode != b'P' {
+                let rel = table_vals[i];
+                if rel < 4 + table_entry * count || rel >= blk.len {
+                    return Err(String::from("index entry out of range"));
+                }
+                cur.pos = blk.offset + rel;
+            }
             let entry_start = cur.pos;
             let key = if mode == b'P' || mode == b'U' {
                 cur.need(1).map_err(String::from)?;
@@ -1387,14 +1553,20 @@ pub fn decode_index_entries(
                 (offset, len)
             };
             let mut checksum: Vec<u8> = Vec::new();
-            if mode != b'P' {
+            if mode == b'Y' {
+                cur.need(4).map_err(String::from)?;
+                checksum
+                    .extend_from_slice(&cur.data[cur.pos..cur.pos + 4]);
+                cur.pos += 4;
+            } else if mode != b'P' {
                 cur.need(8).map_err(String::from)?;
                 checksum
                     .extend_from_slice(&cur.data[cur.pos..cur.pos + 8]);
                 cur.pos += 8;
             }
-            if mode == b'W' {
-                let _seq = cur.get_u32().map_err(String::from)?;
+            let mut seq: usize = 0;
+            if mode == b'W' || mode == b'Y' || mode == b'Z' {
+                seq = cur.get_u32().map_err(String::from)? as usize;
             }
             let mut meta: Vec<CellMeta> = Vec::new();
             let mut j: usize = 0;
@@ -1414,12 +1586,26 @@ pub fn decode_index_entries(
             if mode == b'P' && cur.pos - entry_start != table_vals[i] {
                 return Err(String::from("packed index entry length mismatch"));
             }
+            if len < 1 || len > MAX_RECORD_BYTES {
+                return Err(String::from(
+                    "index row length out of range",
+                ));
+            }
+            if (mode == b'W' || mode == b'Y' || mode == b'Z')
+                && seq >= header.n
+            {
+                return Err(String::from("index entry seq out of range"));
+            }
+            if cur.pos > blk.offset + blk.len {
+                return Err(String::from("index entry out of range"));
+            }
             out.push(IndexEntryDecoded {
                 key,
                 offset,
                 len,
                 checksum,
                 meta,
+                seq,
             });
             i += 1;
         }
@@ -1516,12 +1702,31 @@ pub struct PersistDb {
     // FK suspension.
     pub fk_suspend_depth: usize,
     pub fk_connection_off: bool,
+    // Base-region digest (phase 281-284): segmented
+    // lane128 hex of [0, base_len), the stat
+    // fingerprint (ino, size, mtime, ctime as f64
+    // seconds) when it was recorded, and its stamp
+    // (wall age at recording, monotonic instant) for
+    // the phase-310 trust rule. None = no digest
+    // retained (stale_base then judges by size/ino).
+    pub base_digest: Option<String>,
+    pub base_stat: Option<(u64, usize, f64, f64)>,
+    pub base_stat_age: f64,
+    pub base_stat_mono: Option<std::time::Instant>,
+    // True while save_all_classified is saving this
+    // db as a prepared cross-file participant (the
+    // OCaml txn_in_progress counter, per-db here):
+    // the txn-pending direct-save refusal is lifted
+    // only for the participant saves themselves.
+    pub txn_participant: bool,
 }
 
 #[derive(Drop, Clone, PartialEq)]
 pub struct CompactionStats {
     pub reused_tables: usize,
     pub reused_bytes: usize,
+    // Prefix-segment share of reused_bytes (phase 142).
+    pub partial_reused_bytes: usize,
     pub rebuilt_bytes: usize,
     pub dead_bytes: usize,
     pub directory_streamed_bytes: usize,
@@ -1553,6 +1758,11 @@ pub fn open_persist_db() -> PersistDb {
         changes_dropped_up_to: 0,
         fk_suspend_depth: 0,
         fk_connection_off: false,
+        base_digest: None,
+        base_stat: None,
+        base_stat_age: 0.0,
+        base_stat_mono: None,
+        txn_participant: false,
     }
 }
 
@@ -2056,7 +2266,7 @@ pub fn lazy_rows(
         let mut si: usize = 0;
         while si < lt.segments.len() {
             let seg = &lt.segments[si];
-            let payload = parse_frame_at(
+            let payload = parse_frame_at_any(
                 &base,
                 lt.format,
                 seg.offset,
@@ -2065,7 +2275,10 @@ pub fn lazy_rows(
             .map_err(corrupt_db)?;
             // Chunk table verification when present.
             if !seg.chunk_table.is_empty() {
-                let table = segment_chunk_table(&payload);
+                let table = segment_chunk_table_sized(
+                    &payload,
+                    chunk_bytes_for_format(lt.format),
+                );
                 if table != seg.chunk_table {
                     return Err(corrupt_db(
                         "segment chunk checksum mismatch",
@@ -2137,6 +2350,7 @@ pub fn materialize_table_classified(
     pdb: &mut PersistDb,
     name: &[u8],
 ) -> Result<(), ClassifiedError> {
+    maybe_rebind_base(pdb);
     let lazy_idx = match find_lazy(pdb, name) {
         Some(i) => i,
         None => {
@@ -2227,7 +2441,9 @@ pub fn p_insert_classified(
     if let Some(li) = find_lazy(pdb, name) {
         pdb.lazy[li].ov_inserted.push(OverlayInserted::Live(cells.clone()));
         pdb.lazy[li].row_count += 1;
-        pdb.lazy[li].snap_stale = true;
+        // snap_stale stays false: a pure append keeps
+        // the base layout reusable as a prefix (phase
+        // 142); the overlay guard covers index probes.
         crate::db_engine::index_note_insert(&mut pdb.db, name, &cells);
         journal(
             &mut pdb.db,
@@ -2898,6 +3114,16 @@ pub fn save_snapshot_classified(
     if savepoint_active(pdb) {
         return Err(persist_refused("save"));
     }
+    txn_pending_guard(pdb, "save", path)?;
+    // Phase 297: temp beside the resolved target and
+    // rename over it, so a symlinked db path keeps
+    // its link; path stays the binding name.
+    let write_path = resolve_symlink_path(path)?;
+    // Preserving/reuse layout first (phase 136/142);
+    // Ok(None) is the canonical fallback below.
+    if save_snapshot_preserving(pdb, path, &write_path)?.is_some() {
+        return Ok(());
+    }
     // Materialize every lazy table (canonical plan).
     let mut names: Vec<Vec<u8>> = Vec::new();
     let mut i: usize = 0;
@@ -3030,8 +3256,10 @@ pub fn save_snapshot_classified(
     let dir_payload = emit_directory(&directory);
     assert!(dir_payload.len() == plan.dir_len);
     let dir_frame = frame(&dir_payload).map_err(|e| other(String::from(e)))?;
-    // Write the temp file.
-    let tmp = unique_tmp_path(path);
+    check_rename_target(&write_path)?;
+    check_rename_writable(&write_path)?;
+    // Write the temp file beside the resolved target.
+    let tmp = unique_tmp_path(&write_path);
     let write_result = (|| -> Result<(), ClassifiedError> {
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -3068,6 +3296,7 @@ pub fn save_snapshot_classified(
         file.seek(SeekFrom::Start(plan.dir_offset as u64))
             .map_err(io_save)?;
         write_all(&mut file, &dir_frame)?;
+        apply_preserved_perm(&file, &write_path);
         fsync_file(&file)?;
         Ok(())
     })();
@@ -3075,11 +3304,11 @@ pub fn save_snapshot_classified(
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }
-    if let Err(e) = std::fs::rename(&tmp, path) {
+    if let Err(e) = std::fs::rename(&tmp, &write_path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(io_save(e));
     }
-    let dir_fsync_error = fsync_dir_hard(path).err();
+    let dir_fsync_error = fsync_dir_hard(&write_path).err();
     // Settle state: journal folded into the snapshot.
     pdb.db.journal = Vec::new();
     pdb.db.journal_bytes = 0;
@@ -3112,8 +3341,9 @@ pub fn save_snapshot_classified(
     pdb.last_compaction = Some(CompactionStats {
         reused_tables: 0,
         reused_bytes: 0,
+        partial_reused_bytes: 0,
         rebuilt_bytes: snapshot_end,
-        dead_bytes: plan.dir_slack,
+        dead_bytes: 0,
         directory_streamed_bytes: dir_payload.len(),
         segment_streamed_bytes: segment_streamed,
         index_streamed_bytes: index_streamed,
@@ -3150,6 +3380,7 @@ pub fn save_snapshot_classified(
         }
         ti += 1;
     }
+    record_base_digest(pdb, None, path);
     match dir_fsync_error {
         Some(e) => Err(classified(
             ErrorKind::IoError,
@@ -3176,6 +3407,10 @@ pub fn save_append_classified(
     if savepoint_active(pdb) {
         return Err(persist_refused("save"));
     }
+    txn_pending_guard(pdb, "save", path)?;
+    // Phase 299: append onto a read-only file refused
+    // classified, journal retained.
+    check_append_writable(path)?;
     let ops = pdb.db.journal.clone();
     let framed = match encode_save_frame(&ops) {
         Ok(f) => f,
@@ -3255,6 +3490,9 @@ pub fn save_append_classified(
     pdb.base_len = base_len + framed.len();
     pdb.base_torn = false;
     pdb.base_torn_bytes = 0;
+    // Segment digests fully before the old base length
+    // are reused; the prefix is not re-read.
+    record_base_digest(pdb, Some(base_len), path);
     Ok(())
 }
 
@@ -3264,42 +3502,50 @@ pub fn save_classified(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<(), ClassifiedError> {
-    // Stale-base guard (phase 274/301/302 shapes):
-    // a loaded base that vanished, shrank, or changed
-    // size/inode refuses instead of clobbering.
-    if let Some(base) = &pdb.base_path {
-        if base == path && pdb.base_len > 0 {
-            match std::fs::metadata(path) {
-                Err(_) => {
-                    return Err(other(String::from(
-                        "save: base file vanished under us (deleted or moved away); journal retained, restore the file or reload and retry",
-                    )));
-                }
-                Ok(m) => {
-                    let size = m.len() as usize;
-                    let same_ino = match pdb.base_ino {
-                        Some(ino) => m.ino() == ino,
-                        None => true,
-                    };
-                    if size < pdb.base_len && same_ino {
-                        return Err(other(String::from(
-                            "save: base file truncated/shrunk under us (external truncation); journal retained, restore the file or reload and retry",
-                        )));
+    validate_write_path(40, path)?;
+    if stale_base(pdb, path) {
+        return Err(stale_base_error(pdb, path));
+    }
+    txn_pending_guard(pdb, "save", path)?;
+    if !appendable_base(pdb, path) {
+        // Format upgrade: keep the original bytes as
+        // the rollback copy before the first DUCKDB7
+        // rewrite (.bak-fmt<old>; an existing copy is
+        // the older original and is kept).
+        let needs_backup = pdb.base_path.as_deref() == Some(path)
+            && pdb.base_format >= 1
+            && pdb.base_format <= 6
+            && std::fs::metadata(path).is_ok();
+        if needs_backup {
+            let backup =
+                format!("{}.bak-fmt{}", path, pdb.base_format);
+            if std::fs::metadata(&backup).is_err() {
+                let bytes = match read_file_regular(path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return Err(classified(
+                            e.kind,
+                            format!(
+                                "save: format upgrade rollback copy failed: {}; original file left untouched",
+                                e.message
+                            ),
+                        ))
                     }
-                    if !same_ino
-                        || !(size == pdb.base_len
-                            || (pdb.base_torn && size > pdb.base_len))
-                    {
-                        return Err(other(String::from(
-                            "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry",
-                        )));
-                    }
+                };
+                if let Err(e) = write_atomic(&backup, &bytes) {
+                    return Err(classified(
+                        e.kind,
+                        format!(
+                            "save: format upgrade rollback copy failed: {}; original file left untouched",
+                            e.message
+                        ),
+                    ));
                 }
             }
         }
+        return save_snapshot_classified(pdb, path);
     }
-    let appendable = appendable_base(pdb, path);
-    match save_decision(pdb, appendable) {
+    match save_decision(pdb, true) {
         SaveDecision::Noop => Ok(()),
         SaveDecision::Append => save_append_classified(pdb, path),
         SaveDecision::Snapshot => save_snapshot_classified(pdb, path),
@@ -3317,27 +3563,14 @@ pub fn compact_classified(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<(), ClassifiedError> {
+    validate_write_path(40, path)?;
+    // Phase 285: same stale guard as save, so a
+    // same-size flip refuses replaced-under-us
+    // instead of being overwritten by the rewrite.
+    if stale_base(pdb, path) {
+        return Err(stale_base_error(pdb, path));
+    }
     if appendable_base(pdb, path) {
-        // Same stale guard as save (phase 285): route
-        // through save_classified's guard by checking
-        // size/inode here before the snapshot rewrite.
-        match std::fs::metadata(path) {
-            Ok(m) => {
-                let size = m.len() as usize;
-                if !(size == pdb.base_len
-                    || (pdb.base_torn && size > pdb.base_len))
-                {
-                    return Err(other(String::from(
-                        "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry",
-                    )));
-                }
-            }
-            Err(_) => {
-                return Err(other(String::from(
-                    "save: base file vanished under us (deleted or moved away); journal retained, restore the file or reload and retry",
-                )));
-            }
-        }
         save_snapshot_classified(pdb, path)
     } else {
         save_classified(pdb, path)
@@ -3389,14 +3622,10 @@ fn deserialize_segmented(
     format: u32,
     path: &str,
 ) -> Result<PersistDb, ClassifiedError> {
-    if format < 4 {
-        return Err(corrupt_db(
-            "md5 frame trailer not in S1 persist batch",
-        ));
-    }
     let file_size = data.len();
-    let (header, pos) = parse_frame_seq(data, format, MAGIC_V7.len())
-        .map_err(corrupt_db)?;
+    let (header, pos) =
+        parse_frame_seq_any(data, format, MAGIC_V7.len())
+            .map_err(corrupt_db)?;
     if header.is_empty() || header[0] != b'H' {
         return Err(corrupt_db("missing header record"));
     }
@@ -3412,7 +3641,7 @@ fn deserialize_segmented(
         ));
     }
     let (dir_payload, dir_end) =
-        parse_frame_seq(data, format, pos).map_err(corrupt_db)?;
+        parse_frame_seq_any(data, format, pos).map_err(corrupt_db)?;
     let directory = parse_directory(
         &dir_payload,
         format,
@@ -3513,18 +3742,26 @@ fn deserialize_segmented(
                 file_size
             )));
         }
-        if tail.len() - rel < 4 + len + 8 {
+        let trailer = if format >= 4 { 8 } else { 16 };
+        if tail.len() - rel < 4 + len + trailer {
             torn = true;
             break;
         }
         let payload = &tail[rel + 4..rel + 4 + len];
-        let mut stored: u64 = 0;
-        let mut i: usize = 0;
-        while i < 8 {
-            stored = (stored << 8) | (tail[rel + 4 + len + i] as u64);
-            i += 1;
-        }
-        if lane64(payload) != stored {
+        let checksum_ok = if format >= 4 {
+            let mut stored: u64 = 0;
+            let mut i: usize = 0;
+            while i < 8 {
+                stored =
+                    (stored << 8) | (tail[rel + 4 + len + i] as u64);
+                i += 1;
+            }
+            lane64(payload) == stored
+        } else {
+            md5(payload).as_slice()
+                == &tail[rel + 4 + len..rel + 4 + len + 16]
+        };
+        if !checksum_ok {
             return Err(corrupt(format!(
                 "corrupt db file: frame checksum mismatch at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
                 snapshot_end + rel,
@@ -3538,7 +3775,7 @@ fn deserialize_segmented(
         )?;
         pdb.journal_base_frames += applied;
         pdb.journal_base_real_frames += 1;
-        rel += 4 + len + 8;
+        rel += 4 + len + trailer;
     }
     pdb.base_len = snapshot_end + rel;
     pdb.base_torn = torn;
@@ -3547,6 +3784,7 @@ fn deserialize_segmented(
     pdb.db.journal = Vec::new();
     pdb.db.journal_bytes = 0;
     pdb.db.journal_overflow = false;
+    record_base_digest(&mut pdb, None, path);
     Ok(pdb)
 }
 
@@ -3621,7 +3859,6 @@ fn replay_single_op(
                 ov_checksum(payload),
             ));
             pdb.lazy[li].row_count += 1;
-            pdb.lazy[li].snap_stale = true;
             record_change_gen(pdb, true, &name, None, Some(row));
             return Ok(1);
         }
@@ -3672,7 +3909,9 @@ fn replay_single_op(
 // classified; other DUCKDB* unsupported; anything
 // else corrupt bad magic. Non-regular files refuse
 // before any read.
-pub fn load_classified(path: &str) -> Result<PersistDb, ClassifiedError> {
+pub fn load_classified_inner(
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
     match file_kind_name(path) {
         None => {
             return Err(classified(
@@ -3698,24 +3937,15 @@ pub fn load_classified(path: &str) -> Result<PersistDb, ClassifiedError> {
             ))
         }
     };
-    if data.len() >= 8 {
-        let format = format_of_magic(&data[0..8]);
-        if format >= 3 {
-            return deserialize_segmented(&data, format, path);
-        }
-    }
-    if data.len() >= 8
-        && (&data[0..8] == crate::db_format::MAGIC
-            || &data[0..8] == MAGIC_V1)
+    let mut pdb = if data.len() >= 8
+        && format_of_magic(&data[0..8]) >= 3
     {
-        return Err(classified(
-            ErrorKind::UnsupportedFile,
-            String::from(
-                "legacy DUCKDB1/2 decode not in S1 persist batch; file left untouched",
-            ),
-        ));
-    }
-    if data.len() >= 6 && &data[0..6] == b"DUCKDB" {
+        deserialize_segmented(&data, format_of_magic(&data[0..8]), path)?
+    } else if data.len() >= 8 && &data[0..8] == crate::db_format::MAGIC {
+        deserialize_v2(&data, path)?
+    } else if data.len() >= 8 && &data[0..8] == MAGIC_V1 {
+        deserialize_v1(&data, path)?
+    } else if data.len() >= 6 && &data[0..6] == b"DUCKDB" {
         let shown_len = if data.len() < 8 { data.len() } else { 8 };
         return Err(classified(
             ErrorKind::UnsupportedFile,
@@ -3724,8 +3954,21 @@ pub fn load_classified(path: &str) -> Result<PersistDb, ClassifiedError> {
                 String::from_utf8_lossy(&data[0..shown_len])
             ),
         ));
+    } else {
+        return Err(corrupt(String::from("corrupt db file: bad magic")));
+    };
+    if pdb.db.schema_version < CURRENT_SCHEMA_VERSION {
+        migrate_file(&mut pdb, path, &data)?;
     }
-    Err(corrupt(String::from("corrupt db file: bad magic")))
+    Ok(pdb)
+}
+
+// Phase 214: opening any participant recovers a
+// pending cross-file transaction before its bytes
+// are read.
+pub fn load_classified(path: &str) -> Result<PersistDb, ClassifiedError> {
+    recover_txn_for_path_classified(path)?;
+    load_classified_inner(path)
 }
 
 pub fn load(path: &str) -> Result<PersistDb, String> {
@@ -3740,8 +3983,9 @@ pub fn load(path: &str) -> Result<PersistDb, String> {
 pub fn open_file_classified(
     path: &str,
 ) -> Result<PersistDb, ClassifiedError> {
+    recover_txn_for_path_classified(path)?;
     if std::fs::metadata(path).is_ok() {
-        load_classified(path)
+        load_classified_inner(path)
     } else {
         let mut pdb = open_persist_db();
         match crate::db_engine::kv_init(&mut pdb.db) {
@@ -3798,20 +4042,26 @@ pub fn p_lookup_by_classified(
                 i += 1;
             }
             if let Some((offset, len)) = frame_info {
+                maybe_rebind_base(pdb);
                 let base = read_base_bytes(pdb)?;
                 let format = pdb.lazy[li].format;
                 let payload =
-                    parse_frame_at(&base, format, offset, len)
+                    parse_frame_at_any(&base, format, offset, len)
                         .map_err(corrupt_db)?;
-                let header = parse_index_header(&payload, table, column)
-                    .map_err(|e| corrupt_db(&e))?;
-                let entries = decode_index_entries(&payload, &header)
-                    .map_err(|e| corrupt_db(&e))?;
+                let mode = if payload.is_empty() {
+                    0
+                } else {
+                    payload[0]
+                };
+                let entries =
+                    decode_any_index_entries(&payload, table, column)
+                        .map_err(|e| corrupt_db(&e))?;
                 let mut rows: Vec<Vec<Cell>> = Vec::new();
                 let mut i: usize = 0;
                 while i < entries.len() {
                     if &entries[i].key == key {
-                        // Fetch + verify the row bytes.
+                        // Fetch + verify the row bytes in
+                        // the mode's own checksum form.
                         let roff = entries[i].offset;
                         let rlen = entries[i].len;
                         if roff + rlen > base.len() {
@@ -3819,19 +4069,96 @@ pub fn p_lookup_by_classified(
                                 "index row offset out of range",
                             ));
                         }
-                        if !entries[i].checksum.is_empty() {
+                        let checksum = &entries[i].checksum;
+                        let checksum_ok = if mode == b'P' {
+                            // Chunk table verifies the
+                            // 256-byte slice holding the row.
+                            let mut ok = true;
+                            let mut si: usize = 0;
+                            while si < pdb.lazy[li].segments.len() {
+                                let seg = &pdb.lazy[li].segments[si];
+                                if roff >= seg.offset + 4
+                                    && roff
+                                        < seg.offset + 4 + seg.payload_len
+                                    && !seg.chunk_table.is_empty()
+                                {
+                                    let rel = roff - (seg.offset + 4);
+                                    let chunk_idx =
+                                        rel / SEG_CHUNK_BYTES;
+                                    let chunk_start = seg.offset
+                                        + 4
+                                        + chunk_idx * SEG_CHUNK_BYTES;
+                                    let chunk_len = if seg.payload_len
+                                        - chunk_idx * SEG_CHUNK_BYTES
+                                        < SEG_CHUNK_BYTES
+                                    {
+                                        seg.payload_len
+                                            - chunk_idx
+                                                * SEG_CHUNK_BYTES
+                                    } else {
+                                        SEG_CHUNK_BYTES
+                                    };
+                                    let mut stored: u64 = 0;
+                                    let mut k: usize = 0;
+                                    while k < 8 {
+                                        stored = (stored << 8)
+                                            | (seg.chunk_table
+                                                [chunk_idx * 8 + k]
+                                                as u64);
+                                        k += 1;
+                                    }
+                                    ok = lane64_sub(
+                                        &base,
+                                        chunk_start,
+                                        chunk_len,
+                                    ) == stored;
+                                }
+                                si += 1;
+                            }
+                            ok
+                        } else if mode == b'X' || mode == b'Y' {
+                            md5(&base[roff..roff + rlen])[0..4]
+                                == checksum[0..4]
+                        } else if mode == b'Z' {
                             let mut stored: u64 = 0;
                             let mut k: usize = 0;
                             while k < 8 {
                                 stored = (stored << 8)
-                                    | (entries[i].checksum[k] as u64);
+                                    | (checksum[k] as u64);
                                 k += 1;
                             }
-                            if lane64_sub(&base, roff, rlen) != stored {
-                                return Err(corrupt_db(
-                                    "index row checksum mismatch",
-                                ));
+                            fnv1a64_sub(&base, roff, rlen) == stored
+                        } else if !checksum.is_empty() {
+                            let mut stored: u64 = 0;
+                            let mut k: usize = 0;
+                            while k < 8 {
+                                stored = (stored << 8)
+                                    | (checksum[k] as u64);
+                                k += 1;
                             }
+                            lane64_sub(&base, roff, rlen) == stored
+                        } else {
+                            true
+                        };
+                        if !checksum_ok {
+                            return Err(corrupt_db(
+                                "index row checksum mismatch",
+                            ));
+                        }
+                        // Row cell form follows the
+                        // containing segment ('S' compact,
+                        // 'T' wide).
+                        let mut compact = true;
+                        let mut si: usize = 0;
+                        while si < pdb.lazy[li].segments.len() {
+                            let seg = &pdb.lazy[li].segments[si];
+                            if roff >= seg.offset + 4
+                                && roff < seg.offset + 4 + seg.payload_len
+                            {
+                                compact =
+                                    base[seg.offset + 4] == b'S';
+                            }
+                            si += 1;
                         }
                         let mut cur = Cursor::with_limit(
                             base.clone(),
@@ -3841,10 +4168,16 @@ pub fn p_lookup_by_classified(
                         let mut row: Vec<Cell> = Vec::new();
                         let mut j: usize = 0;
                         while j < columns.len() {
-                            row.push(
-                                get_cell_compact(&mut cur)
-                                    .map_err(corrupt_db)?,
-                            );
+                            if compact {
+                                row.push(
+                                    get_cell_compact(&mut cur)
+                                        .map_err(corrupt_db)?,
+                                );
+                            } else {
+                                row.push(
+                                    cur.get_cell().map_err(corrupt_db)?,
+                                );
+                            }
                             j += 1;
                         }
                         if cur.pos != roff + rlen {
@@ -3891,4 +4224,3771 @@ pub fn replay_tail_into(
         Ok(out) => Ok(out),
         Err(e) => Err(e),
     }
+}
+
+// ============================================================
+// Batch 4: S1 remainder families (see file header).
+// ============================================================
+
+// ---- env keyword (phase 308) ----
+
+pub fn env_keyword(name: &str) -> Option<String> {
+    match std::env::var(name) {
+        Ok(raw) => Some(raw.trim().to_ascii_lowercase()),
+        Err(_) => None,
+    }
+}
+
+pub fn env_is_off(name: &str) -> bool {
+    env_keyword(name).as_deref() == Some("off")
+}
+
+// ---- fnv1a64 (phase 29 'Z' checksums) ----
+
+// Word-at-a-time FNV-1a 64 exactly as OCaml
+// fnv1a64_sub: LE words xor-multiply, tail bytes,
+// length xor at the end.
+pub fn fnv1a64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
+    let prime: u64 = 0x100000001b3;
+    let mut h: u64 = 0xcbf29ce484222325;
+    let stop = pos + len;
+    let mut i = pos;
+    while i + 32 <= stop {
+        let mut k: usize = 0;
+        while k < 4 {
+            let mut w: u64 = 0;
+            let mut j: usize = 0;
+            while j < 8 {
+                w |= (data[i + k * 8 + j] as u64) << (8 * (j as u32));
+                j += 1;
+            }
+            h = (h ^ w).wrapping_mul(prime);
+            k += 1;
+        }
+        i += 32;
+    }
+    while i + 8 <= stop {
+        let mut w: u64 = 0;
+        let mut j: usize = 0;
+        while j < 8 {
+            w |= (data[i + j] as u64) << (8 * (j as u32));
+            j += 1;
+        }
+        h = (h ^ w).wrapping_mul(prime);
+        i += 8;
+    }
+    while i < stop {
+        h = (h ^ (data[i] as u64)).wrapping_mul(prime);
+        i += 1;
+    }
+    h ^ (len as u64)
+}
+
+pub fn fnv1a64(data: &[u8]) -> u64 {
+    fnv1a64_sub(data, 0, data.len())
+}
+
+// ---- lane128 (phase 264, base digest framing) ----
+
+// Two lane64-shaped halves, independent seeds/primes,
+// 16-byte big-endian output; byte-identical to
+// duck_stubs.c duck_lane128.
+pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> Vec<u8> {
+    let prime: u64 = 0x100000001b3;
+    let prime2: u64 = 0xff51afd7ed558ccd;
+    let mut h = [
+        0xcbf29ce484222325u64,
+        0x9e3779b97f4a7c15,
+        0xc2b2ae3d27d4eb4f,
+        0x165667b19e3779f9,
+    ];
+    let mut g = [
+        0x84222325cbf29ce4u64,
+        0x9fb21c651e98df25,
+        0x9e3779b185ebca87,
+        0xc2b2ae3d27d4eb4f,
+    ];
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        let mut k: usize = 0;
+        while k < 4 {
+            let mut w: u64 = 0;
+            let mut j: usize = 0;
+            while j < 8 {
+                w |= (data[pos + i + k * 8 + j] as u64) << (8 * (j as u32));
+                j += 1;
+            }
+            h[k] = (h[k] ^ w).wrapping_mul(prime);
+            g[k] = (g[k] ^ w).wrapping_mul(prime2);
+            k += 1;
+        }
+        i += 32;
+    }
+    while i + 8 <= len {
+        let mut w: u64 = 0;
+        let mut j: usize = 0;
+        while j < 8 {
+            w |= (data[pos + i + j] as u64) << (8 * (j as u32));
+            j += 1;
+        }
+        h[0] = (h[0] ^ w).wrapping_mul(prime);
+        g[0] = (g[0] ^ w).wrapping_mul(prime2);
+        i += 8;
+    }
+    while i < len {
+        h[0] = (h[0] ^ (data[pos + i] as u64)).wrapping_mul(prime);
+        g[0] = (g[0] ^ (data[pos + i] as u64)).wrapping_mul(prime2);
+        i += 1;
+    }
+    let mut hv = (h[0] ^ h[1]).wrapping_mul(prime);
+    hv = (hv ^ h[2]).wrapping_mul(prime);
+    hv = (hv ^ h[3]).wrapping_mul(prime);
+    hv ^= len as u64;
+    let mut gv = (g[0] ^ g[1]).wrapping_mul(prime2);
+    gv = (gv ^ g[2]).wrapping_mul(prime2);
+    gv = (gv ^ g[3]).wrapping_mul(prime2);
+    gv ^= (len as u64).wrapping_mul(prime);
+    let mut out: Vec<u8> = Vec::new();
+    put_u64(&mut out, hv);
+    put_u64(&mut out, gv);
+    out
+}
+
+// ---- windows path guard (phase 217/362) ----
+
+pub fn windows_reserved_stems() -> Vec<&'static str> {
+    vec![
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2",
+        "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1",
+        "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ]
+}
+
+fn win_is_sep(c: u8) -> bool {
+    c == b'/' || c == b'\\'
+}
+
+fn win_is_alpha(c: u8) -> bool {
+    (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
+}
+
+pub fn windows_path_error_gen(
+    check_reserved: bool,
+    check_total: bool,
+    headroom: usize,
+    path: &str,
+) -> Option<String> {
+    let bytes = path.as_bytes();
+    let n = bytes.len();
+    if n == 0 {
+        return Some(String::from("empty path"));
+    }
+    let mut i: usize = 0;
+    while i < n {
+        if bytes[i] < 0x20 || bytes[i] == 0x7f {
+            return Some(String::from("control character in path"));
+        }
+        i += 1;
+    }
+    // Prefix forms: (rest start, extended, min components)
+    let mut rest_start: usize = 0;
+    let mut extended = false;
+    let mut min_components: usize = 1;
+    if n >= 4 && &bytes[0..4] == b"\\\\?\\" {
+        let rest = &bytes[4..];
+        if rest.len() >= 3
+            && win_is_alpha(rest[0])
+            && rest[1] == b':'
+            && win_is_sep(rest[2])
+        {
+            rest_start = 7;
+            extended = true;
+        } else if rest.len() > 4
+            && rest[0..4].eq_ignore_ascii_case(b"UNC\\")
+        {
+            rest_start = 8;
+            extended = true;
+            min_components = 3;
+        } else {
+            return Some(String::from(
+                "malformed extended-length path prefix",
+            ));
+        }
+    } else if n >= 4 && &bytes[0..4] == b"\\\\.\\" {
+        return Some(String::from(
+            "device namespace path is not a database file",
+        ));
+    } else if n >= 2 && win_is_sep(bytes[0]) && win_is_sep(bytes[1]) {
+        rest_start = 2;
+        min_components = 3;
+    } else if n >= 2 && win_is_alpha(bytes[0]) && bytes[1] == b':' {
+        if n >= 3 && win_is_sep(bytes[2]) {
+            rest_start = 3;
+        } else {
+            return Some(String::from(
+                "drive-relative path (C:foo) is ambiguous",
+            ));
+        }
+    } else if bytes[0] == b'\\' {
+        return Some(String::from(
+            "root-relative path (\\foo) is ambiguous",
+        ));
+    }
+    if check_total && !extended && n > 259 {
+        return Some(String::from(
+            "path longer than 259 bytes (Windows MAX_PATH; use an extended-length \\\\?\\ prefix)",
+        ));
+    }
+    let rest = &path[rest_start..];
+    let mut components: Vec<&str> = Vec::new();
+    for part in rest.split(|c| c == '/' || c == '\\') {
+        if !part.is_empty() {
+            components.push(part);
+        }
+    }
+    if components.len() < min_components {
+        return Some(String::from("UNC path needs \\\\server\\share\\file"));
+    }
+    let reserved = windows_reserved_stems();
+    let mut ci: usize = 0;
+    while ci < components.len() {
+        let c = components[ci];
+        let last = ci + 1 == components.len();
+        let clen = c.len();
+        if c != "." && c != ".." {
+            if clen > 255 {
+                return Some(format!(
+                    "path component longer than 255 bytes: {}",
+                    c
+                ));
+            }
+            if last && clen + headroom > 255 {
+                return Some(format!(
+                    "final path component {} bytes leaves no room for derived names (.duck-txn, .duck2pc-<txid>.bak, .ftsidx, .sock): {}",
+                    clen, c
+                ));
+            }
+            let cb = c.as_bytes();
+            let mut j: usize = 0;
+            let mut forbidden = false;
+            while j < cb.len() {
+                if cb[j] == b'<'
+                    || cb[j] == b'>'
+                    || cb[j] == b':'
+                    || cb[j] == b'"'
+                    || cb[j] == b'|'
+                    || cb[j] == b'?'
+                    || cb[j] == b'*'
+                {
+                    forbidden = true;
+                }
+                j += 1;
+            }
+            if forbidden {
+                return Some(format!(
+                    "character Windows forbids in a file name (<>:\"|?*, colon is an alternate data stream): {}",
+                    c
+                ));
+            }
+            if cb[clen - 1] == b'.' || cb[clen - 1] == b' ' {
+                return Some(format!(
+                    "trailing dot or space Windows strips, silently aliasing another file: {}",
+                    c
+                ));
+            }
+            if check_reserved {
+                let stem = match c.find('.') {
+                    Some(idx) => &c[0..idx],
+                    None => c,
+                };
+                let upper = stem.to_ascii_uppercase();
+                let mut r: usize = 0;
+                while r < reserved.len() {
+                    if upper == reserved[r] {
+                        return Some(format!(
+                            "reserved Windows device name: {}",
+                            c
+                        ));
+                    }
+                    r += 1;
+                }
+            }
+        }
+        ci += 1;
+    }
+    None
+}
+
+// Strict pure check, reserved stems included.
+pub fn windows_path_error(headroom: usize, path: &str) -> Option<String> {
+    windows_path_error_gen(true, true, headroom, path)
+}
+
+// Enforcement for write entry points: reserved stems
+// and MAX_PATH only on Windows (Sys.win32); this std
+// is Linux, so both stay off here exactly as OCaml
+// on POSIX.
+pub fn validate_write_path(
+    headroom: usize,
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    match windows_path_error_gen(false, false, headroom, path) {
+        None => Ok(()),
+        Some(reason) => Err(other(format!(
+            "windows-unsafe path: {}: {}",
+            path, reason
+        ))),
+    }
+}
+
+// Case-insensitive identity key (phase 362): root
+// parsed and held immutable, extended-length and
+// leading-separator drive forms key as the plain
+// drive/UNC form, .. at a root is dropped, relative
+// paths keep leading ...
+pub fn windows_path_key(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let n = bytes.len();
+    let split = |s: &str| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for part in s.split(|c| c == '/' || c == '\\') {
+            if !part.is_empty() && part != "." {
+                out.push(part.to_ascii_lowercase());
+            }
+        }
+        out
+    };
+    let mut root: Vec<String> = Vec::new();
+    let mut absolute = false;
+    let mut parts: Vec<String> = Vec::new();
+    if n >= 4 && &bytes[0..4] == b"\\\\?\\" {
+        let rest = &path[4..];
+        if rest.len() > 4 && rest.as_bytes()[0..4].eq_ignore_ascii_case(b"UNC\\")
+        {
+            let mut p = split(&rest[4..]);
+            if p.len() >= 2 {
+                root.push(format!("//{}", p[0]));
+                root.push(p[1].clone());
+                parts = p.split_off(2);
+            } else {
+                root.push(String::from("//"));
+                parts = p;
+            }
+        } else {
+            let mut p = split(rest);
+            if !p.is_empty() && p[0].len() == 2 && p[0].as_bytes()[1] == b':' {
+                root.push(p[0].clone());
+                parts = p.split_off(1);
+            } else {
+                root.push(String::from("//?"));
+                parts = p;
+            }
+        }
+        absolute = true;
+    } else if n >= 4 && &bytes[0..4] == b"\\\\.\\" {
+        root.push(String::from("//."));
+        parts = split(&path[4..]);
+        absolute = true;
+    } else if n >= 2 && win_is_sep(bytes[0]) && win_is_sep(bytes[1]) {
+        let mut p = split(path);
+        if p.len() >= 2 {
+            root.push(format!("//{}", p[0]));
+            root.push(p[1].clone());
+            parts = p.split_off(2);
+        } else {
+            root.push(String::from("//"));
+            parts = p;
+        }
+        absolute = true;
+    } else {
+        let mut p = split(path);
+        if !p.is_empty()
+            && p[0].len() == 2
+            && win_is_alpha(p[0].as_bytes()[0])
+            && p[0].as_bytes()[1] == b':'
+        {
+            root.push(p[0].clone());
+            parts = p.split_off(1);
+            absolute = true;
+        } else if n >= 1 && win_is_sep(bytes[0]) {
+            root.push(String::from("/"));
+            parts = p;
+            absolute = true;
+        } else {
+            parts = p;
+        }
+    }
+    let mut acc: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < parts.len() {
+        if parts[i] == ".." {
+            if !acc.is_empty() && acc[acc.len() - 1] != ".." {
+                acc.pop();
+            } else if !absolute {
+                acc.push(String::from(".."));
+            }
+        } else {
+            acc.push(parts[i].clone());
+        }
+        i += 1;
+    }
+    let mut all = root;
+    let mut i: usize = 0;
+    while i < acc.len() {
+        all.push(acc[i].clone());
+        i += 1;
+    }
+    all.join("/")
+}
+
+// ---- file-kind / read-only guards (phase 298/299/303) ----
+
+pub fn not_regular_error(path: &str, kind: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!("not a regular file: {} ({}); refusing", path, kind),
+    )
+}
+
+fn kind_of_metadata(m: &std::fs::Metadata) -> &'static str {
+    let t = m.file_type();
+    if t.is_file() {
+        "regular file"
+    } else if t.is_dir() {
+        "directory"
+    } else if t.is_fifo() {
+        "fifo"
+    } else if t.is_socket() {
+        "socket"
+    } else if t.is_char_device() {
+        "character device"
+    } else if t.is_block_device() {
+        "block device"
+    } else {
+        "symlink"
+    }
+}
+
+// Ok when a rename may land on path: absent, regular
+// file, or symlink (phase 193/297 decide the link).
+pub fn check_rename_target(path: &str) -> Result<(), ClassifiedError> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(classified(ErrorKind::IoError, format!("{}", e)))
+            }
+        }
+        Ok(m) => {
+            let kind = kind_of_metadata(&m);
+            if kind == "regular file" || kind == "symlink" {
+                Ok(())
+            } else {
+                Err(not_regular_error(path, kind))
+            }
+        }
+    }
+}
+
+pub fn readonly_target_error(path: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "read-only file: {}; refusing to write (chmod +w to retry)",
+            path
+        ),
+    )
+}
+
+fn access_w_ok(path: &str) -> bool {
+    // access(W_OK) shape: mode bits for our uid/gid
+    // class. Root passes access always in OCaml; the
+    // no-write-bit test in the caller runs first, so
+    // 0444 refuses for every writer either way.
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            let mode = m.permissions().mode();
+            if m.uid() == unsafe_uid() {
+                mode & 0o200 != 0
+            } else if m.gid() == unsafe_gid() {
+                mode & 0o020 != 0
+            } else {
+                mode & 0o002 != 0
+            }
+        }
+        Err(_) => false,
+    }
+}
+
+fn unsafe_uid() -> u32 {
+    // std has no getuid; /proc/self status Uid line.
+    proc_id("Uid:")
+}
+
+fn unsafe_gid() -> u32 {
+    proc_id("Gid:")
+}
+
+fn proc_id(prefix: &str) -> u32 {
+    match std::fs::read_to_string("/proc/self/status") {
+        Ok(s) => {
+            for line in s.lines() {
+                if line.starts_with(prefix) {
+                    let rest = line[prefix.len()..].trim();
+                    let first = rest.split_whitespace().next().unwrap_or("0");
+                    return first.parse::<u32>().unwrap_or(0);
+                }
+            }
+            0
+        }
+        Err(_) => 0,
+    }
+}
+
+pub fn check_writable_stat(
+    path: &str,
+    m: &std::fs::Metadata,
+) -> Result<(), ClassifiedError> {
+    if !m.file_type().is_file() {
+        return Ok(());
+    }
+    if m.permissions().mode() & 0o222 == 0 {
+        return Err(readonly_target_error(path));
+    }
+    if access_w_ok(path) {
+        Ok(())
+    } else {
+        Err(readonly_target_error(path))
+    }
+}
+
+pub fn parent_dir_of(path: &str) -> String {
+    match path.rfind('/') {
+        Some(0) => String::from("/"),
+        Some(i) => path[0..i].to_string(),
+        None => String::from("."),
+    }
+}
+
+pub fn readonly_dir_error(dir: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "read-only directory: {}; refusing to write (chmod +w to retry)",
+            dir
+        ),
+    )
+}
+
+pub fn check_parent_dir_writable(
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    let dir = parent_dir_of(path);
+    match std::fs::metadata(&dir) {
+        Err(_) => Ok(()),
+        Ok(m) => {
+            if !m.file_type().is_dir() {
+                return Ok(());
+            }
+            if m.permissions().mode() & 0o222 == 0 {
+                return Err(readonly_dir_error(&dir));
+            }
+            if access_w_ok(&dir) {
+                Ok(())
+            } else {
+                Err(readonly_dir_error(&dir))
+            }
+        }
+    }
+}
+
+// Rename target: lstat, so an explicit symlink dst
+// (link replaced, target untouched) passes.
+pub fn check_rename_writable(path: &str) -> Result<(), ClassifiedError> {
+    check_parent_dir_writable(path)?;
+    match std::fs::symlink_metadata(path) {
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(classified(ErrorKind::IoError, format!("{}", e)))
+            }
+        }
+        Ok(m) => check_writable_stat(path, &m),
+    }
+}
+
+// Append target: stat, the write follows links.
+pub fn check_append_writable(path: &str) -> Result<(), ClassifiedError> {
+    match std::fs::metadata(path) {
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(())
+            } else {
+                Err(classified(ErrorKind::IoError, format!("{}", e)))
+            }
+        }
+        Ok(m) => check_writable_stat(path, &m),
+    }
+}
+
+// Settle the temp's mode before fsync+rename:
+// preserve the replaced regular file's bits (0o777
+// mask) and best-effort group, else private 0600.
+pub fn apply_preserved_perm(file: &std::fs::File, path: &str) {
+    let mode = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_file() => m.permissions().mode() & 0o777,
+        _ => 0o600,
+    };
+    let _ = file.set_permissions(std::fs::Permissions::from_mode(mode));
+}
+
+// ---- symlink resolution (phase 297) ----
+
+// Resolve the symlink chain (relative targets
+// against their directory, dangling final target
+// included); a chain that does not settle within
+// the depth cap is ELOOP, matching open(2).
+pub fn resolve_symlink_path(path: &str) -> Result<String, ClassifiedError> {
+    let mut depth: usize = 40;
+    let mut p = path.to_string();
+    loop {
+        match std::fs::symlink_metadata(&p) {
+            Ok(m) if m.file_type().is_symlink() => {
+                if depth == 0 {
+                    return Err(classified(
+                        ErrorKind::IoError,
+                        format!(
+                            "Too many levels of symbolic links: {}",
+                            path
+                        ),
+                    ));
+                }
+                depth -= 1;
+                let target = match std::fs::read_link(&p) {
+                    Ok(t) => t.to_string_lossy().into_owned(),
+                    Err(e) => {
+                        return Err(classified(
+                            ErrorKind::IoError,
+                            format!("{}", e),
+                        ))
+                    }
+                };
+                if target.starts_with('/') {
+                    p = target;
+                } else {
+                    let dir = parent_dir_of(&p);
+                    p = format!("{}/{}", dir, target);
+                }
+            }
+            _ => return Ok(p),
+        }
+    }
+}
+
+// ---- atomic whole-file write (write_atomic) ----
+
+pub fn fsync_dir_best_effort(path: &str) {
+    let _ = fsync_dir_hard(path);
+}
+
+// Unique temp beside the target, guards first,
+// preserved perm settled before fsync, rename, hard
+// directory fsync. follow_symlink only for a db's
+// own path (phase 297); explicit destinations keep
+// the phase-193 replace-the-link rule.
+pub fn write_atomic_with(
+    follow_symlink: bool,
+    path: &str,
+    data: &[u8],
+) -> Result<(), ClassifiedError> {
+    validate_write_path(27, path)?;
+    let write_path = if follow_symlink {
+        resolve_symlink_path(path)?
+    } else {
+        path.to_string()
+    };
+    check_rename_target(&write_path)?;
+    check_rename_writable(&write_path)?;
+    let tmp = unique_tmp_path(&write_path);
+    let result = (|| -> Result<(), ClassifiedError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        file.write_all(data)
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        apply_preserved_perm(&file, &write_path);
+        file.sync_all()
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &write_path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(classified(ErrorKind::IoError, format!("{}", e)));
+    }
+    match fsync_dir_hard(&write_path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(classified(ErrorKind::IoError, format!("{}", e))),
+    }
+}
+
+pub fn write_atomic(path: &str, data: &[u8]) -> Result<(), ClassifiedError> {
+    write_atomic_with(false, path, data)
+}
+
+// Read a regular file whole; non-regular refuses
+// classified before any read (phase 298 shape; std
+// has no O_NONBLOCK open guard, metadata decides).
+pub fn read_file_regular(path: &str) -> Result<Vec<u8>, ClassifiedError> {
+    match std::fs::metadata(path) {
+        Ok(m) => {
+            let kind = kind_of_metadata(&m);
+            if kind != "regular file" {
+                return Err(not_regular_error(path, kind));
+            }
+        }
+        Err(e) => {
+            return Err(classified(ErrorKind::IoError, format!("{}", e)))
+        }
+    }
+    std::fs::read(path)
+        .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))
+}
+
+// ---- base digest (phase 281-284/287/310) ----
+
+pub const BASE_DIGEST_WINDOW: usize = 4096;
+pub const BASE_DIGEST_SEGMENT: usize = 1024 * 1024;
+
+pub fn base_stat_of(path: &str) -> Option<(u64, usize, f64, f64)> {
+    match std::fs::metadata(path) {
+        Ok(m) => Some((
+            m.ino(),
+            m.len() as usize,
+            m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+            m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+        )),
+        Err(_) => None,
+    }
+}
+
+fn wall_now() -> f64 {
+    match std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+    {
+        Ok(d) => d.as_secs() as f64 + d.subsec_nanos() as f64 / 1e9,
+        Err(_) => 0.0,
+    }
+}
+
+// Segment digests fully before append_from that a
+// retained old digest can supply.
+pub fn base_digest_reuse(
+    old: &Option<String>,
+    append_from: usize,
+    len: usize,
+) -> Option<(String, usize)> {
+    if append_from == 0 || append_from > len {
+        return None;
+    }
+    let digest = match old {
+        Some(d) => d,
+        None => return None,
+    };
+    let prefix = format!("S{}:", append_from);
+    let nsegs = (append_from + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
+    if digest.len() != prefix.len() + 32 * nsegs
+        || !digest.starts_with(&prefix)
+    {
+        return None;
+    }
+    let reused = append_from / BASE_DIGEST_SEGMENT;
+    Some((
+        digest[prefix.len()..prefix.len() + 32 * reused].to_string(),
+        reused,
+    ))
+}
+
+// Digest of [0, len) of an opened file: whole region
+// as 1MiB segments, each 64KiB chunk framed with its
+// BE32 offset within the segment + lane128, combined
+// by a final lane128, hex concatenated, "S<len>:"
+// prefix. OPENCODE_DUCK_FULL_DIGEST=off restores the
+// phase-281 head/tail windows ("W<len>:" + MD5 hex).
+// Short/failed read is None.
+pub fn base_region_digest_file(
+    file: &mut std::fs::File,
+    reuse: &Option<(String, usize)>,
+    len: usize,
+) -> Option<String> {
+    if len == 0 {
+        return None;
+    }
+    if env_is_off("OPENCODE_DUCK_FULL_DIGEST") {
+        let mut parts: Vec<u8> = Vec::new();
+        let offsets = [0usize, len.saturating_sub(BASE_DIGEST_WINDOW)];
+        let mut oi: usize = 0;
+        while oi < 2 {
+            let off = if offsets[oi] > len - 1 {
+                len - 1
+            } else {
+                offsets[oi]
+            };
+            let n = if BASE_DIGEST_WINDOW < len - off {
+                BASE_DIGEST_WINDOW
+            } else {
+                len - off
+            };
+            let mut buf = vec![0u8; n];
+            if file.seek(SeekFrom::Start(off as u64)).is_err()
+                || file.read_exact(&mut buf).is_err()
+            {
+                return None;
+            }
+            parts.extend_from_slice(&buf);
+            oi += 1;
+        }
+        return Some(format!("W{}:{}", len, hex_of(&md5(&parts))));
+    }
+    let (reused_hex, first_seg) = match reuse {
+        Some((hex, seg)) => (hex.clone(), *seg),
+        None => (String::new(), 0),
+    };
+    let chunk: usize = 64 * 1024;
+    let nsegs = (len + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
+    let mut out = format!("S{}:{}", len, reused_hex);
+    let mut seg = first_seg;
+    while seg < nsegs {
+        let seg_start = seg * BASE_DIGEST_SEGMENT;
+        let seg_end = if len < seg_start + BASE_DIGEST_SEGMENT {
+            len
+        } else {
+            seg_start + BASE_DIGEST_SEGMENT
+        };
+        let mut acc: Vec<u8> = Vec::new();
+        let mut off = seg_start;
+        while off < seg_end {
+            let want = if chunk < seg_end - off {
+                chunk
+            } else {
+                seg_end - off
+            };
+            let mut buf = vec![0u8; want];
+            if file.seek(SeekFrom::Start(off as u64)).is_err()
+                || file.read_exact(&mut buf).is_err()
+            {
+                return None;
+            }
+            let rel = off - seg_start;
+            put_u32(&mut acc, rel as u32);
+            acc.extend_from_slice(&lane128_sub(&buf, 0, want));
+            off += want;
+        }
+        out.push_str(&hex_of(&lane128_sub(&acc, 0, acc.len())));
+        seg += 1;
+    }
+    Some(out)
+}
+
+pub fn base_region_digest(
+    reuse: &Option<(String, usize)>,
+    path: &str,
+    len: usize,
+) -> Option<String> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.file_type().is_file() => {}
+        _ => return None,
+    }
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return None,
+    };
+    base_region_digest_file(&mut file, reuse, len)
+}
+
+// Record digest + fingerprint after load / snapshot /
+// append. append_from reuses segment digests fully
+// before the old base length. The fingerprint is
+// kept only when the stat was stable across the
+// hashing read.
+pub fn record_base_digest(
+    pdb: &mut PersistDb,
+    append_from: Option<usize>,
+    path: &str,
+) {
+    let before = base_stat_of(path);
+    let reuse = match append_from {
+        Some(old_len) => {
+            base_digest_reuse(&pdb.base_digest, old_len, pdb.base_len)
+        }
+        None => None,
+    };
+    pdb.base_digest = base_region_digest(&reuse, path, pdb.base_len);
+    let after = base_stat_of(path);
+    pdb.base_stat = match (before, after) {
+        (Some(b), Some(a)) if b == a => Some(a),
+        _ => None,
+    };
+    match pdb.base_stat {
+        Some((_, _, mtime, ctime)) => {
+            pdb.base_stat_age = wall_now() - mtime.max(ctime);
+            pdb.base_stat_mono = Some(std::time::Instant::now());
+        }
+        None => {
+            pdb.base_stat_age = 0.0;
+            pdb.base_stat_mono = None;
+        }
+    }
+}
+
+pub fn fp_trust_age() -> Option<f64> {
+    match std::env::var("OPENCODE_DUCK_FP_TRUST_AGE_S") {
+        Ok(s) => match s.parse::<f64>() {
+            Ok(v) if v >= 0.0 && v <= 3600.0 => Some(v),
+            _ => None,
+        },
+        Err(_) => None,
+    }
+}
+
+pub fn fp_sub_ms_residue(t: f64) -> bool {
+    let ms = (t - t.floor()) * 1000.0;
+    (ms - (ms + 0.5).floor()).abs() > 0.001
+}
+
+// Phase 284/310 trust rule: aged at least the trust
+// age (wall age at recording + monotonic elapsed),
+// or either timestamp carries sub-ms residue.
+pub fn fingerprint_trusted(
+    pdb: &PersistDb,
+    mtime: f64,
+    ctime: f64,
+) -> bool {
+    let age_now = match pdb.base_stat_mono {
+        Some(mono) => {
+            pdb.base_stat_age + mono.elapsed().as_secs_f64()
+        }
+        None => wall_now() - mtime.max(ctime),
+    };
+    match fp_trust_age() {
+        Some(age) => age_now >= age,
+        None => {
+            age_now >= 2.0
+                || fp_sub_ms_residue(mtime)
+                || fp_sub_ms_residue(ctime)
+        }
+    }
+}
+
+pub fn base_digest_matches(
+    pdb: &PersistDb,
+    path: &str,
+    st: &(u64, usize, f64, f64),
+) -> bool {
+    let digest = match &pdb.base_digest {
+        None => return true,
+        Some(d) => d.clone(),
+    };
+    let fingerprint_ok = match pdb.base_stat {
+        Some((ino, size, mtime, ctime)) => {
+            st.0 == ino
+                && st.1 == size
+                && st.2 == mtime
+                && st.3 == ctime
+                && fingerprint_trusted(pdb, mtime, ctime)
+        }
+        None => false,
+    };
+    fingerprint_ok
+        || base_region_digest(&None, path, pdb.base_len)
+            == Some(digest)
+}
+
+// Identical-copy rename over a lazy-loaded base:
+// digest proven through an opened fd, then rebind
+// base_ino. Bounds: full digest retained, no torn
+// tail, size exactly base_len, format >= 3.
+pub fn rebind_identical_base(
+    pdb: &mut PersistDb,
+    path: &str,
+    st: &(u64, usize, f64, f64),
+) -> bool {
+    let (base_path, base_ino, digest) = match (
+        &pdb.base_path,
+        pdb.base_ino,
+        &pdb.base_digest,
+    ) {
+        (Some(p), Some(ino), Some(d)) => (p.clone(), ino, d.clone()),
+        _ => return false,
+    };
+    if base_path != path
+        || pdb.base_format < 3
+        || pdb.base_torn
+        || st.0 == base_ino
+        || st.1 != pdb.base_len
+        || env_is_off("OPENCODE_DUCK_FULL_DIGEST")
+    {
+        return false;
+    }
+    let mut file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let before = match file.metadata() {
+        Ok(m) => (
+            m.ino(),
+            m.len() as usize,
+            m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+            m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+        ),
+        Err(_) => return false,
+    };
+    if before.0 == base_ino
+        || before.1 != pdb.base_len
+        || base_region_digest_file(&mut file, &None, pdb.base_len)
+            != Some(digest)
+    {
+        return false;
+    }
+    let after = match file.metadata() {
+        Ok(m) => (
+            m.ino(),
+            m.len() as usize,
+            m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+            m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+        ),
+        Err(_) => return false,
+    };
+    pdb.base_ino = Some(before.0);
+    pdb.base_stat = if before == after { Some(after) } else { None };
+    match pdb.base_stat {
+        Some((_, _, mtime, ctime)) => {
+            pdb.base_stat_age = wall_now() - mtime.max(ctime);
+            pdb.base_stat_mono = Some(std::time::Instant::now());
+        }
+        None => {
+            pdb.base_stat_age = 0.0;
+            pdb.base_stat_mono = None;
+        }
+    }
+    true
+}
+
+pub fn maybe_rebind_base(pdb: &mut PersistDb) {
+    let path = match &pdb.base_path {
+        Some(p) => p.clone(),
+        None => return,
+    };
+    if let Some(st) = base_stat_of(&path) {
+        rebind_identical_base(pdb, &path, &st);
+    }
+}
+
+pub fn base_vanished(pdb: &PersistDb, path: &str) -> bool {
+    match &pdb.base_path {
+        Some(p) if p == path && pdb.base_len > 0 => {
+            std::fs::metadata(path).is_err()
+        }
+        _ => false,
+    }
+}
+
+pub fn base_shrunk(pdb: &PersistDb, path: &str) -> bool {
+    match &pdb.base_path {
+        Some(p) if p == path && pdb.base_len > 0 => {
+            match std::fs::metadata(path) {
+                Ok(m) => {
+                    (m.len() as usize) < pdb.base_len
+                        && match pdb.base_ino {
+                            None => true,
+                            Some(ino) => ino == m.ino(),
+                        }
+                }
+                Err(_) => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn stale_base_error(pdb: &PersistDb, path: &str) -> ClassifiedError {
+    if base_vanished(pdb, path) {
+        other(String::from(
+            "save: base file vanished under us (deleted or moved away); journal retained, restore the file or reload and retry",
+        ))
+    } else if base_shrunk(pdb, path) {
+        other(String::from(
+            "save: base file truncated/shrunk under us (external truncation); journal retained, restore the file or reload and retry",
+        ))
+    } else {
+        other(String::from(
+            "save: base file replaced under us (concurrent writer changed it); journal retained, reload and retry",
+        ))
+    }
+}
+
+// Same-size flip detection: size first, then the
+// retained digest (identical rename rebinds first).
+pub fn stale_base(pdb: &mut PersistDb, path: &str) -> bool {
+    if base_vanished(pdb, path) {
+        return true;
+    }
+    let is_base = match &pdb.base_path {
+        Some(p) => p == path && pdb.base_format >= 3,
+        None => false,
+    };
+    if !is_base {
+        return false;
+    }
+    let st = match base_stat_of(path) {
+        Some(st) => st,
+        None => return false,
+    };
+    rebind_identical_base(pdb, path, &st);
+    !((st.1 == pdb.base_len || (pdb.base_torn && st.1 > pdb.base_len))
+        && base_digest_matches(pdb, path, &st))
+}
+
+// Phase 286 prefix form for checkpoint swaps.
+pub fn base_prefix_matches(pdb: &PersistDb, path: &str) -> bool {
+    let is_base = match &pdb.base_path {
+        Some(p) => p == path && pdb.base_format >= 3,
+        None => false,
+    };
+    if !is_base {
+        return false;
+    }
+    match base_stat_of(path) {
+        Some(st) => {
+            st.1 >= pdb.base_len && base_digest_matches(pdb, path, &st)
+        }
+        None => false,
+    }
+}
+
+// ---- cross-file two-phase commit (phase 214/217) ----
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct TxnParticipant {
+    pub name: Vec<u8>,
+    pub path: String,
+    pub existed: bool,
+    pub old_size: usize,
+    pub truncate: bool,
+    pub digest: String,
+    pub backup: String,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct TxnHandle {
+    pub intent: String,
+    pub txid: String,
+    pub participants: Vec<TxnParticipant>,
+}
+
+pub fn txn_intent_path(main_path: &str) -> String {
+    format!("{}.duck-txn", main_path)
+}
+
+pub fn txn_ptr_path(path: &str) -> String {
+    format!("{}.duck-txn-ptr", path)
+}
+
+pub fn txn_recovery_pending(path: &str) -> bool {
+    std::fs::metadata(txn_intent_path(path)).is_ok()
+        || std::fs::metadata(txn_ptr_path(path)).is_ok()
+}
+
+pub fn txn_abs(path: &str) -> String {
+    if path.starts_with('/') {
+        path.to_string()
+    } else {
+        match std::env::current_dir() {
+            Ok(cwd) => format!("{}/{}", cwd.to_string_lossy(), path),
+            Err(_) => path.to_string(),
+        }
+    }
+}
+
+pub fn txn_escape(s: &[u8]) -> String {
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < s.len() {
+        let c = s[i];
+        if (c >= b'a' && c <= b'z')
+            || (c >= b'A' && c <= b'Z')
+            || (c >= b'0' && c <= b'9')
+            || c == b'/'
+            || c == b'.'
+            || c == b'_'
+            || c == b'-'
+        {
+            out.push(c as char);
+        } else {
+            out.push_str(&format!("%{:02X}", c));
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn txn_unescape(s: &str) -> Result<Vec<u8>, &'static str> {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &s[i + 1..i + 3];
+            match u8::from_str_radix(hex, 16) {
+                Ok(n) => {
+                    out.push(n);
+                    i += 3;
+                }
+                Err(_) => return Err("bad escape in txn intent"),
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Ok(out)
+}
+
+fn txn_new_txid() -> String {
+    // pid-counter-ms shape; counter from a process
+    // file is overkill, micros distinguish prepares
+    // within one process at this call rate, and the
+    // intent rename is the atomic decision point.
+    let micros = match std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+    {
+        Ok(d) => d.as_micros(),
+        Err(_) => 0,
+    };
+    format!("{}-{}-{}", std::process::id(), micros % 1000000, micros / 1000)
+}
+
+pub fn txn_intent_contents(
+    state: &str,
+    txid: &str,
+    participants: &[TxnParticipant],
+) -> Vec<u8> {
+    let mut buf = String::from("DUCKTXN1\n");
+    buf.push_str(&format!("state {}\n", state));
+    buf.push_str(&format!("txid {}\n", txid));
+    let mut i: usize = 0;
+    while i < participants.len() {
+        let p = &participants[i];
+        buf.push_str(&format!(
+            "participant {} {} {} {} {} {}\n",
+            txn_escape(&p.name),
+            if p.existed { 1 } else { 0 },
+            p.old_size,
+            if p.truncate { "truncate" } else { "copy" },
+            p.digest,
+            txn_escape(p.path.as_bytes())
+        ));
+        i += 1;
+    }
+    buf.push_str(&format!("participants {}\n", participants.len()));
+    let digest = hex_of(&md5(buf.as_bytes()));
+    buf.push_str(&format!("end {}\n", digest));
+    buf.into_bytes()
+}
+
+pub fn txn_parse_intent(
+    intent: &str,
+) -> Result<(String, TxnHandle), ClassifiedError> {
+    let data = read_file_regular(intent)?;
+    let text = String::from_utf8_lossy(&data).into_owned();
+    let corrupt_intent = |msg: &str| -> ClassifiedError {
+        classified(
+            ErrorKind::CorruptFile,
+            format!(
+                "cross-file transaction intent {}: {}; files left untouched",
+                intent, msg
+            ),
+        )
+    };
+    let mut lines = text.split('\n');
+    if lines.next() != Some("DUCKTXN1") {
+        return Err(corrupt_intent("bad txn intent magic"));
+    }
+    let mut state: Option<String> = None;
+    let mut txid: Option<String> = None;
+    let mut declared: Option<usize> = None;
+    let mut end_digest: Option<String> = None;
+    let mut participants: Vec<TxnParticipant> = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split(' ').collect();
+        if fields.len() == 2 && fields[0] == "state" {
+            state = Some(fields[1].to_string());
+        } else if fields.len() == 2 && fields[0] == "txid" {
+            txid = Some(fields[1].to_string());
+        } else if fields.len() == 2 && fields[0] == "participants" {
+            declared = fields[1].parse::<usize>().ok();
+        } else if fields.len() == 2 && fields[0] == "end" {
+            end_digest = Some(fields[1].to_string());
+        } else if fields.len() == 7 && fields[0] == "participant" {
+            let path_bytes = match txn_unescape(fields[6]) {
+                Ok(b) => b,
+                Err(m) => return Err(corrupt_intent(m)),
+            };
+            let name = match txn_unescape(fields[1]) {
+                Ok(b) => b,
+                Err(m) => return Err(corrupt_intent(m)),
+            };
+            let path = String::from_utf8_lossy(&path_bytes).into_owned();
+            let old_size = match fields[3].parse::<usize>() {
+                Ok(n) => n,
+                Err(_) => {
+                    return Err(corrupt_intent("bad size in txn intent"))
+                }
+            };
+            let backup = match &txid {
+                Some(t) => format!("{}.duck2pc-{}.bak", path, t),
+                None => {
+                    return Err(corrupt_intent(
+                        "txn intent participant before txid",
+                    ))
+                }
+            };
+            participants.push(TxnParticipant {
+                name,
+                path,
+                existed: fields[2] == "1",
+                old_size,
+                truncate: fields[4] == "truncate",
+                digest: fields[5].to_string(),
+                backup,
+            });
+        } else {
+            return Err(corrupt_intent("bad line in txn intent"));
+        }
+    }
+    let trailer_ok = match &end_digest {
+        None => false,
+        Some(dg) => {
+            let marker = format!("\nend {}\n", dg);
+            text.len() > marker.len()
+                && text.ends_with(&marker)
+                && hex_of(&md5(
+                    text[0..text.len() - marker.len() + 1].as_bytes(),
+                )) == *dg
+        }
+    };
+    if !trailer_ok {
+        return Err(corrupt_intent(
+            "txn intent completeness trailer missing or bad",
+        ));
+    }
+    match (state, txid) {
+        (Some(state), Some(txid))
+            if (state == "preparing"
+                || state == "prepared"
+                || state == "committed")
+                && !participants.is_empty()
+                && declared == Some(participants.len()) =>
+        {
+            Ok((
+                state,
+                TxnHandle {
+                    intent: intent.to_string(),
+                    txid,
+                    participants,
+                },
+            ))
+        }
+        _ => Err(corrupt_intent("incomplete txn intent")),
+    }
+}
+
+// Streamed copy to a unique temp beside dst, fsync,
+// rename; follow_symlink only for a participant's
+// own path on restore.
+pub fn txn_copy_atomic(
+    follow_symlink: bool,
+    src: &str,
+    dst: &str,
+) -> Result<(), ClassifiedError> {
+    let write_dst = if follow_symlink {
+        resolve_symlink_path(dst)?
+    } else {
+        dst.to_string()
+    };
+    check_rename_target(&write_dst)?;
+    check_rename_writable(&write_dst)?;
+    let tmp = unique_tmp_path(&write_dst);
+    let result = (|| -> Result<(), ClassifiedError> {
+        let mut input = std::fs::File::open(src)
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        let mut buf = vec![0u8; 65536];
+        loop {
+            let n = input
+                .read(&mut buf)
+                .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+            if n == 0 {
+                break;
+            }
+            output.write_all(&buf[0..n]).map_err(|e| {
+                classified(ErrorKind::IoError, format!("{}", e))
+            })?;
+        }
+        apply_preserved_perm(&output, &write_dst);
+        output
+            .sync_all()
+            .map_err(|e| classified(ErrorKind::IoError, format!("{}", e)))?;
+        Ok(())
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &write_dst) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(classified(ErrorKind::IoError, format!("{}", e)));
+    }
+    match fsync_dir_hard(&write_dst) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(classified(ErrorKind::IoError, format!("{}", e))),
+    }
+}
+
+fn txn_unlink(path: &str) {
+    let _ = std::fs::remove_file(path);
+}
+
+// Pointers and backups first, intent last (phase
+// 217): a crash mid-cleanup leaves the intent and
+// recovery finishes the cleanup.
+pub fn txn_cleanup(handle: &TxnHandle) {
+    let mut i: usize = 0;
+    while i < handle.participants.len() {
+        let p = &handle.participants[i];
+        txn_unlink(&txn_ptr_path(&p.path));
+        txn_unlink(&p.backup);
+        fsync_dir_best_effort(&p.path);
+        i += 1;
+    }
+    txn_unlink(&handle.intent);
+    fsync_dir_best_effort(&handle.intent);
+}
+
+pub fn txn_orphan_backups(path: &str) -> Vec<String> {
+    let dir = parent_dir_of(path);
+    let base = match path.rfind('/') {
+        Some(i) => &path[i + 1..],
+        None => path,
+    };
+    let prefix = format!("{}.duck2pc-", base);
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries {
+            if let Ok(entry) = entry {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.len() > prefix.len() + 4
+                    && name.starts_with(&prefix)
+                    && name.ends_with(".bak")
+                {
+                    out.push(format!("{}/{}", dir, name));
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn txn_restore_participant(
+    p: &TxnParticipant,
+) -> Result<(), ClassifiedError> {
+    if !p.existed {
+        txn_unlink(&p.path);
+        fsync_dir_best_effort(&p.path);
+        return Ok(());
+    }
+    if p.truncate {
+        let file = match std::fs::OpenOptions::new()
+            .write(true)
+            .open(&p.path)
+        {
+            Ok(f) => f,
+            Err(e) => {
+                return Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "cross-file transaction recovery: {}: {}; intent left in place",
+                        p.path, e
+                    ),
+                ))
+            }
+        };
+        let size = match file.metadata() {
+            Ok(m) => m.len() as usize,
+            Err(e) => {
+                return Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "cross-file transaction recovery: {}: {}; intent left in place",
+                        p.path, e
+                    ),
+                ))
+            }
+        };
+        if size < p.old_size {
+            return Err(classified(
+                ErrorKind::CorruptFile,
+                format!(
+                    "cross-file transaction recovery: {}: participant shrank below its pre-commit size; intent left in place",
+                    p.path
+                ),
+            ));
+        }
+        if let Err(e) = file.set_len(p.old_size as u64) {
+            return Err(classified(
+                ErrorKind::IoError,
+                format!(
+                    "cross-file transaction recovery: {}: {}; intent left in place",
+                    p.path, e
+                ),
+            ));
+        }
+        if let Err(e) = file.sync_all() {
+            return Err(classified(
+                ErrorKind::IoError,
+                format!(
+                    "cross-file transaction recovery: {}: {}; intent left in place",
+                    p.path, e
+                ),
+            ));
+        }
+        return Ok(());
+    }
+    if std::fs::metadata(&p.backup).is_err() {
+        return Err(classified(
+            ErrorKind::CorruptFile,
+            format!(
+                "cross-file transaction recovery: backup missing for {}; intent left in place",
+                p.path
+            ),
+        ));
+    }
+    let backup_bytes = read_file_regular(&p.backup)?;
+    if hex_of(&md5(&backup_bytes)) != p.digest {
+        return Err(classified(
+            ErrorKind::CorruptFile,
+            format!(
+                "cross-file transaction recovery: backup digest mismatch for {}; intent left in place",
+                p.path
+            ),
+        ));
+    }
+    txn_copy_atomic(true, &p.backup, &p.path)
+}
+
+pub fn txn_recover_intent(intent: &str) -> Result<(), ClassifiedError> {
+    let (state, handle) = txn_parse_intent(intent)?;
+    if state == "preparing" || state == "committed" {
+        txn_cleanup(&handle);
+        return Ok(());
+    }
+    let mut i: usize = 0;
+    while i < handle.participants.len() {
+        txn_restore_participant(&handle.participants[i])?;
+        i += 1;
+    }
+    txn_cleanup(&handle);
+    Ok(())
+}
+
+// Recovery before any participant file is read.
+pub fn recover_txn_for_path_classified(
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    let intent = txn_intent_path(path);
+    if std::fs::metadata(&intent).is_ok() {
+        return txn_recover_intent(&intent);
+    }
+    let ptr = txn_ptr_path(path);
+    if std::fs::metadata(&ptr).is_err() {
+        let orphans = txn_orphan_backups(&txn_abs(path));
+        if orphans.is_empty() {
+            return Ok(());
+        }
+        return Err(classified(
+            ErrorKind::CorruptFile,
+            format!(
+                "cross-file transaction backup {} has no intent or pointer; files left untouched",
+                orphans[0]
+            ),
+        ));
+    }
+    let pointed = match read_file_regular(&ptr) {
+        Ok(bytes) => {
+            String::from_utf8_lossy(&bytes).trim().to_string()
+        }
+        Err(_) => String::new(),
+    };
+    if !pointed.is_empty() && std::fs::metadata(&pointed).is_ok() {
+        return txn_recover_intent(&pointed);
+    }
+    Err(classified(
+        ErrorKind::CorruptFile,
+        format!(
+            "cross-file transaction pointer {} names a missing intent; files left untouched",
+            ptr
+        ),
+    ))
+}
+
+// specs: (name, path, truncate-rollback-ok). Writes
+// preparing intent + pointers + backups, then the
+// prepared intent; only then may participant saves
+// run. On error no save has run and the intent is
+// discarded.
+pub fn txn_prepare_classified(
+    main_path: &str,
+    specs: &[(Vec<u8>, String, bool)],
+) -> Result<TxnHandle, ClassifiedError> {
+    let txid = txn_new_txid();
+    let intent = txn_abs(&txn_intent_path(main_path));
+    let mut participants: Vec<TxnParticipant> = Vec::new();
+    let mut i: usize = 0;
+    while i < specs.len() {
+        let path = txn_abs(&specs[i].1);
+        let existed = std::fs::metadata(&path).is_ok();
+        let old_size = match std::fs::metadata(&path) {
+            Ok(m) => m.len() as usize,
+            Err(_) => 0,
+        };
+        participants.push(TxnParticipant {
+            name: specs[i].0.clone(),
+            backup: format!("{}.duck2pc-{}.bak", path, txid),
+            path,
+            existed,
+            old_size,
+            truncate: specs[i].2 && existed,
+            digest: String::from("-"),
+        });
+        i += 1;
+    }
+    let mut handle = TxnHandle {
+        intent: intent.clone(),
+        txid: txid.clone(),
+        participants,
+    };
+    let prepare = (|| -> Result<Vec<TxnParticipant>, ClassifiedError> {
+        write_atomic(
+            &intent,
+            &txn_intent_contents("preparing", &txid, &handle.participants),
+        )?;
+        let mut i: usize = 0;
+        while i < handle.participants.len() {
+            let ptr = txn_ptr_path(&handle.participants[i].path);
+            write_atomic(&ptr, format!("{}\n", intent).as_bytes())?;
+            i += 1;
+        }
+        let mut done: Vec<TxnParticipant> = Vec::new();
+        let mut i: usize = 0;
+        while i < handle.participants.len() {
+            let mut p = handle.participants[i].clone();
+            if !p.truncate && p.existed {
+                txn_copy_atomic(false, &p.path, &p.backup)?;
+                let bytes = read_file_regular(&p.backup)?;
+                p.digest = hex_of(&md5(&bytes));
+            }
+            done.push(p);
+            i += 1;
+        }
+        write_atomic(
+            &intent,
+            &txn_intent_contents("prepared", &txid, &done),
+        )?;
+        Ok(done)
+    })();
+    match prepare {
+        Ok(participants) => {
+            handle.participants = participants;
+            Ok(handle)
+        }
+        Err(e) => {
+            txn_cleanup(&handle);
+            Err(e)
+        }
+    }
+}
+
+// The committed marker is the atomic decision point;
+// cleanup after it is idempotent recovery work.
+pub fn txn_commit_classified(
+    handle: &TxnHandle,
+) -> Result<(), ClassifiedError> {
+    write_atomic(
+        &handle.intent,
+        &txn_intent_contents(
+            "committed",
+            &handle.txid,
+            &handle.participants,
+        ),
+    )?;
+    txn_cleanup(handle);
+    Ok(())
+}
+
+pub fn txn_abort(handle: &TxnHandle) {
+    txn_cleanup(handle);
+}
+
+// ---- DUCKDB1/2 decode + schema migration ----
+
+// Frame payload at offset with the format's own
+// trailer: MD5 (format < 4) or lane64. parse_frame_at
+// in db_format refuses format < 4; this is the S1
+// persist form covering both.
+pub fn parse_frame_at_any(
+    data: &[u8],
+    format: u32,
+    offset: usize,
+    payload_len: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
+        return Err("frame length out of range");
+    }
+    let trailer = if format >= 4 { 8 } else { 16 };
+    if offset + 4 + payload_len + trailer > data.len() {
+        return Err("truncated");
+    }
+    let stored_len = ((data[offset] as usize) << 24)
+        | ((data[offset + 1] as usize) << 16)
+        | ((data[offset + 2] as usize) << 8)
+        | (data[offset + 3] as usize);
+    if stored_len != payload_len {
+        return Err("frame length mismatch");
+    }
+    let payload = &data[offset + 4..offset + 4 + payload_len];
+    if format >= 4 {
+        let mut stored: u64 = 0;
+        let mut i: usize = 0;
+        while i < 8 {
+            stored =
+                (stored << 8) | (data[offset + 4 + payload_len + i] as u64);
+            i += 1;
+        }
+        if lane64(payload) != stored {
+            return Err("frame checksum mismatch");
+        }
+    } else {
+        let stored =
+            &data[offset + 4 + payload_len..offset + 4 + payload_len + 16];
+        if md5(payload).as_slice() != stored {
+            return Err("frame checksum mismatch");
+        }
+    }
+    Ok(payload.to_vec())
+}
+
+pub fn parse_frame_seq_any(
+    data: &[u8],
+    format: u32,
+    offset: usize,
+) -> Result<(Vec<u8>, usize), &'static str> {
+    if offset + 4 > data.len() {
+        return Err("truncated");
+    }
+    let len = ((data[offset] as usize) << 24)
+        | ((data[offset + 1] as usize) << 16)
+        | ((data[offset + 2] as usize) << 8)
+        | (data[offset + 3] as usize);
+    if len < 1 || len > MAX_RECORD_BYTES {
+        return Err("log record length out of range");
+    }
+    let trailer = if format >= 4 { 8 } else { 16 };
+    if offset + 4 + len + trailer > data.len() {
+        return Err("truncated");
+    }
+    let payload = parse_frame_at_any(data, format, offset, len)?;
+    Ok((payload, offset + 4 + len + trailer))
+}
+
+fn check_table_shape(
+    name: &[u8],
+    columns: &[Vec<u8>],
+) -> Result<(), &'static str> {
+    if name.len() > MAX_NAME_BYTES {
+        return Err("table name over bound");
+    }
+    if columns.len() > MAX_COLUMNS as usize {
+        return Err("too many columns");
+    }
+    Ok(())
+}
+
+// parse_tables: snapshot body / v1 body. v1 rows are
+// stored newest-first, so insertion order is the
+// reverse of file order; v2 snapshot rows are in
+// insertion order.
+pub fn parse_tables_legacy(
+    cur: &mut Cursor,
+    v1: bool,
+) -> Result<Vec<(Vec<u8>, Vec<Vec<u8>>, Vec<Vec<Cell>>)>, &'static str> {
+    let n_tables = cur.get_u32()? as usize;
+    if n_tables > MAX_TABLES as usize {
+        return Err("too many tables");
+    }
+    let mut tables: Vec<(Vec<u8>, Vec<Vec<u8>>, Vec<Vec<Cell>>)> =
+        Vec::new();
+    let mut ti: usize = 0;
+    while ti < n_tables {
+        let name = cur.get_str()?;
+        let n_cols = cur.get_u32()? as usize;
+        let mut columns: Vec<Vec<u8>> = Vec::new();
+        let mut c: usize = 0;
+        while c < n_cols {
+            columns.push(cur.get_str()?);
+            c += 1;
+        }
+        check_table_shape(&name, &columns)?;
+        let n_rows = cur.get_u32()? as usize;
+        if n_rows > MAX_ROWS as usize {
+            return Err("too many rows");
+        }
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        let mut r: usize = 0;
+        while r < n_rows {
+            rows.push(cur.get_row(n_cols)?);
+            r += 1;
+        }
+        if v1 {
+            rows.reverse();
+        }
+        tables.push((name, columns, rows));
+        ti += 1;
+    }
+    let mut i: usize = 0;
+    while i < tables.len() {
+        let mut j = i + 1;
+        while j < tables.len() {
+            if tables[i].0 == tables[j].0 {
+                return Err("duplicate table");
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    Ok(tables)
+}
+
+fn install_legacy_tables(
+    pdb: &mut PersistDb,
+    tables: Vec<(Vec<u8>, Vec<Vec<u8>>, Vec<Vec<Cell>>)>,
+) {
+    let mut i: usize = 0;
+    while i < tables.len() {
+        pdb.db.tables.push(crate::db_engine::Table {
+            name: tables[i].0.clone(),
+            columns: tables[i].1.clone(),
+            rows: tables[i].2.clone(),
+        });
+        i += 1;
+    }
+}
+
+// DUCKDB1: whole file + 16-byte MD5 trailer over
+// everything before it, schema version 0.
+pub fn deserialize_v1(
+    data: &[u8],
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
+    if data.len() < MAGIC_V1.len() + 16 {
+        return Err(corrupt_db("file too short"));
+    }
+    let body = &data[0..data.len() - 16];
+    let checksum = &data[data.len() - 16..];
+    if md5(body).as_slice() != checksum {
+        return Err(corrupt_db("checksum mismatch"));
+    }
+    let mut cur =
+        Cursor::with_limit(body.to_vec(), MAGIC_V1.len(), body.len());
+    let tables = parse_tables_legacy(&mut cur, true).map_err(corrupt_db)?;
+    if cur.pos != body.len() {
+        return Err(corrupt_db("trailing bytes"));
+    }
+    let mut pdb = open_persist_db();
+    install_legacy_tables(&mut pdb, tables);
+    pdb.db.schema_version = 0;
+    pdb.base_format = 1;
+    pdb.base_path = Some(path.to_string());
+    pdb.base_len = data.len();
+    pdb.snapshot_len = data.len();
+    pdb.base_ino = match std::fs::metadata(path) {
+        Ok(m) => Some(m.ino()),
+        Err(_) => None,
+    };
+    record_base_digest(&mut pdb, None, path);
+    Ok(pdb)
+}
+
+// DUCKDB2: append-only log, MD5 frames. First record
+// is the 'H' header (phase 21) or the 'S' snapshot;
+// torn tail drops, complete-invalid refuses with the
+// journal offset.
+pub fn deserialize_v2(
+    data: &[u8],
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
+    let len = data.len();
+    let mut pdb = open_persist_db();
+    pdb.db.schema_version = 0;
+    let mut pos: usize = crate::db_format::MAGIC.len();
+    let mut snapshot_len: usize = 0;
+    let mut torn = false;
+    let mut first = true;
+    let mut seen_header = false;
+    while !torn && pos < len {
+        if len - pos < 4 {
+            torn = true;
+            break;
+        }
+        let n = ((data[pos] as usize) << 24)
+            | ((data[pos + 1] as usize) << 16)
+            | ((data[pos + 2] as usize) << 8)
+            | (data[pos + 3] as usize);
+        if n < 1 || n > MAX_RECORD_BYTES {
+            if first {
+                return Err(corrupt_db("log record length out of range"));
+            }
+            return Err(corrupt(format!(
+                "corrupt db file: log record length out of range at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                pos, len
+            )));
+        }
+        if len - pos < 4 + n + 16 {
+            torn = true;
+            break;
+        }
+        let payload = &data[pos + 4..pos + 4 + n];
+        let checksum = &data[pos + 4 + n..pos + 4 + n + 16];
+        if md5(payload).as_slice() != checksum {
+            if first {
+                return Err(corrupt_db("log record checksum mismatch"));
+            }
+            return Err(corrupt(format!(
+                "corrupt db file: log record checksum mismatch at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                pos, len
+            )));
+        }
+        if first && payload[0] == b'H' && !seen_header {
+            let (version, user_version) =
+                parse_header_payload(payload).map_err(corrupt_db)?;
+            if version > CURRENT_SCHEMA_VERSION {
+                return Err(classified(
+                    ErrorKind::UnsupportedFile,
+                    format!(
+                        "duck schema version {} is newer than this build supports (up to {}); file left untouched",
+                        version, CURRENT_SCHEMA_VERSION
+                    ),
+                ));
+            }
+            pdb.db.schema_version = version;
+            pdb.db.user_version = user_version;
+            seen_header = true;
+        } else if first {
+            if payload[0] != b'S' {
+                return Err(corrupt_db(
+                    "first log record is not a snapshot",
+                ));
+            }
+            let mut cur =
+                Cursor::with_limit(payload.to_vec(), 1, payload.len());
+            let tables =
+                parse_tables_legacy(&mut cur, false).map_err(corrupt_db)?;
+            if cur.pos != payload.len() {
+                return Err(corrupt_db("trailing bytes in snapshot"));
+            }
+            install_legacy_tables(&mut pdb, tables);
+            snapshot_len = pos + 4 + n + 16;
+            first = false;
+        } else {
+            let applied = match apply_op(&mut pdb.db, payload) {
+                Ok(n) => n,
+                Err(e) => return Err(corrupt_db(&e.message)),
+            };
+            pdb.journal_base_frames += applied;
+            pdb.journal_base_real_frames += 1;
+        }
+        pos += 4 + n + 16;
+    }
+    if first {
+        return Err(corrupt_db("missing snapshot record"));
+    }
+    pdb.base_path = Some(path.to_string());
+    pdb.base_len = pos;
+    pdb.base_ino = match std::fs::metadata(path) {
+        Ok(m) => Some(m.ino()),
+        Err(_) => None,
+    };
+    pdb.snapshot_len = snapshot_len;
+    pdb.base_torn = torn;
+    pdb.base_torn_bytes = if torn { len - pos } else { 0 };
+    pdb.base_format = 2;
+    pdb.db.journal = Vec::new();
+    pdb.db.journal_bytes = 0;
+    pdb.db.journal_overflow = false;
+    record_base_digest(&mut pdb, None, path);
+    Ok(pdb)
+}
+
+// ---- schema migration (phase 21) ----
+
+pub fn known_schema() -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+    let t = |name: &str, cols: &[&str]| -> (Vec<u8>, Vec<Vec<u8>>) {
+        (
+            name.as_bytes().to_vec(),
+            cols.iter().map(|c| c.as_bytes().to_vec()).collect(),
+        )
+    };
+    vec![
+        t("kv", &["key", "value", "time_created", "time_updated"]),
+        t("machine", &["id", "key", "time_created"]),
+        t("account_state", &["id", "active_account_id", "active_org_id"]),
+        t(
+            "permission",
+            &[
+                "id",
+                "project_id",
+                "action",
+                "resource",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t("event_sequence", &["aggregate_id", "seq", "owner_id"]),
+        t(
+            "session_message",
+            &[
+                "id",
+                "session_id",
+                "type",
+                "seq",
+                "time_created",
+                "time_updated",
+                "data",
+            ],
+        ),
+        t(
+            "session_v2",
+            &[
+                "id",
+                "project_id",
+                "workspace_id",
+                "parent_id",
+                "fork_session_id",
+                "fork_boundary",
+                "slug",
+                "directory",
+                "path",
+                "title",
+                "version",
+                "share_url",
+                "summary_additions",
+                "summary_deletions",
+                "summary_files",
+                "summary_diffs",
+                "metadata",
+                "cost",
+                "tokens_input",
+                "tokens_output",
+                "tokens_reasoning",
+                "tokens_cache_read",
+                "tokens_cache_write",
+                "revert",
+                "permission",
+                "agent",
+                "model",
+                "time_created",
+                "time_updated",
+                "time_busy",
+                "time_idle",
+                "time_viewed",
+                "idle_outcome",
+                "time_compacting",
+                "time_archived",
+                "time_suspended",
+                "resume_attempts",
+            ],
+        ),
+        t(
+            "project",
+            &[
+                "id",
+                "worktree",
+                "vcs",
+                "name",
+                "icon_url",
+                "icon_url_override",
+                "icon_color",
+                "time_created",
+                "time_updated",
+                "time_initialized",
+                "time_active",
+                "time_archived",
+                "sandboxes",
+                "commands",
+            ],
+        ),
+        t(
+            "workspace",
+            &["id", "provider", "binding", "created_at", "last_used_at"],
+        ),
+        t(
+            "project_directory",
+            &["project_id", "directory", "type", "strategy", "time_created"],
+        ),
+        t(
+            "worktree",
+            &["project_id", "directory", "strategy", "time_created"],
+        ),
+        t("space", &["space", "key", "value", "revision"]),
+        t(
+            "instruction_entry",
+            &[
+                "session_id",
+                "key",
+                "value",
+                "removed",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "instruction_state",
+            &[
+                "session_id",
+                "epoch_start",
+                "through_seq",
+                "initial_values",
+                "current_values",
+            ],
+        ),
+        t(
+            "session_inbox",
+            &[
+                "id",
+                "session_id",
+                "type",
+                "payload",
+                "delivery",
+                "wake_on_restart",
+                "enqueued_seq",
+                "time_created",
+            ],
+        ),
+        t("instruction_blob", &["hash", "value"]),
+        t(
+            "job",
+            &[
+                "notification_id",
+                "id",
+                "session_id",
+                "child_session_id",
+                "kind",
+                "title",
+                "status",
+                "output",
+                "error",
+                "recovery",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "account",
+            &[
+                "id",
+                "email",
+                "url",
+                "access_token",
+                "refresh_token",
+                "token_expiry",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "control_account",
+            &[
+                "email",
+                "url",
+                "access_token",
+                "refresh_token",
+                "token_expiry",
+                "active",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "event",
+            &["id", "aggregate_id", "seq", "created", "type", "data"],
+        ),
+        t(
+            "session_asset",
+            &[
+                "id",
+                "session_id",
+                "message_id",
+                "seq",
+                "position",
+                "call_id",
+                "source",
+                "type",
+                "mime",
+                "name",
+                "key",
+                "blob_id",
+                "path",
+                "environment_id",
+                "bytes",
+                "width",
+                "height",
+                "duration_ms",
+                "text",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "artifact",
+            &[
+                "id",
+                "project_id",
+                "session_id",
+                "directory",
+                "provider",
+                "title",
+                "entry",
+                "url",
+                "visibility",
+                "destination",
+                "manifest",
+                "receipt",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "automation",
+            &[
+                "id",
+                "project_id",
+                "session_id",
+                "directory",
+                "name",
+                "trigger",
+                "tz",
+                "action",
+                "status",
+                "next_due_at",
+                "expires_at",
+                "run_count",
+                "failures",
+                "last_run_at",
+                "last_message_id",
+                "last_outcome",
+                "last_output",
+                "timeout",
+                "retry_at",
+                "state",
+                "event_position",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "blob",
+            &[
+                "hash",
+                "mime",
+                "bytes",
+                "width",
+                "height",
+                "data",
+                "time_created",
+            ],
+        ),
+        t("blob_ref", &["session_id", "message_id", "hash", "seq"]),
+        t(
+            "blob_v2",
+            &[
+                "id",
+                "session_id",
+                "hash",
+                "mime",
+                "bytes",
+                "name",
+                "width",
+                "height",
+                "duration_ms",
+                "metadata",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "blob_ref_v2",
+            &["session_id", "message_id", "blob_id", "seq"],
+        ),
+        t("codemode_repl_blob", &["hash", "bytes", "data"]),
+        t("codemode_repl_blob_ref", &["session_id", "hash"]),
+        t(
+            "codemode_repl_session",
+            &[
+                "session_id",
+                "visible_seq",
+                "root_blob",
+                "bytes",
+                "metadata",
+                "time_updated",
+            ],
+        ),
+        t(
+            "session_part",
+            &[
+                "message_id",
+                "session_id",
+                "ordinal",
+                "type",
+                "call_id",
+                "time_created",
+                "time_updated",
+                "data",
+            ],
+        ),
+        t(
+            "credential",
+            &[
+                "id",
+                "integration_id",
+                "label",
+                "value",
+                "connector_id",
+                "method_id",
+                "active",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+        t(
+            "env_secret",
+            &[
+                "id",
+                "name",
+                "scope",
+                "scope_key",
+                "project_id",
+                "value",
+                "time_created",
+                "time_updated",
+            ],
+        ),
+    ]
+}
+
+pub fn column_default(name: &[u8]) -> Cell {
+    let int_names: Vec<&[u8]> = vec![
+        b"seq",
+        b"revision",
+        b"removed",
+        b"wake_on_restart",
+        b"enqueued_seq",
+        b"epoch_start",
+        b"through_seq",
+        b"token_expiry",
+        b"active",
+        b"created",
+        b"position",
+        b"bytes",
+        b"width",
+        b"height",
+        b"duration_ms",
+        b"ordinal",
+        b"visible_seq",
+        b"summary_additions",
+        b"summary_deletions",
+        b"summary_files",
+        b"tokens_input",
+        b"tokens_output",
+        b"tokens_reasoning",
+        b"tokens_cache_read",
+        b"tokens_cache_write",
+        b"resume_attempts",
+        b"run_count",
+        b"failures",
+        b"timeout",
+        b"event_position",
+    ];
+    let mut i: usize = 0;
+    while i < int_names.len() {
+        if name == int_names[i] {
+            return Cell::Int(0);
+        }
+        i += 1;
+    }
+    if name.starts_with(b"time_") || name.ends_with(b"_at") {
+        Cell::Int(0)
+    } else {
+        Cell::Null
+    }
+}
+
+pub fn reconcile_schema(
+    pdb: &mut PersistDb,
+) -> Result<(), ClassifiedError> {
+    maybe_rebind_base(pdb);
+    let schema = known_schema();
+    let mut si: usize = 0;
+    while si < schema.len() {
+        let (name, columns) = &schema[si];
+        match find_table(&pdb.db, name) {
+            None => {
+                if pdb.db.tables.len() >= MAX_TABLES as usize {
+                    return Err(other(format!(
+                        "migration over {} tables adding {}",
+                        MAX_TABLES,
+                        name_string(name)
+                    )));
+                }
+                pdb.db.tables.push(crate::db_engine::Table {
+                    name: name.clone(),
+                    columns: columns.clone(),
+                    rows: Vec::new(),
+                });
+            }
+            Some(ti) => {
+                let existing = pdb.db.tables[ti].columns.clone();
+                let mut extra: Vec<Vec<u8>> = Vec::new();
+                let mut c: usize = 0;
+                while c < existing.len() {
+                    if !columns.contains(&existing[c]) {
+                        extra.push(existing[c].clone());
+                    }
+                    c += 1;
+                }
+                if !extra.is_empty() {
+                    let mut names: Vec<String> = Vec::new();
+                    let mut e: usize = 0;
+                    while e < extra.len() {
+                        names.push(name_string(&extra[e]));
+                        e += 1;
+                    }
+                    return Err(classified(
+                        ErrorKind::UnsupportedFile,
+                        format!(
+                            "table {} has unknown column(s) {}; refusing to drop data",
+                            name_string(name),
+                            names.join(", ")
+                        ),
+                    ));
+                }
+                materialize_table_classified(pdb, name)?;
+                let ti = find_table(&pdb.db, name).unwrap();
+                let old_columns = pdb.db.tables[ti].columns.clone();
+                let old_rows = pdb.db.tables[ti].rows.clone();
+                let mut rows: Vec<Vec<Cell>> = Vec::new();
+                let mut r: usize = 0;
+                while r < old_rows.len() {
+                    let mut row: Vec<Cell> = Vec::new();
+                    let mut c: usize = 0;
+                    while c < columns.len() {
+                        match column_index_of(&old_columns, &columns[c]) {
+                            Some(src) => row.push(old_rows[r][src].clone()),
+                            None => {
+                                row.push(column_default(&columns[c]))
+                            }
+                        }
+                        c += 1;
+                    }
+                    rows.push(row);
+                    r += 1;
+                }
+                pdb.db.tables[ti].columns = columns.clone();
+                pdb.db.tables[ti].rows = rows;
+            }
+        }
+        si += 1;
+    }
+    Ok(())
+}
+
+// Migrate a just-loaded older-version db and persist
+// it: reconcile in memory, keep original bytes at
+// <path>.bak-v<old>, atomically rewrite at the
+// current version. Any failure leaves the original
+// byte-identical.
+pub fn migrate_file(
+    pdb: &mut PersistDb,
+    path: &str,
+    original_bytes: &[u8],
+) -> Result<(), ClassifiedError> {
+    let from_version = pdb.db.schema_version;
+    let step_result = if from_version == 0 {
+        reconcile_schema(pdb)
+    } else {
+        Err(classified(
+            ErrorKind::UnsupportedFile,
+            format!(
+                "no migration step from schema version {}",
+                from_version
+            ),
+        ))
+    };
+    if let Err(e) = step_result {
+        return Err(classified(
+            e.kind,
+            format!(
+                "schema migration v{}->v{} failed: {}; original file left untouched",
+                from_version, CURRENT_SCHEMA_VERSION, e.message
+            ),
+        ));
+    }
+    // Phase 286: refuse when the file moved under us.
+    let current = read_file_regular(path).ok();
+    if current.as_deref() != Some(original_bytes) {
+        return Err(other(format!(
+            "schema migration v{}->v{} failed: base file replaced under us (concurrent writer changed it); original file left untouched, reload and retry",
+            from_version, CURRENT_SCHEMA_VERSION
+        )));
+    }
+    pdb.db.schema_version = CURRENT_SCHEMA_VERSION;
+    pdb.db.journal = Vec::new();
+    pdb.db.journal_bytes = 0;
+    pdb.db.journal_overflow = false;
+    let backup = format!("{}.bak-v{}", path, from_version);
+    if let Err(e) = write_atomic(&backup, original_bytes) {
+        return Err(classified(
+            e.kind,
+            format!(
+                "schema migration v{}->v{} failed writing rollback copy {}: {}; original file left untouched",
+                from_version, CURRENT_SCHEMA_VERSION, backup, e.message
+            ),
+        ));
+    }
+    match save_snapshot_classified(pdb, path) {
+        Ok(()) => Ok(()),
+        Err(e) => Err(classified(
+            e.kind,
+            format!(
+                "schema migration v{}->v{} failed: {}; original file left untouched, rollback copy at {}",
+                from_version, CURRENT_SCHEMA_VERSION, e.message, backup
+            ),
+        )),
+    }
+}
+
+// ---- 'X' index decode (phase 25) ----
+
+// Insertion-order entries, no blocks: key cell,
+// u64be row offset, u32be row length, 4-byte MD5
+// prefix of the row bytes.
+pub fn decode_x_index_entries(
+    payload: &[u8],
+    table: &[u8],
+    column: &[u8],
+) -> Result<Vec<IndexEntryDecoded>, String> {
+    if payload.is_empty() || payload[0] != b'X' {
+        return Err(String::from("bad index record type"));
+    }
+    let mut cur = Cursor::with_limit(payload.to_vec(), 1, payload.len());
+    let t = cur.get_str().map_err(String::from)?;
+    let c = cur.get_str().map_err(String::from)?;
+    if t != table || c != column {
+        return Err(String::from("index segment mismatch"));
+    }
+    let n = cur.get_u32().map_err(String::from)? as usize;
+    if n > MAX_ROWS as usize {
+        return Err(String::from("index over row bound"));
+    }
+    let mut out: Vec<IndexEntryDecoded> = Vec::new();
+    let mut i: usize = 0;
+    while i < n {
+        let key = cur.get_cell().map_err(String::from)?;
+        let offset = cur.get_u64().map_err(String::from)? as usize;
+        let len = cur.get_u32().map_err(String::from)? as usize;
+        cur.need(4).map_err(String::from)?;
+        let mut checksum: Vec<u8> = Vec::new();
+        checksum.extend_from_slice(&cur.data[cur.pos..cur.pos + 4]);
+        cur.pos += 4;
+        if len < 1 || len > MAX_RECORD_BYTES {
+            return Err(String::from("index row length out of range"));
+        }
+        out.push(IndexEntryDecoded {
+            key,
+            offset,
+            len,
+            checksum,
+            meta: Vec::new(),
+            seq: i,
+        });
+        i += 1;
+    }
+    if cur.pos != payload.len() {
+        return Err(String::from("trailing bytes in index segment"));
+    }
+    Ok(out)
+}
+
+// Any index payload form: sorted modes through the
+// header, 'X' through its own decoder.
+pub fn decode_any_index_entries(
+    payload: &[u8],
+    table: &[u8],
+    column: &[u8],
+) -> Result<Vec<IndexEntryDecoded>, String> {
+    if !payload.is_empty() && payload[0] == b'X' {
+        return decode_x_index_entries(payload, table, column);
+    }
+    let header = parse_index_header(payload, table, column)?;
+    decode_index_entries(payload, &header)
+}
+
+// ---- preserving / reuse layout (phase 136/142) ----
+
+#[derive(Drop, Clone, PartialEq)]
+pub enum ReuseDecision {
+    NoReuse,
+    FullReuse,
+    PrefixReuse,
+}
+
+#[derive(Drop, Clone)]
+struct PreservingTable {
+    name: Vec<u8>,
+    columns: Vec<Vec<u8>>,
+    rows: Vec<Vec<Cell>>,
+    row_count: usize,
+    decision: ReuseDecision,
+    base_segments: Vec<SnapSegment>,
+    // (first row, row count, payload len) per segment
+    segments: Vec<(usize, usize, usize)>,
+    seg_offsets: Vec<usize>,
+    chunk_tables: Vec<Vec<u8>>,
+    packed: bool,
+    indexed: bool,
+    span_offsets: Vec<usize>,
+    span_lens: Vec<usize>,
+}
+
+// Reuse context: the file on disk is still the base
+// this db loaded (inode, size, magic, header,
+// directory snapshot end). Any doubt is None and the
+// rewrite takes the canonical full path. Returns
+// (old_dir_len, old_dir_end, base bytes).
+fn reuse_context(
+    pdb: &PersistDb,
+    path: &str,
+) -> Option<(usize, usize, Vec<u8>)> {
+    if pdb.base_format != 7
+        || pdb.snapshot_len == 0
+        || pdb.base_path.as_deref() != Some(path)
+    {
+        return None;
+    }
+    let ino = pdb.base_ino?;
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.ino() != ino
+        || !((meta.len() as usize) == pdb.base_len
+            || (pdb.base_torn && (meta.len() as usize) > pdb.base_len))
+    {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    if data.len() < MAGIC_V7.len() || &data[0..8] != MAGIC_V7 {
+        return None;
+    }
+    if data.len() < MAGIC_V7.len() + 4 {
+        return None;
+    }
+    let header_len = ((data[8] as usize) << 24)
+        | ((data[9] as usize) << 16)
+        | ((data[10] as usize) << 8)
+        | (data[11] as usize);
+    if header_len != 5 && header_len != 9 {
+        return None;
+    }
+    let dir_offset = MAGIC_V7.len() + 4 + header_len + 8;
+    let header = parse_frame_at_any(&data, 7, MAGIC_V7.len(), header_len)
+        .ok()?;
+    if header.is_empty() || header[0] != b'H' {
+        return None;
+    }
+    let (version, user_version) = parse_header_payload(&header).ok()?;
+    if version != pdb.db.schema_version
+        || user_version != pdb.db.user_version
+    {
+        return None;
+    }
+    if dir_offset + 4 > data.len() {
+        return None;
+    }
+    let old_dir_len = ((data[dir_offset] as usize) << 24)
+        | ((data[dir_offset + 1] as usize) << 16)
+        | ((data[dir_offset + 2] as usize) << 8)
+        | (data[dir_offset + 3] as usize);
+    if old_dir_len < 1 || old_dir_len > MAX_RECORD_BYTES {
+        return None;
+    }
+    let dir_payload =
+        parse_frame_at_any(&data, 7, dir_offset, old_dir_len).ok()?;
+    if dir_payload.len() < 9 || dir_payload[0] != b'G' {
+        return None;
+    }
+    let mut snapshot_end: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        snapshot_end =
+            (snapshot_end << 8) | (dir_payload[1 + i] as u64);
+        i += 1;
+    }
+    if snapshot_end as usize != pdb.snapshot_len {
+        return None;
+    }
+    let old_dir_end = dir_offset + 4 + old_dir_len + 8;
+    if old_dir_end > pdb.snapshot_len {
+        return None;
+    }
+    Some((old_dir_len, old_dir_end, data))
+}
+
+fn frame_inside(
+    offset: usize,
+    len: usize,
+    old_dir_end: usize,
+    snapshot_len: usize,
+) -> bool {
+    offset >= old_dir_end
+        && len >= 1
+        && len <= MAX_RECORD_BYTES
+        && offset + 4 + len + 8 <= snapshot_len
+}
+
+// Per-table reuse decision (reuse_candidates shape
+// over the PersistDb lazy representation).
+fn reuse_decision_for(
+    pdb: &PersistDb,
+    name: &[u8],
+    old_dir_end: usize,
+    touched: &[Vec<u8>],
+    touched_noninsert: &[Vec<u8>],
+) -> (ReuseDecision, Vec<SnapSegment>) {
+    let li = match find_lazy(pdb, name) {
+        Some(li) => li,
+        None => return (ReuseDecision::NoReuse, Vec::new()),
+    };
+    let lt = &pdb.lazy[li];
+    if lt.format != 7 {
+        return (ReuseDecision::NoReuse, Vec::new());
+    }
+    let segments = lt.segments.clone();
+    let mut base_rows: usize = 0;
+    let mut segments_ok = true;
+    let mut packed_flags: Vec<bool> = Vec::new();
+    let mut s: usize = 0;
+    while s < segments.len() {
+        let seg = &segments[s];
+        base_rows += seg.rows;
+        let has_chunks = !seg.chunk_table.is_empty();
+        packed_flags.push(has_chunks);
+        if !frame_inside(
+            seg.offset,
+            seg.payload_len,
+            old_dir_end,
+            pdb.snapshot_len,
+        ) {
+            segments_ok = false;
+        }
+        if has_chunks
+            && seg.chunk_table.len()
+                != ((seg.payload_len + SEG_CHUNK_BYTES - 1)
+                    / SEG_CHUNK_BYTES)
+                    * 8
+        {
+            segments_ok = false;
+        }
+        s += 1;
+    }
+    let mut packed_consistent = true;
+    let mut s: usize = 1;
+    while s < packed_flags.len() {
+        if packed_flags[s] != packed_flags[0] {
+            packed_consistent = false;
+        }
+        s += 1;
+    }
+    let declared = declared_indexes(&pdb.db);
+    let mut indexes_ok = true;
+    let mut d: usize = 0;
+    while d < declared.len() {
+        if declared[d].0 == name {
+            let mut found = false;
+            let mut i: usize = 0;
+            while i < pdb.index_frames.len() {
+                if pdb.index_frames[i].0 == declared[d].0
+                    && pdb.index_frames[i].1 == declared[d].1
+                    && frame_inside(
+                        pdb.index_frames[i].2,
+                        pdb.index_frames[i].3,
+                        old_dir_end,
+                        pdb.snapshot_len,
+                    )
+                {
+                    found = true;
+                }
+                i += 1;
+            }
+            if !found {
+                indexes_ok = false;
+            }
+        }
+        d += 1;
+    }
+    let append_only = lt.ov_replaced.is_empty()
+        && !lt.ov_inserted.is_empty()
+        && !lt.snap_stale;
+    if base_rows == lt.row_count
+        && segments_ok
+        && packed_consistent
+        && indexes_ok
+        && !lt.snap_stale
+        && !lt.overlay_nonempty()
+        && !touched.contains(&name.to_vec())
+    {
+        (ReuseDecision::FullReuse, segments)
+    } else if append_only
+        && segments_ok
+        && packed_consistent
+        && (segments.is_empty() || base_rows > 0)
+        && base_rows < lt.row_count
+        && !touched_noninsert.contains(&name.to_vec())
+    {
+        (ReuseDecision::PrefixReuse, segments)
+    } else {
+        (ReuseDecision::NoReuse, Vec::new())
+    }
+}
+
+// Try the offset-preserving rewrite. Ok(None) is the
+// canonical fallback (nothing reusable, directory
+// growth past the first reused frame, or dead bytes
+// past the reclaim threshold); Err is a real failure
+// (corrupt reused frame, IO) exactly as the OCaml
+// preserving path fails before the rename.
+pub fn save_snapshot_preserving(
+    pdb: &mut PersistDb,
+    path: &str,
+    write_path: &str,
+) -> Result<Option<()>, ClassifiedError> {
+    let (_old_dir_len, old_dir_end, base) = match reuse_context(pdb, path)
+    {
+        Some(ctx) => ctx,
+        None => return Ok(None),
+    };
+    let mut touched: Vec<Vec<u8>> = Vec::new();
+    let mut touched_noninsert: Vec<Vec<u8>> = Vec::new();
+    let mut j: usize = 0;
+    while j < pdb.db.journal.len() {
+        let table = journal_op_table(&pdb.db.journal[j]).to_vec();
+        if !touched.contains(&table) {
+            touched.push(table.clone());
+        }
+        match pdb.db.journal[j] {
+            JournalOp::JInsert(_, _) => {}
+            _ => {
+                if !touched_noninsert.contains(&table) {
+                    touched_noninsert.push(table);
+                }
+            }
+        }
+        j += 1;
+    }
+    // Decisions first, then materialize non-full
+    // tables (prefix tables materialize too; the
+    // lazy-append plan is a residency shape).
+    let mut decisions: Vec<(ReuseDecision, Vec<SnapSegment>)> = Vec::new();
+    let mut ti: usize = 0;
+    while ti < pdb.db.tables.len() {
+        let name = pdb.db.tables[ti].name.clone();
+        decisions.push(reuse_decision_for(
+            pdb,
+            &name,
+            old_dir_end,
+            &touched,
+            &touched_noninsert,
+        ));
+        ti += 1;
+    }
+    let mut ti: usize = 0;
+    while ti < pdb.db.tables.len() {
+        if decisions[ti].0 != ReuseDecision::FullReuse {
+            let name = pdb.db.tables[ti].name.clone();
+            materialize_table_classified(pdb, &name)?;
+        }
+        ti += 1;
+    }
+    let declared = declared_indexes(&pdb.db);
+    let mut plans: Vec<PreservingTable> = Vec::new();
+    let mut ti: usize = 0;
+    while ti < pdb.db.tables.len() {
+        let name = pdb.db.tables[ti].name.clone();
+        let columns = pdb.db.tables[ti].columns.clone();
+        let mut indexed = false;
+        let mut d: usize = 0;
+        while d < declared.len() {
+            if declared[d].0 == name {
+                indexed = true;
+            }
+            d += 1;
+        }
+        let (decision, base_segments) = decisions[ti].clone();
+        if decision == ReuseDecision::FullReuse {
+            let mut segments: Vec<(usize, usize, usize)> = Vec::new();
+            let mut seg_offsets: Vec<usize> = Vec::new();
+            let mut chunk_tables: Vec<Vec<u8>> = Vec::new();
+            let mut first: usize = 0;
+            let mut row_count: usize = 0;
+            let mut s: usize = 0;
+            while s < base_segments.len() {
+                segments.push((
+                    first,
+                    base_segments[s].rows,
+                    base_segments[s].payload_len,
+                ));
+                seg_offsets.push(base_segments[s].offset);
+                chunk_tables.push(base_segments[s].chunk_table.clone());
+                first += base_segments[s].rows;
+                row_count += base_segments[s].rows;
+                s += 1;
+            }
+            let packed = if base_segments.is_empty() {
+                indexed
+            } else {
+                !base_segments[0].chunk_table.is_empty()
+            };
+            plans.push(PreservingTable {
+                name,
+                columns,
+                rows: Vec::new(),
+                row_count,
+                decision,
+                base_segments,
+                segments,
+                seg_offsets,
+                chunk_tables,
+                packed,
+                indexed,
+                span_offsets: Vec::new(),
+                span_lens: Vec::new(),
+            });
+            ti += 1;
+            continue;
+        }
+        let rows = pdb.db.tables[ti].rows.clone();
+        let n = rows.len();
+        let mut sizes: Vec<usize> = Vec::new();
+        let mut total_len: usize = 0;
+        let mut i: usize = 0;
+        while i < n {
+            let size = row_compact_size(&rows[i]);
+            sizes.push(size);
+            total_len += size;
+            i += 1;
+        }
+        let packed =
+            indexed && (n == 0 || total_len / n <= PACKED_MAX_AVG_ROW);
+        // Canonical grouping (fragmentation bound and
+        // the no-reuse shape).
+        let mut canonical: Vec<(usize, usize, usize)> = Vec::new();
+        {
+            let mut start: usize = 0;
+            let mut count: usize = 0;
+            let mut len: usize = 5;
+            let mut i: usize = 0;
+            while i < n {
+                let add = uvarint_len(sizes[i]) + sizes[i];
+                if count > 0
+                    && (count >= SEGMENT_MAX_ROWS
+                        || len + add > SEGMENT_MAX_BYTES)
+                {
+                    canonical.push((start, count, len));
+                    start = i;
+                    count = 1;
+                    len = 5 + add;
+                } else {
+                    count += 1;
+                    len += add;
+                }
+                i += 1;
+            }
+            if count > 0 {
+                canonical.push((start, count, len));
+            }
+        }
+        // Prefix validation (phase 142): packed match,
+        // prefix payload lengths exact, fragmentation
+        // within canonical + 8.
+        let mut use_prefix = false;
+        let mut base_rows: usize = 0;
+        if decision == ReuseDecision::PrefixReuse
+            && !base_segments.is_empty()
+            && base_segments.len() <= canonical.len() + 8
+            && packed == !base_segments[0].chunk_table.is_empty()
+        {
+            let mut s: usize = 0;
+            while s < base_segments.len() {
+                base_rows += base_segments[s].rows;
+                s += 1;
+            }
+            if base_rows > 0 && base_rows < n {
+                let mut lengths_ok = true;
+                let mut first: usize = 0;
+                let mut s: usize = 0;
+                while s < base_segments.len() {
+                    let mut len: usize = 5;
+                    let mut k: usize = 0;
+                    while k < base_segments[s].rows {
+                        let i = first + k;
+                        len += uvarint_len(sizes[i]) + sizes[i];
+                        k += 1;
+                    }
+                    if len != base_segments[s].payload_len {
+                        lengths_ok = false;
+                    }
+                    first += base_segments[s].rows;
+                    s += 1;
+                }
+                use_prefix = lengths_ok;
+            }
+        }
+        let (segments, seg_offsets, chunk_tables, decision) =
+            if use_prefix {
+                let mut segments: Vec<(usize, usize, usize)> = Vec::new();
+                let mut seg_offsets: Vec<usize> = Vec::new();
+                let mut chunk_tables: Vec<Vec<u8>> = Vec::new();
+                let mut first: usize = 0;
+                let mut s: usize = 0;
+                while s < base_segments.len() {
+                    segments.push((
+                        first,
+                        base_segments[s].rows,
+                        base_segments[s].payload_len,
+                    ));
+                    seg_offsets.push(base_segments[s].offset);
+                    chunk_tables
+                        .push(base_segments[s].chunk_table.clone());
+                    first += base_segments[s].rows;
+                    s += 1;
+                }
+                let mut start = base_rows;
+                let mut count: usize = 0;
+                let mut len: usize = 5;
+                let mut i = base_rows;
+                while i < n {
+                    let add = uvarint_len(sizes[i]) + sizes[i];
+                    if count > 0
+                        && (count >= SEGMENT_MAX_ROWS
+                            || len + add > SEGMENT_MAX_BYTES)
+                    {
+                        segments.push((start, count, len));
+                        seg_offsets.push(0);
+                        chunk_tables.push(Vec::new());
+                        start = i;
+                        count = 1;
+                        len = 5 + add;
+                    } else {
+                        count += 1;
+                        len += add;
+                    }
+                    i += 1;
+                }
+                if count > 0 {
+                    segments.push((start, count, len));
+                    seg_offsets.push(0);
+                    chunk_tables.push(Vec::new());
+                }
+                (
+                    segments,
+                    seg_offsets,
+                    chunk_tables,
+                    ReuseDecision::PrefixReuse,
+                )
+            } else {
+                let seg_count = canonical.len();
+                (
+                    canonical,
+                    vec![0; seg_count],
+                    vec![Vec::new(); seg_count],
+                    ReuseDecision::NoReuse,
+                )
+            };
+        plans.push(PreservingTable {
+            name,
+            columns,
+            rows,
+            row_count: n,
+            decision,
+            base_segments: if use_prefix {
+                base_segments
+            } else {
+                Vec::new()
+            },
+            segments,
+            seg_offsets,
+            chunk_tables,
+            packed,
+            indexed,
+            span_offsets: if indexed { vec![0; n] } else { Vec::new() },
+            span_lens: if indexed { sizes } else { Vec::new() },
+        });
+        ti += 1;
+    }
+    // Indexes: full-reuse tables reuse their frame,
+    // others rebuild.
+    let mut indexes: Vec<(Vec<u8>, Vec<u8>, usize, Option<(usize, usize)>)> =
+        Vec::new();
+    let mut d: usize = 0;
+    while d < declared.len() {
+        if let Some(cols) = table_columns(&pdb.db, &declared[d].0) {
+            if let Some(col) = column_index_of(&cols, &declared[d].1) {
+                let mut reuse_frame: Option<(usize, usize)> = None;
+                let mut ti: usize = 0;
+                while ti < plans.len() {
+                    if plans[ti].name == declared[d].0
+                        && plans[ti].decision == ReuseDecision::FullReuse
+                    {
+                        let mut i: usize = 0;
+                        while i < pdb.index_frames.len() {
+                            if pdb.index_frames[i].0 == declared[d].0
+                                && pdb.index_frames[i].1 == declared[d].1
+                            {
+                                reuse_frame = Some((
+                                    pdb.index_frames[i].2,
+                                    pdb.index_frames[i].3,
+                                ));
+                            }
+                            i += 1;
+                        }
+                    }
+                    ti += 1;
+                }
+                indexes.push((
+                    declared[d].0.clone(),
+                    declared[d].1.clone(),
+                    col,
+                    reuse_frame,
+                ));
+            }
+        }
+        d += 1;
+    }
+    // Directory length, reused bytes, first reused.
+    let mut dir_len: usize = 1 + 8 + 4;
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        let tp = &plans[ti];
+        dir_len += 4 + tp.name.len() + 4;
+        let mut c: usize = 0;
+        while c < tp.columns.len() {
+            dir_len += 4 + tp.columns[c].len();
+            c += 1;
+        }
+        dir_len += 4 + 4;
+        let mut s: usize = 0;
+        while s < tp.segments.len() {
+            let payload_len = tp.segments[s].2;
+            let chunk_len = if tp.packed {
+                ((payload_len + SEG_CHUNK_BYTES - 1) / SEG_CHUNK_BYTES) * 8
+            } else {
+                0
+            };
+            dir_len += 8 + 4 + 4 + 4 + chunk_len;
+            s += 1;
+        }
+        ti += 1;
+    }
+    dir_len += 4;
+    let mut d: usize = 0;
+    while d < indexes.len() {
+        dir_len += 4 + indexes[d].0.len() + 4 + indexes[d].1.len() + 8 + 4;
+        d += 1;
+    }
+    let header_frame = frame(&header_payload(
+        pdb.db.schema_version,
+        pdb.db.user_version,
+    ))
+    .unwrap_or_default();
+    let dir_offset = MAGIC_V7.len() + header_frame.len();
+    let mut partial_reused: usize = 0;
+    let mut reused_bytes: usize = 0;
+    let mut first_reused = pdb.snapshot_len;
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        let tp = &plans[ti];
+        if tp.decision == ReuseDecision::PrefixReuse {
+            let mut s: usize = 0;
+            while s < tp.base_segments.len() {
+                partial_reused +=
+                    4 + tp.base_segments[s].payload_len + 8;
+                if tp.base_segments[s].offset < first_reused {
+                    first_reused = tp.base_segments[s].offset;
+                }
+                s += 1;
+            }
+        }
+        if tp.decision == ReuseDecision::FullReuse {
+            let mut s: usize = 0;
+            while s < tp.base_segments.len() {
+                reused_bytes += 4 + tp.base_segments[s].payload_len + 8;
+                if tp.base_segments[s].offset < first_reused {
+                    first_reused = tp.base_segments[s].offset;
+                }
+                s += 1;
+            }
+        }
+        ti += 1;
+    }
+    reused_bytes += partial_reused;
+    let mut d: usize = 0;
+    while d < indexes.len() {
+        if let Some((offset, len)) = indexes[d].3 {
+            reused_bytes += 4 + len + 8;
+            if offset < first_reused {
+                first_reused = offset;
+            }
+        }
+        d += 1;
+    }
+    if reused_bytes == 0 {
+        return Ok(None);
+    }
+    let dead = pdb.snapshot_len as i64
+        - dir_offset as i64
+        - (4 + dir_len + 8) as i64
+        - reused_bytes as i64;
+    if dir_offset + 4 + dir_len + 8 > first_reused
+        || dead < 0
+        || (dead > 1024 * 1024 && dead * 4 > reused_bytes as i64)
+    {
+        return Ok(None);
+    }
+    let dead_bytes = dead as usize;
+    // Allocate new frames from the old snapshot end.
+    let mut pos = pdb.snapshot_len;
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        if plans[ti].decision != ReuseDecision::FullReuse {
+            let prefix_count = if plans[ti].decision
+                == ReuseDecision::PrefixReuse
+            {
+                plans[ti].base_segments.len()
+            } else {
+                0
+            };
+            let mut s: usize = 0;
+            while s < plans[ti].segments.len() {
+                if s >= prefix_count {
+                    plans[ti].seg_offsets[s] = pos;
+                    pos += 4 + plans[ti].segments[s].2 + 8;
+                }
+                s += 1;
+            }
+            if plans[ti].indexed {
+                let mut s: usize = 0;
+                while s < plans[ti].segments.len() {
+                    let (first, seg_rows, _) = plans[ti].segments[s];
+                    let seg_offset = plans[ti].seg_offsets[s];
+                    let mut rel: usize = 5;
+                    let mut k: usize = 0;
+                    while k < seg_rows {
+                        let i = first + k;
+                        let size = plans[ti].span_lens[i];
+                        plans[ti].span_offsets[i] =
+                            seg_offset + 4 + rel + uvarint_len(size);
+                        rel += uvarint_len(size) + size;
+                        k += 1;
+                    }
+                    s += 1;
+                }
+            }
+        }
+        ti += 1;
+    }
+    // Build new segment payloads + chunk tables,
+    // verify reused frames before any write.
+    let mut seg_payloads: Vec<Vec<Option<Vec<u8>>>> = Vec::new();
+    let mut segment_streamed: usize = 0;
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        let mut payloads: Vec<Option<Vec<u8>>> = Vec::new();
+        let prefix_count = match plans[ti].decision {
+            ReuseDecision::FullReuse => plans[ti].segments.len(),
+            ReuseDecision::PrefixReuse => {
+                plans[ti].base_segments.len()
+            }
+            ReuseDecision::NoReuse => 0,
+        };
+        let mut s: usize = 0;
+        while s < plans[ti].segments.len() {
+            if s < prefix_count {
+                let seg = &plans[ti].base_segments[s];
+                parse_frame_at_any(&base, 7, seg.offset, seg.payload_len)
+                    .map_err(corrupt_db)?;
+                payloads.push(None);
+            } else {
+                let (first, count, payload_len) = plans[ti].segments[s];
+                let (payload, _spans) =
+                    emit_segment_payload(&plans[ti].rows, first, count);
+                assert!(payload.len() == payload_len);
+                segment_streamed += payload.len();
+                if plans[ti].packed {
+                    plans[ti].chunk_tables[s] =
+                        segment_chunk_table(&payload);
+                }
+                payloads.push(Some(payload));
+            }
+            s += 1;
+        }
+        seg_payloads.push(payloads);
+        ti += 1;
+    }
+    let mut index_payloads: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut index_offsets: Vec<usize> = Vec::new();
+    let mut index_streamed: usize = 0;
+    let mut d: usize = 0;
+    while d < indexes.len() {
+        let (table, column, col, reuse_frame) = &indexes[d];
+        if let Some((offset, len)) = reuse_frame {
+            parse_frame_at_any(&base, 7, *offset, *len)
+                .map_err(corrupt_db)?;
+            index_offsets.push(*offset);
+            index_payloads.push(None);
+        } else {
+            let mut tp_idx: usize = 0;
+            let mut ti: usize = 0;
+            while ti < plans.len() {
+                if plans[ti].name == *table {
+                    tp_idx = ti;
+                }
+                ti += 1;
+            }
+            let tp = &plans[tp_idx];
+            let mut checksums: Vec<u8> = Vec::new();
+            let mut r: usize = 0;
+            while r < tp.rows.len() {
+                let mut row_bytes: Vec<u8> = Vec::new();
+                let mut j: usize = 0;
+                while j < tp.rows[r].len() {
+                    put_cell_compact(&mut row_bytes, &tp.rows[r][j]);
+                    j += 1;
+                }
+                put_u64(&mut checksums, lane64(&row_bytes));
+                r += 1;
+            }
+            let payload = prepare_index_payload(
+                table,
+                column,
+                *col,
+                &tp.rows,
+                &tp.span_offsets,
+                &tp.span_lens,
+                &checksums,
+                tp.packed,
+            )
+            .map_err(other)?;
+            index_streamed += payload.len();
+            index_offsets.push(pos);
+            pos += 4 + payload.len() + 8;
+            index_payloads.push(Some(payload));
+        }
+        d += 1;
+    }
+    let snapshot_end = pos;
+    // Directory payload.
+    let mut dir_tables: Vec<TableDir> = Vec::new();
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        let tp = &plans[ti];
+        let mut segments: Vec<SegmentDir> = Vec::new();
+        let mut s: usize = 0;
+        while s < tp.segments.len() {
+            segments.push(SegmentDir {
+                offset: tp.seg_offsets[s] as u64,
+                payload_len: tp.segments[s].2 as u32,
+                rows: tp.segments[s].1 as u32,
+                chunk_table: tp.chunk_tables[s].clone(),
+            });
+            s += 1;
+        }
+        dir_tables.push(TableDir {
+            name: tp.name.clone(),
+            columns: tp.columns.clone(),
+            row_count: tp.row_count as u32,
+            segments,
+        });
+        ti += 1;
+    }
+    let mut dir_indexes: Vec<IndexDir> = Vec::new();
+    let mut d: usize = 0;
+    while d < indexes.len() {
+        let len = match &index_payloads[d] {
+            Some(payload) => payload.len(),
+            None => indexes[d].3.unwrap().1,
+        };
+        dir_indexes.push(IndexDir {
+            table: indexes[d].0.clone(),
+            column: indexes[d].1.clone(),
+            offset: index_offsets[d] as u64,
+            len: len as u32,
+        });
+        d += 1;
+    }
+    let directory = Directory {
+        snapshot_end: snapshot_end as u64,
+        tables: dir_tables,
+        indexes: dir_indexes,
+    };
+    let dir_payload = emit_directory(&directory);
+    assert!(dir_payload.len() == dir_len);
+    let dir_frame = frame(&dir_payload).map_err(|e| other(String::from(e)))?;
+    // Write temp: magic/header, reused frames verbatim
+    // at old offsets, new frames at allocated offsets,
+    // directory last into its slot. Dead ranges stay
+    // sparse holes (kernel copy/punch residency shape
+    // has no std counterpart; readers never read them).
+    check_rename_target(write_path)?;
+    check_rename_writable(write_path)?;
+    let tmp = unique_tmp_path(write_path);
+    let write_result = (|| -> Result<(), ClassifiedError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(io_save)?;
+        write_all(&mut file, MAGIC_V7)?;
+        write_all(&mut file, &header_frame)?;
+        let mut ti: usize = 0;
+        while ti < plans.len() {
+            let mut s: usize = 0;
+            while s < plans[ti].segments.len() {
+                let offset = plans[ti].seg_offsets[s];
+                file.seek(SeekFrom::Start(offset as u64))
+                    .map_err(io_save)?;
+                match &seg_payloads[ti][s] {
+                    Some(payload) => {
+                        let framed = frame(payload)
+                            .map_err(|e| other(String::from(e)))?;
+                        write_all(&mut file, &framed)?;
+                    }
+                    None => {
+                        let total = 4 + plans[ti].segments[s].2 + 8;
+                        write_all(&mut file, &base[offset..offset + total])?;
+                    }
+                }
+                s += 1;
+            }
+            ti += 1;
+        }
+        let mut d: usize = 0;
+        while d < index_payloads.len() {
+            let offset = index_offsets[d];
+            file.seek(SeekFrom::Start(offset as u64))
+                .map_err(io_save)?;
+            match &index_payloads[d] {
+                Some(payload) => {
+                    let framed =
+                        frame(payload).map_err(|e| other(String::from(e)))?;
+                    write_all(&mut file, &framed)?;
+                }
+                None => {
+                    let total = 4 + indexes[d].3.unwrap().1 + 8;
+                    write_all(&mut file, &base[offset..offset + total])?;
+                }
+            }
+            d += 1;
+        }
+        file.seek(SeekFrom::Start(dir_offset as u64))
+            .map_err(io_save)?;
+        write_all(&mut file, &dir_frame)?;
+        apply_preserved_perm(&file, write_path);
+        fsync_file(&file)?;
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = std::fs::rename(&tmp, write_path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_save(e));
+    }
+    let dir_fsync_error = fsync_dir_hard(write_path).err();
+    // Settle state, as the canonical snapshot does.
+    pdb.db.journal = Vec::new();
+    pdb.db.journal_bytes = 0;
+    pdb.db.journal_overflow = false;
+    pdb.db.user_version_dirty = false;
+    pdb.db.reindex_dirty = false;
+    pdb.journal_base_frames = 0;
+    pdb.journal_base_real_frames = 0;
+    pdb.base_path = Some(path.to_string());
+    pdb.base_len = snapshot_end;
+    pdb.snapshot_len = snapshot_end;
+    pdb.base_format = 7;
+    pdb.base_torn = false;
+    pdb.base_torn_bytes = 0;
+    pdb.base_ino = match std::fs::metadata(path) {
+        Ok(m) => Some(m.ino()),
+        Err(_) => None,
+    };
+    pdb.index_frames = Vec::new();
+    let mut d: usize = 0;
+    while d < indexes.len() {
+        let len = match &index_payloads[d] {
+            Some(payload) => payload.len(),
+            None => indexes[d].3.unwrap().1,
+        };
+        pdb.index_frames.push((
+            indexes[d].0.clone(),
+            indexes[d].1.clone(),
+            index_offsets[d],
+            len,
+        ));
+        d += 1;
+    }
+    let mut reused_tables: usize = 0;
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        if plans[ti].decision == ReuseDecision::FullReuse {
+            reused_tables += 1;
+        }
+        ti += 1;
+    }
+    pdb.last_compaction = Some(CompactionStats {
+        reused_tables,
+        reused_bytes,
+        partial_reused_bytes: partial_reused,
+        rebuilt_bytes: snapshot_end - reused_bytes,
+        dead_bytes,
+        directory_streamed_bytes: dir_payload.len(),
+        segment_streamed_bytes: segment_streamed,
+        index_streamed_bytes: index_streamed,
+    });
+    pdb.lazy = Vec::new();
+    let mut ti: usize = 0;
+    while ti < plans.len() {
+        let tp = &plans[ti];
+        let mut segments: Vec<SnapSegment> = Vec::new();
+        let mut s: usize = 0;
+        while s < tp.segments.len() {
+            segments.push(SnapSegment {
+                offset: tp.seg_offsets[s],
+                payload_len: tp.segments[s].2,
+                rows: tp.segments[s].1,
+                chunk_table: tp.chunk_tables[s].clone(),
+            });
+            s += 1;
+        }
+        pdb.lazy.push(LazyTable {
+            name: tp.name.clone(),
+            columns: tp.columns.clone(),
+            format: 7,
+            segments,
+            row_count: tp.row_count,
+            ov_replaced: Vec::new(),
+            ov_inserted: Vec::new(),
+            snap_stale: false,
+        });
+        if let Some(eti) = find_table(&pdb.db, &tp.name) {
+            pdb.db.tables[eti].rows = Vec::new();
+        }
+        ti += 1;
+    }
+    record_base_digest(pdb, None, path);
+    match dir_fsync_error {
+        Some(e) => Err(classified(
+            ErrorKind::IoError,
+            format!(
+                "save: directory fsync after rename failed: {}; snapshot landed but rename durability unconfirmed, retry save to confirm",
+                e
+            ),
+        )),
+        None => Ok(Some(())),
+    }
+}
+
+// ---- serve ack seam ----
+
+#[derive(Drop, Clone, PartialEq)]
+pub enum AckOutcome {
+    Noop,
+    Appended,
+    Snapshot,
+}
+
+// Journal append + fsync before ack (or the snapshot
+// rewrite save_classified's decision requires).
+pub fn ack_append_classified(
+    pdb: &mut PersistDb,
+    path: &str,
+) -> Result<AckOutcome, ClassifiedError> {
+    // Offer the identical-rename rebind first so the
+    // reported outcome matches what actually lands;
+    // a truly stale base errors inside save_classified.
+    let _ = stale_base(pdb, path);
+    let appendable = appendable_base(pdb, path);
+    let decision = save_decision(pdb, appendable);
+    save_classified(pdb, path)?;
+    Ok(match decision {
+        SaveDecision::Noop => AckOutcome::Noop,
+        SaveDecision::Append => AckOutcome::Appended,
+        SaveDecision::Snapshot => AckOutcome::Snapshot,
+    })
+}
+
+// Phase 225: save + checkpoint in one fsync.
+pub fn ack_checkpoint_classified(
+    pdb: &mut PersistDb,
+    path: &str,
+    threshold_bytes: usize,
+) -> Result<bool, ClassifiedError> {
+    let tail = if pdb.base_len > pdb.snapshot_len {
+        pdb.base_len - pdb.snapshot_len
+    } else {
+        0
+    };
+    if pdb.base_path.as_deref() == Some(path)
+        && tail + pdb.db.journal_bytes >= threshold_bytes
+        && appendable_base(pdb, path)
+        && !stale_base(pdb, path)
+        && !savepoint_active(pdb)
+    {
+        validate_write_path(40, path)?;
+        if txn_recovery_pending(path) {
+            return Err(other(format!(
+                "save: cross-file transaction recovery pending for {}; reopen the database to recover",
+                path
+            )));
+        }
+        save_snapshot_classified(pdb, path)?;
+        Ok(true)
+    } else {
+        save_classified(pdb, path)?;
+        Ok(false)
+    }
+}
+
+pub fn ack_compact_classified(
+    pdb: &mut PersistDb,
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    compact_classified(pdb, path)
+}
+
+// Direct-save refusal while a cross-file intent is
+// pending, lifted only for participant saves inside
+// save_all_classified.
+pub fn txn_pending_guard(
+    pdb: &PersistDb,
+    verb: &str,
+    path: &str,
+) -> Result<(), ClassifiedError> {
+    if !pdb.txn_participant && txn_recovery_pending(path) {
+        return Err(other(format!(
+            "{}: cross-file transaction recovery pending for {}; reopen the database to recover",
+            verb, path
+        )));
+    }
+    Ok(())
+}
+
+// Cross-file commit over participant db values:
+// (name, pdb, path, truncate-rollback-ok). A single
+// dirty participant needs no intent; two or more go
+// through prepare -> participant saves -> committed
+// marker. A participant save failing mid-commit
+// leaves the intent prepared on purpose (reopen to
+// recover), exactly as OCaml save_all_classified.
+pub fn save_all_classified(
+    main_path: &str,
+    participants: &mut [(Vec<u8>, PersistDb, String, bool)],
+) -> Result<(), ClassifiedError> {
+    let mut dirty: Vec<usize> = Vec::new();
+    let mut i: usize = 0;
+    while i < participants.len() {
+        let pdb = &participants[i].1;
+        if !pdb.db.journal.is_empty()
+            || pdb.db.user_version_dirty
+            || pdb.db.reindex_dirty
+            || pdb.base_torn
+            || compaction_due(pdb)
+        {
+            dirty.push(i);
+        }
+        i += 1;
+    }
+    if dirty.len() < 2 {
+        let mut i: usize = 0;
+        while i < participants.len() {
+            let path = participants[i].2.clone();
+            save_classified(&mut participants[i].1, &path)?;
+            i += 1;
+        }
+        return Ok(());
+    }
+    let mut specs: Vec<(Vec<u8>, String, bool)> = Vec::new();
+    let mut i: usize = 0;
+    while i < dirty.len() {
+        let p = &participants[dirty[i]];
+        specs.push((p.0.clone(), p.2.clone(), p.3));
+        i += 1;
+    }
+    let handle = txn_prepare_classified(main_path, &specs)?;
+    let mut i: usize = 0;
+    while i < participants.len() {
+        participants[i].1.txn_participant = true;
+        i += 1;
+    }
+    let mut result: Result<(), ClassifiedError> = Ok(());
+    let mut i: usize = 0;
+    while i < participants.len() {
+        let path = participants[i].2.clone();
+        if let Err(e) = save_classified(&mut participants[i].1, &path) {
+            result = Err(e);
+            break;
+        }
+        i += 1;
+    }
+    let mut i: usize = 0;
+    while i < participants.len() {
+        participants[i].1.txn_participant = false;
+        i += 1;
+    }
+    // Mid-commit failure: intent stays prepared.
+    result?;
+    txn_commit_classified(&handle)
 }

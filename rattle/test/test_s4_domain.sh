@@ -15,6 +15,10 @@
 # diffed against an OCaml oracle program (same sequence
 # through Duck_domain) when the OCaml toolchain and the
 # prebuilt library are present, skipped otherwise.
+# Batch 4: change feed wiring (domain write ops ->
+# phase-23/260 feed), journal funnel + replay, lazy
+# raise points, keyed probe visibility, attached
+# schema qualified ops; b4 lines diffed vs OCaml oracle.
 # Synthetic data only; OCaml side is read-only reference.
 set -eu
 cd "$(dirname "$0")/.."
@@ -93,6 +97,13 @@ echo "$OUT" | grep -qx "domain self-test done"
 
 echo "$OUT" | grep -qx "batch3 codecs 28 checks 56"
 echo "$OUT" | grep -qx "batch3 checks 62 failed 0"
+echo "$OUT" | grep -qx "batch4 checks 9 failed 0"
+echo "$OUT" | grep -qx "batch4 trim seq 16400 dropped 8193 retained 8207 behind_err true edge 8207"
+echo "$OUT" | grep -qx "batch4 lazy kind corrupt plain 0 meta 1 rows_err true delete Err(\"corrupt db file: segment\")"
+if echo "$OUT" | grep -q "^batch4 FAIL"; then
+  echo "batch4 self-test failures present" >&2
+  exit 1
+fi
 if echo "$OUT" | grep -q "^batch3 FAIL"; then
   echo "batch3 self-test failures present" >&2
   exit 1
@@ -602,7 +613,180 @@ let () =
           Printf.printf "dump %s|%s\n" t
             (String.concat "|" (List.map cell row)))
         (die (D.select_all db t)))
-    tables
+    tables;
+  (* batch 4: change feed / watched / rollback / keyed /
+     attach / sync, same sequence as batch4_self_test *)
+  let db4 = D.open_db () in
+  die (D.kv_init db4);
+  die (M.project_init db4);
+  die (M.session_v2_init db4);
+  die (M.session_message_init db4);
+  die (M.session_part_init db4);
+  D.watch_table_changes db4 "kv";
+  die (M.project_ensure db4 ~id:"p1" ~worktree:"/w" ~now_ms:100L);
+  die (D.kv_set db4 ~now_ms:1000L "a" "va1");
+  let sv2 id =
+    let cells = Array.make 37 D.Null in
+    cells.(0) <- D.Text id;
+    cells.(1) <- D.Text "p1";
+    cells.(27) <- D.Int 100L;
+    cells.(28) <- D.Int 100L;
+    cells.(36) <- D.Int 0L;
+    Array.to_list cells
+  in
+  die (M.session_v2_upsert db4 (sv2 "s1"));
+  ignore
+    (die
+       (M.session_message_append db4 ~id:"m1" ~session_id:"s1"
+          ~type_:"user" ~created:1000L ~data:"d1"));
+  ignore
+    (die
+       (M.session_message_append db4 ~id:"m2" ~session_id:"s1"
+          ~type_:"user" ~created:1001L ~data:"d2"));
+  die
+    (M.session_part_insert db4
+       { M.sp_message_id = "m1"; sp_session_id = "s1";
+         sp_ordinal = 0; sp_type = "text"; sp_call_id = None;
+         sp_created = 1000L; sp_updated = 1000L; sp_data = "a" });
+  ignore
+    (die
+       (M.session_message_update db4 ~session_id:"s1" ~id:"m2"
+          ~type_:"user" ~updated:2000L ~data:"d2b"));
+  ignore (die (M.session_v2_touch db4 "s1" 500L));
+  die (D.kv_set db4 ~now_ms:2000L "a" "va2");
+  ignore (die (M.session_message_delete db4 "m1"));
+  let row_id = function
+    | None -> "-"
+    | Some (D.Text s :: _) -> s
+    | Some (D.Int v :: _) -> Int64.to_string v
+    | Some (D.Null :: _) -> "NULL"
+    | Some [] -> "-"
+  in
+  let print_feed db since =
+    match D.changes_since db since with
+    | Ok changes ->
+        List.iter
+          (fun c ->
+            Printf.printf "b4 feed %d %s %s->%s\n" c.D.ch_seq
+              c.D.ch_table (row_id c.D.ch_old)
+              (row_id c.D.ch_new))
+          changes
+    | Error () -> print_endline "b4 feed err"
+  in
+  print_feed db4 0;
+  let seq = D.change_seq db4 in
+  let since_self =
+    match D.changes_since db4 seq with
+    | Ok v -> List.length v
+    | Error () -> -1
+  in
+  let since_ahead =
+    match D.changes_since db4 (seq + 1) with
+    | Ok _ -> "ok"
+    | Error () -> "err"
+  in
+  let stamps =
+    D.mutation_stamp db4
+      [ "session_message"; "session_v2"; "kv"; "project";
+        "session_part" ]
+  in
+  Printf.printf "b4 seq %d self %d ahead %s stamps %s\n" seq
+    since_self since_ahead
+    (String.concat " " (List.map string_of_int stamps));
+  let pre = D.change_seq db4 in
+  die (D.savepoint db4 "sp");
+  ignore
+    (die
+       (M.session_message_append db4 ~id:"m3" ~session_id:"s1"
+          ~type_:"user" ~created:1002L ~data:"d3"));
+  let mid = D.change_seq db4 in
+  die (D.rollback_to db4 "sp");
+  let after = D.change_seq db4 in
+  let stale =
+    match D.changes_since db4 pre with
+    | Ok _ -> "ok"
+    | Error () -> "err"
+  in
+  let fresh =
+    match D.changes_since db4 after with
+    | Ok v -> List.length v
+    | Error () -> -1
+  in
+  die (D.release db4 "sp");
+  Printf.printf
+    "b4 rollback pre %d mid %d after %d stale %s fresh %d\n"
+    pre mid after stale fresh;
+  die (D.create_index db4 "session_message" "id");
+  let probe_none =
+    D.keyed_rows_opt db4 "session_message" "id" (D.Text "m2")
+  in
+  let tmpdir = Filename.temp_file "b4" "" in
+  Sys.remove tmpdir;
+  Unix.mkdir tmpdir 0o700;
+  let main_path = Filename.concat tmpdir "main.db" in
+  die (D.save db4 main_path);
+  let loaded =
+    match D.load main_path with
+    | Ok d -> d
+    | Error e -> failwith e
+  in
+  let probe_some =
+    D.keyed_rows_opt loaded "session_message" "id" (D.Text "m2")
+  in
+  let meta =
+    D.keyed_meta_opt loaded "session_message" "id" (D.Text "m2")
+  in
+  Printf.printf "b4 keyed none %b some %d meta %d\n"
+    (probe_none = None)
+    (match probe_some with
+     | Some (Ok rows) -> List.length rows
+     | _ -> -1)
+    (match meta with
+     | Some (Ok rows) -> List.length rows
+     | _ -> -1);
+  let aux_path = Filename.concat tmpdir "aux.db" in
+  die (D.attach_db db4 ~name:"aux" ~path:aux_path ());
+  die (D.create_table_qualified db4 "aux.notes" [ "id"; "body" ]);
+  die
+    (D.insert_qualified db4 "aux.notes"
+       [ D.Text "n1"; D.Text "hello" ]);
+  die
+    (D.insert_qualified db4 "main.kv"
+       [ D.Text "b"; D.Text "vb"; D.Int 1L; D.Int 1L ]);
+  let aux_rows = die (D.select_all_qualified db4 "aux.notes") in
+  let dup_attach =
+    D.attach_db db4 ~name:"AUX"
+      ~path:(Filename.concat tmpdir "aux2.db") ()
+  in
+  let detach_main = D.detach_db db4 ~name:"main" in
+  let no_schema = D.select_all_qualified db4 "nope.notes" in
+  Printf.printf
+    "b4 attach rows %d dup %s detach_main %s noschema %s\n"
+    (List.length aux_rows) (show_err dup_attach)
+    (show_err detach_main)
+    (match no_schema with
+     | Ok rows -> Printf.sprintf "Ok(%d)" (List.length rows)
+     | Error e -> Printf.sprintf "Err(%S)" e);
+  die (D.detach_db db4 ~name:"aux");
+  let after_detach = D.select_all_qualified db4 "aux.notes" in
+  Printf.printf "b4 detach after %s\n"
+    (match after_detach with
+     | Ok rows -> Printf.sprintf "Ok(%d)" (List.length rows)
+     | Error e -> Printf.sprintf "Err(%S)" e);
+  let sdb = D.open_db () in
+  die (D.create_table sdb "defs" [ "id"; "v" ]);
+  die (D.create_index sdb "defs" "id");
+  D.watch_table_changes sdb "defs";
+  die (D.insert sdb "defs" [ D.Text "a"; D.Int 1L ]);
+  die (D.insert sdb "defs" [ D.Text "b"; D.Int 2L ]);
+  let watermark = D.change_seq sdb in
+  ignore
+    (die
+       (D.sync_rows sdb "defs" "id"
+          [ [ D.Text "b"; D.Int 22L ]; [ D.Text "c"; D.Int 3L ] ]));
+  print_feed sdb watermark;
+  Printf.printf "b4 sync seq %d\n" (D.change_seq sdb)
+
 ORACLE_EOF
   THREADS_DIR="$("$OCAMLC" -where)/threads"
   if "$OCAMLC" -I "$REPO/_build/default/lib" \
@@ -612,7 +796,7 @@ ORACLE_EOF
        2>"$TMP/oracle-build.err"; then
     CAML_LD_LIBRARY_PATH="$REPO/_build/default/lib" \
       "$TMP/oracle" > "$TMP/oracle.out"
-    echo "$OUT" | grep -E '^(seq|dump) ' > "$TMP/rattle-seq.out"
+    echo "$OUT" | grep -E '^(seq|dump|b4) ' > "$TMP/rattle-seq.out"
     diff "$TMP/oracle.out" "$TMP/rattle-seq.out"
     echo "ocaml oracle differential: ok ($(wc -l < "$TMP/oracle.out") seq/dump lines)"
   else
