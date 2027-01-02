@@ -3215,9 +3215,37 @@ pub struct WireClient {
     pub rend: usize,
     pub wbuf: Vec<u8>,
     // Start of the last wire call on this connection
-    // (perf S4): gates the pending idle-close poll,
-    // see probe_idle_close.
-    pub last_activity: Instant,
+    // as coarse monotonic milliseconds (perf S4,
+    // coarse clock batch 7): gates the pending
+    // idle-close poll, see probe_idle_close.
+    pub last_activity_ms: u64,
+}
+
+// Coarse monotonic milliseconds for the idle-close
+// probe gate (perf batch 7): Instant::now() costs
+// ~130ns on this box (virtualized vDSO; measured
+// 2M-loop median, raw clock_gettime(MONOTONIC) the
+// same), ~6% of client user CPU per ack, while
+// CLOCK_MONOTONIC_COARSE reads the kernel's cached
+// tick time at ~11ns. The gate only needs to know
+// whether >=~10ms passed since the last call, so
+// tick resolution is enough (see probe_idle_close
+// for the threshold arithmetic). A failed read
+// returns u64::MAX, which the gate treats as due
+// (poll), never as fresh.
+fn coarse_monotonic_ms() -> u64 {
+    let mut bytes = [0u8; 16];
+    if std::os::linux::clock_gettime(6, &mut bytes) != 0 {
+        return u64::MAX;
+    }
+    let secs = u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5],
+        bytes[6], bytes[7],
+    ]);
+    let nanos = u64::from_le_bytes([
+        bytes[8], bytes[9], bytes[10], bytes[11], 0, 0, 0, 0,
+    ]);
+    secs.saturating_mul(1000).saturating_add(nanos / 1_000_000)
 }
 
 pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
@@ -3229,7 +3257,7 @@ pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
             rstart: 0,
             rend: 0,
             wbuf: Vec::new(),
-            last_activity: Instant::now(),
+            last_activity_ms: coarse_monotonic_ms(),
         }),
         Err(e) => Err(format!("{}", e)),
     }
@@ -3382,32 +3410,49 @@ pub fn pending_idle_close(client: &mut WireClient) -> bool {
     }
 }
 
-// Idle-close probe gate (perf S4): the pre-call poll
-// was one of exactly three syscalls per op
-// (poll+sendto+read, strace-counted), ~23% of client
-// syscall time. An idle-close can only be pending
-// after the daemon's idle/conn timeout (default
-// 60s, env-configured), so when the previous call on
-// this connection started <10ms ago and no bytes are
-// buffered, the poll is skipped. Buffered bytes
-// always probe (no syscall). A sub-10ms configured
-// timeout is still handled: the idle-close frame is
-// first in the stream, so read_reply maps it to the
-// same retryable error, and the write-error branch
+// Idle-close probe gate (perf S4, coarse clock
+// batch 7): the pre-call poll was one of exactly
+// three syscalls per op (poll+sendto+read,
+// strace-counted), ~23% of client syscall time. An
+// idle-close can only be pending after the daemon's
+// idle/conn timeout (default 60s, env-configured),
+// so when the previous call on this connection
+// started <10ms ago and no bytes are buffered, the
+// poll is skipped. Buffered bytes always probe (no
+// syscall). A sub-10ms configured timeout is still
+// handled: the idle-close frame is first in the
+// stream, so read_reply maps it to the same
+// retryable error, and the write-error branch
 // probes unconditionally; the retry stays safe
 // because the daemon never reads the request on an
 // idle-closed connection (the pre-poll never
 // eliminated that race either -- the guarantee is
 // server-side). pending_idle_close itself is
 // unchanged for direct callers.
+//
+// The gate clock is CLOCK_MONOTONIC_COARSE
+// milliseconds (coarse_monotonic_ms): Instant::now
+// per op cost ~130ns, the coarse read ~11ns. The
+// threshold is 6 coarse ms instead of 10 exact ms:
+// coarse readings floor to the kernel tick (1ms on
+// this box), so a skipped poll (coarse diff <=5)
+// means real elapsed < 5ms + one tick -- under the
+// old 10ms bound for any tick <=4ms (HZ >= 250),
+// and a due poll can only fire early (real elapsed
+// as low as ~5ms), never late within that bound.
+// Ops spaced 5-10ms apart now poll where the exact
+// gate skipped; dense ack loops (the update/delete
+// shape) never poll either way. A failed coarse
+// read (u64::MAX) always polls.
 fn probe_idle_close(client: &mut WireClient) -> bool {
     if client.rend != client.rstart {
         return pending_idle_close(client);
     }
-    let now = Instant::now();
-    let due = now.duration_since(client.last_activity)
-        >= Duration::from_millis(10);
-    client.last_activity = now;
+    let now = coarse_monotonic_ms();
+    let due = now == u64::MAX
+        || client.last_activity_ms == u64::MAX
+        || now.wrapping_sub(client.last_activity_ms) >= 6;
+    client.last_activity_ms = now;
     if due {
         pending_idle_close(client)
     } else {
@@ -3423,18 +3468,37 @@ fn daemon_lost_error(os_message: &str) -> ClassifiedError {
     io_classified(format!("daemon connection lost: {}", os_message))
 }
 
-// Reply-frame validation shared by the plain and
-// batch call shapes (identical id/ok/err/idle-close
-// rules). Perf S4: validate on rbuf slices and
-// allocate only the payload fields -- the old form
-// allocated id + "ok" Strings plus a second Vec to
-// move the payload out, per ack. Byte compares are
-// equivalent to the lossy-decoded String compares
-// for the ASCII id/ok/err/idle-close shapes (lossy
-// replacement cannot produce those bytes). A
-// structurally invalid payload falls back to
-// decode_payload for its verbatim error.
-fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
+// Reply-frame validation shared by the plain,
+// batch and direct-count call shapes (identical
+// id/ok/err/idle-close rules). Perf S4: validate
+// on rbuf slices and allocate only the payload
+// fields -- the old form allocated id + "ok"
+// Strings plus a second Vec to move the payload
+// out, per ack. Byte compares are equivalent to
+// the lossy-decoded String compares for the ASCII
+// id/ok/err/idle-close shapes (lossy replacement
+// cannot produce those bytes). A structurally
+// invalid payload falls back to decode_payload
+// for its verbatim error.
+//
+// scan_reply returns the ok frame's field ranges
+// unconsumed (batch 7 split): the caller extracts
+// its payload shape from rbuf, then consume_frame.
+// Every Err return has already consumed the frame
+// it came from, exactly as the fused read_reply
+// did; transport errors consume nothing beyond
+// next_frame_payload's own header step.
+#[derive(Drop)]
+struct ReplyHead {
+    head: [(usize, usize); 4],
+    count: usize,
+    end: usize,
+}
+
+fn scan_reply(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<ReplyHead, ClassifiedError> {
     let (start, end) = match next_frame_payload(client) {
         Err(TransportError::Classified(e)) => return Err(e),
         Err(TransportError::Unix(m)) => {
@@ -3477,25 +3541,11 @@ fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
         };
     }
     let field = |i: usize| &client.rbuf[head[i].0..head[i].1];
-    let result = if count >= 2
-        && field(0) == b"0"
-        && field(1) == b"idle-close"
-    {
+    if count >= 2 && field(0) == b"0" && field(1) == b"idle-close" {
+        consume_frame(client, end);
         Err(idle_close_error())
     } else if count >= 2 && field(0) == id && field(1) == b"ok" {
-        let mut out: Vec<String> = Vec::with_capacity(count - 2);
-        let mut pos = if count > 2 { head[2].0 - 4 } else { end };
-        while pos < end {
-            let len = u32_at(&client.rbuf, pos);
-            out.push(
-                String::from_utf8_lossy(
-                    &client.rbuf[pos + 4..pos + 4 + len],
-                )
-                .into_owned(),
-            );
-            pos += 4 + len;
-        }
-        Ok(out)
+        Ok(ReplyHead { head, count, end })
     } else if count >= 4 && field(0) == id && field(1) == b"err" {
         let kind = if field(2) == b"corrupt" {
             ErrorKind::CorruptFile
@@ -3512,15 +3562,99 @@ fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
         } else {
             ErrorKind::OtherError
         };
-        Err(classified(
+        let e = classified(
             kind,
             String::from_utf8_lossy(field(3)).into_owned(),
-        ))
+        );
+        consume_frame(client, end);
+        Err(e)
     } else {
+        consume_frame(client, end);
         Err(other_error("malformed response frame"))
+    }
+}
+
+fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
+    let reply = scan_reply(client, id)?;
+    let mut out: Vec<String> =
+        Vec::with_capacity(reply.count - 2);
+    let mut pos = if reply.count > 2 {
+        reply.head[2].0 - 4
+    } else {
+        reply.end
     };
-    consume_frame(client, end);
-    result
+    while pos < reply.end {
+        let len = u32_at(&client.rbuf, pos);
+        out.push(
+            String::from_utf8_lossy(
+                &client.rbuf[pos + 4..pos + 4 + len],
+            )
+            .into_owned(),
+        );
+        pos += 4 + len;
+    }
+    consume_frame(client, reply.end);
+    Ok(out)
+}
+
+// Count-ack reply (perf batch 7): the apply-count
+// shape is exactly one payload field holding a
+// count; parse it from the rbuf slice instead of
+// allocating the payload Vec + String the generic
+// read_reply returns, only for apply_count to
+// parse and drop them. Error shapes are
+// apply_count_of_payloads' verbatim: a payload
+// that is not exactly one parseable count field
+// is malformed("delete") (the historical name,
+// put/replace included). Invalid UTF-8 in the
+// count field is that same malformed: the old
+// path lossy-decoded it to replacement chars,
+// which parse_int64's grammar rejects.
+// The nested Result separates "daemon acked ok
+// but the count field is malformed" (inner Err)
+// from transport/err/idle failures (outer Err):
+// the old apply path noted a write on the acked
+// shape -- call_exec saw Ok and bumped the write
+// generation before apply_count rejected the
+// payload -- and kept the connection, and the
+// direct path must do both (a real write landed;
+// the reader must not serve a stale snapshot).
+fn read_reply_count(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    let reply = scan_reply(client, id)?;
+    let parsed = if reply.count == 3 {
+        match std::str::from_utf8(
+            &client.rbuf[reply.head[2].0..reply.head[2].1],
+        ) {
+            Ok(s) => parse_int64(s),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    consume_frame(client, reply.end);
+    match parsed {
+        Some(n) => Ok(Ok(n)),
+        None => Ok(Err(malformed("delete"))),
+    }
+}
+
+// Unit-ack reply (perf batch 7): row_put and
+// row_replace ack with an empty payload, and the
+// old apply path accepted any ok payload shape
+// (apply_ops maps it to unit unchecked). Same
+// here: scan validates id/ok/err/idle-close, the
+// payload fields are consumed unread, no payload
+// allocation.
+fn read_reply_unit(
+    client: &mut WireClient,
+    id: &[u8],
+) -> Result<(), ClassifiedError> {
+    let reply = scan_reply(client, id)?;
+    consume_frame(client, reply.end);
+    Ok(())
 }
 
 // call_plain_body + call_plain's Unix_error mapping.
@@ -3579,6 +3713,243 @@ pub fn wire_call_batch(
         client.wbuf = Vec::new();
     }
     read_reply(client, &id_buf[..id_len])
+}
+
+
+// Direct op encode (perf batch 7): the
+// update/delete apply path used to materialize a
+// Request first -- op String, args Vec, table and
+// key-column clones, a count String, and one
+// cell_to_field String per cell (the body text
+// copied into its field String, then copied again
+// into the frame) -- and the count ack came back
+// as an allocated payload Vec + String to parse
+// and drop. These encoders write the identical
+// frame straight from table/key-cols/cells into
+// the retained wbuf (cell text copied once), and
+// read_reply_count parses the ack from the slice.
+// Wire bytes are put_op/replace_op/delete_keys_op
+// + encode_frame_parts_into verbatim, field for
+// field; error, idle-close and retry shapes are
+// wire_call_plain's, shared through
+// wire_call_count. The Request constructors and
+// apply path are unchanged for existing callers.
+fn cell_field_len(cell: &Cell) -> usize {
+    match cell {
+        Cell::Null => 1,
+        Cell::Int(i) => {
+            let mag = if *i < 0 {
+                (*i as i128).unsigned_abs() as u64
+            } else {
+                *i as u64
+            };
+            1 + decimal_len(mag) + if *i < 0 { 1 } else { 0 }
+        }
+        Cell::Text(s) => 1 + s.len(),
+    }
+}
+
+fn put_field_str(out: &mut Vec<u8>, s: &str) {
+    put_u32(out, s.len());
+    out.extend_from_slice(s.as_bytes());
+}
+
+fn put_cell_field(out: &mut Vec<u8>, cell: &Cell) {
+    put_u32(out, cell_field_len(cell));
+    match cell {
+        Cell::Null => out.push(b'N'),
+        Cell::Int(i) => {
+            out.push(b'I');
+            if *i < 0 {
+                out.push(b'-');
+            }
+            let mag = if *i < 0 {
+                (*i as i128).unsigned_abs() as u64
+            } else {
+                *i as u64
+            };
+            let mut buf = [0u8; 20];
+            let w = decimal_into(&mut buf, mag);
+            out.extend_from_slice(&buf[..w]);
+        }
+        Cell::Text(s) => {
+            out.push(b'T');
+            out.extend_from_slice(s.as_bytes());
+        }
+    }
+}
+
+fn encode_put_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    cells: &[Cell],
+) {
+    let mut payload_len = 8 + id.len() + 7 + 4 + table.len();
+    for cell in cells.iter() {
+        payload_len += 4 + cell_field_len(cell);
+    }
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "row_put");
+    put_field_str(out, table);
+    for cell in cells.iter() {
+        put_cell_field(out, cell);
+    }
+}
+
+fn encode_replace_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) {
+    let mut payload_len = 8 + id.len() + 11 + 4 + table.len()
+        + 4 + decimal_len(key_cols.len() as u64);
+    for col in key_cols.iter() {
+        payload_len += 4 + col.len();
+    }
+    for cell in cells.iter() {
+        payload_len += 4 + cell_field_len(cell);
+    }
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "row_replace");
+    put_field_str(out, table);
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, key_cols.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for col in key_cols.iter() {
+        put_field_str(out, col);
+    }
+    for cell in cells.iter() {
+        put_cell_field(out, cell);
+    }
+}
+
+fn encode_delete_keys_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    pairs: &[(String, Cell)],
+) {
+    let mut payload_len = 8 + id.len() + 15 + 4 + table.len()
+        + 4 + decimal_len(pairs.len() as u64);
+    for (col, cell) in pairs.iter() {
+        payload_len += 4 + col.len() + 4 + cell_field_len(cell);
+    }
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "row_delete_keys");
+    put_field_str(out, table);
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, pairs.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for (col, cell) in pairs.iter() {
+        put_field_str(out, col);
+        put_cell_field(out, cell);
+    }
+}
+
+// One direct exchange: probe, encode, write, ack
+// reply -- wire_call_plain's steps and error
+// mapping, with the frame built by the caller's
+// encoder and the ack parsed in place by the
+// caller's reader (count for delete_keys, unit
+// for put/replace, whose daemon ack payload is
+// empty).
+fn wire_call_direct<T: Drop, F: FnMut(&mut Vec<u8>, &[u8]) + Drop, G: FnMut(&mut WireClient, &[u8]) -> Result<T, ClassifiedError> + Drop>(
+    client: &mut WireClient,
+    encode: &mut F,
+    read: &mut G,
+) -> Result<T, ClassifiedError> {
+    let mut id_buf = [0u8; 20];
+    let id_len = decimal_into(&mut id_buf, client.next_id as u64);
+    client.next_id += 1;
+    if probe_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    encode(&mut client.wbuf, &id_buf[..id_len]);
+    if let Err(e) = client.stream.write_all(&client.wbuf) {
+        let m = format!("{}", e);
+        if pending_idle_close(client) {
+            return Err(idle_close_error());
+        }
+        return Err(daemon_lost_error(&m));
+    }
+    if client.wbuf.capacity() > 262144 {
+        client.wbuf = Vec::new();
+    }
+    read(client, &id_buf[..id_len])
+}
+
+fn wire_call_count<F: FnMut(&mut Vec<u8>, &[u8]) + Drop>(
+    client: &mut WireClient,
+    encode: &mut F,
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_count(client, id)
+    };
+    wire_call_direct(client, encode, &mut read)
+}
+
+fn wire_call_unit<F: FnMut(&mut Vec<u8>, &[u8]) + Drop>(
+    client: &mut WireClient,
+    encode: &mut F,
+) -> Result<(), ClassifiedError> {
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_unit(client, id)
+    };
+    wire_call_direct(client, encode, &mut read)
+}
+
+pub fn wire_call_put(
+    client: &mut WireClient,
+    table: &str,
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_put_into(out, id, table, cells)
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_replace(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_replace_into(out, id, table, key_cols, cells)
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_delete_keys_count(
+    client: &mut WireClient,
+    table: &str,
+    pairs: &[(String, Cell)],
+) -> Result<i64, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_delete_keys_into(out, id, table, pairs)
+    };
+    match wire_call_count(client, &mut encode) {
+        Ok(inner) => inner,
+        Err(e) => Err(e),
+    }
 }
 
 // call_stream_body: chunk frames folded row by row;
@@ -4503,6 +4874,21 @@ pub fn with_client_exec<F: FnMut(&mut WireClient) -> CallResult + Drop>(
     raw_sock: &str,
     f: &mut F,
 ) -> CallResult {
+    with_client_core(exec, file, raw_sock, f)
+}
+
+// The with_client_locked exchange generic over the
+// call's Ok shape (batch 7): the direct count
+// executors return i64 instead of a payload Vec,
+// and ride the identical resolve/cache/retry/
+// classify steps. attempt_result_step's table is
+// classify_call_error's, applied here directly.
+fn with_client_core<T: Drop, F: FnMut(&mut WireClient) -> Result<T, ClassifiedError> + Drop>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    raw_sock: &str,
+    f: &mut F,
+) -> Result<T, ClassifiedError> {
     let auto = is_auto(raw_sock);
     // Socket resolution errors surface before any cache
     // use, as before; the derived/cloned socket String
@@ -4584,17 +4970,19 @@ pub fn with_client_exec<F: FnMut(&mut WireClient) -> CallResult + Drop>(
                 ))
             }
         };
-        match attempt_result_step(&result, retried) {
-            AttemptStep::Done => return result,
-            AttemptStep::DropAndRetry => {
-                drop_conn(exec);
-                retried = true;
-            }
-            AttemptStep::DropAndSurface => {
-                drop_conn(exec);
-                return result;
-            }
-            _ => return result,
+        match &result {
+            Ok(_) => return result,
+            Err(e) => match classify_call_error(e, retried) {
+                ErrorAction::RetryOnce => {
+                    drop_conn(exec);
+                    retried = true;
+                }
+                ErrorAction::DropAndSurface => {
+                    drop_conn(exec);
+                    return result;
+                }
+                ErrorAction::Surface => return result,
+            },
         }
     }
 }
@@ -5588,6 +5976,86 @@ pub fn apply_count_exec<F: CallFn>(
 ) -> Result<i64, ClassifiedError> {
     match apply_ops_exec(call, ops) {
         Ok(payloads) => apply_count_of_payloads(&payloads),
+        Err(e) => Err(e),
+    }
+}
+
+
+// Direct apply (perf batch 7): the update/delete
+// single-op apply without the Request
+// materialization or the payload-Vec ack (see
+// encode_put_into). Semantics are apply_exec
+// (put/replace, unit ack) / apply_count_exec
+// (delete_keys, count ack) over call_exec for
+// the one op
+// put_op/replace_op/delete_keys_op builds: same
+// wire frame, same group-commit ack, same
+// classified errors (malformed count ack
+// included), daemon-routed (writes never take the
+// reader), idle-close retry once on a fresh
+// connection, and an Ok notes a write exactly as
+// call_exec/batch_exec do. No table-creation
+// retry: the apply path never had one.
+pub fn apply_put_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_put_into(out, id, table, cells)
+    };
+    let mut f = |client: &mut WireClient| {
+        wire_call_unit(client, &mut encode)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+pub fn apply_replace_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_replace_into(out, id, table, key_cols, cells)
+    };
+    let mut f = |client: &mut WireClient| {
+        wire_call_unit(client, &mut encode)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+pub fn apply_delete_keys_count_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    pairs: &[(String, Cell)],
+) -> Result<i64, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_delete_keys_into(out, id, table, pairs)
+    };
+    let mut f = |client: &mut WireClient| {
+        wire_call_count(client, &mut encode)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    match result {
+        Ok(inner) => inner,
         Err(e) => Err(e),
     }
 }

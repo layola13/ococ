@@ -16,8 +16,15 @@
 # warmup2+5 median discipline: reload breakdown
 # (spawn-to-socket / connect+hello / first-op fold),
 # update first-200 (incl. one-time fold) vs steady
-# 200s, and FTS on four extra corpus shapes (large
-# vocabulary, long documents, CJK, rare term).
+# 200s, and FTS build/query on ten corpus shapes
+# (large vocabulary, long documents, CJK, rare term,
+# pure CJK, trigram, porter, big vocabulary, long
+# tokens, caps), each with a same-shape sqlite FTS5
+# counterpart (equivalent tokenizer config; see the
+# per-shape notes at FTS_SHAPES for the CJK superset
+# difference). Duck/sqlite order alternates by rep
+# parity, so extended duck build medians are not
+# strictly comparable to pre-sqlite-counterpart runs.
 # --extended-only: skip the default bench, run only
 # the extended sections. --disk cannot combine with
 # either extended flag (rejected, not silently run).
@@ -284,29 +291,100 @@ def disk_main():
 CJK_WORDS=["数据库","缓存","查询","索引","表格","搜索","引擎",
     "存储","日志","事务","锁","恢复","备份","压缩","加密",
     "进程","内存","磁盘","网络","协议"]
+PORTER_WORDS=["running","databases","caches","queries",
+    "indexing","searches","storage","journals","engines",
+    "tables"]
 def _rare_body(i):
     b=" ".join(WORDS[(i+j)%10] for j in range(24))+f" row{i}"
     return b+(" zzrareterm database"
               if i in (7,10007,19999) else "")
+def _long_token(k):
+    return f"w{k%20000:05d}"+"abcdefghij"*6
+def _caps_body(i):
+    return " ".join(
+        WORDS[(i+j)%10].upper() if j%3==0 else
+        WORDS[(i+j)%10].capitalize() if j%3==1 else
+        WORDS[(i+j)%10] for j in range(24))+f" row{i}"
+# Tokenizer equivalence (duck spec -> sqlite tokenize=):
+# duck default (no spec) is unicode61 remove_diacritics 1
+# PLUS a CJK unigram/bigram layer; duck "porter" is
+# porter unicode61 remove_diacritics 1 plus the same CJK
+# layer (porter stems non-CJK tokens only); duck
+# "trigram" is case-insensitive, remove_diacritics 0.
+# sqlite gets the same named tokenizer configured
+# explicitly, but has no CJK layer: on CJK text duck is
+# a strict superset (unspaced CJK run = one sqlite
+# token, so cjk/cjkpure sqlite queries return 0 hits
+# and its token count is far lower -- build times there
+# compare different token volumes, see sqlite_vocab).
+# On the non-CJK shapes the token streams are equivalent
+# (case fold, porter stemming, trigram windows).
+# sqlite build = external-content FTS5 (content='t',
+# detail=full default, positions stored like duck)
+# create + 'rebuild' + commit, in-process; duck build =
+# daemon fts_create ack incl. IPC and sidecar write.
+# sqlite queries are in-process MATCH ... ORDER BY
+# bm25(ft) LIMIT 10; duck queries are single daemon
+# calls at limit 10. *_hits is returned hits (cap 10).
 # name, docs, shape descriptor, body(i), phrase query,
-# bm25 query, extra (label, op, query)
+# bm25 query, extra (label, op, query), duck tokenizer
+# spec (None = default), sqlite tokenize= value,
+# sqlite queries expected to return 0 hits (CJK
+# superset shapes only; pinned by assert)
 FTS_SHAPES=[
     ("large_vocab",20000,"24 tok/doc, vocab 5000",
      lambda i:" ".join(f"w{(i*37+j*101)%5000:04d}"
                        for j in range(24))+f" row{i}",
-     '"w0000 w0101"',"w1234",("prefix","fts_search","w123*")),
+     '"w0000 w0101"',"w1234",("prefix","fts_search","w123*"),
+     None,"unicode61 remove_diacritics 1",False),
     ("long_doc",2000,"512 tok/doc, vocab 10",
      lambda i:" ".join(WORDS[(i+j)%10]
                        for j in range(512))+f" row{i}",
      '"database cache"',"database",
-     ("bm25_storage","fts_bm25","storage")),
-    ("cjk",20000,"12 CJK words/doc unspaced, vocab 20",
+     ("bm25_storage","fts_bm25","storage"),
+     None,"unicode61 remove_diacritics 1",False),
+    ("cjk",20000,"12 CJK words/doc unspaced + row<i>, vocab 20",
      lambda i:"".join(CJK_WORDS[(i+j)%20]
                       for j in range(12))+f" row{i}",
-     '"数据库缓存"',"数据库",("term","fts_search","缓存")),
+     '"数据库缓存"',"数据库",("term","fts_search","缓存"),
+     None,"unicode61 remove_diacritics 1",True),
     ("rare_term",20000,"default shape, zzrareterm in 3 docs",
      _rare_body,'"zzrareterm database"',"zzrareterm",
-     ("bm25_common","fts_bm25","database")),
+     ("bm25_common","fts_bm25","database"),
+     None,"unicode61 remove_diacritics 1",False),
+    ("cjkpure",20000,"12 CJK words/doc unspaced, no ASCII, vocab 20",
+     lambda i:"".join(CJK_WORDS[(i+j)%20]
+                      for j in range(12)),
+     '"数据库缓存"',"数据库",("term","fts_search","缓存"),
+     None,"unicode61 remove_diacritics 1",True),
+    ("trigram",20000,"default shape, trigram tokenizer",
+     lambda i:" ".join(WORDS[(i+j)%10]
+                       for j in range(24))+f" row{i}",
+     '"database cache"',"databas",
+     ("substr","fts_search","tabase"),
+     "trigram","trigram case_sensitive 0 remove_diacritics 0",
+     False),
+    ("porter",20000,"24 inflected tok/doc, vocab 10, porter",
+     lambda i:" ".join(PORTER_WORDS[(i+j)%10]
+                       for j in range(24))+f" row{i}",
+     '"running databases"',"run",
+     ("stem","fts_search","database"),
+     "porter","porter unicode61 remove_diacritics 1",False),
+    ("bigvocab",20000,"24 tok/doc, vocab 100000",
+     lambda i:" ".join(f"w{(i*37+j*101)%100000:05d}"
+                       for j in range(24))+f" row{i}",
+     '"w00000 w00101"',"w12345",("prefix","fts_search","w123*"),
+     None,"unicode61 remove_diacritics 1",False),
+    ("longtoken",20000,"8 tok/doc of 66 chars, vocab 20000",
+     lambda i:" ".join(_long_token(i*8+j)
+                       for j in range(8))+f" row{i}",
+     f'"{_long_token(0)} {_long_token(1)}"',_long_token(123),
+     ("prefix","fts_search","w00123abc*"),
+     None,"unicode61 remove_diacritics 1",False),
+    ("caps",20000,"24 tok/doc UPPER/Capitalized/lower, vocab 10",
+     _caps_body,'"database cache"',"database",
+     ("upper","fts_search","DATABASE"),
+     None,"unicode61 remove_diacritics 1",False),
 ]
 def shape_corpus(path,docs,body):
     if os.path.exists(path):os.remove(path)
@@ -348,7 +426,46 @@ def timed_query(c,op,q):
     assert r[1]==b"ok",(op,q,r[:4])
     hits=int(r[2]);assert hits>0,(op,q,r[:4])
     return ms,hits
-def extended_once(tag):
+def sqlite_shape(sd,sqtok,phrase_q,bm25_q,extra,zero_ok):
+    # Same-shape sqlite counterpart on an untimed copy of
+    # the corpus db (copy made by caller, after duck
+    # import so import never sees FTS shadow tables).
+    # Build timing: external-content FTS5 create +
+    # rebuild + commit. Index bytes = db file growth.
+    # Vocab = distinct terms via fts5vocab (untimed;
+    # exposes the CJK token-volume difference).
+    path=f"{sd}/sq.db";before=os.path.getsize(path)
+    c=sqlite3.connect(path)
+    try:
+        t=time.perf_counter()
+        c.execute("create virtual table ft using fts5(body,"
+                  " content='t', content_rowid='rowid',"
+                  f" tokenize='{sqtok}')")
+        c.execute("insert into ft(ft) values('rebuild')")
+        c.commit()
+        build=(time.perf_counter()-t)*1000
+        out={"build_ms":build}
+        for label,q in (("phrase",phrase_q),("bm25",bm25_q),
+                        (f"extra_{extra[0]}",extra[2])):
+            t=time.perf_counter()
+            rows=c.execute(
+                "select rowid from ft where ft match ?"
+                " order by bm25(ft) limit 10",(q,)).fetchall()
+            out[f"{label}_ms"]=(time.perf_counter()-t)*1000
+            out[f"{label}_hits"]=len(rows)
+            if zero_ok:
+                assert len(rows)==0,(label,q,rows)
+            else:
+                assert len(rows)>0,(label,q)
+        out["index_bytes_delta"]=os.path.getsize(path)-before
+        c.execute("create virtual table ftvocab"
+                  " using fts5vocab(ft,'row')")
+        out["vocab"]=c.execute(
+            "select count(*) from ftvocab").fetchone()[0]
+        return out
+    finally:
+        c.close()
+def extended_once(tag,rep=0):
     d=os.path.join(BASE,f"ext-{tag}")
     shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
     corpus(f"{d}/s.db")
@@ -396,7 +513,8 @@ def extended_once(tag):
         stop_daemon(proc,log)
     out["update_fold_est_ms"]=(out["update_first200_ms"]
                                -out["update_steady200_ms"])
-    for name,docs,desc,body,phrase_q,bm25_q,extra in FTS_SHAPES:
+    for (name,docs,desc,body,phrase_q,bm25_q,extra,
+         duck_spec,sqtok,zero_ok) in FTS_SHAPES:
         sd=os.path.join(d,name);os.makedirs(sd)
         shape_corpus(f"{sd}/s.db",docs,body)
         out[f"fts_{name}_sqlite_bytes"]=os.path.getsize(f"{sd}/s.db")
@@ -406,42 +524,77 @@ def extended_once(tag):
             check=True,capture_output=True)
         out[f"fts_{name}_import_ms"]=(time.perf_counter()-t)*1000
         out[f"fts_{name}_duck_bytes"]=os.path.getsize(f"{sd}/d.duck")
-        proc,log,c,_,_,_=spawn_timed(
-            sd,f"{sd}/d.duck",f"{sd}/d.sock")
-        try:
-            t=time.perf_counter();r=c.call("fts_create","ft","t","body")
-            out[f"fts_{name}_build_ms"]=(time.perf_counter()-t)*1000
-            assert r[1]==b"ok",r
-            out[f"fts_{name}_pss_build_kib"]=pss(proc.pid)
-            ms,hits=timed_query(c,"fts_search",phrase_q)
-            out[f"fts_{name}_phrase_ms"]=ms
-            out[f"fts_{name}_phrase_hits"]=hits
-            ms,hits=timed_query(c,"fts_bm25",bm25_q)
-            out[f"fts_{name}_bm25_ms"]=ms
-            out[f"fts_{name}_bm25_hits"]=hits
-            label,op,q=extra
-            ms,hits=timed_query(c,op,q)
-            out[f"fts_{name}_extra_{label}_ms"]=ms
-            out[f"fts_{name}_extra_{label}_hits"]=hits
-            out[f"fts_{name}_pss_search_kib"]=pss(proc.pid)
-            if name=="rare_term":
-                assert out[f"fts_{name}_phrase_hits"]==3,out
-                assert out[f"fts_{name}_bm25_hits"]==3,out
-        finally:
-            stop_daemon(proc,log)
+        # Untimed corpus copy for the sqlite counterpart.
+        shutil.copyfile(f"{sd}/s.db",f"{sd}/sq.db")
+        def duck_block():
+            proc,log,c,_,_,_=spawn_timed(
+                sd,f"{sd}/d.duck",f"{sd}/d.sock")
+            try:
+                args=["fts_create","ft","t","body"]
+                if duck_spec:args.append(duck_spec)
+                t=time.perf_counter();r=c.call(*args)
+                out[f"fts_{name}_build_ms"]=(time.perf_counter()-t)*1000
+                assert r[1]==b"ok",r
+                out[f"fts_{name}_pss_build_kib"]=pss(proc.pid)
+                ms,hits=timed_query(c,"fts_search",phrase_q)
+                out[f"fts_{name}_phrase_ms"]=ms
+                out[f"fts_{name}_phrase_hits"]=hits
+                ms,hits=timed_query(c,"fts_bm25",bm25_q)
+                out[f"fts_{name}_bm25_ms"]=ms
+                out[f"fts_{name}_bm25_hits"]=hits
+                label,op,q=extra
+                ms,hits=timed_query(c,op,q)
+                out[f"fts_{name}_extra_{label}_ms"]=ms
+                out[f"fts_{name}_extra_{label}_hits"]=hits
+                out[f"fts_{name}_pss_search_kib"]=pss(proc.pid)
+                sidecar=f"{sd}/d.duck.ftsidx"
+                assert os.path.exists(sidecar),sidecar
+                out[f"fts_{name}_duck_sidecar_bytes"]=(
+                    os.path.getsize(sidecar))
+                if name=="rare_term":
+                    assert out[f"fts_{name}_phrase_hits"]==3,out
+                    assert out[f"fts_{name}_bm25_hits"]==3,out
+            finally:
+                stop_daemon(proc,log)
+        def sqlite_block():
+            sq=sqlite_shape(sd,sqtok,phrase_q,bm25_q,extra,
+                            zero_ok)
+            for k,v in sq.items():
+                out[f"fts_{name}_sqlite_{k}"]=v
+        # Alternate duck/sqlite order by rep parity (as
+        # --disk does) so neither side always gets the
+        # warmer cache / earlier load slot.
+        blocks=[duck_block,sqlite_block]
+        if rep%2:blocks.reverse()
+        for block in blocks:block()
+        out[f"fts_{name}_build_duck_sqlite_ratio"]=(
+            out[f"fts_{name}_build_ms"]
+            /out[f"fts_{name}_sqlite_build_ms"])
+        # Bound scratch footprint (tmpfs): drop the shape
+        # dir once measured; deletion is untimed.
+        shutil.rmtree(sd,ignore_errors=True)
     shutil.rmtree(d,ignore_errors=True)
     return out
 def extended_main():
     print("extended sections (opt-in) warmup2+5 median")
-    print("loadavg",[round(x,2) for x in os.getloadavg()])
-    for name,docs,desc,body,phrase_q,bm25_q,extra in FTS_SHAPES:
+    print("base",BASE,"mount",mount_info(os.path.realpath(BASE)))
+    print("sqlite_version",sqlite3.sqlite_version)
+    print("loadavg_start",[round(x,2) for x in os.getloadavg()])
+    for (name,docs,desc,body,phrase_q,bm25_q,extra,
+         duck_spec,sqtok,zero_ok) in FTS_SHAPES:
         print(f"fts shape {name}: {docs} docs, {desc}; "
               f"phrase={phrase_q} bm25={bm25_q} "
-              f"extra {extra[0]}: {extra[1]} {extra[2]}")
+              f"extra {extra[0]}: {extra[1]} {extra[2]}; "
+              f"duck_tokenizer={duck_spec or 'default'} "
+              f"sqlite_tokenize='{sqtok}'"
+              +(" sqlite_zero_hits_expected(CJK superset)"
+                if zero_ok else ""))
     res=[]
     for i in range(7):
-        r=extended_once(f"r{i}");res.append(r)
+        r=extended_once(f"r{i}",rep=i);res.append(r)
         print("ext rep",i,"warmup" if i<2 else "",
+              "duck_first" if i%2==0 else "sqlite_first",
+              "loadavg",[round(x,2) for x in os.getloadavg()],
               "reload spawn/hello/first",
               [round(r[k],2) for k in
                ("reload_spawn_to_socket_ms","reload_hello_ms",
@@ -449,13 +602,29 @@ def extended_main():
               "upd first/steady",
               [round(r[k],1) for k in
                ("update_first200_ms","update_steady200_ms")],
-              "fts builds",
+              "fts duck builds",
               [round(r[f"fts_{s[0]}_build_ms"],1)
+               for s in FTS_SHAPES],
+              "fts sqlite builds",
+              [round(r[f"fts_{s[0]}_sqlite_build_ms"],1)
                for s in FTS_SHAPES])
     for k in res[0]:
         vals=[r[k] for r in res[2:]]
         print(k,"median",round(statistics.median(vals),3),
               "vals",[round(v,2) for v in vals])
+    print("fts build comparison (median of 5, duck/sqlite):")
+    for s in FTS_SHAPES:
+        name=s[0]
+        med=lambda k:statistics.median(
+            [r[f"fts_{name}_{k}"] for r in res[2:]])
+        print(f"  {name}: duck {med('build_ms'):.1f}ms"
+              f" sqlite {med('sqlite_build_ms'):.1f}ms"
+              f" ratio {med('build_duck_sqlite_ratio'):.3f}"
+              f" sidecar {med('duck_sidecar_bytes'):.0f}B"
+              f" sqlite_index_delta"
+              f" {med('sqlite_index_bytes_delta'):.0f}B"
+              f" sqlite_vocab {med('sqlite_vocab'):.0f}")
+    print("loadavg_end",[round(x,2) for x in os.getloadavg()])
 if DISK:
     disk_main();sys.exit(0)
 if not EXTENDED_ONLY:

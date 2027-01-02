@@ -648,3 +648,103 @@ seal PBKDF2 floor; reload first-op fold ~9.3ms;
 one-shot compile flat. No full-superiority claim.
 All 15 test scripts + diff_harness (equal=121
 gap=1) + e2e OCaml differential green.
+
+## Perf batch 7 (2027-01-02, 8 shards)
+
+Same synthetic 20k corpus, `bench_perf.py --extended`
+warmup 2 + 5 median, tmpfs (/dev/shm), coordinator
+run load ~1.2-2.0; shard A/B ratios below are paired
+interleaved medians under concurrent load, absolute
+bench numbers fluctuate and are not stable-superiority
+claims. Extended bench now carries same-shape sqlite
+FTS5对照 for 10 shapes (duck/sqlite order alternates
+per rep); cjk/cjkpure sqlite has no CJK uni+bi layer
+(vocab 20, 0 hits asserted), so those ratios compare
+different token volumes (semantic superset, deliberate).
+
+| item | batch6 | batch7 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 59.3 (load) | 55.9 | 62.3 |
+| ext cjk build | 267.3 (no sqlite col) | 215.5 | 67.3 (ratio 3.12, superset) |
+| ext cjkpure build | n/a | 191.7 | 49.7 (3.83, superset) |
+| ext trigram build | n/a | 639.8 | 265.3 (2.33) |
+| ext porter build | n/a | 88.7 | 83.2 (1.04) |
+| ext bigvocab build | n/a | 221.0 | 459.5 (0.47) |
+| ext longtoken build | n/a | 85.2 | 248.8 (0.34) |
+| ext caps build | n/a | 76.5 | 57.5 (1.34) |
+| ext large_vocab/long_doc/rare build | 119.2/60.7/69.6 | 113.4/61.5/66.7 | 97.4/51.1/56.6 |
+| reload first op / fold est | 9.31 / ~9.3 | 7.40 / 7.33 | 0.3 open+point |
+| update steady200 / steady2 | 10.1 / 8.6 | 13.0 / 10.1 (noise) | 2.5 in-proc |
+| delete x200 + restore | 29.1 | 31.7 (noise) | 1.8 in-proc |
+| concurrent 8x50 kv ack | 44.2 (noise) | 37.7 | 84 |
+| seal+unseal 3.65MB | 186.9 | 178.7 | n/a |
+| Pss fts/search/idle3s | 18.1/21.0/18.2MiB | 17.2/18.3/15.7MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 1.65s | 2.07s (load, 111k lines) | OCaml 87.1s |
+
+What moved: tokenizer fold/token identity-range fast
+paths + exact-length UTF-8 decode (cp-domain and
+random-byte differential hashes identical, sidecar
+payload identical; paired cjk build B/A 0.81,
+cjkpure 0.82, trigram_cjk 0.92, scan micro 0.59).
+FTS build: postings bucket tag pre-check, pack8/hash
+loads, encode radix constant-digit skip + chunked
+equal-key runs, porter cross-doc stem memo (paired
+0.57), caps SWAR fold, 32 stack build groups
+(longtoken paired 0.31, bigvocab 0.87, caps 0.94;
+long_doc +3-6% shard regression, ~sqlite parity).
+Reload fold: move-not-clone rows, owned-payload
+cursor, ranged frame reads, read_at, in-place chunk
+table compare (fold wall paired 9.03 -> 7.41ms;
+parallel fold tried and reverted, CPU/memory).
+Serve ack: per-request ack slots (notify only the
+waiter), gather park + adaptive quiet (commit-time
+scaled, 40-400us), field moves, direct ok encode
+(conc syscalls/op 8.85 -> 6.42, commits unchanged,
+paired conc wins 6-7/8 rounds). Client: coarse-clock
+probe gate + direct put/replace/delete executors
+(client user CPU -16-18% isolated; not yet wired
+into store/backend callers, end-to-end wall is
+daemon-ack dominated). Memory: idle-only
+release_kept watchdog (CPU-quiescence gated;
+unconditional release measured +2MiB churn and
+rejected), reader-serve/fts-serve release points,
+store saved-cache cap 16 sessions (reader row_list
+Pss 30.7 -> ~19.4MiB, idle bench 18.7 -> 16.1MiB
+shard probe; fresh 2.4MiB already under OCaml).
+
+Reader stats shape: differential evidence prepared,
+no shape change. 21 scenarios x 4 paths (rattle
+reader / OCaml reader oracle / rattle serve / OCaml
+daemon), 47 assertions: reader stats byte-identical
+to OCaml reader in all states (snapshot counts;
+reload is the freshness boundary); serve-rattle
+deferred is the only path erroring on post-load
+vanished/shrunk/corrupt, and pre-existing segment
+corruption at load is invisible to stats everywhere.
+New residency divergence (not stats): rattle reader
+serves old rows from memory after
+vanished/shrunk/corrupt/replaced, OCaml reader
+re-reads segments and errors. Options: A keep
+snapshot parity (recommended unless health
+consistency outranks parity), B health-gate reader
+stats like serve (breaks OCaml parity, gate still
+misses pre-load corruption), C refresh on stats
+(largest change, diverges from both readers).
+Awaiting ruling; stats speed needs no work
+(60-102us/op vs OCaml reader ~3ms/op).
+
+Still behind, not softened: cjk/cjkpure/trigram
+build 2.3-3.8x sqlite (partly uni+bi token volume,
+semantic superset; remainder in fts groups/postings/
+sidecar); caps/large_vocab/long_doc/rare build
+1.1-1.3x; porter ~1.04x; update/delete vs sqlite
+in-process (IPC + ack-fsync design cost, single-write
+10 syscalls/op floor); reload fold ~7.3ms (row
+materialization + dual lane64 validation); idle Pss
+~16MiB vs OCaml ~4MiB+helper (live table ~9MiB, no
+table idle evict, FTS in-process std-bound); seal
+PBKDF2 floor; one-shot compile flat-to-up with crate
+growth, resident incremental/cache remain fast paths.
+No full-superiority claim. All 15 test scripts +
+diff_harness (equal=121 gap=1) + e2e OCaml
+differential green (coordinator run).

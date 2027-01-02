@@ -3407,6 +3407,34 @@ pub fn message_seq_exec(
     }
 }
 
+// Residency bound for the saved-message / stamp
+// caches: each save_session records the session's
+// (message id, seq) list, and without a bound every
+// session ever saved stays resident for the store's
+// whole life (a long-lived embedded store accumulates
+// one id list per session, unbounded). Keep only the
+// most recently saved sessions -- the caches are a
+// fast-path record, an evicted session simply has no
+// record, exactly as a never-saved one -- and hand
+// the evicted entries' pages back when an eviction
+// actually dropped a sizable list, so the trim is
+// not paid on every save.
+const SAVED_CACHE_SESSIONS: usize = 16;
+
+fn evict_saved_caches(store: &mut StoreExec) {
+    let mut dropped_entries: usize = 0;
+    while store.saved_messages.len() > SAVED_CACHE_SESSIONS {
+        let (_, entries) = store.saved_messages.remove(0);
+        dropped_entries += entries.len();
+    }
+    while store.saved_stamps.len() > SAVED_CACHE_SESSIONS {
+        store.saved_stamps.remove(0);
+    }
+    if dropped_entries >= 1024 {
+        std::alloc::release_kept();
+    }
+}
+
 // save_session at row level: session row + full message
 // sync (absent deleted, present replaced) in one backend
 // transaction, stamp + saved-message cache recorded. The
@@ -3483,6 +3511,7 @@ pub fn save_session_rows_exec(
                 .saved_messages
                 .retain(|(sid, _)| sid != &session_id);
             store.saved_messages.push((session_id.clone(), cache));
+            evict_saved_caches(store);
             let stamp = crate::db_engine::mutation_stamp(
                 &store.state.db,
                 &[
@@ -3494,6 +3523,7 @@ pub fn save_session_rows_exec(
             );
             store.saved_stamps.retain(|(sid, _)| sid != &session_id);
             store.saved_stamps.push((session_id, stamp));
+            evict_saved_caches(store);
             persist_store("session_v2", store);
             Ok(())
         }

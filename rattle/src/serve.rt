@@ -422,6 +422,37 @@ pub fn encode_frame_into(out: &mut Vec<u8>, fields: &[Vec<u8>]) {
     }
 }
 
+// Ok reply [id, "ok", payload...] encoded
+// straight into the retained buffer: building
+// the intermediate Vec<Vec<u8>> (plus the "ok"
+// allocation) per ack was two allocations to
+// spell a frame whose bytes are known here.
+// Byte-identical to encode_frame_into over
+// ok_reply_owned(id, payload).
+pub fn encode_ok_frame_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    payload: &[Vec<u8>],
+) {
+    out.clear();
+    let need = 4 + (4 + id.len()) + (4 + 2)
+        + fields_payload_len(payload);
+    if out.capacity() < need {
+        out.reserve(need - out.len());
+    }
+    put_u32(out, need - 4);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_u32(out, 2);
+    out.extend_from_slice(b"ok");
+    let mut i: usize = 0;
+    while i < payload.len() {
+        put_u32(out, payload[i].len());
+        out.extend_from_slice(&payload[i]);
+        i += 1;
+    }
+}
+
 // decode_payload_bytes_len: reply-direction decode. Frame
 // and field length bounds only, no field-count cap (a
 // row_list reply legitimately carries ~9.7M fields).
@@ -482,10 +513,41 @@ pub fn validate_payload_fields(payload: &[u8]) -> Result<(), Classified> {
 // the process_payload order for non-batch frames. The
 // validate walk stays first on purpose: the phase-306
 // field-count bound must refuse before any field copy
-// is allocated.
+// is allocated. Small payloads take one walk instead:
+// at <= 8KiB the field count cannot reach the 1M
+// bound (each field costs >= 4 header bytes), copies
+// are bounded by the payload itself, and the single
+// walk checks in exactly the validate order (count,
+// header, field bound, truncated) so the error for
+// any payload is unchanged.
 pub fn decode_request_payload(payload: &[u8]) -> Result<Vec<Vec<u8>>, Classified> {
-    validate_payload_fields(payload)?;
-    decode_payload(payload)
+    if payload.len() > 8192 {
+        validate_payload_fields(payload)?;
+        return decode_payload(payload);
+    }
+    let n = payload.len();
+    let mut fields: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    loop {
+        if i == n {
+            return Ok(fields);
+        }
+        if fields.len() >= MAX_REQUEST_FIELDS {
+            return Err(other(b"frame field count over bound"));
+        }
+        if i + 4 > n {
+            return Err(other(b"truncated frame field header"));
+        }
+        let len = u32_at(payload, i);
+        if len > MAX_FIELD_BYTES {
+            return Err(other(b"frame field over size bound"));
+        }
+        if i + 4 + len > n {
+            return Err(other(b"truncated frame field"));
+        }
+        fields.push(payload[i + 4..i + 4 + len].to_vec());
+        i += 4 + len;
+    }
 }
 
 #[derive(Drop)]
@@ -1059,6 +1121,25 @@ pub fn gate_request(session: &mut Session, fields: &[Vec<u8>]) -> GateDecision {
                   (ococ duck serve), not an in-process server",
             ),
         );
+    }
+    // Hot ack ops: every group-write name is a
+    // dispatched write and nothing else in the
+    // table (the self-test pins is_group_write_name
+    // against every row), so the linear OP_TABLE
+    // scan is skipped for exactly the ops that
+    // dominate ack traffic.
+    if is_group_write_name(op) {
+        return GateDecision {
+            dispatch: true,
+            reply: Vec::new(),
+            keep: true,
+            shutdown: false,
+            group_write: true,
+            write: true,
+            read: false,
+            snapshot_read: false,
+            fts_helper: false,
+        };
     }
     match op_info(op) {
         Some(info) if info.dispatch => GateDecision {
@@ -1786,6 +1867,34 @@ pub fn gc_gather_quiet_us(gather_knob_us: i64) -> i64 {
     GC_GATHER_QUIET_US.min(gather_knob_us)
 }
 
+// Adaptive quiet (batch 7): gathering exists to
+// trade a short wait for fsyncs saved, so the
+// quiet that ends it should scale with what one
+// commit actually costs on this medium. On tmpfs
+// a commit is ~10-20us and the fixed 400us quiet
+// was pure ack latency per batch; on a disk with
+// 40ms fsyncs the full 400us still pays. Quiet =
+// last measured commit duration, floored so
+// arrivals already in flight still coalesce and
+// capped at the historical 400us; unmeasured
+// (commit_us <= 0, first batches) keeps 400us.
+// The knob still bounds quiet and window, and 0
+// still disables gathering outright (pause fn).
+pub const GC_GATHER_QUIET_FLOOR_US: i64 = 40;
+
+pub fn gc_gather_quiet_adaptive_us(
+    gather_knob_us: i64,
+    last_commit_us: i64,
+) -> i64 {
+    if last_commit_us <= 0 {
+        return gc_gather_quiet_us(gather_knob_us);
+    }
+    last_commit_us
+        .max(GC_GATHER_QUIET_FLOOR_US)
+        .min(GC_GATHER_QUIET_US)
+        .min(gather_knob_us)
+}
+
 // Done when full, quiet, or out of window. Quiet is
 // measured from the last queue growth (or window
 // start when nothing arrived yet).
@@ -1796,8 +1905,26 @@ pub fn gc_gather_done(
     window_elapsed_us: i64,
     gather_knob_us: i64,
 ) -> bool {
+    gc_gather_done_q(
+        total_len,
+        target_len,
+        quiet_elapsed_us,
+        window_elapsed_us,
+        gather_knob_us,
+        gc_gather_quiet_us(gather_knob_us),
+    )
+}
+
+pub fn gc_gather_done_q(
+    total_len: usize,
+    target_len: usize,
+    quiet_elapsed_us: i64,
+    window_elapsed_us: i64,
+    gather_knob_us: i64,
+    quiet_us: i64,
+) -> bool {
     total_len >= target_len
-        || quiet_elapsed_us >= gc_gather_quiet_us(gather_knob_us)
+        || quiet_elapsed_us >= quiet_us
         || window_elapsed_us >= gather_knob_us
 }
 
@@ -3036,12 +3163,24 @@ fn lazy_fast_op(op: &[u8], args: &[Vec<u8>]) -> bool {
 }
 
 fn checkpoint_threshold_now() -> i64 {
-    checkpoint_threshold_bytes(
-        std::env::var("OPENCODE_DUCK_CHECKPOINT_BYTES")
-            .ok()
-            .as_deref()
-            .map(|s| s.as_bytes()),
-    )
+    // Read once per process: this sits on every
+    // ack whose journal tail is >= 16KiB (most
+    // acks in a long-lived daemon), and
+    // std::env::var allocates + locks per call.
+    // The env of a running daemon cannot change
+    // from outside; embedders that set the knob
+    // do so before serving, as the OCaml daemon's
+    // per-use getenv observed the same value.
+    static THRESHOLD: std::sync::OnceLock<i64> =
+        std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| {
+        checkpoint_threshold_bytes(
+            std::env::var("OPENCODE_DUCK_CHECKPOINT_BYTES")
+                .ok()
+                .as_deref()
+                .map(|s| s.as_bytes()),
+        )
+    })
 }
 
 // One participant flush: plaintext save_classified
@@ -4467,13 +4606,17 @@ fn fts_mgr_prepare(srv: &mut Server) {
 // trust stat, deferred refreshes flush now that
 // the registry is acked file state. Best effort.
 fn flush_fts_after_commit(srv: &mut Server) {
+    // Steady ack path: nothing built or pending,
+    // skip the two clones + reassignments.
+    if srv.fts_built_inprocess.is_empty()
+        && srv.fts_pending_refresh.is_empty()
+    {
+        return;
+    }
     let mut names = srv.fts_built_inprocess.clone();
     names.extend(srv.fts_pending_refresh.clone());
     srv.fts_built_inprocess = Vec::new();
     srv.fts_pending_refresh = Vec::new();
-    if names.is_empty() {
-        return;
-    }
     // Scoped mirror, dropped before the trust
     // re-persist; demote to packed only (never the
     // floor), so fts_stats stays byte-identical:
@@ -8278,15 +8421,26 @@ pub fn vanished_kind_srv(srv: &Server) -> VanishedKind {
     if srv.sealed.is_some() || !srv.persist {
         return VanishedKind::None;
     }
-    let path = path_string(&srv.db_path);
+    // Borrow the path instead of allocating its
+    // String form per ack (lossy-owned only for a
+    // non-UTF8 path, path_string's exact result;
+    // same shape as flush_participant).
+    let path: std::borrow::Cow<'_, str> =
+        match std::str::from_utf8(&srv.db_path) {
+            Ok(s) => std::borrow::Cow::Borrowed(s),
+            Err(_) => {
+                std::borrow::Cow::Owned(path_string(&srv.db_path))
+            }
+        };
     let established = match &srv.pdb.base_path {
-        Some(p) => *p == path && srv.pdb.base_len > 0,
+        Some(p) => p.as_str() == path.as_ref()
+            && srv.pdb.base_len > 0,
         None => false,
     };
     if !established {
         return VanishedKind::None;
     }
-    match std::fs::metadata(&path) {
+    match std::fs::metadata(path.as_ref()) {
         Err(_) => VanishedKind::BaseVanished,
         Ok(m) => {
             let shrunk = (m.len() as usize) < srv.pdb.base_len
@@ -9000,32 +9154,121 @@ pub struct RwState {
     pub readers_waiting: i64,
 }
 
+// Per-request ack slot (batch 7): the leader
+// delivers each result into its own slot and
+// wakes only that waiter. The old shared results
+// Vec + notify_all woke every parked writer per
+// batch (each re-locking gc, linearly searching
+// the results, and re-parking when its seq was
+// not there yet), and delivery held the gc mutex
+// under the srv mutex, stalling enqueues. Slot
+// state also carries the leader handoff: when a
+// leader's tenure ends with requests still
+// queued, it marks the head request's slot Lead
+// and wakes it; that waiter becomes the next
+// leader, then returns to its slot for the
+// result. A result is only ever set after the
+// batch commit fsync covering it (or the
+// refusal / not-dirty decision), as before.
+#[derive(Drop)]
+pub enum GcSlotState {
+    Pending,
+    Lead,
+    Done(Payload),
+}
+
+#[derive(Drop)]
+pub struct GcSlotInner {
+    pub state: GcSlotState,
+    // Waiter is parked on the condvar: deliver /
+    // signal_lead notify only then. A lone writer
+    // leads its own batch and delivers to itself
+    // before ever waiting; an unconditional
+    // notify_one there is a futex syscall per ack
+    // with nobody to wake. Set under the state
+    // mutex before cond.wait (which releases it
+    // atomically), so a deliverer either sees
+    // waiting=true or lands Done first and the
+    // waiter observes it without parking.
+    pub waiting: bool,
+}
+
+#[derive(Drop)]
+pub struct GcSlot {
+    pub inner: std::sync::Mutex<GcSlotInner>,
+    pub cond: std::sync::Condvar,
+}
+
+impl GcSlot {
+    fn new() -> std::sync::Arc<GcSlot> {
+        std::sync::Arc::new(GcSlot {
+            inner: std::sync::Mutex::new(GcSlotInner {
+                state: GcSlotState::Pending,
+                waiting: false,
+            }),
+            cond: std::sync::Condvar::new(),
+        })
+    }
+
+    fn deliver(&self, result: Payload) {
+        let waiting = {
+            let mut inner = self.inner.lock();
+            inner.state = GcSlotState::Done(result);
+            inner.waiting
+        };
+        if waiting {
+            self.cond.notify_one();
+        }
+    }
+
+    fn signal_lead(&self) {
+        let waiting = {
+            let mut inner = self.inner.lock();
+            if matches!(inner.state, GcSlotState::Pending) {
+                inner.state = GcSlotState::Lead;
+            }
+            inner.waiting
+        };
+        if waiting {
+            self.cond.notify_one();
+        }
+    }
+}
+
 #[derive(Drop)]
 pub struct GcRequest {
     pub seq: u64,
-    pub op: Vec<u8>,
-    pub args: Vec<Vec<u8>>,
+    // Whole decoded frame fields [id, op, args...]:
+    // moving the fields Vec into the queue instead
+    // of split_off-ing args out of it (one alloc +
+    // memmove per ack) -- apply reads op at [1]
+    // and args at [2..]. The slice-shaped
+    // group_write builds the same shape with an
+    // empty id field.
+    pub fields: Vec<Vec<u8>>,
+    pub slot: std::sync::Arc<GcSlot>,
 }
 
 #[derive(Drop)]
 pub struct GcState {
     pub queue: Vec<GcRequest>,
-    pub results: Vec<(u64, Payload)>,
     pub leader: bool,
-    // Threads parked on gc_c (group_write waiters).
-    // Deliver / leader-handoff notify only when
-    // nonzero: an unconditional notify_all is a
-    // futex syscall per ack even for a lone writer
-    // nobody is waiting on. Counted under the gc
-    // mutex before waiting, so a deliverer holding
-    // the mutex either sees the waiter (and wakes
-    // it) or the waiter has not parked yet and will
-    // see the delivered result / cleared leader.
-    pub waiters: usize,
+    // Leader thread while it sits in the gather
+    // window: enqueues unpark it so it re-checks
+    // the queue at once instead of polling in
+    // sleep slices (Condvar has no timed wait in
+    // this std; park_timeout is the timed wait).
+    // None outside the window, so a lone writer's
+    // enqueue never pays an unpark.
+    pub gather_thread: Option<std::thread::Thread>,
     pub last_batch: usize,
     // Largest batch delivered so far: the proven
     // concurrency the gather window waits for.
     pub max_batch: usize,
+    // Last batch commit duration (us, commit_gen
+    // only): scales the adaptive gather quiet.
+    // 0 = unmeasured yet.
+    pub last_commit_us: i64,
     pub contended_until_ms: i64,
     pub checkpoint_running: bool,
     pub evict_mark: i64,
@@ -9043,7 +9286,6 @@ pub struct SharedServer {
     pub rw: std::sync::Mutex<RwState>,
     pub rw_c: std::sync::Condvar,
     pub gc: std::sync::Mutex<GcState>,
-    pub gc_c: std::sync::Condvar,
 }
 
 impl SharedServer {
@@ -9059,11 +9301,11 @@ impl SharedServer {
             rw_c: std::sync::Condvar::new(),
             gc: std::sync::Mutex::new(GcState {
                 queue: Vec::new(),
-                results: Vec::new(),
                 leader: false,
-                waiters: 0,
+                gather_thread: None,
                 last_batch: 0,
                 max_batch: 0,
+                last_commit_us: 0,
                 contended_until_ms: 0,
                 checkpoint_running: false,
                 evict_mark: 0,
@@ -9071,7 +9313,6 @@ impl SharedServer {
                 ckpt_counter: 0,
                 stop: false,
             }),
-            gc_c: std::sync::Condvar::new(),
         }
     }
 
@@ -9147,13 +9388,19 @@ fn env_raw(name: &str) -> Option<String> {
 // acked state; applied-ok writes take the commit
 // error, refused ops keep their own; a failed
 // reload poisons (phase 312).
+// Returns the commit duration (us) when a commit
+// ran, for the adaptive gather quiet; the leader
+// folds batch stats into GcState in its own
+// post-batch lock hold, so delivery here needs
+// no gc lock at all.
 fn gc_run_batch(
     shared: &std::sync::Arc<SharedServer>,
     batch: Vec<GcRequest>,
-) {
+) -> i64 {
     shared.rw_lock_write();
     let mut checkpoint_due = false;
-    {
+    let mut commit_us: i64 = 0;
+    let results: Vec<Payload> = {
         let mut srv = shared.srv.lock();
         fts_touch(&mut *srv);
         // Guards rechecked at apply time: state may
@@ -9209,8 +9456,8 @@ fn gc_run_batch(
                     };
                 let result = apply_op(
                     &mut srv,
-                    &batch[i].op,
-                    &batch[i].args,
+                    &batch[i].fields[1],
+                    &batch[i].fields[2..],
                 );
                 match result {
                     Ok(payload) => {
@@ -9231,6 +9478,7 @@ fn gc_run_batch(
         srv.stat_gc_apply_ms +=
             apply_t0.elapsed().as_millis() as i64;
         let commit_t0 = Instant::now();
+        let commit_ran = srv.dirty;
         let results: Vec<Payload> = if srv.dirty {
             match commit_gen_inner(
                 &mut srv,
@@ -9260,38 +9508,36 @@ fn gc_run_batch(
         } else {
             applied
         };
+        let commit_elapsed = commit_t0.elapsed();
         srv.stat_gc_commit_ms +=
-            commit_t0.elapsed().as_millis() as i64;
+            commit_elapsed.as_millis() as i64;
+        if commit_ran {
+            commit_us =
+                (commit_elapsed.as_micros() as i64).max(1);
+        }
         srv.stat_gc_writes += batch.len() as i64;
         if batch.len() as i64 > srv.stat_gc_max_batch {
             srv.stat_gc_max_batch = batch.len() as i64;
         }
-        // Deliver in arrival order, after the fsync
-        // that covers the batch (or the refusal /
-        // not-dirty decision): no ack precedes it.
-        {
-            let mut gc = shared.gc.lock();
-            gc.last_batch = batch.len();
-            if batch.len() > gc.max_batch {
-                gc.max_batch = batch.len();
-            }
-            // Move payloads into the results queue
-            // (cloning each ack payload only to drop
-            // the original was pure allocation).
-            let mut i: usize = 0;
-            for result in results.into_iter() {
-                gc.results.push((batch[i].seq, result));
-                i += 1;
-            }
-            if gc.waiters > 0 {
-                shared.gc_c.notify_all();
-            }
-        }
+        results
+    };
+    // Deliver in arrival order, after the fsync
+    // that covers the batch (or the refusal /
+    // not-dirty decision): no ack precedes it.
+    // Each result moves into its request's slot
+    // and wakes only that waiter; the srv mutex
+    // is already released, so a woken writer
+    // writing its ack never queues behind apply.
+    let mut i: usize = 0;
+    for result in results.into_iter() {
+        batch[i].slot.deliver(result);
+        i += 1;
     }
     shared.rw_unlock_write();
     if checkpoint_due {
         maybe_spawn_checkpoint(shared);
     }
+    commit_us
 }
 
 // Between batches, yield until queued readers /
@@ -9311,31 +9557,38 @@ fn gc_yield_to_waiters(shared: &SharedServer) {
     }
 }
 
-fn gc_drain(shared: &SharedServer) -> Vec<GcRequest> {
-    let mut gc = shared.gc.lock();
-    // Swap the whole queue out (remove(0) per
-    // request was O(batch^2) shifting).
-    let mut batch: Vec<GcRequest> = Vec::new();
-    std::mem::swap(&mut batch, &mut gc.queue);
-    batch
-}
-
-// Gather window wait: poll the queue in short
-// slices until the batch is full (proven
-// concurrency reached), arrivals go quiet, or the
-// knob window expires. The leader holds no lock
-// while waiting (gc only for the length check), so
-// enqueues and readers are never blocked by it;
-// no ack is issued here, apply+fsync still follow
-// in gc_run_batch before any delivery.
+// Gather window wait: park until the batch is
+// full (proven concurrency reached), arrivals
+// go quiet, or the knob window expires. The
+// leader holds no lock while parked (gc only
+// for the length check), so enqueues and
+// readers are never blocked by it; enqueues
+// unpark the leader (gather_thread) so it
+// re-checks at once instead of polling in
+// sleep slices whose overshoot stretched every
+// quiet expiry. Quiet is the adaptive value
+// (commit-cost scaled); the knob still bounds
+// the whole window. No ack is issued here:
+// apply+fsync still follow in gc_run_batch
+// before any delivery. On exit the queued
+// arrivals drain into [batch] in the same lock
+// hold that clears gather_thread, so an enqueue
+// either lands in this batch or sees no gather
+// thread and simply queues for the next.
 fn gc_gather_wait(
     shared: &SharedServer,
-    drained_len: usize,
+    batch: &mut Vec<GcRequest>,
     target_len: usize,
     gather_us: i64,
+    quiet_us: i64,
 ) {
-    if drained_len >= target_len {
+    if batch.len() >= target_len {
         return;
+    }
+    let drained_len = batch.len();
+    {
+        let mut gc = shared.gc.lock();
+        gc.gather_thread = Some(std::thread::current());
     }
     let start = Instant::now();
     let mut last_growth = start;
@@ -9350,38 +9603,70 @@ fn gc_gather_wait(
             seen_queued = queued;
             last_growth = now;
         }
-        if gc_gather_done(
+        let quiet_elapsed =
+            now.duration_since(last_growth).as_micros() as i64;
+        let window_elapsed =
+            now.duration_since(start).as_micros() as i64;
+        if gc_gather_done_q(
             drained_len + queued,
             target_len,
-            now.duration_since(last_growth).as_micros() as i64,
-            now.duration_since(start).as_micros() as i64,
+            quiet_elapsed,
+            window_elapsed,
             gather_us,
+            quiet_us,
         ) {
-            return;
+            break;
         }
-        std::thread::sleep(Duration::from_micros(
-            GC_GATHER_POLL_US as u64,
+        // Park until the earlier expiry; an
+        // enqueue unpark (or a spurious wake)
+        // re-checks growth and re-parks for the
+        // remaining quiet. The park token makes
+        // an unpark that lands before the park
+        // return at once, so no arrival is lost.
+        let remain = (quiet_us - quiet_elapsed)
+            .min(gather_us - window_elapsed)
+            .max(1);
+        std::thread::park_timeout(Duration::from_micros(
+            remain as u64,
         ));
     }
+    let mut gc = shared.gc.lock();
+    gc.gather_thread = None;
+    // Swap the whole queue out (remove(0) per
+    // request was O(batch^2) shifting).
+    let mut queued: Vec<GcRequest> = Vec::new();
+    std::mem::swap(&mut queued, &mut gc.queue);
+    drop(gc);
+    batch.extend(queued);
 }
 
 // Lead for at most 2 batches, then hand off so
 // the leader's own handler can write its ack.
+// The handoff marks the queued head request's
+// slot Lead and wakes that waiter to lead next
+// (it claims leadership under the gc lock, so a
+// racing fresh arrival that already claimed it
+// simply leaves it waiting for its result).
 fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
     let mut batches_done: usize = 0;
     loop {
         // One lock for the tenure check and the
-        // drain (was two, plus an unconditional
-        // notify on the way out).
-        let (mut batch, last_batch, max_batch, contended_until) = {
+        // drain.
+        let (mut batch, last_batch, max_batch, contended_until, last_commit_us) = {
             let mut gc = shared.gc.lock();
             let empty = gc.queue.is_empty();
             if empty
                 || !gc_leader_continues(empty, batches_done)
             {
                 gc.leader = false;
-                if gc.waiters > 0 {
-                    shared.gc_c.notify_all();
+                let handoff = if empty {
+                    None
+                } else {
+                    Some(gc.queue[0].slot.clone())
+                };
+                drop(gc);
+                if let Some(slot) = handoff {
+                    slot.signal_lead();
                 }
                 return;
             }
@@ -9392,6 +9677,7 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
                 gc.last_batch,
                 gc.max_batch,
                 gc.contended_until_ms,
+                gc.last_commit_us,
             )
         };
         // The gather knob is only consulted when
@@ -9399,11 +9685,18 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
         // the gate and concurrency proven -- the
         // gc_gather_pause_us conditions minus the
         // knob itself); a lone writer never reads
-        // the env on its ack path.
-        let now = now_ms();
+        // the env on its ack path. The clock is
+        // only read when the contention window is
+        // the arm that could fire (last_batch > 1
+        // arms regardless of now).
         let gather_us = if batch.len() < GC_GATHER_BATCH_GATE
-            && (last_batch > 1 || now < contended_until)
+            && (last_batch > 1 || contended_until > 0)
         {
+            let now = if last_batch > 1 {
+                0
+            } else {
+                now_ms()
+            };
             gc_gather_pause_us(
                 batch.len(),
                 last_batch,
@@ -9424,13 +9717,33 @@ fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
                 last_batch,
                 max_batch,
             );
-            gc_gather_wait(shared, batch.len(), target, gather_us);
-            batch.extend(gc_drain(shared));
+            let quiet_us = gc_gather_quiet_adaptive_us(
+                gather_us,
+                last_commit_us,
+            );
+            gc_gather_wait(
+                shared,
+                &mut batch,
+                target,
+                gather_us,
+                quiet_us,
+            );
         }
-        gc_run_batch(shared, batch);
+        let batch_len = batch.len();
+        let commit_us = gc_run_batch(shared, batch);
         batches_done += 1;
+        // Fold batch stats and check for more work
+        // in one hold (delivery itself took no gc
+        // lock; slots carry the results).
         let more_queued = {
-            let gc = shared.gc.lock();
+            let mut gc = shared.gc.lock();
+            gc.last_batch = batch_len;
+            if batch_len > gc.max_batch {
+                gc.max_batch = batch_len;
+            }
+            if commit_us > 0 {
+                gc.last_commit_us = commit_us;
+            }
             !gc.queue.is_empty()
         };
         if gc_yield_after_batch(more_queued) {
@@ -9447,66 +9760,90 @@ pub fn group_write(
     op: &[u8],
     args: &[Vec<u8>],
 ) -> Payload {
-    group_write_owned(shared, op.to_vec(), args.to_vec())
+    let mut fields: Vec<Vec<u8>> =
+        vec![Vec::new(), op.to_vec()];
+    fields.extend(args.iter().cloned());
+    group_write_owned(shared, fields)
 }
 
 // Owned form: the frame router already owns the
-// decoded op/args, so enqueueing moves them
+// decoded fields, so enqueueing moves them
 // instead of cloning every field a second time.
-// Enqueue and leader election share one lock hold:
-// a writer that finds no leader becomes it in the
-// same hold (the old shape unlocked, relocked,
-// searched the results, then elected). Contention
-// arming still keys on the leader state observed
-// at enqueue, before this writer takes the role.
+// Enqueue and leader election share one lock
+// hold: a writer that finds no leader becomes
+// it in the same hold. Contention arming keys
+// on the leader state observed at enqueue,
+// before this writer takes the role, and the
+// clock is only read when a leader is active
+// (the only case that arms the window). The
+// waiter then parks on its own slot: Done is
+// its ack, Lead is a tenure handoff to claim.
 pub fn group_write_owned(
     shared: &std::sync::Arc<SharedServer>,
-    op: Vec<u8>,
-    args: Vec<Vec<u8>>,
+    fields: Vec<Vec<u8>>,
 ) -> Payload {
-    let (seq, lead_now) = {
+    let slot = GcSlot::new();
+    let (lead_now, gather_thread) = {
         let mut gc = shared.gc.lock();
         let seq = gc.next_seq;
         gc.next_seq += 1;
-        gc.contended_until_ms = gc_contended_until(
-            gc.leader,
-            now_ms(),
-            gc.contended_until_ms,
-        );
-        gc.queue.push(GcRequest { seq, op, args });
+        if gc.leader {
+            gc.contended_until_ms = gc_contended_until(
+                true,
+                now_ms(),
+                gc.contended_until_ms,
+            );
+        }
+        gc.queue.push(GcRequest {
+            seq,
+            fields,
+            slot: slot.clone(),
+        });
         let lead_now = !gc.leader;
         if lead_now {
             gc.leader = true;
         }
-        (seq, lead_now)
+        (lead_now, gc.gather_thread.clone())
     };
+    if let Some(thread) = gather_thread {
+        thread.unpark();
+    }
     if lead_now {
         gc_lead(shared);
     }
     loop {
-        let mut gc = shared.gc.lock();
-        let mut found: Option<usize> = None;
-        let mut i: usize = 0;
-        while i < gc.results.len() {
-            if gc.results[i].0 == seq {
-                found = Some(i);
-                break;
+        let mut inner = slot.inner.lock();
+        match std::mem::replace(
+            &mut inner.state,
+            GcSlotState::Pending,
+        ) {
+            GcSlotState::Done(result) => return result,
+            GcSlotState::Lead => {
+                drop(inner);
+                // Claim leadership if the handoff
+                // is still unclaimed (a fresh
+                // arrival may have claimed it and
+                // drained this request already;
+                // then the result is on its way
+                // and this loop just waits).
+                let claim = {
+                    let mut gc = shared.gc.lock();
+                    if gc.leader {
+                        false
+                    } else {
+                        gc.leader = true;
+                        true
+                    }
+                };
+                if claim {
+                    gc_lead(shared);
+                }
             }
-            i += 1;
-        }
-        if let Some(idx) = found {
-            let (_, result) = gc.results.remove(idx);
-            return result;
-        }
-        if gc.leader {
-            gc.waiters += 1;
-            gc = shared.gc_c.wait(gc);
-            gc.waiters -= 1;
-            drop(gc);
-        } else {
-            gc.leader = true;
-            drop(gc);
-            gc_lead(shared);
+            GcSlotState::Pending => {
+                inner.waiting = true;
+                let mut inner = slot.cond.wait(inner);
+                inner.waiting = false;
+            }
         }
     }
 }
@@ -9958,6 +10295,25 @@ fn write_reply(
     buf: &mut Vec<u8>,
 ) -> bool {
     encode_frame_into(buf, fields);
+    write_encoded_reply(stream, buf)
+}
+
+// Ack fast path: [id, "ok", payload...] without
+// the intermediate reply Vec (encode_ok_frame_into).
+fn write_ok_reply(
+    stream: &mut UnixStream,
+    id: &[u8],
+    payload: &[Vec<u8>],
+    buf: &mut Vec<u8>,
+) -> bool {
+    encode_ok_frame_into(buf, id, payload);
+    write_encoded_reply(stream, buf)
+}
+
+fn write_encoded_reply(
+    stream: &mut UnixStream,
+    buf: &mut Vec<u8>,
+) -> bool {
     let ok = stream.write_all(buf).is_ok();
     // Retain bound (frame_buf_reset_len): a huge
     // reply must not pin its buffer for the
@@ -10250,13 +10606,13 @@ fn process_frame(
         }
         return FrameOutcome::Continue;
     }
-    // Move id/op/args out of the decoded fields
-    // (cloning all three, then cloning op/args
-    // again into the group queue, was 2x field
-    // copies per ack).
-    let args = fields.split_off(2);
-    let op = fields.pop().unwrap_or_default();
-    let id = fields.pop().unwrap_or_default();
+    // Take the id out; op/args stay borrowed from
+    // the decoded fields (fields[1] / fields[2..])
+    // and a group write moves the whole fields
+    // Vec into the queue -- split_off-ing args
+    // into a second Vec was an alloc + memmove
+    // per ack for no ownership need.
+    let id = std::mem::take(&mut fields[0]);
     let in_txn = sess.txn.is_some();
     // Group writes enqueue without touching the srv
     // mutex first: the leader holds it through apply
@@ -10273,7 +10629,9 @@ fn process_frame(
     // restored before apply no longer refuses.
     let group_candidate = !in_txn && decision.group_write;
     if !group_candidate {
-        if let Some(e) = poisoned_precheck(shared, sess, &op) {
+        if let Some(e) =
+            poisoned_precheck(shared, sess, &fields[1])
+        {
             if !write_reply(stream, &err_reply(&id, &e), reply_buf) {
                 return FrameOutcome::Closed;
             }
@@ -10281,7 +10639,7 @@ fn process_frame(
         }
     }
     if let Some((stream_op, qualified)) =
-        list_op_shape(&op, args.len())
+        list_op_shape(&fields[1], fields.len() - 2)
     {
         if stream_op {
             if !in_txn {
@@ -10293,7 +10651,7 @@ fn process_frame(
                     &mut guard,
                     &id,
                     qualified,
-                    &args[0],
+                    &fields[2],
                 )
             };
             if !in_txn {
@@ -10323,12 +10681,16 @@ fn process_frame(
     // Poisoned/vanished guards run in the leader
     // (see group_candidate above).
     if group_candidate {
-        let result = group_write_owned(shared, op, args);
-        let reply = match result {
-            Ok(payload) => ok_reply_owned(id, payload),
-            Err(e) => err_reply(&id, &e),
+        let result = group_write_owned(shared, fields);
+        let ok = match result {
+            Ok(payload) => {
+                write_ok_reply(stream, &id, &payload, reply_buf)
+            }
+            Err(e) => {
+                write_reply(stream, &err_reply(&id, &e), reply_buf)
+            }
         };
-        if !write_reply(stream, &reply, reply_buf) {
+        if !ok {
             return FrameOutcome::Closed;
         }
         return FrameOutcome::Continue;
@@ -10340,19 +10702,21 @@ fn process_frame(
     // take it per frame; reads take the read
     // admission; ping and identify[] are lock-free
     // (they flow behind a transaction holder).
+    let op = fields[1].as_slice();
+    let argc = fields.len() - 2;
     let begins_txn = !in_txn
         && ((op == b"begin"
-            && (args.is_empty()
-                || (args.len() == 1
+            && (argc == 0
+                || (argc == 1
                     && matches!(
-                        args[0].as_slice(),
+                        fields[2].as_slice(),
                         b"deferred"
                             | b"immediate"
                             | b"exclusive"
                     ))))
             || (op == b"savepoint"
-                && args.len() == 1
-                && !args[0].is_empty()));
+                && argc == 1
+                && !fields[2].is_empty()));
     let write_admission = begins_txn
         || (!in_txn
             && (op == b"batch"
@@ -10373,7 +10737,12 @@ fn process_frame(
     }
     let result = {
         let mut guard = shared.srv.lock();
-        dispatch_frame(&mut guard, sess, &op, &args)
+        dispatch_frame(
+            &mut guard,
+            sess,
+            &fields[1],
+            &fields[2..],
+        )
     };
     if begins_txn {
         if sess.txn.is_some() {
@@ -10394,11 +10763,15 @@ fn process_frame(
         sess.txn_lock_held = false;
         shared.rw_unlock_write();
     }
-    let reply = match result {
-        Ok(payload) => ok_reply_owned(id, payload),
-        Err(e) => err_reply(&id, &e),
+    let ok = match result {
+        Ok(payload) => {
+            write_ok_reply(stream, &id, &payload, reply_buf)
+        }
+        Err(e) => {
+            write_reply(stream, &err_reply(&id, &e), reply_buf)
+        }
     };
-    if !write_reply(stream, &reply, reply_buf) {
+    if !ok {
         return FrameOutcome::Closed;
     }
     FrameOutcome::Continue
@@ -10521,7 +10894,14 @@ fn handle_client_frames(
             let _ = stream.shutdown(std::net::Shutdown::Write);
             return ConnEnd::Closed;
         }
-        let frame_deadline = if conn_ms > 0 {
+        // Only arm the payload deadline when a
+        // socket read is actually owed: a fully
+        // buffered frame never reads, so the
+        // deadline value is unobservable there and
+        // the clock read is pure ack-path cost.
+        let frame_deadline = if conn_ms > 0
+            && cbuf.avail() < 4 + payload_len
+        {
             Some(
                 Instant::now()
                     + Duration::from_millis(conn_ms as u64),
@@ -10982,6 +11362,28 @@ fn selftest() -> usize {
     c.check(
         "empty field frame",
         encode_frame(&fields(&[b""])) == vec![0u8, 0, 0, 4, 0, 0, 0, 0],
+    );
+    // Ok fast-path encode is byte-identical to
+    // the Vec<Vec<u8>> reply shape, empty and
+    // non-empty payloads.
+    let mut ok_buf: Vec<u8> = Vec::new();
+    encode_ok_frame_into(&mut ok_buf, b"7", &[]);
+    c.check(
+        "ok frame empty payload bytes",
+        ok_buf == encode_frame(&ok_reply_owned(b"7".to_vec(), Vec::new())),
+    );
+    encode_ok_frame_into(
+        &mut ok_buf,
+        b"42",
+        &fields(&[b"1", b"a\x00b"]),
+    );
+    c.check(
+        "ok frame payload bytes",
+        ok_buf
+            == encode_frame(&ok_reply_owned(
+                b"42".to_vec(),
+                fields(&[b"1", b"a\x00b"]),
+            )),
     );
 
     // Roundtrip: binary-safe fields, no separator/escape.
@@ -11654,6 +12056,19 @@ fn selftest() -> usize {
     c.check("gc gather target gate cap", gc_gather_target(2, 30, 30) == 16);
     c.check("gc gather quiet capped by knob", gc_gather_quiet_us(1500) == GC_GATHER_QUIET_US
         && gc_gather_quiet_us(50) == 50);
+    // Adaptive quiet: unmeasured keeps 400, cheap
+    // commit floors, mid commit scales, expensive
+    // commit caps, knob always bounds.
+    c.check("gc gather quiet adaptive",
+        gc_gather_quiet_adaptive_us(1500, 0) == GC_GATHER_QUIET_US
+            && gc_gather_quiet_adaptive_us(1500, 15)
+                == GC_GATHER_QUIET_FLOOR_US
+            && gc_gather_quiet_adaptive_us(1500, 200) == 200
+            && gc_gather_quiet_adaptive_us(1500, 40_000)
+                == GC_GATHER_QUIET_US
+            && gc_gather_quiet_adaptive_us(50, 200) == 50
+            && gc_gather_done_q(3, 8, 40, 40, 1500, 40)
+            && !gc_gather_done_q(3, 8, 39, 39, 1500, 40));
     c.check("gc gather done full", gc_gather_done(8, 8, 0, 0, 1500));
     c.check("gc gather done quiet", gc_gather_done(3, 8, GC_GATHER_QUIET_US, 400, 1500));
     c.check("gc gather done window", gc_gather_done(3, 8, 0, 1500, 1500));
@@ -12666,39 +13081,52 @@ fn selftest() -> usize {
             );
             // Refused op inside one batch rolls back
             // alone; valid neighbours land.
+            let slot1 = GcSlot::new();
+            let slot2 = GcSlot::new();
+            let slot3 = GcSlot::new();
             gc_run_batch(
                 &shared,
                 vec![
                     GcRequest {
                         seq: 9001,
-                        op: b"kv_set".to_vec(),
-                        args: fields(&[b"good1", b"1"]),
+                        fields: fields(&[
+                            b"", b"kv_set", b"good1", b"1",
+                        ]),
+                        slot: slot1.clone(),
                     },
                     GcRequest {
                         seq: 9002,
-                        op: b"row_put".to_vec(),
-                        args: fields(&[b"nope_table", b"Tx"]),
+                        fields: fields(&[
+                            b"",
+                            b"row_put",
+                            b"nope_table",
+                            b"Tx",
+                        ]),
+                        slot: slot2.clone(),
                     },
                     GcRequest {
                         seq: 9003,
-                        op: b"kv_set".to_vec(),
-                        args: fields(&[b"good2", b"2"]),
+                        fields: fields(&[
+                            b"", b"kv_set", b"good2", b"2",
+                        ]),
+                        slot: slot3.clone(),
                     },
                 ],
             );
-            let batch_results = {
-                let mut gc = shared.gc.lock();
-                let mut out: Vec<bool> = Vec::new();
-                let mut i: usize = 0;
-                while i < gc.results.len() {
-                    if gc.results[i].0 >= 9001 {
-                        out.push(gc.results[i].1.is_ok());
-                    }
-                    i += 1;
-                }
-                gc.results.retain(|(seq, _)| *seq < 9001);
-                out
-            };
+            let batch_results = vec![
+                matches!(
+                    &slot1.inner.lock().state,
+                    GcSlotState::Done(Ok(_))
+                ),
+                matches!(
+                    &slot2.inner.lock().state,
+                    GcSlotState::Done(Ok(_))
+                ),
+                matches!(
+                    &slot3.inner.lock().state,
+                    GcSlotState::Done(Ok(_))
+                ),
+            ];
             let neighbours = {
                 let mut guard = shared.srv.lock();
                 let mut sess = ConnSession::new(false);

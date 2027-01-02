@@ -212,7 +212,9 @@ use crate::db_format::{
     PACKED_MAX_AVG_ROW, SEGMENT_MAX_BYTES, SEGMENT_MAX_ROWS, SEG_CHUNK_BYTES,
 };
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{
+    FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 
 fn other(message: String) -> ClassifiedError {
     classified(ErrorKind::OtherError, message)
@@ -429,15 +431,13 @@ pub fn get_cell_compact(cur: &mut Cursor) -> Result<Cell, &'static str> {
         }
         let n = n as usize;
         cur.need(n)?;
-        let mut s: Vec<u8> = Vec::new();
-        s.extend_from_slice(&cur.data[cur.pos..cur.pos + n]);
+        let s = cur.data[cur.pos..cur.pos + n].to_vec();
         cur.pos += n;
         Ok(Cell::Text(s))
     } else if tag >= 16 {
         let n = (tag - 16) as usize;
         cur.need(n)?;
-        let mut s: Vec<u8> = Vec::new();
-        s.extend_from_slice(&cur.data[cur.pos..cur.pos + n]);
+        let s = cur.data[cur.pos..cur.pos + n].to_vec();
         cur.pos += n;
         Ok(Cell::Text(s))
     } else {
@@ -745,17 +745,42 @@ pub fn parse_segment_payload(
     n_cols: usize,
     expected_rows: usize,
 ) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
+    parse_segment_payload_owned(
+        payload.to_vec(),
+        n_cols,
+        expected_rows,
+        true,
+    )
+}
+
+// Owned-payload form (batch 7 S3): the fold already
+// owns the frame payload, so the cursor takes it
+// instead of copying it again; [want_spans] false
+// (no overlay replacements to locate) skips the
+// per-row span table. Checks and error strings are
+// parse_segment_payload's, unchanged.
+fn parse_segment_payload_owned(
+    payload: Vec<u8>,
+    n_cols: usize,
+    expected_rows: usize,
+    want_spans: bool,
+) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
     if payload.is_empty() || (payload[0] != b'T' && payload[0] != b'S') {
         return Err(String::from("bad segment record type"));
     }
     let compact = payload[0] == b'S';
-    let mut cur = Cursor::with_limit(payload.to_vec(), 1, payload.len());
+    let payload_len = payload.len();
+    let mut cur = Cursor::with_limit(payload, 1, payload_len);
     let n = cur.get_u32().map_err(String::from)? as usize;
     if n != expected_rows {
         return Err(String::from("segment row count mismatch"));
     }
-    let mut rows: Vec<Vec<Cell>> = Vec::new();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut rows: Vec<Vec<Cell>> = Vec::with_capacity(n);
+    let mut spans: Vec<(usize, usize)> = if want_spans {
+        Vec::with_capacity(n)
+    } else {
+        Vec::new()
+    };
     let mut r: usize = 0;
     while r < n {
         let len = if compact {
@@ -771,7 +796,7 @@ pub fn parse_segment_payload(
         };
         let start = cur.pos;
         cur.need(len).map_err(String::from)?;
-        let mut row: Vec<Cell> = Vec::new();
+        let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
         let mut j: usize = 0;
         while j < n_cols {
             if compact {
@@ -785,10 +810,12 @@ pub fn parse_segment_payload(
             return Err(String::from("segment row length mismatch"));
         }
         rows.push(row);
-        spans.push((start, len));
+        if want_spans {
+            spans.push((start, len));
+        }
         r += 1;
     }
-    if cur.pos != payload.len() {
+    if cur.pos != payload_len {
         return Err(String::from("trailing bytes in segment"));
     }
     Ok((rows, spans))
@@ -2336,8 +2363,14 @@ fn open_base_file(
 
 // One frame payload by range: parse_frame_at_any's
 // checks and messages, reading only the frame.
+// Batch 7 S3: the length word and the payload+trailer
+// are read as two ranges so the payload buffer is
+// the read buffer itself (truncate the trailer),
+// not a copy out of a whole-frame buffer. Check
+// order on a static file is parse_frame_at_any's:
+// length range, bounds, stored length, checksum.
 fn read_base_frame(
-    file: &mut std::fs::File,
+    file: &std::fs::File,
     file_size: usize,
     format: u32,
     offset: usize,
@@ -2350,45 +2383,171 @@ fn read_base_frame(
     if offset + 4 + payload_len + trailer > file_size {
         return Err(corrupt_db("truncated"));
     }
-    let frame = match read_range_at(
-        file,
-        offset,
-        4 + payload_len + trailer,
-    ) {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-            return Err(corrupt_db("truncated"));
+    let len_bytes = read_base_range(file, offset, 4)?;
+    let stored_len = ((len_bytes[0] as usize) << 24)
+        | ((len_bytes[1] as usize) << 16)
+        | ((len_bytes[2] as usize) << 8)
+        | (len_bytes[3] as usize);
+    if stored_len != payload_len {
+        return Err(corrupt_db("frame length mismatch"));
+    }
+    let mut payload =
+        read_base_range(file, offset + 4, payload_len + trailer)?;
+    if format >= 4 {
+        let mut stored: u64 = 0;
+        let mut i: usize = 0;
+        while i < 8 {
+            stored = (stored << 8)
+                | (payload[payload_len + i] as u64);
+            i += 1;
         }
-        Err(e) => {
-            return Err(classified(
-                ErrorKind::IoError,
-                format!("load: {}", e),
+        if lane64_fold(&payload, 0, payload_len) != stored {
+            return Err(corrupt_db("frame checksum mismatch"));
+        }
+    } else if md5(&payload[..payload_len]).as_slice()
+        != &payload[payload_len..payload_len + 16]
+    {
+        return Err(corrupt_db("frame checksum mismatch"));
+    }
+    payload.truncate(payload_len);
+    Ok(payload)
+}
+
+// Fold-local lane64 (batch 7 S3): byte-identical
+// to db_format::lane64_sub (same seeds, lanes,
+// combine), with word loads spelled as
+// from_le_bytes so the fold's two full-payload
+// verify passes (frame trailer + chunk table) do
+// not pay the byte-shift load loop. Callers
+// bounds-check pos/len, as with lane64_sub.
+fn lane64_fold(data: &[u8], pos: usize, len: usize) -> u64 {
+    const PRIME: u64 = 0x100000001b3;
+    let mut h0: u64 = 0xcbf29ce484222325;
+    let mut h1: u64 = 0x9e3779b97f4a7c15;
+    let mut h2: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut h3: u64 = 0x165667b19e3779f9;
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        h0 = (h0
+            ^ u64::from_le_bytes(
+                data[pos + i..pos + i + 8]
+                    .try_into()
+                    .unwrap_or([0; 8]),
             ))
+        .wrapping_mul(PRIME);
+        h1 = (h1
+            ^ u64::from_le_bytes(
+                data[pos + i + 8..pos + i + 16]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ))
+        .wrapping_mul(PRIME);
+        h2 = (h2
+            ^ u64::from_le_bytes(
+                data[pos + i + 16..pos + i + 24]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ))
+        .wrapping_mul(PRIME);
+        h3 = (h3
+            ^ u64::from_le_bytes(
+                data[pos + i + 24..pos + i + 32]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ))
+        .wrapping_mul(PRIME);
+        i += 32;
+    }
+    while i + 8 <= len {
+        h0 = (h0
+            ^ u64::from_le_bytes(
+                data[pos + i..pos + i + 8]
+                    .try_into()
+                    .unwrap_or([0; 8]),
+            ))
+        .wrapping_mul(PRIME);
+        i += 8;
+    }
+    while i < len {
+        h0 = (h0 ^ (data[pos + i] as u64)).wrapping_mul(PRIME);
+        i += 1;
+    }
+    let mut h = (h0 ^ h1).wrapping_mul(PRIME);
+    h = (h ^ h2).wrapping_mul(PRIME);
+    h = (h ^ h3).wrapping_mul(PRIME);
+    h ^ (len as u64)
+}
+
+// Chunk-table verification without building the
+// table (batch 7 S3): same lane64-per-chunk values
+// segment_chunk_table_sized emits, compared in
+// place against the directory bytes; a length that
+// is not the chunk count's is the same mismatch.
+fn segment_chunk_table_matches(
+    payload: &[u8],
+    chunk_bytes: usize,
+    stored: &[u8],
+) -> bool {
+    let chunks = (payload.len() + chunk_bytes - 1) / chunk_bytes;
+    if stored.len() != chunks * 8 {
+        return false;
+    }
+    let mut pos: usize = 0;
+    let mut ci: usize = 0;
+    while pos < payload.len() {
+        let take = if payload.len() - pos < chunk_bytes {
+            payload.len() - pos
+        } else {
+            chunk_bytes
+        };
+        let want = lane64_fold(payload, pos, take);
+        let mut got: u64 = 0;
+        let mut i: usize = 0;
+        while i < 8 {
+            got = (got << 8) | (stored[ci * 8 + i] as u64);
+            i += 1;
         }
-    };
-    parse_frame_at_any(&frame, format, 0, payload_len)
-        .map_err(corrupt_db)
+        if want != got {
+            return false;
+        }
+        pos += take;
+        ci += 1;
+    }
+    true
 }
 
 // One raw range the caller has already bounds-checked
 // against file_size with its own corrupt message; a
 // short read (shrank under us) is that same shape's
-// truncated form.
+// truncated form. Positional read_at (batch 7 S3):
+// no seek syscall per range, and a file unlinked
+// after the open stays readable through the fd
+// exactly as the seek+read form behaved.
 fn read_base_range(
-    file: &mut std::fs::File,
+    file: &std::fs::File,
     offset: usize,
     len: usize,
 ) -> Result<Vec<u8>, ClassifiedError> {
-    match read_range_at(file, offset, len) {
-        Ok(bytes) => Ok(bytes),
-        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-            Err(corrupt_db("truncated"))
+    let mut buf = vec![0u8; len];
+    let mut got: usize = 0;
+    while got < len {
+        match file.read_at(&mut buf[got..], (offset + got) as u64) {
+            Ok(0) => return Err(corrupt_db("truncated")),
+            Ok(n) => got += n,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                continue;
+            }
+            Err(e) => {
+                return Err(classified(
+                    ErrorKind::IoError,
+                    format!("load: {}", e),
+                ))
+            }
         }
-        Err(e) => Err(classified(
-            ErrorKind::IoError,
-            format!("load: {}", e),
-        )),
     }
+    Ok(buf)
 }
 
 // Fetch one overlay ref row: verify lane64 over
@@ -2429,6 +2588,40 @@ fn fetch_ref_row(
     Ok(row)
 }
 
+// One segment's fold: ranged frame read, chunk
+// table verify, row decode, in the serial fold's
+// check order.
+fn fold_segment(
+    base_file: &std::fs::File,
+    base_size: usize,
+    format: u32,
+    seg: &SnapSegment,
+    n_cols: usize,
+    want_spans: bool,
+) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), ClassifiedError> {
+    let payload = read_base_frame(
+        base_file,
+        base_size,
+        format,
+        seg.offset,
+        seg.payload_len,
+    )?;
+    // Chunk table verification when present.
+    if !seg.chunk_table.is_empty()
+        && !segment_chunk_table_matches(
+            &payload,
+            chunk_bytes_for_format(format),
+            &seg.chunk_table,
+        )
+    {
+        return Err(corrupt_db(
+            "segment chunk checksum mismatch",
+        ));
+    }
+    parse_segment_payload_owned(payload, n_cols, seg.rows, want_spans)
+        .map_err(|e| corrupt_db(&e))
+}
+
 // Fold a lazy table's segments + overlay into rows
 // (insertion order) without mutating the db: the
 // lazy read path. Segment frames are lane64-verified
@@ -2438,54 +2631,62 @@ pub fn lazy_rows(
     lazy_idx: usize,
 ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
     let lt = &pdb.lazy[lazy_idx];
-    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    // Batch 7 S3: the fold moves decoded rows into
+    // the result (no per-row deep clone), reserves
+    // the known row count, and only builds row spans
+    // when overlay replacements need locating.
+    // Segment-parallel decode was measured and
+    // rejected here: 2-4 workers cut fold wall
+    // ~0.7-1.5ms at p25 but raised total CPU
+    // ~2-3ms (thread/allocator-arena overhead under
+    // the shared-box CPU quota), against the memory
+    // -first ruling; serial stays.
+    let mut rows: Vec<Vec<Cell>> =
+        Vec::with_capacity(lt.row_count);
     if !lt.segments.is_empty() || lt.ov_inserted.iter().any(|o| matches!(o, OverlayInserted::Ref(_, _, _))) {
-        let (mut base_file, base_size) = open_base_file(pdb)?;
+        let (base_file, base_size) = open_base_file(pdb)?;
+        let want_spans = !lt.ov_replaced.is_empty();
+        let n_cols = lt.columns.len();
         let mut si: usize = 0;
         while si < lt.segments.len() {
             let seg = &lt.segments[si];
-            let payload = read_base_frame(
-                &mut base_file,
+            let (mut seg_rows, spans) = fold_segment(
+                &base_file,
                 base_size,
                 lt.format,
-                seg.offset,
-                seg.payload_len,
+                seg,
+                n_cols,
+                want_spans,
             )?;
-            // Chunk table verification when present.
-            if !seg.chunk_table.is_empty() {
-                let table = segment_chunk_table_sized(
-                    &payload,
-                    chunk_bytes_for_format(lt.format),
-                );
-                if table != seg.chunk_table {
-                    return Err(corrupt_db(
-                        "segment chunk checksum mismatch",
-                    ));
-                }
-            }
-            let (seg_rows, spans) = parse_segment_payload(
-                &payload,
-                lt.columns.len(),
-                seg.rows,
-            )
-            .map_err(|e| corrupt_db(&e))?;
-            let mut r: usize = 0;
-            while r < seg_rows.len() {
-                let abs_offset = seg.offset + 4 + spans[r].0;
-                let mut replaced: Option<Option<Vec<Cell>>> = None;
-                let mut k: usize = 0;
-                while k < lt.ov_replaced.len() {
-                    if lt.ov_replaced[k].0 == abs_offset {
-                        replaced = Some(lt.ov_replaced[k].1.clone());
+            if want_spans {
+                let mut r: usize = 0;
+                while r < seg_rows.len() {
+                    let abs_offset = seg.offset + 4 + spans[r].0;
+                    let mut replaced: Option<Option<Vec<Cell>>> =
+                        None;
+                    let mut k: usize = 0;
+                    while k < lt.ov_replaced.len() {
+                        if lt.ov_replaced[k].0 == abs_offset {
+                            replaced =
+                                Some(lt.ov_replaced[k].1.clone());
+                        }
+                        k += 1;
                     }
-                    k += 1;
+                    match replaced {
+                        Some(None) => {}
+                        Some(Some(row)) => rows.push(row),
+                        None => rows.push(std::mem::take(
+                            &mut seg_rows[r],
+                        )),
+                    }
+                    r += 1;
                 }
-                match replaced {
-                    Some(None) => {}
-                    Some(Some(row)) => rows.push(row),
-                    None => rows.push(seg_rows[r].clone()),
+            } else {
+                let mut r: usize = 0;
+                while r < seg_rows.len() {
+                    rows.push(std::mem::take(&mut seg_rows[r]));
+                    r += 1;
                 }
-                r += 1;
             }
             si += 1;
         }
@@ -2500,7 +2701,7 @@ pub fn lazy_rows(
                         ));
                     }
                     let buf = read_base_range(
-                        &mut base_file,
+                        &base_file,
                         *offset,
                         *len,
                     )?;
@@ -2552,19 +2753,19 @@ pub fn materialize_table_classified(
         }
     };
     let rows = lazy_rows(pdb, lazy_idx)?;
-    let lt = pdb.lazy.remove(lazy_idx);
+    let mut lt = pdb.lazy.remove(lazy_idx);
     let ti = match find_table(&pdb.db, name) {
         Some(i) => i,
         None => {
             pdb.db.tables.push(crate::db_engine::Table {
-                name: lt.name.clone(),
-                columns: lt.columns.clone(),
+                name: std::mem::take(&mut lt.name),
+                columns: Vec::new(),
                 rows: Vec::new(),
             });
             pdb.db.tables.len() - 1
         }
     };
-    pdb.db.tables[ti].columns = lt.columns.clone();
+    pdb.db.tables[ti].columns = std::mem::take(&mut lt.columns);
     pdb.db.tables[ti].rows = rows;
     Ok(())
 }

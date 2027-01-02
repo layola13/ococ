@@ -1982,6 +1982,120 @@ fn reindex_impl(
 }
 
 // ============================================================
+// Residency: release kept allocator pages (S5)
+// ============================================================
+//
+// The allocator is a per-thread mimalloc-style heap:
+// freeing a large transient (FTS build/search mirror,
+// row_list payload, reload fold) leaves its segments
+// mapped in the freeing thread's heap, so resident Pss
+// stays near the transient peak even though the live
+// shape is much smaller. std::alloc::release_kept
+// trims the calling thread's heap, reclaims ended
+// threads' empty segments and releases kept large
+// blocks; it changes no semantics, formats or
+// results, only residency. serve.rt already calls it
+// at its FTS demote points on the connection thread;
+// the points main owns are wired here: the daemon
+// watchdog below (ended connection threads and kept
+// large blocks have no other reclaimer once the
+// client that drove the transient disconnects or
+// goes idle), reader-serve scan/reload replies, and
+// the fts-serve helper apply tail.
+fn release_kept_pages() {
+    std::alloc::release_kept();
+}
+
+// Daemon residency watchdog. An unconditional
+// periodic release measurably *raises* resident Pss
+// (~+2MiB on the 20k bench shape): purging segments
+// mid-churn splits live allocations across more
+// segments than reuse would. The reclaimable shape
+// is the idle one -- after the FTS idle demote and
+// after a client disconnects, freed segments sit in
+// ended/idle connection heaps with no later demote
+// point to hand them back. So the watchdog releases
+// only once per idle stretch: sampled process CPU
+// time (utime+stime from /proc/self/stat, 10ms tick
+// granularity) not advancing across the window means
+// no churn ran -- heavy ack/search load advances it
+// every sample and never purges -- and one release
+// then trims ended-thread segments and kept large
+// blocks without touching the ack/search paths.
+// OPENCODE_DUCK_RELEASE_KEPT_MS sets the idle window
+// (default 2000, the FTS demote idle shape); 0/off/
+// invalid disables the watchdog; cap a day.
+fn release_kept_idle_ms() -> Option<u64> {
+    match std::env::var("OPENCODE_DUCK_RELEASE_KEPT_MS") {
+        Ok(raw) => {
+            let raw = raw.trim();
+            if raw == "off" {
+                return None;
+            }
+            match raw.parse::<i64>() {
+                Ok(ms) if ms > 0 => {
+                    Some(ms.min(86_400_000) as u64)
+                }
+                _ => None,
+            }
+        }
+        Err(_) => Some(2000),
+    }
+}
+
+// utime+stime in clock ticks, or None off-Linux /
+// unreadable (watchdog then simply never fires).
+fn self_cpu_ticks() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat")
+        .ok()?;
+    // comm is parenthesized and may contain spaces;
+    // fields after the last ')' start at field 3.
+    let rest = stat.rsplit(')').next()?;
+    let fields: Vec<&str> = rest.split_whitespace().collect();
+    // utime/stime are fields 14/15 overall, i.e.
+    // indices 11/12 after field 3.
+    let utime: u64 = fields.get(11)?.parse().ok()?;
+    let stime: u64 = fields.get(12)?.parse().ok()?;
+    Some(utime + stime)
+}
+
+fn spawn_release_kept_watchdog() {
+    let Some(idle_ms) = release_kept_idle_ms() else {
+        return;
+    };
+    // Fallible spawn, phase-313 shape: a failed spawn
+    // only loses the residency trim, never the daemon.
+    let _ = std::thread::Builder::new().spawn(move || {
+        let tick_ms: u64 = 250;
+        let mut last_cpu = self_cpu_ticks();
+        let mut idle_ticks: u64 = 0;
+        let mut released_this_idle = false;
+        loop {
+            std::thread::sleep(
+                std::time::Duration::from_millis(tick_ms),
+            );
+            let cpu = self_cpu_ticks();
+            if cpu.is_none() || cpu != last_cpu {
+                last_cpu = cpu;
+                idle_ticks = 0;
+                released_this_idle = false;
+                continue;
+            }
+            idle_ticks += tick_ms;
+            if !released_this_idle
+                && idle_ticks >= idle_ms
+            {
+                release_kept_pages();
+                released_this_idle = true;
+                // The release itself burns CPU; do not
+                // read that as new activity.
+                last_cpu = self_cpu_ticks();
+            }
+        }
+    });
+}
+
+// ============================================================
 // Real CliBackend (S1 file family + S3 serve/stop
 // + S6 sealed)
 // ============================================================
@@ -2445,6 +2559,10 @@ impl cli::CliBackend for RealBackend {
                 &[],
             );
         }
+        // Open/prewarm transients are freed; start
+        // the serve loop at the deferred-shell floor.
+        release_kept_pages();
+        spawn_release_kept_watchdog();
         serve::serve_loop(srv, &cfg)
             .map_err(|e| name_string(&e.message))
     }
@@ -5232,6 +5350,10 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
         Ok(read) => read,
         Err(e) => return reader_error(&e),
     };
+    // Snapshot open's decode transient is freed by
+    // now; the worker's floor is the snapshot shape,
+    // not the open peak.
+    release_kept_pages();
     // Stale socket: unlink only a socket.
     match std::fs::symlink_metadata(socket) {
         Ok(md) => {
@@ -5279,6 +5401,12 @@ fn reader_serve_cmd(db: &str, socket: &str) -> i32 {
                     idle,
                 );
                 last_activity = std::time::Instant::now();
+                // Scan/reload transients of the ended
+                // connection are freed by now; hand
+                // their segments back instead of
+                // keeping the scan peak resident for
+                // the worker's whole idle life.
+                release_kept_pages();
                 if outcome {
                     break 'accept;
                 }
@@ -5431,9 +5559,18 @@ fn reader_serve_conn(
                             }
                         }
                         let reply = ok(payload);
-                        if client::write_frame(stream, &reply)
-                            .is_err()
-                        {
+                        let write_failed =
+                            client::write_frame(stream, &reply)
+                                .is_err();
+                        // The materialized rows + field
+                        // payload are the reader's big
+                        // transient; a long-lived
+                        // connection must not keep their
+                        // segments resident between scans.
+                        drop(reply);
+                        drop(rows);
+                        release_kept_pages();
+                        if write_failed {
                             return false;
                         }
                     }
@@ -5447,9 +5584,14 @@ fn reader_serve_conn(
                 match reader::snapshot_reload(read, db) {
                     Ok(()) => {
                         let reply = ok(Vec::new());
-                        if client::write_frame(stream, &reply)
-                            .is_err()
-                        {
+                        let write_failed =
+                            client::write_frame(stream, &reply)
+                                .is_err();
+                        // Reload swapped the snapshot;
+                        // the old generation's segments
+                        // are kept pages now.
+                        release_kept_pages();
+                        if write_failed {
                             return false;
                         }
                     }
@@ -5553,7 +5695,15 @@ fn fts_serve_cmd(db: &str, socket: &str) -> i32 {
         }
         let byte_args: Vec<Vec<u8>> =
             args.iter().map(|a| a.as_bytes().to_vec()).collect();
-        match serve::apply_op(&mut srv, op.as_bytes(), &byte_args) {
+        let applied =
+            serve::apply_op(&mut srv, op.as_bytes(), &byte_args);
+        // Helper ops are the FTS build/search
+        // transients; the helper's resident floor is
+        // the packed form, not the build peak. The
+        // reply payload is still live here, only
+        // freed segments are handed back.
+        release_kept_pages();
+        match applied {
             Ok(payload) => Ok(payload
                 .iter()
                 .map(|f| name_string(f))

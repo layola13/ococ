@@ -265,8 +265,53 @@ pub fn tok_is_token_cp(cp: u32) -> bool {
         (cp >= 0x30 && cp <= 0x39)
             || (cp >= 0x41 && cp <= 0x5a)
             || (cp >= 0x61 && cp <= 0x7a)
-    } else if cp >= 0x30000 {
-        !(cp >= 0xe0000 && cp <= 0xe0fff)
+    } else if cp >= 0x3400 {
+        // Batch 7 S1: wide intervals the token
+        // table covers end to end (verified
+        // against TOK_TOKEN_RANGES), so the
+        // CJK build scan skips the binary
+        // search per character. True-only fast
+        // paths: anything outside them falls
+        // through to the table unchanged.
+        // Han ext A + unified (the 0x4dc0..
+        // 0x4dff hexagram gap is not covered),
+        // hangul syllables + jamo ext B, and
+        // the table's top range 0x1f774..
+        // 0x2ffff.
+        if cp <= 0x9fff {
+            (cp <= 0x4dbf || cp >= 0x4e00)
+                || tok_in_ranges(cp)
+        } else if cp >= 0x30000 {
+            !(cp >= 0xe0000 && cp <= 0xe0fff)
+        } else if cp >= 0xac00 && cp <= 0xd7ff {
+            true
+        } else if cp >= 0x1f774 {
+            true
+        } else {
+            tok_in_ranges(cp)
+        }
+    } else if cp >= 0x1100 {
+        // Hangul jamo, kana (minus the table's
+        // 0x3099..0x309c / 0x30a0 / 0x30fb
+        // gaps), bopomofo, hangul compat jamo,
+        // kanbun and katakana phonetic ext:
+        // table-covered end to end, same
+        // true-only shape as above.
+        if cp <= 0x11ff {
+            true
+        } else if cp >= 0x3041 && cp <= 0x30ff {
+            !((cp >= 0x3099 && cp <= 0x309c)
+                || cp == 0x30a0
+                || cp == 0x30fb)
+                || tok_in_ranges(cp)
+        } else if (cp >= 0x3105 && cp <= 0x318f)
+            || (cp >= 0x31a0 && cp <= 0x31bf)
+            || (cp >= 0x31f0 && cp <= 0x31ff)
+        {
+            true
+        } else {
+            tok_in_ranges(cp)
+        }
     } else {
         tok_in_ranges(cp)
     }
@@ -297,15 +342,18 @@ pub fn tok_is_dropped_mark(cp: u32) -> bool {
 }
 
 pub fn tok_is_cjk(cp: u32) -> bool {
-    (cp >= 0x1100 && cp <= 0x11ff)
+    // Batch 7 S1: Han first (the build scan's
+    // common case); the ranges are disjoint,
+    // so the reorder is exact.
+    (cp >= 0x4e00 && cp <= 0x9fff)
+        || (cp >= 0x3400 && cp <= 0x4dbf)
+        || (cp >= 0x1100 && cp <= 0x11ff)
         || (cp >= 0x2e80 && cp <= 0x303e)
         || (cp >= 0x3040 && cp <= 0x30ff)
         || (cp >= 0x3105 && cp <= 0x312f)
         || (cp >= 0x3130 && cp <= 0x318f)
         || (cp >= 0x31a0 && cp <= 0x31bf)
         || (cp >= 0x31f0 && cp <= 0x31ff)
-        || (cp >= 0x3400 && cp <= 0x4dbf)
-        || (cp >= 0x4e00 && cp <= 0x9fff)
         || (cp >= 0xa960 && cp <= 0xa97f)
         || (cp >= 0xac00 && cp <= 0xd7a3)
         || (cp >= 0xd7b0 && cp <= 0xd7fb)
@@ -328,6 +376,79 @@ pub fn tok_utf8_decode(s: &[u8], i: usize) -> (u32, usize) {
     let b0 = s[i] as u32;
     if b0 < 0x80 {
         return (b0, 1);
+    }
+    // Batch 7 S1: exact-length fast paths for
+    // the well-formed 3/2/4-byte shapes (the
+    // CJK build scan is 3-byte end to end).
+    // The greedy continuation consumption
+    // below is the semantics, so a fast path
+    // fires only when the byte after the
+    // exact sequence is not a continuation
+    // (or the text ends); the cp arithmetic
+    // and the separator checks are the loop's
+    // own, unrolled.
+    if b0 >= 0xe0 && b0 < 0xf0 {
+        if i + 2 < n {
+            let b1 = s[i + 1] as u32;
+            let b2 = s[i + 2] as u32;
+            if b1 & 0xc0 == 0x80
+                && b2 & 0xc0 == 0x80
+                && (i + 3 >= n
+                    || (s[i + 3] as u32) & 0xc0 != 0x80)
+            {
+                let cp = ((b0 & 0x0f) << 12)
+                    | ((b1 & 0x3f) << 6)
+                    | (b2 & 0x3f);
+                if cp < 0x80
+                    || (cp >= 0xd800 && cp <= 0xdfff)
+                    || cp == 0xfffe
+                    || cp == 0xffff
+                {
+                    return (u32::MAX, 3);
+                }
+                return (cp, 3);
+            }
+        }
+    } else if b0 >= 0xc0 && b0 < 0xe0 {
+        if i + 1 < n {
+            let b1 = s[i + 1] as u32;
+            if b1 & 0xc0 == 0x80
+                && (i + 2 >= n
+                    || (s[i + 2] as u32) & 0xc0 != 0x80)
+            {
+                let cp = ((b0 & 0x1f) << 6)
+                    | (b1 & 0x3f);
+                if cp < 0x80 {
+                    return (u32::MAX, 2);
+                }
+                return (cp, 2);
+            }
+        }
+    } else if b0 >= 0xf0 && b0 < 0xf8 {
+        if i + 3 < n {
+            let b1 = s[i + 1] as u32;
+            let b2 = s[i + 2] as u32;
+            let b3 = s[i + 3] as u32;
+            if b1 & 0xc0 == 0x80
+                && b2 & 0xc0 == 0x80
+                && b3 & 0xc0 == 0x80
+                && (i + 4 >= n
+                    || (s[i + 4] as u32) & 0xc0 != 0x80)
+            {
+                let cp = ((b0 & 0x07) << 18)
+                    | ((b1 & 0x3f) << 12)
+                    | ((b2 & 0x3f) << 6)
+                    | (b3 & 0x3f);
+                if cp < 0x80
+                    || (cp >= 0xd800 && cp <= 0xdfff)
+                    || cp == 0xfffe
+                    || cp == 0xffff
+                {
+                    return (u32::MAX, 4);
+                }
+                return (cp, 4);
+            }
+        }
     }
     if b0 < 0xc0 || b0 >= 0xfe {
         return (u32::MAX, 1);
@@ -1752,6 +1873,29 @@ pub fn tok_fold_cp(rd: i64, cp: u32) -> u32 {
     if cp < 128 {
         return tok_fold_cp_ascii(cp);
     }
+    // Batch 7 S1: identity intervals shared by
+    // all three rd tables (no nonzero-delta run
+    // in rd0/rd1/rd2 overlaps them; verified
+    // against the tables), so the CJK/trigram
+    // build scan skips the binary search per
+    // character. Han/kana/hangul/compat and
+    // the ext planes fold to themselves at
+    // every rd; the fullwidth capitals
+    // 0xff21..0xff3a and Deseret 0x10400..
+    // 0x10427 are the only folds above
+    // 0xa7aa, hence the split.
+    if cp >= 0x2cf3 {
+        if cp <= 0xa63f {
+            return cp;
+        }
+        if cp >= 0xa7ab
+            && (cp <= 0xff20
+                || (cp >= 0xff3b && cp <= 0x103ff)
+                || cp >= 0x10428)
+        {
+            return cp;
+        }
+    }
     let runs: &[(u32, u32, i64)] = if rd == 0 {
         TOK_FOLD_RD0
     } else if rd == 1 {
@@ -2441,6 +2585,75 @@ pub fn tok_trigram_decode(s: &[u8], i: usize) -> (u32, usize) {
     let b0 = s[i] as u32;
     if b0 < 0xc0 {
         return (b0, 1);
+    }
+    // Batch 7 S1: exact-length fast paths, same
+    // shape as tok_utf8_decode's. The lead
+    // seeds below (b0 - 0xe0 etc.) equal the
+    // masked forms for 2/3/4-byte leads, and a
+    // fast path fires only when no further
+    // continuation byte follows, so the greedy
+    // consumption and the U+FFFD checks are
+    // unchanged.
+    if b0 >= 0xe0 && b0 < 0xf0 {
+        if i + 2 < n {
+            let b1 = s[i + 1] as u32;
+            let b2 = s[i + 2] as u32;
+            if b1 & 0xc0 == 0x80
+                && b2 & 0xc0 == 0x80
+                && (i + 3 >= n
+                    || (s[i + 3] as u32) & 0xc0 != 0x80)
+            {
+                let mut cp = ((b0 & 0x0f) << 12)
+                    | ((b1 & 0x3f) << 6)
+                    | (b2 & 0x3f);
+                if cp < 0x80
+                    || cp & 0xfffff800 == 0xd800
+                    || cp & 0xfffffffe == 0xfffe
+                {
+                    cp = 0xfffd;
+                }
+                return (cp, 3);
+            }
+        }
+    } else if b0 < 0xe0 {
+        if i + 1 < n {
+            let b1 = s[i + 1] as u32;
+            if b1 & 0xc0 == 0x80
+                && (i + 2 >= n
+                    || (s[i + 2] as u32) & 0xc0 != 0x80)
+            {
+                let mut cp = ((b0 & 0x1f) << 6)
+                    | (b1 & 0x3f);
+                if cp < 0x80 {
+                    cp = 0xfffd;
+                }
+                return (cp, 2);
+            }
+        }
+    } else if b0 < 0xf8 {
+        if i + 3 < n {
+            let b1 = s[i + 1] as u32;
+            let b2 = s[i + 2] as u32;
+            let b3 = s[i + 3] as u32;
+            if b1 & 0xc0 == 0x80
+                && b2 & 0xc0 == 0x80
+                && b3 & 0xc0 == 0x80
+                && (i + 4 >= n
+                    || (s[i + 4] as u32) & 0xc0 != 0x80)
+            {
+                let mut cp = ((b0 & 0x07) << 18)
+                    | ((b1 & 0x3f) << 12)
+                    | ((b2 & 0x3f) << 6)
+                    | (b3 & 0x3f);
+                if cp < 0x80
+                    || cp & 0xfffff800 == 0xd800
+                    || cp & 0xfffffffe == 0xfffe
+                {
+                    cp = 0xfffd;
+                }
+                return (cp, 4);
+            }
+        }
     }
     let init = if b0 < 0xe0 {
         b0 - 0xc0

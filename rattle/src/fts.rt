@@ -2036,10 +2036,14 @@ pub struct LazyState {
 // Here the hash is the token's first eight
 // bytes folded with its length (and the tail
 // bytes past eight), one multiply to spread,
-// and buckets are u32 slot indices (+1; 0 is
-// empty, u32::MAX a removal tombstone), so a
-// probe touches a 4-byte bucket and, on a
-// candidate, the slot's term bytes. Slot order
+// and buckets are u64 (hash tag in the high
+// 32 bits, slot index +1 in the low 32; 0 is
+// empty, low u32::MAX a removal tombstone), so
+// a probe compares the tag in the bucket it
+// already touched and derefs the slot's term
+// bytes only on a tag match -- a long-token
+// probe used to memcmp the full term (common
+// prefix and all) against every candidate. Slot order
 // is insertion order (the HashMap's iteration
 // order was unspecified; every consumer either
 // looks up by term, counts, or sorts -- encode
@@ -2051,10 +2055,14 @@ pub struct LazyState {
 #[derive(Drop)]
 pub struct Postings {
     slots: Vec<(String, Vec<Posting>)>,
-    buckets: Vec<u32>,
+    buckets: Vec<u64>,
     tombstones: usize,
     // direct-mapped get_mut cache: (pack8
-    // key, slot + 1, term length); the build
+    // key, hash, slot + 1, term length); the
+    // hash is compared before any term memcmp,
+    // so same-prefix long tokens sharing the
+    // pack8 key miss on the integer compare
+    // instead of a full-term compare. The build
     // path looks the same hot terms up doc
     // after doc, and a cache hit skips the
     // bucket probe. Key + length equality is
@@ -2067,7 +2075,7 @@ pub struct Postings {
     // (swap-remove) and clear, which reset
     // the cache; insert appends and rehash
     // keeps slot order.
-    cache: [(u64, u32, u32); 64],
+    cache: [(u64, u64, u32, u32); 64],
 }
 
 // First up-to-eight bytes packed big-endian,
@@ -2079,9 +2087,13 @@ pub struct Postings {
 // padding), which is all the group identity
 // and the hash mix below rely on.
 fn pack8(bytes: &[u8]) -> u64 {
+    if bytes.len() >= 8 {
+        // one load + byte swap, no padded
+        // copy through a stack buffer
+        return load_le64(bytes, 0).swap_bytes();
+    }
     let mut buf = [0u8; 8];
-    let n = bytes.len().min(8);
-    buf[..n].copy_from_slice(&bytes[..n]);
+    buf[..bytes.len()].copy_from_slice(bytes);
     u64::from_be_bytes(buf)
 }
 
@@ -2118,12 +2130,14 @@ fn postings_hash_packed(key: u64, token: &[u8]) -> u64 {
     // and no sidecar byte.
     let mut w = key;
     if token.len() > 8 {
-        w ^= pack8(&token[token.len() - 8..])
+        w ^= load_le64(token, token.len() - 8)
+            .swap_bytes()
             .rotate_left(23);
         let mut off: usize = 8;
         while off + 8 < token.len() {
             w = (w
-                ^ pack8(&token[off..off + 8])
+                ^ load_le64(token, off)
+                    .swap_bytes()
                     .rotate_left(41))
             .wrapping_mul(0x9e3779b97f4a7c15);
             off += 8;
@@ -2150,7 +2164,7 @@ impl Postings {
             slots: Vec::new(),
             buckets: Vec::new(),
             tombstones: 0,
-            cache: [(0, 0, 0); 64],
+            cache: [(0, 0, 0, 0); 64],
         }
     }
 
@@ -2178,21 +2192,22 @@ impl Postings {
     }
 
     fn rehash(&mut self, bucket_count: usize) {
-        let mut buckets: Vec<u32> =
+        let mut buckets: Vec<u64> =
             vec![0; bucket_count];
         if bucket_count > 0 {
             let mask = bucket_count - 1;
             for (slot, (term, _)) in
                 self.slots.iter().enumerate()
             {
-                let mut at = postings_bucket(
-                    postings_hash(term.as_bytes()),
-                    mask,
-                );
+                let hash =
+                    postings_hash(term.as_bytes());
+                let mut at =
+                    postings_bucket(hash, mask);
                 while buckets[at] != 0 {
                     at = (at + 1) & mask;
                 }
-                buckets[at] = (slot + 1) as u32;
+                buckets[at] = (hash & 0xffffffff00000000)
+                    | (slot + 1) as u64;
             }
         }
         self.buckets = buckets;
@@ -2229,7 +2244,7 @@ impl Postings {
     }
 
     pub fn clear(&mut self) {
-        self.cache = [(0, 0, 0); 64];
+        self.cache = [(0, 0, 0, 0); 64];
         self.slots.clear();
         for b in self.buckets.iter_mut() {
             *b = 0;
@@ -2253,14 +2268,17 @@ impl Postings {
             return None;
         }
         let mask = self.buckets.len() - 1;
+        let tag = hash & 0xffffffff00000000;
         let mut at = postings_bucket(hash, mask);
         loop {
             let entry = self.buckets[at];
             if entry == 0 {
                 return None;
             }
-            if entry != u32::MAX {
-                let slot = (entry - 1) as usize;
+            if entry & 0xffffffff00000000 == tag
+                && entry as u32 != u32::MAX
+            {
+                let slot = (entry as u32 - 1) as usize;
                 if self.slots[slot].0.as_bytes() == token {
                     return Some(slot);
                 }
@@ -2305,9 +2323,14 @@ impl Postings {
         key: u64,
     ) -> Option<&mut Vec<Posting>> {
         let at = ((hash >> 32) & 63) as usize;
-        let (cached_key, cached_slot, cached_len) =
-            self.cache[at];
+        let (
+            cached_key,
+            cached_hash,
+            cached_slot,
+            cached_len,
+        ) = self.cache[at];
         if cached_slot != 0
+            && cached_hash == hash
             && cached_key == key
             && cached_len as usize == token.len()
         {
@@ -2324,6 +2347,7 @@ impl Postings {
             Some(slot) => {
                 self.cache[at] = (
                     key,
+                    hash,
                     (slot + 1) as u32,
                     token.len() as u32,
                 );
@@ -2412,12 +2436,13 @@ impl Postings {
         let mut at = postings_bucket(hash, mask);
         loop {
             let entry = self.buckets[at];
-            if entry == 0 || entry == u32::MAX {
-                if entry == u32::MAX {
+            if entry == 0 || entry as u32 == u32::MAX {
+                if entry != 0 {
                     self.tombstones -= 1;
                 }
                 self.buckets[at] =
-                    (self.slots.len() + 1) as u32;
+                    (hash & 0xffffffff00000000)
+                        | (self.slots.len() + 1) as u64;
                 self.slots.push((token, entries));
                 return;
             }
@@ -2447,7 +2472,7 @@ impl Postings {
         let slot = self.find_slot(token)?;
         // swap-remove moves a slot: cached
         // indices are stale from here
-        self.cache = [(0, 0, 0); 64];
+        self.cache = [(0, 0, 0, 0); 64];
         // tombstone the bucket first, then
         // swap-remove the slot and repoint the
         // moved slot's bucket at its new index
@@ -2456,25 +2481,28 @@ impl Postings {
             postings_hash(token.as_bytes()),
             mask,
         );
-        while self.buckets[at] != (slot + 1) as u32 {
+        while self.buckets[at] as u32 != (slot + 1) as u32
+        {
             at = (at + 1) & mask;
         }
-        self.buckets[at] = u32::MAX;
+        self.buckets[at] = u32::MAX as u64;
         self.tombstones += 1;
         let last = self.slots.len() - 1;
         let removed = self.slots.swap_remove(slot);
         if slot != last {
-            let moved =
-                self.slots[slot].0.clone();
-            let mut at = postings_bucket(
-                postings_hash(moved.as_bytes()),
-                mask,
+            let moved_hash = postings_hash(
+                self.slots[slot].0.as_bytes(),
             );
-            while self.buckets[at] != (last + 1) as u32
+            let mut at =
+                postings_bucket(moved_hash, mask);
+            while self.buckets[at] as u32
+                != (last + 1) as u32
             {
                 at = (at + 1) & mask;
             }
-            self.buckets[at] = (slot + 1) as u32;
+            self.buckets[at] =
+                (self.buckets[at] & 0xffffffff00000000)
+                    | (slot + 1) as u64;
         }
         Some(removed.1)
     }
@@ -2523,6 +2551,28 @@ pub struct Index {
     pub synced_rows: i64,
     pub synced_seq: i64,
     pub synced_columns: Vec<String>,
+    // porter stem memo, direct-mapped 4096
+    // slots of (raw hash, folded raw, stem,
+    // stem pack8 key, stem postings hash, raw
+    // pack8 key) --
+    // the last two let a hit hand the group
+    // probe its key/hash without rehashing
+    // the stem per occurrence,
+    // empty raw = vacant, allocated on first
+    // porter build token and dropped by
+    // shrink_index. Stemming is a pure
+    // function of the folded token, so the
+    // memo needs no invalidation; slots fill
+    // once and never evict, so a vocabulary
+    // far past the table size pays one hash
+    // probe per token and no insert
+    // allocation, while a build vocabulary
+    // that fits stems each distinct raw term
+    // once per index instead of once per doc
+    // (the old per-column memo reset every
+    // doc and linear-scanned its entries).
+    // Not encoded, not observable.
+    pub stem_cache: Vec<(u64, String, String, u64, u64, u64)>,
 }
 
 pub fn empty_index(
@@ -2556,6 +2606,7 @@ pub fn empty_index(
         synced_rows: -1,
         synced_seq: -1,
         synced_columns: Vec::new(),
+        stem_cache: Vec::new(),
     }
 }
 
@@ -2642,16 +2693,19 @@ fn build_fast_porter(t: &Tokenizer) -> Option<bool> {
 // One column's distinct-term groups (first-seen
 // order, positions in occurrence order -- the
 // exact grouping the materialized token list
-// produced). The first sixteen groups live in
-// stack arrays: a Vec::with_capacity(16) per
+// produced). The first thirty-two groups live
+// in stack arrays: a Vec::with_capacity per
 // doc per column was an allocation + free on
-// every add_doc of a build, for a group count
-// that is almost always under sixteen. Wider
-// columns spill to the overflow Vec, in the
-// same first-seen order after the stack part.
+// every add_doc of a build. Thirty-two covers
+// the wide-vocabulary build shape (~25
+// distinct terms per doc: overflow Vec +
+// probe-table allocation per doc at sixteen)
+// as well as the narrow one; wider columns
+// spill to the overflow Vec, in the same
+// first-seen order after the stack part.
 #[derive(Drop)]
 struct BuildGroups<'a> {
-    terms: [BuildTok<'a>; 16],
+    terms: [BuildTok<'a>; 32],
     // positions inline per stack group: the
     // first four in a plain array + count
     // (255 = spilled to the side Vec), so a
@@ -2661,8 +2715,8 @@ struct BuildGroups<'a> {
     // 256 bytes of zeros, not 384 of enum
     // tags. Positions materializes once per
     // distinct term at insert time.
-    poss: [[u32; 4]; 16],
-    counts: [u8; 16],
+    poss: [[u32; 4]; 32],
+    counts: [u8; 32],
     spill: Vec<(u8, Vec<u32>)>,
     // slot -> spill index (-1 = none): a
     // repeat past four positions used to
@@ -2670,25 +2724,20 @@ struct BuildGroups<'a> {
     // which is quadratic on a long column
     // whose distinct terms each repeat
     // (S7 many-shape audit)
-    spill_at: [i16; 16],
-    // group identity key: first up-to-eight
-    // term bytes packed big-endian, plus the
-    // term length. Key + length equality is
-    // term equality for terms up to eight
-    // bytes; longer terms verify the full
-    // string on a key hit. Scanning two
-    // contiguous integer arrays replaces the
-    // per-group length/first-byte/string
-    // compares through borrowed slices.
-    keys: [u64; 16],
-    lens: [u32; 16],
-    // postings hash per stack group, computed
-    // once in push (from the same pack the
-    // group probe uses) and handed to the
-    // postings probe/insert, which used to
-    // recompute it two to three times per
-    // distinct term per doc
-    hashes: [u64; 16],
+    spill_at: [i16; 32],
+    // group identity per stack slot:
+    // (postings hash, pack8 key, term length)
+    // interleaved so a probe touches one cache
+    // line, not three parallel arrays. Key +
+    // length equality is term equality for
+    // terms up to eight bytes; longer terms
+    // verify the full string on a key hit. The
+    // hash is computed once in push (from the
+    // same pack the group probe uses) and
+    // handed to the postings probe/insert,
+    // which used to recompute it two to three
+    // times per distinct term per doc.
+    ids: [(u64, u64, u32); 32],
     // stack groups sit in hash slots (probe
     // from the key hash, occupied bitmask);
     // order[] records slot indices in
@@ -2697,7 +2746,7 @@ struct BuildGroups<'a> {
     // unchanged while a repeat token probes
     // ~1-2 slots instead of scanning every
     // distinct term seen so far in the column
-    order: [u8; 16],
+    order: [u8; 32],
     occupied: u32,
     n: usize,
     over: Vec<(BuildTok<'a>, Positions, u64, u64)>,
@@ -2705,7 +2754,7 @@ struct BuildGroups<'a> {
     // index + 1 (0 = empty), open addressing
     // on the stored group hash at load
     // <= 1/2, allocated only once a column
-    // actually spills past sixteen distinct
+    // actually spills past thirty-two distinct
     // terms. The overflow arm used to
     // linear-scan every overflow term (full
     // string compare) per token: a column
@@ -2714,7 +2763,7 @@ struct BuildGroups<'a> {
     // distinct x5 repeats, and the same
     // quadratic hid inside trigram/CJK
     // columns, whose distinct count per doc
-    // routinely exceeds sixteen (S7
+    // routinely exceeds thirty-two (S7
     // many-shape audit). First-seen order
     // in `over` is unchanged, so grouping,
     // insert order and sidecar bytes are.
@@ -2724,32 +2773,14 @@ struct BuildGroups<'a> {
 impl<'a> BuildGroups<'a> {
     fn new() -> BuildGroups<'a> {
         BuildGroups {
-            terms: [
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-                BuildTok::Borrowed(b""),
-            ],
-            poss: [[0; 4]; 16],
-            counts: [0; 16],
+            terms: [(); 32]
+                .map(|_| BuildTok::Borrowed(b"")),
+            poss: [[0; 4]; 32],
+            counts: [0; 32],
             spill: Vec::new(),
-            spill_at: [-1; 16],
-            keys: [0; 16],
-            lens: [0; 16],
-            hashes: [0; 16],
-            order: [0; 16],
+            spill_at: [-1; 32],
+            ids: [(0, 0, 0); 32],
+            order: [0; 32],
             occupied: 0,
             n: 0,
             over: Vec::new(),
@@ -2763,7 +2794,7 @@ impl<'a> BuildGroups<'a> {
         self.over.clear();
         self.over_buckets.clear();
         self.spill.clear();
-        self.spill_at = [-1; 16];
+        self.spill_at = [-1; 32];
     }
 
     // Positions for a claimed stack slot, in
@@ -2827,6 +2858,21 @@ impl<'a> BuildGroups<'a> {
         self.push_inner(None, bytes, pos, key);
     }
 
+    // push_bytes with the pack8 key and
+    // postings hash already in hand (the
+    // porter stem memo stores both per stem,
+    // so a memo hit does not rehash the stem
+    // for the group probe).
+    fn push_bytes_hashed(
+        &mut self,
+        bytes: &[u8],
+        pos: u32,
+        key: u64,
+        hash: u64,
+    ) {
+        self.push_inner_hashed(None, bytes, pos, key, hash);
+    }
+
     fn push_keyed(
         &mut self,
         tok: BuildTok<'a>,
@@ -2864,18 +2910,31 @@ impl<'a> BuildGroups<'a> {
         pos: u32,
         key: u64,
     ) {
-        let want_len = want_bytes.len() as u32;
         // the postings hash doubles as the
         // group probe hash (its high bits are
         // the same mix's); it is stored with
         // the group for insert_group
         let hash =
             postings_hash_packed(key, want_bytes);
+        self.push_inner_hashed(
+            tok, want_bytes, pos, key, hash,
+        );
+    }
+
+    fn push_inner_hashed(
+        &mut self,
+        tok: Option<BuildTok<'a>>,
+        want_bytes: &[u8],
+        pos: u32,
+        key: u64,
+        hash: u64,
+    ) {
+        let want_len = want_bytes.len() as u32;
         // Overflow first once it exists (the
         // stack is full by construction then,
         // and most repeats on a wide column
         // land in overflow): one hash probe
-        // instead of sixteen stack probes plus
+        // instead of thirty-two stack probes plus
         // a linear overflow scan. Hash + key +
         // length pre-checks keep the full
         // string compare for true candidates
@@ -2905,9 +2964,9 @@ impl<'a> BuildGroups<'a> {
                 at = (at + 1) & mask;
             }
         }
-        let mut at = ((hash >> 60) & 15) as usize;
+        let mut at = ((hash >> 59) & 31) as usize;
         let mut probes: usize = 0;
-        while probes < 16 {
+        while probes < 32 {
             if self.occupied & (1u32 << at) == 0 {
                 // first empty slot on the probe
                 // chain: the term is new to the
@@ -2915,9 +2974,9 @@ impl<'a> BuildGroups<'a> {
                 // checked above, when any exist)
                 break;
             }
-            if self.hashes[at] == hash
-                && self.keys[at] == key
-                && self.lens[at] == want_len
+            if self.ids[at].0 == hash
+                && self.ids[at].1 == key
+                && self.ids[at].2 == want_len
                 && (want_len <= 8
                     || self.terms[at].as_bytes()
                         == want_bytes)
@@ -2943,7 +3002,7 @@ impl<'a> BuildGroups<'a> {
                 }
                 return;
             }
-            at = (at + 1) & 15;
+            at = (at + 1) & 31;
             probes += 1;
         }
         let tok = match tok {
@@ -2953,13 +3012,11 @@ impl<'a> BuildGroups<'a> {
                     .unwrap_or_default(),
             ),
         };
-        if probes < 16 {
+        if probes < 32 {
             self.terms[at] = tok;
             self.poss[at] = [pos, 0, 0, 0];
             self.counts[at] = 1;
-            self.keys[at] = key;
-            self.lens[at] = want_len;
-            self.hashes[at] = hash;
+            self.ids[at] = (hash, key, want_len);
             self.occupied |= 1u32 << at;
             self.order[self.n] = at as u8;
             self.n += 1;
@@ -3052,6 +3109,250 @@ fn insert_group(
             }
         }
     }
+}
+
+// Porter stem memo over the folded token
+// bytes (see Index::stem_cache). Lookup
+// compares the stored hash before the raw
+// bytes; insert fills a vacant slot only.
+fn stem_cache_lookup<'a>(
+    cache: &'a [(u64, String, String, u64, u64, u64)],
+    raw: &[u8],
+    hash: u64,
+    raw_key: u64,
+) -> Option<(&'a [u8], u64, u64)> {
+    if cache.is_empty() {
+        return None;
+    }
+    let entry =
+        &cache[((hash >> 32) & 4095) as usize];
+    // raw_key + length is exact raw equality
+    // up to eight bytes, no heap deref of the
+    // stored raw string on the hit path
+    let raw_eq = if raw.len() <= 8 {
+        entry.5 == raw_key
+            && entry.1.len() == raw.len()
+    } else {
+        entry.1.as_bytes() == raw
+    };
+    if entry.0 == hash && raw_eq {
+        Some((entry.2.as_bytes(), entry.3, entry.4))
+    } else {
+        None
+    }
+}
+
+// Memo hash for the folded raw token: first
+// eight bytes plus the tail eight (no middle
+// chunk folds -- exactness comes from the
+// raw byte compare, the hash only picks the
+// slot and pre-checks; same-prefix/same-
+// suffix long terms share a slot and the
+// later one simply never caches).
+fn stem_hash(raw: &[u8]) -> u64 {
+    stem_hash_packed(pack8(raw), raw)
+}
+
+fn stem_hash_packed(key: u64, raw: &[u8]) -> u64 {
+    let mut w = key;
+    if raw.len() > 8 {
+        w ^= load_le64(raw, raw.len() - 8)
+            .swap_bytes()
+            .rotate_left(23);
+    }
+    let h = (w
+        ^ (raw.len() as u64)
+            .wrapping_mul(0x9e3779b97f4a7c15))
+    .wrapping_mul(0x9e3779b97f4a7c15);
+    h ^ (h >> 29)
+}
+
+fn stem_cache_vacant(
+    cache: &[(u64, String, String, u64, u64, u64)],
+    hash: u64,
+) -> bool {
+    cache.is_empty()
+        || cache[((hash >> 32) & 4095) as usize]
+            .1
+            .is_empty()
+}
+
+fn stem_cache_insert(
+    cache: &mut Vec<(u64, String, String, u64, u64, u64)>,
+    raw: &[u8],
+    stem: &[u8],
+    hash: u64,
+    stem_key: u64,
+    stem_hash: u64,
+) {
+    if cache.is_empty() {
+        cache.resize(
+            4096,
+            (0, String::new(), String::new(), 0, 0, 0),
+        );
+    }
+    let slot = ((hash >> 32) & 4095) as usize;
+    if cache[slot].1.is_empty() {
+        cache[slot] = (
+            hash,
+            String::from_utf8(raw.to_vec())
+                .unwrap_or_default(),
+            String::from_utf8(stem.to_vec())
+                .unwrap_or_default(),
+            stem_key,
+            stem_hash,
+            pack8(raw),
+        );
+    }
+}
+
+// Stem the folded token in `scratch` through
+// the memo: hit copies the stem back into
+// scratch, miss stems in place and fills a
+// vacant slot. `raw` is the folded token
+// (== scratch on entry when `raw_in_scratch`,
+// else a borrowed slice scratch is loaded
+// from on a miss).
+fn stem_through_cache(
+    cache: &mut Vec<(u64, String, String, u64, u64, u64)>,
+    scratch: &mut Vec<u8>,
+    raw: &[u8],
+    raw_in_scratch: bool,
+) -> (u64, u64) {
+    let raw_key = pack8(raw);
+    let hash = stem_hash_packed(raw_key, raw);
+    if let Some((stem, stem_key, stem_hash)) =
+        stem_cache_lookup(cache, raw, hash, raw_key)
+    {
+        // copy out before scratch is reused;
+        // stem borrows the cache, not scratch
+        let mut buf = [0u8; 64];
+        if stem.len() <= 64 {
+            buf[..stem.len()].copy_from_slice(stem);
+            let n = stem.len();
+            scratch.clear();
+            scratch.extend_from_slice(&buf[..n]);
+        } else {
+            let owned = stem.to_vec();
+            scratch.clear();
+            scratch.extend_from_slice(&owned);
+        }
+        return (stem_key, stem_hash);
+    }
+    let vacant = stem_cache_vacant(cache, hash);
+    // the insert needs the folded raw after
+    // stemming overwrites scratch; copy it
+    // only when a slot will actually fill
+    let raw_copy: Vec<u8> =
+        if vacant && raw_in_scratch {
+            scratch.clone()
+        } else {
+            Vec::new()
+        };
+    if !raw_in_scratch {
+        scratch.clear();
+        scratch.extend_from_slice(raw);
+    }
+    porter_stem_buf(scratch);
+    let stem_key = pack8(scratch);
+    let stem_hash =
+        postings_hash_packed(stem_key, scratch);
+    if vacant {
+        let raw_ref: &[u8] = if raw_in_scratch {
+            &raw_copy
+        } else {
+            raw
+        };
+        stem_cache_insert(
+            cache,
+            raw_ref,
+            scratch,
+            hash,
+            stem_key,
+            stem_hash,
+        );
+    }
+    (stem_key, stem_hash)
+}
+
+// ASCII lowercase fold into a reused buffer,
+// eight bytes at a time (SWAR, same classify
+// as the run scan): upper bytes get +0x20,
+// which cannot carry out of A-Z. The byte
+// iterator map paid a closure call and a
+// bounds check per byte on every caps token
+// occurrence.
+// SWAR ASCII lowercase of one loaded word:
+// upper bytes get +0x20, which cannot carry
+// out of A-Z; other bytes unchanged.
+fn fold_word64(w: u64) -> u64 {
+    let fold = w | 0x2020202020202020;
+    let alpha = ((fold | 0x8080808080808080)
+        .wrapping_sub(0x6161616161616161)
+        & 0x8080808080808080)
+        & !((fold | 0x8080808080808080)
+            .wrapping_sub(0x7b7b7b7b7b7b7b7b)
+            & 0x8080808080808080);
+    let upper_mask =
+        alpha & !((w & 0x2020202020202020) << 2);
+    w.wrapping_add(upper_mask >> 2)
+}
+
+// postings_hash_packed for a token of at most
+// eight bytes, from its pack8 key and length
+// alone (no tail/middle folds apply there).
+fn hash_key_len(key: u64, len: usize) -> u64 {
+    let h = (key
+        ^ (len as u64)
+            .wrapping_mul(0x9e3779b97f4a7c15))
+    .wrapping_mul(0x9e3779b97f4a7c15);
+    h ^ (h >> 29)
+}
+
+fn fold_ascii_into(out: &mut Vec<u8>, slice: &[u8]) {
+    out.clear();
+    let mut i: usize = 0;
+    while i + 8 <= slice.len() {
+        let lowered =
+            fold_word64(load_le64(slice, i));
+        out.extend_from_slice(&lowered.to_le_bytes());
+        i += 8;
+    }
+    while i < slice.len() {
+        let b = slice[i];
+        out.push(if b >= b'A' && b <= b'Z' {
+            b + 32
+        } else {
+            b
+        });
+        i += 1;
+    }
+}
+
+// fold_ascii_into into a caller stack buffer
+// (out.len() >= slice.len()): the caps build
+// shape folds every token occurrence, and
+// the Vec clear/extend bookkeeping per token
+// cost as much as the fold itself.
+fn fold_ascii_buf(out: &mut [u8], slice: &[u8]) -> usize {
+    let mut i: usize = 0;
+    while i + 8 <= slice.len() {
+        let lowered =
+            fold_word64(load_le64(slice, i));
+        out[i..i + 8]
+            .copy_from_slice(&lowered.to_le_bytes());
+        i += 8;
+    }
+    while i < slice.len() {
+        let b = slice[i];
+        out[i] = if b >= b'A' && b <= b'Z' {
+            b + 32
+        } else {
+            b
+        };
+        i += 1;
+    }
+    slice.len()
 }
 
 // ---- streaming build tokenizers (S7) ----
@@ -3275,8 +3576,7 @@ fn flush_word_stream<'a>(
     word: &mut WordState,
     porter: bool,
     stem_scratch: &mut Vec<u8>,
-    stem_memo: &mut [(u64, u32, &'a [u8], &'a [u8]); 32],
-    stem_memo_n: &mut usize,
+    stem_cache: &mut Vec<(u64, String, String, u64, u64, u64)>,
     groups: &mut BuildGroups<'a>,
     pos: &mut u32,
     len_units: &mut i64,
@@ -3295,7 +3595,31 @@ fn flush_word_stream<'a>(
         }
         word.cps.clear();
         if porter && !word.has_cjk {
-            porter_stem_buf(stem_scratch);
+            // scratch holds the folded token;
+            // stem through the index memo. The
+            // raw view is copied to a stack
+            // buffer first (clone past 64B) so
+            // the call can overwrite scratch.
+            let raw_len = stem_scratch.len();
+            let mut raw_buf = [0u8; 64];
+            if raw_len <= 64 {
+                raw_buf[..raw_len]
+                    .copy_from_slice(stem_scratch);
+                stem_through_cache(
+                    stem_cache,
+                    stem_scratch,
+                    &raw_buf[..raw_len],
+                    true,
+                );
+            } else {
+                let raw = stem_scratch.clone();
+                stem_through_cache(
+                    stem_cache,
+                    stem_scratch,
+                    &raw,
+                    true,
+                );
+            }
         }
         emit_build_bytes(
             groups,
@@ -3307,79 +3631,28 @@ fn flush_word_stream<'a>(
         );
         return;
     }
-    let tok =
-        BuildTok::Borrowed(&text[word.lo..word.byte_hi]);
+    let slice = &text[word.lo..word.byte_hi];
     word.cps.clear();
-    let tok = if porter && !word.has_cjk {
-        match tok {
-            BuildTok::Borrowed(slice) => {
-                let mut memo_stem: Option<&[u8]> = None;
-                if *stem_memo_n > 0 {
-                    let mkey = pack8(slice);
-                    let mut mi: usize = 0;
-                    while mi < *stem_memo_n {
-                        let (k, l, raw, stem) =
-                            stem_memo[mi];
-                        if k == mkey
-                            && l as usize == slice.len()
-                            && raw == slice
-                        {
-                            memo_stem = Some(stem);
-                            break;
-                        }
-                        mi += 1;
-                    }
-                }
-                if let Some(stem) = memo_stem {
-                    BuildTok::Borrowed(stem)
-                } else {
-                    stem_scratch.clear();
-                    stem_scratch.extend_from_slice(slice);
-                    porter_stem_buf(stem_scratch);
-                    if stem_scratch.len() <= slice.len()
-                        && stem_scratch.as_slice()
-                            == &slice
-                                [..stem_scratch.len()]
-                    {
-                        let stem =
-                            &slice[..stem_scratch.len()];
-                        if *stem_memo_n < 32 {
-                            stem_memo[*stem_memo_n] = (
-                                pack8(slice),
-                                slice.len() as u32,
-                                slice,
-                                stem,
-                            );
-                            *stem_memo_n += 1;
-                        }
-                        BuildTok::Borrowed(stem)
-                    } else {
-                        BuildTok::Owned(
-                            String::from_utf8_lossy(
-                                stem_scratch,
-                            )
-                            .into_owned(),
-                        )
-                    }
-                }
-            }
-            BuildTok::Owned(s) => {
-                stem_scratch.clear();
-                stem_scratch
-                    .extend_from_slice(s.as_bytes());
-                porter_stem_buf(stem_scratch);
-                BuildTok::Owned(
-                    String::from_utf8_lossy(stem_scratch)
-                        .into_owned(),
-                )
-            }
-        }
-    } else {
-        tok
-    };
+    if porter && !word.has_cjk {
+        stem_through_cache(
+            stem_cache,
+            stem_scratch,
+            slice,
+            false,
+        );
+        emit_build_bytes(
+            groups,
+            stem_scratch,
+            pos,
+            TokenLenClass::Word,
+            len_units,
+            cjk_seg,
+        );
+        return;
+    }
     emit_build(
         groups,
-        tok,
+        BuildTok::Borrowed(slice),
         pos,
         TokenLenClass::Word,
         len_units,
@@ -3396,6 +3669,7 @@ fn stream_u61_plain<'a>(
     len_units: &mut i64,
     cjk_seg: &mut i64,
     stem_scratch: &mut Vec<u8>,
+    stem_cache: &mut Vec<(u64, String, String, u64, u64, u64)>,
 ) {
     let bytes = text.as_bytes();
     let mut word = WordState {
@@ -3407,9 +3681,6 @@ fn stream_u61_plain<'a>(
         cps: Vec::new(),
     };
     let mut run: Vec<CjkChunk> = Vec::new();
-    let mut stem_memo: [(u64, u32, &[u8], &[u8]); 32] =
-        [(0, 0, b"", b""); 32];
-    let mut stem_memo_n: usize = 0;
     let mut i: usize = 0;
     while i < bytes.len() {
         let lo = i;
@@ -3421,8 +3692,7 @@ fn stream_u61_plain<'a>(
                 &mut word,
                 porter,
                 stem_scratch,
-                &mut stem_memo,
-                &mut stem_memo_n,
+                stem_cache,
                 groups,
                 pos,
                 len_units,
@@ -3465,8 +3735,7 @@ fn stream_u61_plain<'a>(
                     &mut word,
                     porter,
                     stem_scratch,
-                    &mut stem_memo,
-                    &mut stem_memo_n,
+                    stem_cache,
                     groups,
                     pos,
                     len_units,
@@ -3533,8 +3802,7 @@ fn stream_u61_plain<'a>(
                 &mut word,
                 porter,
                 stem_scratch,
-                &mut stem_memo,
-                &mut stem_memo_n,
+                stem_cache,
                 groups,
                 pos,
                 len_units,
@@ -3551,8 +3819,7 @@ fn stream_u61_plain<'a>(
         &mut word,
         porter,
         stem_scratch,
-        &mut stem_memo,
-        &mut stem_memo_n,
+        stem_cache,
         groups,
         pos,
         len_units,
@@ -3600,12 +3867,7 @@ fn stream_ascii<'a>(
         }
         let slice = &bytes[lo..i];
         if upper {
-            scratch.clear();
-            scratch.extend(
-                slice
-                    .iter()
-                    .map(|c| c.to_ascii_lowercase()),
-            );
+            fold_ascii_into(scratch, slice);
             emit_build_bytes(
                 groups,
                 scratch,
@@ -3737,7 +3999,20 @@ pub fn add_doc_refs(
     if idx.postings.is_empty() && idx.n_docs == 0 {
         let hint = idx.docs.capacity();
         if hint > 1024 {
-            idx.postings.reserve(hint);
+            // distinct terms run past the doc
+            // count on wide-vocabulary shapes
+            // (row-id terms alone are one per
+            // doc); reserving half again the
+            // hint keeps most builds out of
+            // rehash doublings without doubling
+            // the bucket array's cache footprint
+            // on narrow shapes (shrink_index
+            // returns a gross over-reserve)
+            idx.postings.reserve(if hint >= 8192 {
+                hint + hint / 2
+            } else {
+                hint
+            });
         }
     }
     let did = idx.next_did;
@@ -3799,25 +4074,11 @@ pub fn add_doc_refs(
                 &mut len_units,
                 &mut cjk_seg,
                 &mut stem_scratch,
+                &mut idx.stem_cache,
             );
             fast_done = true;
         } else if let Some(porter) = fast_porter {
             let bytes = text.as_bytes();
-            // per-column raw -> stem memo for
-            // the borrowed-prefix porter shape:
-            // stemming is a pure function and a
-            // column's distinct raw terms are
-            // usually a handful, so repeats skip
-            // the stemmer entirely. Capped at 32
-            // entries: a wide column stops
-            // memoizing instead of paying a
-            // linear memo scan per token (the
-            // overflow quadratic in miniature).
-            // Entries borrow this column's text,
-            // like the groups themselves.
-            let mut stem_memo: [(u64, u32, &[u8], &[u8]);
-                32] = [(0, 0, b"", b""); 32];
-            let mut stem_memo_n: usize = 0;
             let mut pos: u32 = 0;
             let mut i: usize = 0;
             let mut ascii = true;
@@ -3946,88 +4207,173 @@ pub fn add_doc_refs(
                 // push_bytes (owned only on a new
                 // group); tok is a placeholder then
                 let mut scratch_tok = false;
+                let mut fold_buf = [0u8; 64];
+                let mut fold_len: usize = 0;
+                let mut fold_tok = false;
+                let mut fold_hashed = false;
+                let mut scratch_key: u64 = 0;
+                let mut scratch_hash: u64 = 0;
+                let mut scratch_hashed = false;
+                let mut porter_pushed = false;
                 let tok = if porter {
                     // stem_token_owned's non-CJK arm;
                     // an ASCII token has no CJK
                     // character. The stemmer sees
-                    // the folded token, in a reused
-                    // scratch buffer. A stem that is
-                    // a prefix of the raw run (the
-                    // common suffix-strip shape, no
-                    // folding) borrows the run's
-                    // bytes: no allocation per token
-                    // occurrence at all. Other stems
-                    // own exactly the stem bytes the
-                    // allocating form produced.
-                    // memo hit: stem slice from
-                    // the first occurrence in this
-                    // column, no stemmer run
-                    let mut memo_stem: Option<&[u8]> =
-                        None;
-                    if !upper && stem_memo_n > 0 {
-                        let mkey = pack8(slice);
-                        let mut mi: usize = 0;
-                        while mi < stem_memo_n {
-                            let (k, l, raw, stem) =
-                                stem_memo[mi];
-                            if k == mkey
-                                && l as usize
-                                    == slice.len()
-                                && raw == slice
-                            {
-                                memo_stem = Some(stem);
-                                break;
-                            }
-                            mi += 1;
-                        }
-                    }
-                    if let Some(stem) = memo_stem {
-                        BuildTok::Borrowed(stem)
-                    } else {
-                    stem_scratch.clear();
-                    if upper {
-                        stem_scratch.extend(
-                            slice.iter().map(|c| {
-                                c.to_ascii_lowercase()
-                            }),
-                        );
-                    } else {
-                        stem_scratch
-                            .extend_from_slice(slice);
-                    }
-                    porter_stem_buf(&mut stem_scratch);
-                    if !upper
-                        && stem_scratch.len()
-                            <= slice.len()
-                        && stem_scratch.as_slice()
-                            == &slice
-                                [..stem_scratch.len()]
-                    {
-                        let stem =
-                            &slice[..stem_scratch.len()];
-                        if stem_memo_n < 32 {
-                            stem_memo[stem_memo_n] = (
-                                pack8(slice),
-                                slice.len() as u32,
+                    // the folded token, through the
+                    // index stem memo: a build
+                    // vocabulary that fits the memo
+                    // stems each distinct raw term
+                    // once per index, not once per
+                    // doc (the per-column memo reset
+                    // every doc and linear-scanned).
+                    // A memo hit pushes the stem
+                    // straight from the cache entry
+                    // into the group probe (key and
+                    // hash stored with it, no
+                    // scratch copy); a miss stems
+                    // into stem_scratch below.
+                    if !upper || slice.len() <= 64 {
+                        let raw_view: &[u8] = if upper {
+                            fold_len = fold_ascii_buf(
+                                &mut fold_buf,
                                 slice,
-                                stem,
                             );
-                            stem_memo_n += 1;
+                            &fold_buf[..fold_len]
+                        } else {
+                            slice
+                        };
+                        let raw_key = pack8(raw_view);
+                        let hash = stem_hash_packed(
+                            raw_key, raw_view,
+                        );
+                        if let Some((stem, k, h)) =
+                            stem_cache_lookup(
+                                &idx.stem_cache,
+                                raw_view,
+                                hash,
+                                raw_key,
+                            )
+                        {
+                            groups.push_bytes_hashed(
+                                stem, pos, k, h,
+                            );
+                            porter_pushed = true;
                         }
-                        BuildTok::Borrowed(stem)
+                    }
+                    if porter_pushed {
+                        // group already pushed
+                    } else if upper && slice.len() <= 64 {
+                        fold_len = fold_ascii_buf(
+                            &mut fold_buf,
+                            slice,
+                        );
+                        let (k, h) = stem_through_cache(
+                            &mut idx.stem_cache,
+                            &mut stem_scratch,
+                            &fold_buf[..fold_len],
+                            false,
+                        );
+                        scratch_key = k;
+                        scratch_hash = h;
+                    } else if upper {
+                        fold_ascii_into(
+                            &mut stem_scratch,
+                            slice,
+                        );
+                        // raw view copied out so
+                        // the call can overwrite
+                        // scratch (clone past 64B)
+                        let raw_len = stem_scratch.len();
+                        let mut raw_buf = [0u8; 64];
+                        if raw_len <= 64 {
+                            raw_buf[..raw_len]
+                                .copy_from_slice(
+                                    &stem_scratch,
+                                );
+                            let (k, h) =
+                                stem_through_cache(
+                                    &mut idx.stem_cache,
+                                    &mut stem_scratch,
+                                    &raw_buf[..raw_len],
+                                    true,
+                                );
+                            scratch_key = k;
+                            scratch_hash = h;
+                        } else {
+                            let raw =
+                                stem_scratch.clone();
+                            let (k, h) =
+                                stem_through_cache(
+                                    &mut idx.stem_cache,
+                                    &mut stem_scratch,
+                                    &raw,
+                                    true,
+                                );
+                            scratch_key = k;
+                            scratch_hash = h;
+                        }
                     } else {
-                        scratch_tok = true;
-                        BuildTok::Borrowed(b"")
+                        let (k, h) = stem_through_cache(
+                            &mut idx.stem_cache,
+                            &mut stem_scratch,
+                            slice,
+                            false,
+                        );
+                        scratch_key = k;
+                        scratch_hash = h;
                     }
-                    }
-                } else if upper {
-                    // folded bytes in the scratch
+                    scratch_tok = !porter_pushed;
+                    scratch_hashed = !porter_pushed;
+                    BuildTok::Borrowed(b"")
+                } else if upper
+                    && slice.len() <= 8
+                    && lo + 8 <= bytes.len()
+                {
+                    // fold in a register from the
+                    // text word at the run start:
+                    // excess bytes past the run
+                    // mask off after folding, the
+                    // pack8 key and postings hash
+                    // come from the folded word
+                    // directly (no per-byte tail
+                    // loop, no pack8 re-read)
+                    let tok_len = slice.len();
+                    let mask = if tok_len == 8 {
+                        u64::MAX
+                    } else {
+                        (1u64 << (8 * tok_len as u32)) - 1
+                    };
+                    let lowered = fold_word64(
+                        load_le64(bytes, lo),
+                    ) & mask;
+                    fold_buf[..8].copy_from_slice(
+                        &lowered.to_le_bytes(),
+                    );
+                    fold_len = tok_len;
+                    scratch_key = lowered.swap_bytes()
+                        & if tok_len == 8 {
+                            u64::MAX
+                        } else {
+                            u64::MAX
+                                << (64
+                                    - 8 * tok_len as u32)
+                        };
+                    scratch_hash =
+                        hash_key_len(scratch_key, tok_len);
+                    fold_tok = true;
+                    fold_hashed = true;
+                    BuildTok::Borrowed(b"")
+                } else if upper && slice.len() <= 64 {
+                    // folded bytes in the stack
                     // buffer, probed by push_bytes
-                    stem_scratch.clear();
-                    stem_scratch.extend(
-                        slice.iter().map(|c| {
-                            c.to_ascii_lowercase()
-                        }),
+                    fold_len =
+                        fold_ascii_buf(&mut fold_buf, slice);
+                    fold_tok = true;
+                    BuildTok::Borrowed(b"")
+                } else if upper {
+                    fold_ascii_into(
+                        &mut stem_scratch,
+                        slice,
                     );
                     scratch_tok = true;
                     BuildTok::Borrowed(b"")
@@ -4041,7 +4387,28 @@ pub fn add_doc_refs(
                     BuildTok::Borrowed(_) => true,
                     BuildTok::Owned(_) => false,
                 };
-                if scratch_tok {
+                if porter_pushed {
+                    // pushed in the porter arm
+                } else if fold_tok && fold_hashed {
+                    groups.push_bytes_hashed(
+                        &fold_buf[..fold_len],
+                        pos,
+                        scratch_key,
+                        scratch_hash,
+                    );
+                } else if fold_tok {
+                    groups.push_bytes(
+                        &fold_buf[..fold_len],
+                        pos,
+                    );
+                } else if scratch_tok && scratch_hashed {
+                    groups.push_bytes_hashed(
+                        &stem_scratch,
+                        pos,
+                        scratch_key,
+                        scratch_hash,
+                    );
+                } else if scratch_tok {
                     groups.push_bytes(&stem_scratch, pos);
                 } else if tok_borrowed {
                     // group key straight from the
@@ -4191,8 +4558,8 @@ pub fn add_doc_refs(
                 col,
                 tok,
                 positions,
-                groups.hashes[slot],
-                groups.keys[slot],
+                groups.ids[slot].0,
+                groups.ids[slot].1,
             );
             gi += 1;
         }
@@ -7622,6 +7989,10 @@ pub fn compact_dids(idx: &mut Index) {
 // building; Positions inline the first two, only
 // Many carries a Vec to shrink).
 pub fn shrink_index(idx: &mut Index) {
+    // the stem memo is build scratch; return
+    // its memory with the other slack (a later
+    // porter add rebuilds it)
+    idx.stem_cache = Vec::new();
     if idx.postings.capacity()
         > idx.postings.len() * 2 + 64
     {
@@ -8287,43 +8658,57 @@ pub fn encode_index_blob_gen(
         // comparison sort's closure + tuple moves
         // cost several ms at build scale, the
         // radix passes are streaming scatters.
+        // A digit that is constant across every
+        // key (shared token prefix/suffix bytes)
+        // scatters nothing and is skipped, so a
+        // vocabulary sharing its first eight
+        // bytes pays no main passes at all.
         // Stability keeps push order inside an
         // equal key, then each equal-key run
         // (tokens sharing their first eight
         // bytes; a run of one on the build
-        // shape) takes the same stable sort by
-        // token bytes, so the final order is
-        // exactly (key, token) with push order
-        // for identical tokens -- blob bytes
-        // unchanged.
+        // shape) is ordered by token bytes, so
+        // the final order is exactly (key,
+        // token) with push order for identical
+        // tokens -- blob bytes unchanged.
         let mut aux = tokens.clone();
         let mut counts: Vec<u32> = vec![0; 2048];
+        let mut key_or: u64 = 0;
+        let mut key_and: u64 = u64::MAX;
+        for item in &tokens {
+            key_or |= item.0;
+            key_and &= item.0;
+        }
+        let key_var = key_or ^ key_and;
         let mut shift: u32 = 0;
         while shift < 64 {
-            for c in counts.iter_mut() {
-                *c = 0;
+            if (key_var >> shift) & 2047 != 0 {
+                for c in counts.iter_mut() {
+                    *c = 0;
+                }
+                for item in &tokens {
+                    counts[((item.0 >> shift) & 2047)
+                        as usize] += 1;
+                }
+                let mut sum: u32 = 0;
+                for c in counts.iter_mut() {
+                    let n = *c;
+                    *c = sum;
+                    sum += n;
+                }
+                for item in &tokens {
+                    let k = ((item.0 >> shift) & 2047)
+                        as usize;
+                    aux[counts[k] as usize] = *item;
+                    counts[k] += 1;
+                }
+                std::mem::swap(&mut tokens, &mut aux);
             }
-            for item in &tokens {
-                counts[((item.0 >> shift) & 2047)
-                    as usize] += 1;
-            }
-            let mut sum: u32 = 0;
-            for c in counts.iter_mut() {
-                let n = *c;
-                *c = sum;
-                sum += n;
-            }
-            for item in &tokens {
-                let k = ((item.0 >> shift) & 2047)
-                    as usize;
-                aux[counts[k] as usize] = *item;
-                counts[k] += 1;
-            }
-            std::mem::swap(&mut tokens, &mut aux);
             shift += 11;
         }
-        // six passes is even, so the sorted
-        // order is back in tokens
+        // after each pass the order so far is
+        // back in tokens (scatter into aux,
+        // then swap), whatever the pass count
         let mut run_start: usize = 0;
         while run_start < tokens.len() {
             let mut run_end = run_start + 1;
@@ -8333,7 +8718,168 @@ pub fn encode_index_blob_gen(
             {
                 run_end += 1;
             }
-            if run_end - run_start > 1 {
+            let run_len = run_end - run_start;
+            if run_len > 64 {
+                // Long equal-key run (a vocabulary
+                // sharing its first eight bytes):
+                // sort_by memcmp'd the shared
+                // prefix on every comparison.
+                // (chunk8, chunk16, ..., len)
+                // lexicographic order is token
+                // order -- the first differing
+                // byte decides its chunk key the
+                // same way, zero padding reads as
+                // the NUL byte a shorter token
+                // effectively continues with, and
+                // len breaks the all-chunks-equal
+                // trailing-NUL tie -- so stable
+                // LSD radix over the chunk keys
+                // (constant chunks/digits skipped)
+                // then len is the same stable
+                // token sort, streaming instead.
+                let mut max_len: usize = 0;
+                let mut ri = run_start;
+                while ri < run_end {
+                    if tokens[ri].1.len() > max_len {
+                        max_len = tokens[ri].1.len();
+                    }
+                    ri += 1;
+                }
+                if max_len > 8 {
+                    // pass keys least significant
+                    // first: len (usize::MAX), then
+                    // chunk offsets descending
+                    let mut offs: Vec<usize> =
+                        vec![usize::MAX];
+                    let mut off =
+                        ((max_len - 1) / 8) * 8;
+                    while off >= 8 {
+                        offs.push(off);
+                        off -= 8;
+                    }
+                    let mut keys_a: Vec<u64> =
+                        vec![0; run_len];
+                    let mut keys_b: Vec<u64> =
+                        vec![0; run_len];
+                    let mut passes: usize = 0;
+                    {
+                        let mut src =
+                            &mut tokens[run_start..run_end];
+                        let mut dst =
+                            &mut aux[run_start..run_end];
+                        for pass_off in &offs {
+                            let mut k_or: u64 = 0;
+                            let mut k_and: u64 =
+                                u64::MAX;
+                            let mut i: usize = 0;
+                            while i < run_len {
+                                let tok = src[i].1;
+                                let k =
+                                    if *pass_off
+                                        == usize::MAX
+                                    {
+                                        tok.len() as u64
+                                    } else if *pass_off
+                                        + 8
+                                        <= tok.len()
+                                    {
+                                        load_le64(
+                                            tok,
+                                            *pass_off,
+                                        )
+                                        .swap_bytes()
+                                    } else if *pass_off
+                                        < tok.len()
+                                    {
+                                        pack8(
+                                            &tok[*pass_off..],
+                                        )
+                                    } else {
+                                        0
+                                    };
+                                keys_a[i] = k;
+                                k_or |= k;
+                                k_and &= k;
+                                i += 1;
+                            }
+                            let k_var = k_or ^ k_and;
+                            let mut shift: u32 = 0;
+                            while shift < 64 {
+                                if (k_var >> shift)
+                                    & 2047
+                                    != 0
+                                {
+                                    for c in
+                                        counts.iter_mut()
+                                    {
+                                        *c = 0;
+                                    }
+                                    let mut i: usize =
+                                        0;
+                                    while i < run_len {
+                                        counts[((keys_a
+                                            [i]
+                                            >> shift)
+                                            & 2047)
+                                            as usize] +=
+                                            1;
+                                        i += 1;
+                                    }
+                                    let mut sum: u32 =
+                                        0;
+                                    for c in
+                                        counts.iter_mut()
+                                    {
+                                        let n = *c;
+                                        *c = sum;
+                                        sum += n;
+                                    }
+                                    let mut i: usize =
+                                        0;
+                                    while i < run_len {
+                                        let k = ((keys_a
+                                            [i]
+                                            >> shift)
+                                            & 2047)
+                                            as usize;
+                                        let at = counts
+                                            [k]
+                                            as usize;
+                                        dst[at] = src[i];
+                                        keys_b[at] =
+                                            keys_a[i];
+                                        counts[k] += 1;
+                                        i += 1;
+                                    }
+                                    std::mem::swap(
+                                        &mut src,
+                                        &mut dst,
+                                    );
+                                    std::mem::swap(
+                                        &mut keys_a,
+                                        &mut keys_b,
+                                    );
+                                    passes += 1;
+                                }
+                                shift += 11;
+                            }
+                        }
+                    }
+                    if passes % 2 == 1 {
+                        // odd passes: the sorted
+                        // run sits in aux
+                        let mut i: usize = 0;
+                        while i < run_len {
+                            tokens[run_start + i] =
+                                aux[run_start + i];
+                            i += 1;
+                        }
+                    }
+                } else {
+                    tokens[run_start..run_end]
+                        .sort_by(|a, b| a.1.cmp(b.1));
+                }
+            } else if run_len > 1 {
                 tokens[run_start..run_end].sort_by(
                     |a, b| a.1.cmp(b.1),
                 );
@@ -8478,13 +9024,76 @@ pub fn encode_index_blob_gen(
                     );
                     glen = 0;
                 }
-                if let Some(n) = encode_group_buf(
-                    &mut gbuf[glen..],
-                    entry_did,
-                    segs,
-                ) {
-                    glen += n;
-                    wrote = true;
+                if segs.len() == 1 {
+                    // single-segment group (the
+                    // build shape): did varint,
+                    // then 1 / col / position
+                    // count / deltas, each a
+                    // single byte on this shape,
+                    // written straight into gbuf
+                    // instead of encode_group_buf's
+                    // per-field closure calls. A
+                    // field out of single-byte
+                    // range abandons the tentative
+                    // bytes (glen uncommitted) for
+                    // the general encoder below.
+                    let seg = &segs[0];
+                    let poss =
+                        seg.positions.as_slice();
+                    if seg.col < 128 {
+                        let mut n: usize = 0;
+                        let mut v = entry_did as u64;
+                        loop {
+                            if v < 128 {
+                                gbuf[glen + n] =
+                                    v as u8;
+                                n += 1;
+                                break;
+                            }
+                            gbuf[glen + n] =
+                                ((v & 127) | 128) as u8;
+                            n += 1;
+                            v >>= 7;
+                        }
+                        gbuf[glen + n] = 1;
+                        gbuf[glen + n + 1] =
+                            seg.col as u8;
+                        gbuf[glen + n + 2] =
+                            poss.len() as u8;
+                        n += 3;
+                        let mut prev: i64 = 0;
+                        let mut ok = true;
+                        let mut k: usize = 0;
+                        while k < poss.len() {
+                            let d = if k == 0 {
+                                poss[k] as i64
+                            } else {
+                                poss[k] as i64 - prev
+                            };
+                            if d < 0 || d >= 128 {
+                                ok = false;
+                                break;
+                            }
+                            gbuf[glen + n] = d as u8;
+                            n += 1;
+                            prev = poss[k] as i64;
+                            k += 1;
+                        }
+                        if ok {
+                            glen += n;
+                            wrote = true;
+                        }
+                    }
+                }
+                if !wrote {
+                    if let Some(n) = encode_group_buf(
+                        &mut gbuf[glen..],
+                        entry_did,
+                        segs,
+                    ) {
+                        glen += n;
+                        wrote = true;
+                    }
                 }
             }
             if !wrote {
