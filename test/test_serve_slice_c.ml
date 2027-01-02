@@ -50738,4 +50738,814 @@ let () =
         "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1799 native=google={\"thoughtSignature\":\"rs1799\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1799\"} | Tool_call c1799 f {} native=google={\"thoughtSignature\":\"cs1799\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1800 Ai_core four-hundred-thirtieth
+     deep boundary remainder: rotation D1797
+     Ai_core four-hundred-twenty-ninth/D1798
+     Provider_openai four-hundred-twenty-ninth/D1799
+     Provider_gemini four-hundred-twenty-ninth, this
+     Ai_core four-hundred-thirtieth, next
+     D1801 Provider_openai four-hundred-thirtieth;
+     self-take continuation into slice_c
+     per muse 113333/113345 ruling (slice_b
+     frozen untouched, slice_a frozen at
+     D1122), D1797-D1799 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with four
+     hundred and twenty-nine prior faces still has
+     a full remainder (167/256 values differ
+     from D1797 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1797 with
+     1800/3600 values (gen1800 flips 190/190
+     gen575 pairs reverse b->a, opposite D1797
+     base direction, same base as D1794;
+     pair142 forward exception
+     per D1797 state,
+     illegal-backslash spelling
+     normalized x1 value-preserving,
+     illegal-backslash baseline 0 in slice_c,
+     no new, no new invalid escape,
+     escapes only quote/backslash/n/t/u/x,
+     tier missing measured forward-noexc
+     188, forward+single best 187 pair0,
+     reverse-noexc 1 pair142,
+     reverse+single best 0 pair142,
+     forward-adjusted-noexc 188,
+     forward-adjusted+single best 187 pair0,
+     unique zero tier rev+exc,
+     no no-exception zero tier,
+     see gen1800.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1800 = Ai_core in
+   let module M1800 = Ai_core.Media in
+   let module C1800 = Ai_core.Cache_policy in
+   let js1800 = Json.to_string in
+   let parse1800 s1800 =
+     match Json.parse s1800 with Ok j1800 -> j1800 | Error _ -> failwith s1800
+   in
+   let b1800 = string_of_bool in
+   let mjs1800 =
+     let rec go1800 = function
+       | Message.Null -> "null"
+       | Message.Bool x1800 -> string_of_bool x1800
+       | Message.Int i1800 -> string_of_int i1800
+       | Message.Float f1800 -> string_of_float f1800
+       | Message.String s1800 -> "\"" ^ s1800 ^ "\""
+       | Message.Array xs1800 ->
+           "[" ^ String.concat "," (List.map go1800 xs1800) ^ "]"
+       | Message.Object fs1800 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1800, v1800) -> "\"" ^ k1800 ^ "\":" ^ go1800 v1800) fs1800)
+           ^ "}"
+     in
+     go1800
+   in
+   let fo1800 = function None -> "None" | Some f1800 -> string_of_float f1800 in
+   let hex1800 s1800 =
+     String.concat ""
+       (List.init (String.length s1800)
+          (fun i1800 -> Printf.sprintf "%02x" (Char.code s1800.[i1800])))
+   in
+   let collected1800 = ref [] in
+   let p1800 _label1800 v1800 = collected1800 := v1800 :: !collected1800 in
+  (
+  (* token *)
+  p1800 "sub zero neg" (fo1800 (A1800.subtract_tokens (Some (-1800.)) (Some 1800.)));
+  p1800 "sub inf neginf" (fo1800 (A1800.subtract_tokens (Some infinity) (Some infinity)));
+  p1800 "sub nan" (fo1800 (A1800.subtract_tokens (Some 1800.) (Some nan)));
+  p1800 "sub tiny" (fo1800 (A1800.subtract_tokens (Some 1800.5) (Some 3600.)));
+  p1800 "sum frac pair" (fo1800 (A1800.sum_tokens [Some 1.800; Some 0.431; Some (-1.)]));
+  p1800 "sum big" (fo1800 (A1800.sum_tokens [Some 1e308; Some (-1e308)]));
+  p1800 "sum two none" (fo1800 (A1800.sum_tokens [None; Some 1800.; None]));
+  p1800 "sum cancel" (fo1800 (A1800.sum_tokens [Some (-1800.); Some 1800.; Some 0.5]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1800 "visible neg o" (string_of_float (A1800.visible_output_tokens (usage (Some 5400.) (Some 1800.))));
+  p1800 "visible r half" (string_of_float (A1800.visible_output_tokens (usage (Some 0.) (Some (-1800.)))));
+  p1800 "visible neg pos r" (string_of_float (A1800.visible_output_tokens (usage None (Some 1800.))));
+  p1800 "visible none r" (string_of_float (A1800.visible_output_tokens (usage (Some (-3600.)) (Some (-1800.)))));
+  (* tool result *)
+  p1800 "trv text type" (js1800 (A1800.tool_result_value ~result_type:"json" (Json.Array [])));
+  p1800 "trv default type" (js1800 (A1800.tool_result_value (Json.Object [("a1800", Json.Bool true)])));
+  p1800 "trv empty type" (js1800 (A1800.tool_result_value ~result_type:"content" (Json.String "x1800")));
+  p1800 "trv caps error" (js1800 (A1800.tool_result_value ~result_type:"Error" (Json.Number "1800")));
+  List.iter (fun s -> p1800 ("is_trv2 "^s) (b1800 (A1800.is_tool_result_value (parse1800 s))))
+    [{|{"type":"error","value":1800}|}; {|{"type":"json","value":null}|};
+     {|{"type":"content","value":"1800"}|}; {|{"type":"content","value":[{"type":"file","id":"f1800"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":1800}]}|};
+     {|{"type":1800,"value":"x"}|};
+     {|[]|}; {|"x1800"|}; {|{"value":1800}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1800 ("san2 "^l) (hex1800 (A1800.sanitize_surrogates s)))
+    [("f5","\xf5\x88\x98\xa0");("ed a0 trunc","\xed\xa0");("c0 af","\xc0\xaf");
+     ("e1 80 80","\xe1\x80\x80");("f4 90 over","\xf4\x90\x80\x80");
+     ("pair max","\xed\xaf\xbf\xed\xbf\xbf");("low high","a\xed\xb0\x80\xed\xa0\x80b");
+     ("tab nul","y1800\t\x00x");("del bs","\x7f\x08");("snow","\xe2\x9d\x84")];
+  p1800 "sanjson str top" (js1800 (A1800.sanitize_json (Json.String "\xed\xa0\x80b1800")));
+  p1800 "sanjson key surrogate" (js1800 (A1800.sanitize_json (Json.Object [("\xed\xb0\x80k1800",Json.Number "3600")])));
+  p1800 "sanjson nested arr" (js1800 (A1800.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1800",Json.Array [Json.Object [("c1800",Json.String "1800\xed\xa0\x80")]])]])])));
+  (* allow *)
+  p1800 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1800.Allow.all land lnot A1800.Allow.atom) (A1800.Allow.atom land A1800.Allow.collection) (A1800.Allow.special lor A1800.Allow.bool) 1800 (A1800.Allow.neg_infinity lor A1800.Allow.infinity) (A1800.Allow.obj land A1800.Allow.arr) (A1800.Allow.str land A1800.Allow.bool) (A1800.Allow.num lor A1800.Allow.obj));
+  (* repair *)
+  List.iter (fun s -> p1800 ("repair2 "^String.escaped s) (String.escaped (A1800.repair_json s)))
+    [{|{"j":[1800,],}|}; "{'k':3600}"; {|"\ud800\udc00"|}; {|"\u1800x"|}; "\"a\\fb\"";
+     "[null,true,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1800 (match allow with None -> A1800.parse_partial s | Some a -> A1800.parse_partial ~allow:a s)
+    with A1800.Partial_json m -> "Partial:"^m | A1800.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1800 ("pp2 "^String.escaped s) (pp s))
+    ["0b1800"; "[1800,3600}"; {|{"a":1800]|}; "\"x1800\"y"; "[1800;3600]"; "nul1800"; "tru1800"; "fals1800";
+     "[1800.]"; "-.1800"; "1800e-"; "1800."; "\"s1800"; "[1800,3600,]"; {|{a:1800}|};
+     "[1800e-999]"; "\n [ 1800 ] \n"];
+  p1800 "pp allow num str2" (pp ~allow:A1800.Allow.num "\"s1800\"");
+  p1800 "pp allow str num2" (pp ~allow:A1800.Allow.str "1800");
+  p1800 "pp allow arr obj2" (pp ~allow:A1800.Allow.arr "true");
+  p1800 "pp allow obj arr2" (pp ~allow:A1800.Allow.obj "[1800]");
+  p1800 "pp allow inf neg2" (pp ~allow:A1800.Allow.infinity "Infinity");
+  p1800 "pp allow neginf pos2" (pp ~allow:A1800.Allow.neg_infinity "-Infinity");
+  p1800 "pp allow zero arr2" (pp ~allow:0 "1800");
+  p1800 "pp allow atom arr2" (pp ~allow:A1800.Allow.atom "[1800]");
+  (* merge *)
+  p1800 "merge patch scalar over obj" (js1800 (A1800.merge_json (parse1800 {|{"a":{"b":1800,"c":3600}}|}) (parse1800 {|{"a":3600}|})));
+  p1800 "merge arr over arr" (js1800 (A1800.merge_json (parse1800 {|{"a":[1800,3600]}|}) (parse1800 {|{"a":[3600]}|})));
+  p1800 "merge empty obj patch" (js1800 (A1800.merge_json (parse1800 {|{"a":1800,"b":3600}|}) (parse1800 {|{"c":5400}|})));
+  p1800 "merge null base" (js1800 (A1800.merge_json (Json.Array [Json.Number "1800"]) (parse1800 {|{"a":1800}|})));
+  p1800 "merge deep keep sibling" (js1800 (A1800.merge_json (parse1800 {|{"a":{"b":{"d":1800},"c":3600}}|}) (parse1800 {|{"a":{"b":{"d":3600}}}|})));
+  p1800 "merge when in patch only" (js1800 (A1800.merge_json (parse1800 {|{"a":1800}|}) (parse1800 {|{"when":{"x":1800},"a":3600}|})));
+  p1800 "merge num base obj patch" (js1800 (A1800.merge_json (Json.Number "1800") (parse1800 {|{"a":1800}|})));
+  (* cost_matches *)
+  let cm w facts = match A1800.cost_matches (parse1800 w) facts with None -> "None" | Some v -> b1800 v in
+  p1800 "cm any empty2" (cm {|{"all":[]}|} []);
+  p1800 "cm all both true" (cm {|{"all":[{"x":{"equals":1800}},{"y":{"equals":3600}}]}|} [("x",A1800.Fact_number 1800.);("y",A1800.Fact_number 3600.)]);
+  p1800 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1800}},{"y":{"equals":3600}}]}|} [("x",A1800.Fact_number 1800.)]);
+  p1800 "cm not missing" (cm {|{"not":{"x":{"equals":1800}}}|} []);
+  p1800 "cm not scalar" (cm {|{"not":1800}|} []);
+  p1800 "cm gt inf bound" (cm {|{"x":{"gt":-1e999}}|} [("x",A1800.Fact_number 1800.)]);
+  p1800 "cm equals num vs str" (cm {|{"x":{"equals":"s1800"}}|} [("x",A1800.Fact_number 1800.)]);
+  p1800 "cm in nums" (cm {|{"x":{"in":["a1800","b1800"]}}|} [("x",A1800.Fact_string "c1800")]);
+  p1800 "cm lt str bound" (cm {|{"x":{"lt":"3600"}}|} [("x",A1800.Fact_number 1800.)]);
+  p1800 "cm gte eq bound" (cm {|{"x":{"gte":3600}}|} [("x",A1800.Fact_number 3600.)]);
+  p1800 "cm lte over" (cm {|{"x":{"lte":1800}}|} [("x",A1800.Fact_number 3600.)]);
+  p1800 "cm unknown key cond" (cm {|{"x":{"between":1800}}|} [("x",A1800.Fact_number 3600.)]);
+  (* override/factor *)
+  p1800 "override overrides null" (js1800 (A1800.cost_override (parse1800 {|{"price":1800,"overrides":"x1800"}|}) []));
+  p1800 "override string item" (js1800 (A1800.cost_override (parse1800 {|{"price":1800,"overrides":[1800]}|}) []));
+  p1800 "override no when match" (js1800 (A1800.cost_override (parse1800 {|{"price":1800,"overrides":[{"price":3600},{"when":{},"price":5400}]}|}) []));
+  p1800 "override when missing fact" (js1800 (A1800.cost_override (parse1800 {|{"price":1800,"overrides":[{"when":{"x":{"equals":1800}},"price":3600},{"price":5400}]}|}) [("x",A1800.Fact_number 1800.)]));
+  let cf f path = string_of_float (A1800.cost_factor_at (parse1800 f) path) in
+  p1800 "cf bool leaf" (cf {|{"a":true}|} ["a"]);
+  p1800 "cf deep num" (cf {|{"a":{"b":3600}}|} ["a";"b";"c"]);
+  p1800 "cf scalar mid path" (cf {|{"a":[1800]}|} ["a";"b"]);
+  p1800 "cf numeric string" (cf {|{"a":"1800.5x"}|} ["a"]);
+  p1800 "cf empty path obj" (cf {|{"a":1800}|} []);
+  p1800 "cf arr leaf" (cf {|{"a":[1800,3600]}|} ["a"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1800.estimate_cost (parse1800 cost) u facts) in
+  let u = A1800.empty_cost_usage in
+  p1800 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3600.; cache_read_input_tokens=Some 1800.} []);
+  p1800 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some (-1800.)} []);
+  p1800 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 3600.; reasoning_tokens=Some 1800.} []);
+  p1800 "est websearch zero" (est {|{"webSearch":{"price":1800}}|} {u with web_searches=Some 0.} []);
+  p1800 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1800}]}|}
+    {u with input_tokens=Some 1800.} [("x",A1800.Fact_number 2.)]);
+  p1800 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1800}}}|} {u with media=[("audio","input",[("minutes",3600.)])]} []);
+  p1800 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 3600000.; input_tokens=Some 3600.} []);
+  p1800 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some nan} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1800.Fact_string s->s|A1800.Fact_number n->string_of_float n|A1800.Fact_bool x->b1800 x))
+    (A1800.cost_facts ~usage:usg ~body:(parse1800 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1800 "facts tier string" (facts {|{"service_tier":"priority1800","speed":"slow1800"}|} Turn.empty_usage None);
+  p1800 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1800h"));
+  p1800 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3600.; cacheReadInputTokens=Some 1800.} None);
+  p1800 "trim no slash" (String.escaped (A1800.trim_base_url "http://h1800/api"));
+  p1800 "trim empty" (String.escaped (A1800.trim_base_url ""));
+  p1800 "encode reserved" (A1800.encode_uri_component "a/b?c#d");
+  p1800 "encode tilde bang" (A1800.encode_uri_component "~1800._-");
+  p1800 "encode space pct" (A1800.encode_uri_component "x y%z1800");
+  List.iter (fun s -> p1800 ("valid2 "^s) (b1800 (A1800.valid_url s)))
+    ["https://h1800:443/x"; "ws://h/x1800"; "http://h/%zz"; "http://-h1800";
+     "https://h/p?1800"; "http://[::1]:1800"; "http://h:1800x"; "http://h..1800"];
+  p1800 "query append second" (A1800.apply_query "http://h/p?x=1800#frag" [("z",[""])]);
+  p1800 "query empty val" (A1800.apply_query "http://h/p" [("b",["v1800"])]);
+  p1800 "query dup keys list" (A1800.apply_query "http://h/p?a=0&a=1" [("a",["1800"]);("b",["3600"])]);
+  p1800 "query multi vals2" (A1800.apply_query "http://h/p" [("a",["1800";"3600"]);("b",[])]);
+  p1800 "render slash path" (match A1800.endpoint_render ~base_url:"http://h/api" ~path:"/v1800" () with Ok s->s|Error e->e);
+  p1800 "render query list" (match A1800.endpoint_render ~base_url:"http://h" ~path:"/v1800/" ~query:[("a",["1800";"3600"])] () with Ok s->s|Error e->e);
+  p1800 "render no base path" (match A1800.endpoint_render ~path:"" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1800.history_message = { role; content } in
+  let call id name ns pe = A1800.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1800.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1800.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1800.History_text t -> "text:"^t | A1800.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1800.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1800 r.result | A1800.History_file j -> "file:"^js1800 j) m.content)^"]") msgs) in
+  let txt v = parse1800 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1800 "norm call result same msg" (show (A1800.normalize_tool_history [msg "user" [A1800.History_text "first1800"]; msg "assistant" [call "c1800" "f1800" None false];
+    msg "tool" [res "c1800" "f1800" None false (txt "ok1800")]]));
+  p1800 "norm pe call only" (show (A1800.normalize_tool_history [msg "assistant" [call "1800" "h1800" None true]; msg "tool" [res "1800" "h1800" None true (txt "ok1800")]]));
+  p1800 "norm dup result" (show (A1800.normalize_tool_history [msg "assistant" [call "1800" "f" None false; call "3600" "g" None false];
+    msg "tool" [res "1800" "f" None false (txt "a1800"); res "3600" "g" None false (txt "dup1800")]]));
+  p1800 "norm system only" (show (A1800.normalize_tool_history [msg "developer" [A1800.History_text "dev1800"]]));
+  p1800 "norm file part" (show (A1800.normalize_tool_history [msg "user" [A1800.History_file (parse1800 {|{"uri":"u1800.pdf","mime":"application/pdf"}|})]]));
+  p1800 "norm ns mismatch" (show (A1800.normalize_tool_history [msg "assistant" [call "1800" "f" (Some "a1800") false];
+    msg "tool" [res "1800" "f" (Some "b1800") false (txt "x1800")]]));
+  p1800 "norm assistant mid" (show (A1800.normalize_tool_history [msg "user" [A1800.History_text "mid1800"]; msg "tool" [res "1800" "f" None false (txt "x1800")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1800.Fold_text t -> "T:"^t.text | A1800.Fold_reasoning r -> "R:"^r.text
+    | A1800.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1800.Fold_tool_result r -> "Res:"^r.id
+    | A1800.Fold_compaction c -> "Comp:"^c.provider) (A1800.fold_content st)) in
+  let fold evs = let st = A1800.fold_empty () in List.iter (fun e -> ignore (A1800.fold_reduce st e)) evs; st in
+  p1800 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1800";text="a1800";native=None};
+    Turn.Reasoning_delta{id="1800";text="r1800";native=None}; Turn.Text_delta{id="1800";text="b1800";native=None}]));
+  p1800 "fold complete stop" (match A1800.fold_complete (fold [Turn.Text_delta{id="1";text="yo1800";native=None};
+    Turn.Text_delta{id="2";text="more1800";native=None}]) with Some _ -> "some" | None -> "none");
+  p1800 "fold partial reasoning" (match A1800.partial_of_fold (fold [Turn.Text_delta{id="1800";text="part1800";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1800 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1800a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1800a";name="g1800";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1800.fold_tool_call) -> c.id) (A1800.fold_tool_calls st)));
+  p1800 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=Some "ghost1800";native=None}]));
+  p1800 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=Some "fin1800";native=None}; Turn.Text_delta{id="1";text="b1800";native=None}]));
+  p1800 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=Some "r1800";native=None}]));
+  (* secret/auth *)
+  let module Au1800 = A1800.Auth in
+  p1800 "secret placeholder2" (b1800 (A1800.Secret.is_placeholder (A1800.Secret.make "changeme1800")) ^ b1800 (A1800.Secret.is_placeholder (A1800.Secret.make "1800"))
+    ^ A1800.Secret.to_string (A1800.Secret.make "sk-real") ^ js1800 (A1800.Secret.to_json (A1800.Secret.make "sk-real")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1800.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1800 "auth get header exact" (match Au1800.get_header [("X-A","1800");("x-a","3600")] "X-A" with Some v -> v | None -> "none");
+  p1800 "auth set replace dup" (hdrs (Au1800.set_header [("X-A","1800");("x-a","3600")] "X-C" "5400"));
+  p1800 "auth remove exact" (hdrs (Au1800.remove_header [("X-A","1800");("X-B","3600")] "X-A"));
+  p1800 "auth bearer value" (apply (Au1800.bearer " ") []);
+  p1800 "auth header empty name" (apply (Au1800.header "" "v1800") []);
+  p1800 "auth api_key env first" (apply (Au1800.from_authentication ~env:(fun n -> if n="K1" then Some "v1800" else None) (Au1800.api_key ["K1";"K2"]) None) []);
+  p1800 "auth api_key env none" (apply (Au1800.from_authentication ~env:(fun _ -> Some "env1800") (Au1800.api_key ["K1800"]) (Some None)) []);
+  p1800 "auth api_key explicit none" (apply (Au1800.from_authentication ~env:(fun _ -> Some "env1800") (Au1800.api_key ["K"]) (Some (Some ""))) []);
+  p1800 "auth custom error" (apply (Au1800.custom (fun _ -> Error (Au1800.missing ""))) [("a1800","b1800")]);
+  p1800 "auth and_then both ok" (apply (Au1800.and_then (Au1800.header "a" "1800") (Au1800.header "b" "3600")) []);
+  p1800 "auth or_else second" (apply (Au1800.or_else (Au1800.header "b" "1800") (Au1800.header "c" "3600")) []);
+  p1800 "auth to_ai_error named" (let (t,m) = Au1800.to_ai_error (Au1800.missing "") in t^":"^m);
+  p1800 "auth config env set" (apply (Au1800.credential_bearer (Au1800.config ~env:(fun _ -> None) "K1800")) []);
+  (* media *)
+  p1800 "kind forms4" (String.concat "," (List.map M1800.kind_of ["image/gif";"audio/mpeg";"video/mp4";"application/pdf";"text/plain";"image/png "]));
+  List.iter (fun (l,s) -> p1800 ("detect2 "^l) (match M1800.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif89","GIF89a");("riff webp","RIFF\x00\x00\x00\x00WEBP");("pdf1800","%PDF-1.7");
+     ("png sig","\x89PNG");("mp3 sig","ID3")];
+  List.iter (fun s -> p1800 ("ext2 "^s) (match M1800.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/jpeg";"audio/mpeg";"video/mp4";"application/pdf";"image/svg+xml"];
+  p1800 "filetype upper ext" (match M1800.file_media_type "junk1800" "photo1800.JPG" with Some t -> t | None -> "none");
+  p1800 "filetype dotfile" (match M1800.file_media_type "junk1800" ".png" with Some t -> t | None -> "none");
+  let asset a = a.M1800.media_type ^ "|" ^ (match a.M1800.source with M1800.Bytes r -> "bytes:"^hex1800 r.data | M1800.Base64 r -> "b64:"^r.data | M1800.Url r -> "url:"^r.url | M1800.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1800.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1800 ("dataurl4 "^s) (tryasset (fun () -> M1800.from_data_url s)))
+    ["data:image/jpeg;base64,/9j/1800"; "data:audio/mpeg;base64,SUQz";
+     "data:image/png;base64,QQ"; "data:text/plain,hi1800"];
+  p1800 "parse data url b64" (match M1800.parse_data_url "data:image/png;base64,QQ==" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1800 ("isb64d "^String.escaped s) (b1800 (M1800.is_base64 s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ==
+"; "+/8="];
+  List.iter (fun s -> p1800 ("decodeheadd "^String.escaped s) (hex1800 (M1800.base64_decode_head s)))
+    ["QQ=="; "QUE="; "QUJD"; "QQ"];
+  p1800 "b64 encode3" (String.concat "," (List.map M1800.base64_encode ["x"; "xy"; "xyz"; "\xff\xfe"; "1800"]));
+  p1800 "make string url" (tryasset (fun () -> M1800.make (M1800.String_input "https://h/x1800.png")));
+  p1800 "make bytes png" (tryasset (fun () -> M1800.make (M1800.Bytes_input "\x89PNG1800")));
+  p1800 "image data url" (tryasset (fun () -> M1800.image (M1800.String_input "https://h/x1800.gif")));
+  p1800 "inline bytes2" (match M1800.inline (M1800.bytes ~media_type:"image/jpeg" "\xff\xd8") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1800 "inline url" (match M1800.inline (M1800.url ~media_type:"image/png" "https://h/i1800.png") with Some _ -> "some" | None -> "none");
+  p1800 "is_image forms2" (String.concat "," (List.map (fun mt -> b1800 (M1800.is_image_asset (M1800.url ~media_type:mt "http://h")))
+    ["image/gif";"image/png";"video/mp4";"text/plain"]));
+  p1800 "source b64 json" (js1800 (M1800.source_to_json (M1800.Bytes {data="";media_type="image/png"})));
+  p1800 "source ref json" (js1800 (M1800.source_to_json (M1800.Url {url="https://h/y1800.png";media_type=None;expires_at=None})));
+  p1800 "source of json ref" (match M1800.source_of_json (parse1800 {|{"type":"ref","provider":"google","id":"f1800"}|}) with Some s -> js1800 (M1800.source_to_json s) | None -> "none");
+  p1800 "asset json plain" (js1800 (M1800.asset_to_json (M1800.url ~media_type:"image/png" "https://h/a1800.png")));
+  p1800 "local https ok" (match M1800.local_file_rejection (M1800.url "https://h/x1800.png") with Some m -> m | None -> "none");
+  p1800 "expires set" (fo1800 (M1800.expires_at (M1800.url "https://h/x")));
+  p1800 "from tool file https" (asset (M1800.from_tool_file ~uri:"https://h/t1800.png" ~mime:"image/png"));
+  (* cache *)
+  let expl e = match e with C1800.No_explicit -> "none" | C1800.Explicit_all -> "all" | C1800.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1800 ("gateway4 "^s) (expl (C1800.gateway_cache s)))
+    ["anthropic/claude-1800"; "openai/gpt-1800"; "google/gemini-1800"; "mistral/x1800"; "groq/x1800"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1800.r_tools r.C1800.r_system
+    (match r.C1800.r_messages with None -> "none" | Some C1800.Latest_user_message -> "user" | Some C1800.Latest_assistant -> "asst" | Some (C1800.Tail n) -> "tail"^string_of_int n) in
+  p1800 "resolve object tail" (resolved (C1800.resolve (Some (C1800.Object {tools=Some true;system=Some true;messages=Some (Some (C1800.Tail 3));ttl=Some "5m"}))));
+  p1800 "resolve object none-msg" (resolved (C1800.resolve (Some (C1800.Object {tools=Some true;system=Some true;messages=Some (Some C1800.Latest_user_message);ttl=Some "1h"}))));
+  p1800 "resolve absent" (resolved (C1800.resolve (Some (C1800.Object {tools=None;system=None;messages=None;ttl=None}))));
+  p1800 "select no-explicit auto" (resolved (C1800.select_policy C1800.Explicit_all None));
+  p1800 "select targets auto2" (resolved (C1800.select_policy (C1800.Explicit_targets {targets=["tools"];max_breakpoints=Some 2}) None));
+  let part kind cache : C1800.part = { kind; cache } in
+  let hint ttl : C1800.hint = { ttl } in
+  let req tools system messages cache explicit : C1800.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1800:C1800.part) = p1800.kind^(match p1800.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1800.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1800.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1800.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1800.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1800.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1800.messages)^"]" in
+  let msgc role kinds : C1800.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1800 "cache auto tools sys" (showreq (C1800.apply (req [C1800.Namespace{name="ns1800";tools=[C1800.Tool{name="a1800";cache=None}]};C1800.Tool{name="b1800";cache=None}]
+    [part "text" None] [msgc "assistant" ["text"]; msgc "user" ["image"]] (Some C1800.Auto) C1800.Explicit_all)));
+  p1800 "cache manual tool hint2" (showreq (C1800.with_manual (req [C1800.Tool{name="t1800";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1800.Explicit_all)
+    {C1800.tool_hints=[(0,hint None)];system_hints=[];message_hints=[((0,0),hint (Some "5m"))]}));
+  p1800 "cache manual mixed oob" (showreq (C1800.with_manual (req [] [] [] None C1800.Explicit_all)
+    {C1800.tool_hints=[(1800,hint None)];system_hints=[(-1,hint None)];message_hints=[((1800,0),hint None)]}));
+  p1800 "breakpoints cap0" (let bp = C1800.new_breakpoints ~cap:1 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1800.max_breakpoints);
+  p1800 "cache control hint5m" (let bp = C1800.new_breakpoints () in
+    match C1800.cache_control bp (Some (hint None)) with Some j -> mjs1800 j | None -> "none");
+  p1800 "cache control drain" (let bp = C1800.new_breakpoints ~cap:1 () in
+    let first = C1800.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1800.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1800 "places none policy" (b1800 (C1800.places_markers (req [] [] [] (Some C1800.Auto) C1800.Explicit_all)));
+  p1800 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1800 v) (C1800.openai_ttl_fields C1800.Explicit_all (Some (C1800.Object {tools=None;system=None;messages=None;ttl=Some "5m"})))));
+  p1800 "manual of applied2" (let r = C1800.apply (req [C1800.Tool{name="t1800";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1800.Auto) C1800.Explicit_all) in
+    let m = C1800.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1800 "partial to json2" (js1800 (A1800.partial_to_json {A1800.text="hi1800"}));
+  p1800 "partial of json text" (match A1800.partial_of_json (parse1800 {|{"text":"","extra":1800}|}) with Some x -> x.text | None -> "none");
+  p1800 "partial of json scalar" (match A1800.partial_of_json (parse1800 {|{"text":null}|}) with Some x -> x.text | None -> "none");
+  p1800 "with partial set" (let e = {A1800.reason_tag="Y1800";message="m1800";partial=None} in
+    match (A1800.with_partial e (Some {A1800.text="new1800"})).partial with Some x -> x.text | None -> "none");
+  p1800 "with partial keep" (let e = {A1800.reason_tag="Y1800";message="m1800";partial=Some {A1800.text="old1800"}} in
+    match (A1800.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1800 = A1800.Extraction in
+  p1800 "ext consts2" (E1800.provider ^ "|" ^ E1800.route_name ^ "|" ^ string_of_int (List.length E1800.answer_types));
+  p1800 "ext endpoint plain" (E1800.endpoint_path "a/b/c1800" ^ "|" ^ E1800.endpoint_path "/");
+  p1800 "ext body plain" (js1800 (E1800.body ~model_id:"m1800" ~input:"input1800" ~fields:[("h1800", parse1800 {|{"type":"text"}|});("i1800", parse1800 {|{"type":"list"}|})] ()));
+  p1800 "ext validate bogus" (match E1800.validate_fields [("f1800", parse1800 {|{"type":"text"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1800 "ext is answer3" (String.concat "," (List.map (fun t -> b1800 (E1800.is_answer_type t)) ["text";"number";"date";"list"]));
+  let dec t s = match E1800.decode_answer t (parse1800 s) with Ok j -> js1800 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1800 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":"x1800"}|}); ("number",{|{"value":1800.5}|});
+     ("date",{|{"value":"2027-01-01"}|}); ("list",{|{"value":[1800]}|});
+     ("estimate",{|{"value":1800}|}); ("boolean",{|{"value":true}|})];
+  let resp fields env = match E1800.decode_response ~fields (parse1800 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1800 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1800 u.inputTokens^"/"^fo1800 u.outputTokens^"/"^fo1800 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1800 "ext resp two fields" (resp [("f",parse1800 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1800"}},"usage":{"inputTokens":1800,"outputTokens":3600,"totalTokens":5400}}}|});
+  p1800 "ext resp extra answer" (resp [("f",parse1800 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"g":{"value":"x1800"}}}}|});
+  p1800 "ext resp empty env" (resp [("f",parse1800 {|{"type":"text"}|})] {|{}|});
+  (* compaction *)
+  let module Cp1800 = A1800.Compaction in
+  p1800 "comp part full" (match Cp1800.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1800");("id",Message.String "i1800");("encrypted",Message.String "enc1800")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1800 "comp part summary only2" (match Cp1800.part_of_json (Message.Object [("provider",Message.String "p1800")]) with
+    Some c -> c.provider | None -> "none");
+  p1800 "comp part null" (match Cp1800.part_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1800 "comp resp with usage" (match Cp1800.response_of_json (Message.Object [("replacement",Message.Array [Message.Object [("type",Message.String "text")]]);("usage",Message.Object [("inputTokens",Message.Int 3600)])]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1800 (u <> None) | None -> "none");
+  p1800 "comp resp scalar" (match Cp1800.response_of_json (Message.Object []) with
+    Some _ -> "some" | None -> "none");
+  p1800 "comp can forms2" (String.concat "," (List.map (fun m -> b1800 (Cp1800.can_compact ?mechanism:m Cp1800.no_compact_api))
+    [Some "trigger"; Some "auto1800"; None]));
+  p1800 "comp unsupported trigger2" (match Cp1800.unsupported_compaction ~provider:"p1800" ~route:"r1800" ~mechanism:"trigger1800" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1800 "comp unsupported endpoint2" (match Cp1800.unsupported_compaction ~provider:"p1800" ~route:"r1800" ~mechanism:"auto1800" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1800 = A1800.Request_encoding in
+  p1800 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1800.of_string s with Some e -> Re1800.to_string e | None -> "none")
+    ["gzip";"zstd";"BR";"none1800"]));
+  p1800 "enc threshold2" (string_of_int (Re1800.fast_gzip_threshold mod 1800));
+  p1800 "enc headers gzip" (let (hs, body) = Re1800.headers ~encoding:Re1800.Gzip "hi1800" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1800 "enc compress small" (match Re1800.compress "x1800" (Some Re1800.Zstd) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1800 "enc compress none enc" (match Re1800.compress "" (Some Re1800.None_encoding) with Some _ -> "some" | None -> "none");
+  p1800 "enc decompress plain" (match Re1800.decompress Re1800.Zstd "not-zstd1800" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1800 = A1800.Route_adapter in
+  let proto : (Json.t, string, int) R1800.protocol = { id="p3600";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1800.http ~name:"n1800" ~kind:"k1800" ~protocol:proto ~path:"/v1800/" in
+  let model = { R1800.id="m1800"; provider="prov1800"; api } in
+  let reqh = R1800.request ~model:{model with api=R1800.with_base_url api "http://h"} ~prompt:"yo1800" in
+  p1800 "route compile slash" (match R1800.compile reqh with Ok pr -> pr.url ^ " " ^ js1800 pr.body | Error e -> e.message);
+  p1800 "route terminal ok" (match R1800.require_terminal ~route:"r1800"
+      [Turn.Text_delta{id="1";text="only1800";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1800 "route terminal no finish" (match R1800.require_terminal ~route:"r1800"
+      [Turn.Text_delta{id="1";text="hi1800";native=None}; Turn.Text_delta{id="2";text="more1800";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1800 "route stream empty" (match R1800.stream ~send:(fun ~url:_ ~body:_ -> "finish") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1800 "route generate finish2" (match R1800.generate ~send:(fun ~url:_ ~body:_ -> "x1800\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1800 = List.rev !collected1800 in
+   let slice1800 a1800 b1800 =
+     List.filteri (fun i1800 _ -> i1800 >= a1800 && i1800 < b1800) all1800
+   in
+   check "D1800 1 token sub sum"
+     (slice1800 0 8 =
+      [
+        "0.";
+        "-nan";
+        "nan";
+        "0.";
+        "1.231";
+        "0.";
+        "1800.";
+        "0.5" ])
+   ;
+   check "D1800 2 visible tool-result"
+     (slice1800 8 16 =
+      [
+        "3600.";
+        "1800.";
+        "0.";
+        "0.";
+        "{\"type\":\"json\",\"value\":[]}";
+        "{\"type\":\"json\",\"value\":{\"a1800\":true}}";
+        "{\"type\":\"content\",\"value\":\"x1800\"}";
+        "{\"type\":\"Error\",\"value\":1800}" ])
+   ;
+   check "D1800 3 is-value sanitize"
+     (slice1800 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1800 4 sanitize json allow repair"
+     (slice1800 24 32 =
+      [
+        "false";
+        "f58898a0";
+        "eda0";
+        "c0af";
+        "e18080";
+        "f4908080";
+        "f48fbfbf";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1800 5 repair parse-partial"
+     (slice1800 32 40 =
+      [
+        "7931383030090078";
+        "7f08";
+        "e29d84";
+        "\"\239\191\189b1800\"";
+        "{\"\239\191\189k1800\":3600}";
+        "{\"a\":[{\"b1800\":[{\"c1800\":\"1800\239\191\189\"}]}]}";
+        "12 0 496 1800 384 0 0 10";
+        "{\\\"j\\\":[1800,],}" ])
+   ;
+   check "D1800 6 parse-partial shapes"
+     (slice1800 40 48 =
+      [
+        "{'k':3600}";
+        "\\\"\\\\ud800\\\\udc00\\\"";
+        "\\\"\\\\u1800x\\\"";
+        "\\\"a\\\\fb\\\"";
+        "[null,true,]";
+        "Malformed:invalid number at position 0";
+        "[1800,3600]";
+        "{\"a\":1800}" ])
+   ;
+   check "D1800 7 parse-partial allow merge"
+     (slice1800 48 56 =
+      [
+        "\"x1800\"";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "Malformed:invalid number at position 0";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1800" ])
+   ;
+   check "D1800 8 merge cost-matches"
+     (slice1800 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"s1800\"";
+        "[1800,3600]";
+        "{}";
+        "[1800e-999]";
+        "[1800]";
+        "\"s1800\"";
+        "1800" ])
+   ;
+   check "D1800 9 cost-matches ops"
+     (slice1800 64 72 =
+      [
+        "true";
+        "[1800]";
+        "Infinity";
+        "-Infinity";
+        "1800";
+        "[1800]";
+        "{\"a\":3600}";
+        "{\"a\":[3600]}" ])
+   ;
+   check "D1800 10 override factor"
+     (slice1800 72 80 =
+      [
+        "{\"a\":1800,\"b\":3600,\"c\":5400}";
+        "{\"a\":1800}";
+        "{\"a\":{\"b\":{\"d\":3600},\"c\":3600}}";
+        "{\"a\":3600,\"when\":{\"x\":1800}}";
+        "{\"a\":1800}";
+        "true";
+        "true";
+        "None" ])
+   ;
+   check "D1800 11 factor estimate"
+     (slice1800 80 88 =
+      [
+        "None";
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1800 12 estimate facts trim encode"
+     (slice1800 88 96 =
+      [
+        "false";
+        "{\"price\":1800,\"overrides\":\"x1800\"}";
+        "{\"price\":1800,\"overrides\":[1800]}";
+        "{\"price\":5400,\"overrides\":[{\"price\":3600},{\"when\":{},\"price\":5400}],\"when\":{}}";
+        "{\"price\":3600,\"overrides\":[{\"when\":{\"x\":{\"equals\":1800}},\"price\":3600},{\"price\":5400}],\"when\":{\"x\":{\"equals\":1800}}}";
+        "1.";
+        "3600.";
+        "1." ])
+   ;
+   check "D1800 13 encode valid-url"
+     (slice1800 96 104 =
+      [
+        "1.";
+        "1800.";
+        "1.";
+        "1800.";
+        "0.";
+        "3600.";
+        "0.";
+        "1800." ])
+   ;
+   check "D1800 14 valid-url query endpoint"
+     (slice1800 104 112 =
+      [
+        "0.";
+        "3600.";
+        "nan";
+        "serviceTier=priority1800,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1800h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3600.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1800/api";
+        "" ])
+   ;
+   check "D1800 15 endpoint normalize"
+     (slice1800 112 120 =
+      [
+        "a%2Fb%3Fc%23d";
+        "~1800._-";
+        "x%20y%25z1800";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1800 16 normalize fold"
+     (slice1800 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p?x=1800#frag&z=";
+        "http://h/p?b=v1800";
+        "http://h/p?a=1800&b=3600";
+        "http://h/p?a=1800&a=3600";
+        "http://h/api/v1800" ])
+   ;
+   check "D1800 17 fold secret auth"
+     (slice1800 128 136 =
+      [
+        "http://h/v1800/?a=1800&a=3600";
+        "InvalidRequest: Invalid request URL: ";
+        "user:[text:first1800] | assistant:[call:c1800/f1800] | tool:[res:c1800/f1800={\"type\":\"text\",\"value\":\"ok1800\"}]";
+        "assistant:[call:1800/h1800] | tool:[res:1800/h1800={\"type\":\"text\",\"value\":\"ok1800\"}]";
+        "assistant:[call:1800/f,call:3600/g] | tool:[res:1800/f={\"type\":\"text\",\"value\":\"a1800\"},res:3600/g={\"type\":\"text\",\"value\":\"dup1800\"}]";
+        "developer:[text:dev1800]";
+        "user:[file:{\"uri\":\"u1800.pdf\",\"mime\":\"application/pdf\"}]";
+        "assistant:[call:1800/f] | tool:[res:1800/f={\"type\":\"text\",\"value\":\"x1800\"}]" ])
+   ;
+   check "D1800 18 auth headers api-key"
+     (slice1800 136 144 =
+      [
+        "user:[text:mid1800] | tool:[res:1800/f={\"type\":\"text\",\"value\":\"x1800\"}]";
+        "T:a1800b1800,R:r1800";
+        "none";
+        "Some:part1800";
+        "t1800a,t1800a";
+        "T:ghost1800";
+        "T:fin1800b1800";
+        "R:r1800" ])
+   ;
+   check "D1800 19 auth custom media kind"
+     (slice1800 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1800";
+        "X-A=1800,x-a=3600,x-c=5400";
+        "X-B=3600";
+        "Ok authorization=Bearer  ";
+        "Ok =v1800";
+        "Ok authorization=Bearer v1800";
+        "Ok " ])
+   ;
+   check "D1800 20 media detect extension"
+     (slice1800 152 160 =
+      [
+        "Ok authorization=Bearer env1800";
+        "Err :Missing auth credential: ";
+        "Ok a=1800,b=3600";
+        "Ok b=1800";
+        "Authentication:Missing auth credential: ";
+        "Err K1800:K1800 is not set";
+        "image,audio,video,document,document,image";
+        "image/gif" ])
+   ;
+   check "D1800 21 media data-url base64"
+     (slice1800 160 168 =
+      [
+        "image/webp";
+        "application/pdf";
+        "none";
+        "none";
+        "jpg";
+        "mp3";
+        "mp4";
+        "pdf" ])
+   ;
+   check "D1800 22 base64 make inline"
+     (slice1800 168 176 =
+      [
+        "none";
+        "image/jpeg";
+        "image/png";
+        "image/jpeg|b64:/9j/1800";
+        "audio/mpeg|b64:SUQz";
+        "image/png|b64:QQ";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/png|b64:QQ==" ])
+   ;
+   check "D1800 23 inline source asset"
+     (slice1800 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "41";
+        "4141";
+        "414243" ])
+   ;
+   check "D1800 24 asset gateway resolve"
+     (slice1800 184 192 =
+      [
+        "41";
+        "eA==,eHk=,eHl6,//4=,MTgwMA==";
+        "application/octet-stream|url:https://h/x1800.png";
+        "Invalid:Media data needs a mediaType because its type cannot be detected";
+        "application/octet-stream|url:https://h/x1800.gif";
+        "image/jpeg|/9g=|data:image/jpeg;base64,/9g=";
+        "none";
+        "true,true,false,false" ])
+   ;
+   check "D1800 25 resolve select cache"
+     (slice1800 192 200 =
+      [
+        "{\"type\":\"bytes\",\"data\":\"\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/y1800.png\"}";
+        "{\"type\":\"ref\",\"provider\":\"google\",\"id\":\"f1800\"}";
+        "{\"source\":{\"type\":\"url\",\"url\":\"https://h/a1800.png\",\"mediaType\":\"image/png\"}}";
+        "none";
+        "None";
+        "image/png|url:https://h/t1800.png";
+        "all" ])
+   ;
+   check "D1800 26 cache manual breakpoints"
+     (slice1800 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail3";
+        "true true user";
+        "true true tail1";
+        "true true tail1" ])
+   ;
+   check "D1800 27 breakpoints places partial"
+     (slice1800 208 216 =
+      [
+        "true false none";
+        "tools[ns1800(1),b1800*] sys[text*] msgs[assistant:text,user:image*]";
+        "tools[t1800*] sys[text] msgs[user:text*+text]";
+        "tools[] sys[] msgs[]";
+        "1 0 4";
+        "{\"type\":\"ephemeral\"}";
+        "none/none";
+        "true" ])
+   ;
+   check "D1800 28 partial extraction"
+     (slice1800 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"hi1800\"}";
+        "";
+        "none";
+        "new1800";
+        "old1800";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1800 29 extraction decode response"
+     (slice1800 224 232 =
+      [
+        "/a/b/c1800|//";
+        "{\"model\":\"m1800\",\"state\":\"input1800\",\"fields\":{\"h1800\":{\"type\":\"text\"},\"i1800\":{\"type\":\"list\"}}}";
+        "ok";
+        "true,true,true,true";
+        "{\"value\":\"x1800\"}";
+        "{\"value\":1800.5}";
+        "{\"value\":\"2027-01-01\"}";
+        "{\"value\":[1800]}" ])
+   ;
+   check "D1800 30 compaction encoding"
+     (slice1800 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1800\"} usage=None/None/None";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1800/i1800";
+        "none";
+        "none" ])
+   ;
+   check "D1800 31 encoding route"
+     (slice1800 240 248 =
+      [
+        "1/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: trigger1800";
+        "Unknown compaction mechanism: auto1800";
+        "gzip,zstd,none,none";
+        "152";
+        "content-type=application/json,content-encoding=gzip|26" ])
+   ;
+   check "D1800 32 route terminal stream"
+     (slice1800 248 256 =
+      [
+        "18";
+        "none";
+        "none";
+        "http://h/v1800/ {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "ok 1";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_c ok"
