@@ -3762,7 +3762,146 @@ let range_int text =
   | Some n -> n
   | None -> max_int
 
-(* Date.parse for HTTP dates (IMF-fixdate + RFC850 + asctime). *)
+(* Date.parse for HTTP dates (IMF-fixdate + RFC850 + asctime)
+   plus the spec'd ISO 8601 forms Date.parse also accepts
+   (par806): a date alone is UTC midnight, a date-time with
+   Z or an offset is that instant, a date-time with no offset
+   is local time. Fractional seconds keep their value, so an
+   ISO form only equals a second-granular last-modified when
+   the fraction is zero. *)
+let parse_iso_date text =
+  let text = Http_server.trim text in
+  let n = String.length text in
+  let digit i = i < n && text.[i] >= '0' && text.[i] <= '9' in
+  let number start len =
+    if start + len <= n then
+      let rec go i acc =
+        if i = start + len then Some acc
+        else if digit i then
+          go (i + 1) ((acc * 10) + Char.code text.[i] - Char.code '0')
+        else None
+      in
+      go start 0
+    else None
+  in
+  let days_from_civil year month day =
+    let year = if month <= 2 then year - 1 else year in
+    let era = if year >= 0 then year else year - 399 in
+    let era = era / 400 in
+    let yoe = year - (era * 400) in
+    let mp = (month + 9) mod 12 in
+    let doy = ((153 * mp) + 2) / 5 + day - 1 in
+    let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+    (era * 146097) + doe - 719468
+  in
+  let valid_date year month day =
+    let leap =
+      year mod 4 = 0 && (year mod 100 <> 0 || year mod 400 = 0)
+    in
+    let month_days =
+      [| 31; (if leap then 29 else 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 |]
+    in
+    month >= 1 && month <= 12 && day >= 1 && day <= month_days.(month - 1)
+  in
+  match (number 0 4, number 5 2, number 8 2) with
+  | Some year, Some month, Some day
+    when n >= 10 && text.[4] = '-' && text.[7] = '-'
+         && valid_date year month day ->
+      let day_epoch =
+        float_of_int (days_from_civil year month day * 86400)
+      in
+      if n = 10 then Some day_epoch
+      else if text.[10] = 'T' || text.[10] = 't' || text.[10] = ' ' then
+        match (number 11 2, number 14 2) with
+        | Some hour, Some minute
+          when n >= 16 && text.[13] = ':' && hour <= 23 && minute <= 59 ->
+            let second, pos =
+              if n >= 19 && text.[16] = ':' then
+                match number 17 2 with
+                | Some second when second <= 59 -> (Some second, 19)
+                | _ -> (None, 19)
+              else (Some 0, 16)
+            in
+            (match second with
+             | None -> None
+             | Some second ->
+                 let fraction, pos =
+                   if pos < n && (text.[pos] = '.' || text.[pos] = ',')
+                   then
+                     let rec scan i =
+                       if digit i then scan (i + 1) else i
+                     in
+                     let stop = scan (pos + 1) in
+                     if stop = pos + 1 then (None, pos)
+                     else
+                       ( Some
+                           (float_of_string
+                              ("0."
+                              ^ String.sub text (pos + 1)
+                                  (stop - pos - 1))),
+                         stop )
+                   else (Some 0., pos)
+                 in
+                 (match fraction with
+                  | None -> None
+                  | Some fraction ->
+                      let local_epoch =
+                        day_epoch
+                        +. float_of_int
+                             ((hour * 3600) + (minute * 60) + second)
+                        +. fraction
+                      in
+                      if pos = n then
+                        (* no offset: local time *)
+                        let tm =
+                          {
+                            Unix.tm_sec = second;
+                            tm_min = minute;
+                            tm_hour = hour;
+                            tm_mday = day;
+                            tm_mon = month - 1;
+                            tm_year = year - 1900;
+                            tm_wday = 0;
+                            tm_yday = 0;
+                            tm_isdst = false;
+                          }
+                        in
+                        let epoch, _ = Unix.mktime tm in
+                        Some (epoch +. fraction)
+                      else if
+                        (text.[pos] = 'Z' || text.[pos] = 'z')
+                        && pos + 1 = n
+                      then Some local_epoch
+                      else if text.[pos] = '+' || text.[pos] = '-' then
+                        let sign = if text.[pos] = '-' then -1 else 1 in
+                        let offset =
+                          match
+                            ( number (pos + 1) 2,
+                              if pos + 3 < n && text.[pos + 3] = ':'
+                              then number (pos + 4) 2
+                              else number (pos + 3) 2 )
+                          with
+                          | Some oh, Some om
+                            when oh <= 23 && om <= 59
+                                 && (pos + 3 = n
+                                    || pos + 5 = n
+                                    || (pos + 6 = n
+                                       && text.[pos + 3] = ':')) ->
+                              Some (sign * ((oh * 3600) + (om * 60)))
+                          | Some oh, None
+                            when oh <= 23 && pos + 3 = n ->
+                              Some (sign * oh * 3600)
+                          | _ -> None
+                        in
+                        Option.map
+                          (fun offset ->
+                            local_epoch -. float_of_int offset)
+                          offset
+                      else None))
+        | _ -> None
+      else None
+  | _ -> None
+
 let parse_http_date text =
   let months =
     [
@@ -3821,7 +3960,7 @@ let parse_http_date text =
       | _ -> None)
   | [ _weekday; month; day; time; year ] ->
       to_epoch day month year time
-  | _ -> None
+  | _ -> parse_iso_date text
 
 (* handlers/fs.ts serveFile: ETag/Last-Modified validators, 304,
    single-range 206/416 (server/src/range.ts). *)
@@ -3878,17 +4017,31 @@ let serve_file_bytes request ~path ~mime ~mtime body =
   if not_modified then
     { Http_server.status = 304; headers = validators @ content; body = "" }
   else
+    (* matchesIfRange (par806): an etag-shaped value (optional
+       ws, optional w/, then a quote) only ever compares
+       against the etag; anything else is a date and matches
+       only on exact equality with the second-granular
+       last-modified -- a future date does not match, and a
+       quoted date is an etag, never a date. *)
     let if_range_ok =
       match Http_server.header request "if-range" with
       | None -> true
       | Some value ->
-          let value = Http_server.trim value in
-          strip_weak value = strip_weak etag
-          ||
-          (match (parse_http_date value, mtime) with
-           | Some epoch, Some modified ->
-               Float.floor modified <= epoch
-           | _ -> false)
+          let trimmed = Http_server.trim value in
+          let rest =
+            if
+              String.length trimmed >= 2
+              && (trimmed.[0] = 'w' || trimmed.[0] = 'W')
+              && trimmed.[1] = '/'
+            then String.sub trimmed 2 (String.length trimmed - 2)
+            else trimmed
+          in
+          if rest <> "" && rest.[0] = '"' then
+            strip_weak value = strip_weak etag
+          else
+            match (parse_http_date value, mtime) with
+            | Some epoch, Some modified -> epoch = Float.floor modified
+            | _ -> false
     in
     let range =
       match
