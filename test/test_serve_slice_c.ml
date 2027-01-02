@@ -53192,4 +53192,814 @@ let () =
         "Ok[1] Tool_call c1802 f {} native=google={\"thoughtSignature\":\"cs1802\"} ;; Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1802 native=google={\"thoughtSignature\":\"rs1802\"} ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1802\"} | Finish length raw=MAX_TOKENS usage=None native=None";
         "Ok[0] " ]))
   ;
+  (* D1803 Ai_core four-hundred-thirty-first
+     deep boundary remainder: rotation D1800
+     Ai_core four-hundred-thirtieth/D1801
+     Provider_openai four-hundred-thirtieth/D1802
+     Provider_gemini four-hundred-thirtieth, this
+     Ai_core four-hundred-thirty-first, next
+     D1804 Provider_openai four-hundred-thirty-first;
+     self-take continuation into slice_c
+     per muse 113333/113345 ruling (slice_b
+     frozen untouched, slice_a frozen at
+     D1122), D1800-D1802 delivered awaiting
+     muse booking, no pause.
+     explore measured Ai_core 3060 lines with four
+     hundred and thirty prior faces still has
+     a full remainder (167/256 values differ
+     from D1800 after rotation normalization,
+     generic-numeric 149/256), so no fallback.
+     Pins flipped spellings/shapes vs D1800 with
+     1803/3606 values (gen1803 flips 190/190
+     gen575 pairs forward a->b, opposite D1800
+     base direction, same base as D1797;
+     pair142 reverse exception
+     per D1800 state, pattern matched in
+     normalized spelling value-preserving,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 0 in slice_c,
+     no new, no new invalid escape,
+     escapes only quote/b/n/r/t/u/x,
+     tier missing measured forward-noexc
+     2, forward+single best 1 pair142,
+     reverse-noexc 186,
+     reverse+single best 185 pair0,
+     forward-adjusted-noexc 1 pair142,
+     forward-adjusted+single best 0 pair142,
+     unique zero tier fwd-adj+exc,
+     no no-exception zero tier,
+     see gen1803.py):
+     token/visible arithmetic edges,
+     tool-result/is-value shapes, sanitize
+     surrogate/overlong, Allow combos, repair,
+     parse-partial and allow cross gates, merge,
+     cost-matches ops, override/factor, estimate,
+     facts/trim/encode/valid-url/query/endpoint,
+     normalize, fold, secret/auth headers, media
+     kind/detect/data-url/base64/make/inline/
+     source/asset, gateway/cache resolve/select/
+     manual/breakpoints/places, partial,
+     extraction, compaction, encoding, route
+     terminal/stream. codemode skipped.
+     Explore-first against the verbatim lib copy
+     (probe/explore.out, 256 values). Residuals
+     pinned as-is for muse ruling: report.md. *)
+  (let module A1803 = Ai_core in
+   let module M1803 = Ai_core.Media in
+   let module C1803 = Ai_core.Cache_policy in
+   let js1803 = Json.to_string in
+   let parse1803 s1803 =
+     match Json.parse s1803 with Ok j1803 -> j1803 | Error _ -> failwith s1803
+   in
+   let b1803 = string_of_bool in
+   let mjs1803 =
+     let rec go1803 = function
+       | Message.Null -> "null"
+       | Message.Bool x1803 -> string_of_bool x1803
+       | Message.Int i1803 -> string_of_int i1803
+       | Message.Float f1803 -> string_of_float f1803
+       | Message.String s1803 -> "\"" ^ s1803 ^ "\""
+       | Message.Array xs1803 ->
+           "[" ^ String.concat "," (List.map go1803 xs1803) ^ "]"
+       | Message.Object fs1803 ->
+           "{"
+           ^ String.concat ","
+               (List.map (fun (k1803, v1803) -> "\"" ^ k1803 ^ "\":" ^ go1803 v1803) fs1803)
+           ^ "}"
+     in
+     go1803
+   in
+   let fo1803 = function None -> "None" | Some f1803 -> string_of_float f1803 in
+   let hex1803 s1803 =
+     String.concat ""
+       (List.init (String.length s1803)
+          (fun i1803 -> Printf.sprintf "%02x" (Char.code s1803.[i1803])))
+   in
+   let collected1803 = ref [] in
+   let p1803 _label1803 v1803 = collected1803 := v1803 :: !collected1803 in
+  (
+  (* token *)
+  p1803 "sub zero neg" (fo1803 (A1803.subtract_tokens (Some 0.) (Some (-1803.))));
+  p1803 "sub inf neginf" (fo1803 (A1803.subtract_tokens (Some neg_infinity) (Some infinity)));
+  p1803 "sub nan" (fo1803 (A1803.subtract_tokens (Some nan) (Some nan)));
+  p1803 "sub tiny" (fo1803 (A1803.subtract_tokens (Some 3606.) (Some 1803.5)));
+  p1803 "sum frac pair" (fo1803 (A1803.sum_tokens [Some 1803.5; Some (-1803.5); None]));
+  p1803 "sum big" (fo1803 (A1803.sum_tokens [Some (-1e308); Some (-1e308)]));
+  p1803 "sum two none" (fo1803 (A1803.sum_tokens [None; None]));
+  p1803 "sum cancel" (fo1803 (A1803.sum_tokens [Some 2.803; Some (-1.803); Some 3606.]));
+  let usage o r = { Turn.empty_usage with outputTokens = o; reasoningTokens = r } in
+  p1803 "visible neg o" (string_of_float (A1803.visible_output_tokens (usage (Some 3606.) (Some 3606.))));
+  p1803 "visible r half" (string_of_float (A1803.visible_output_tokens (usage (Some (-1803.)) (Some 0.))));
+  p1803 "visible neg pos r" (string_of_float (A1803.visible_output_tokens (usage None None)));
+  p1803 "visible none r" (string_of_float (A1803.visible_output_tokens (usage (Some 1803.) (Some (-3606.)))));
+  (* tool result *)
+  p1803 "trv text type" (js1803 (A1803.tool_result_value ~result_type:"error" (Json.String "e1803")));
+  p1803 "trv default type" (js1803 (A1803.tool_result_value (Json.Array [Json.Number "1803"])));
+  p1803 "trv empty type" (js1803 (A1803.tool_result_value ~result_type:"text" (Json.Bool false)));
+  p1803 "trv caps error" (js1803 (A1803.tool_result_value ~result_type:"JSON" (Json.Object [])));
+  List.iter (fun s -> p1803 ("is_trv2 "^s) (b1803 (A1803.is_tool_result_value (parse1803 s))))
+    [{|{"type":"error","value":null}|}; {|{"type":"json","value":"1803"}|};
+     {|{"type":"content","value":1803}|}; {|{"type":"content","value":[{"type":"file","uri":"u1803"}]}|};
+     {|{"type":"content","value":[{"type":"text","text":null}]}|};
+     {|{"type":true,"value":"x"}|};
+     {|false|}; {|1803|}; {|{"type":"json"}|}];
+  (* sanitize *)
+  List.iter (fun (l,s) -> p1803 ("san2 "^l) (hex1803 (A1803.sanitize_surrogates s)))
+    [("f7","\xf7\x88\x98\xa0");("ed bf trunc2","\xed\xbf\xbf");("c2 80","\xc2\x80");
+     ("e0 80 over","\xe0\x80\x80");("f4 8f max","\xf4\x8f\xbf\xbf");
+     ("pair min","\xed\xa0\x80\xed\xb0\x80");("high high","a\xed\xa0\x80\xed\xa0\x80b");
+     ("cr lf","x\r\ny1803");("vt esc","\x0b\x1b");("heart","\xe2\x9d\xa4")];
+  p1803 "sanjson str top" (js1803 (A1803.sanitize_json (Json.String "a1803\xed\xb0\x80")));
+  p1803 "sanjson key surrogate" (js1803 (A1803.sanitize_json (Json.Object [("k1803\xed\xa0\x80",Json.String "v1803")])));
+  p1803 "sanjson nested arr" (js1803 (A1803.sanitize_json (Json.Object [("a",Json.Array [Json.Object [("b1803",Json.Array [Json.Object [("c1803",Json.String "\xed\xb0\x801803")]])]])])));
+  (* allow *)
+  p1803 "allow combos2" (Printf.sprintf "%d %d %d %d %d %d %d %d" (A1803.Allow.atom lor A1803.Allow.collection) (A1803.Allow.all land A1803.Allow.special) (A1803.Allow.bool land A1803.Allow.str) (lnot 1803) (A1803.Allow.infinity land A1803.Allow.neg_infinity) (A1803.Allow.arr lor A1803.Allow.obj) (A1803.Allow.num land A1803.Allow.bool) (A1803.Allow.str lor A1803.Allow.collection));
+  (* repair *)
+  List.iter (fun s -> p1803 ("repair2 "^String.escaped s) (String.escaped (A1803.repair_json s)))
+    [{|{"i":1803,}|}; "{'j':3606}"; {|"\udc00\ud800"|}; {|"\u1803"|}; "\"a\bb\"";
+     "[true,false,]"];
+  (* parse_partial *)
+  let pp ?allow s = try js1803 (match allow with None -> A1803.parse_partial s | Some a -> A1803.parse_partial ~allow:a s)
+    with A1803.Partial_json m -> "Partial:"^m | A1803.Malformed_json m -> "Malformed:"^m | Failure m -> "Failure:"^m in
+  List.iter (fun s -> p1803 ("pp2 "^String.escaped s) (pp s))
+    ["0x1803"; "[1803,3606)"; {|{"a":1803)}|}; "\"x1803\"z"; "[1803:3606]"; "null1803"; "true1803"; "false1803";
+     "[.1803]"; "+1803"; "1803e+"; ".1803"; "\"t1803"; "[1803,3606;]"; {|{'a':1803}|};
+     "[1803e999]"; "\t[1803]\r"];
+  p1803 "pp allow num str2" (pp ~allow:A1803.Allow.num "true");
+  p1803 "pp allow str num2" (pp ~allow:A1803.Allow.str "null");
+  p1803 "pp allow arr obj2" (pp ~allow:A1803.Allow.arr "{\"a\":1803}");
+  p1803 "pp allow obj arr2" (pp ~allow:A1803.Allow.obj "\"s1803\"");
+  p1803 "pp allow inf neg2" (pp ~allow:A1803.Allow.infinity "-Infinity");
+  p1803 "pp allow neginf pos2" (pp ~allow:A1803.Allow.neg_infinity "Infinity");
+  p1803 "pp allow zero arr2" (pp ~allow:0 "true");
+  p1803 "pp allow atom arr2" (pp ~allow:A1803.Allow.atom "{\"a\":1803}");
+  (* merge *)
+  p1803 "merge patch scalar over obj" (js1803 (A1803.merge_json (parse1803 {|{"a":1803}|}) (parse1803 {|{"a":{"b":3606}}|})));
+  p1803 "merge arr over arr" (js1803 (A1803.merge_json (parse1803 {|{"a":[1803]}|}) (parse1803 {|{"a":1803}|})));
+  p1803 "merge empty obj patch" (js1803 (A1803.merge_json (parse1803 {|{"a":1803}|}) (parse1803 {|{}|})));
+  p1803 "merge null base" (js1803 (A1803.merge_json Json.Null (parse1803 {|{"a":1803}|})));
+  p1803 "merge deep keep sibling" (js1803 (A1803.merge_json (parse1803 {|{"a":{"b":1803,"c":3606}}|}) (parse1803 {|{"a":{"c":5409}}|})));
+  p1803 "merge when in patch only" (js1803 (A1803.merge_json (parse1803 {|{"when":{"x":1803},"a":1803}|}) (parse1803 {|{"a":3606}|})));
+  p1803 "merge num base obj patch" (js1803 (A1803.merge_json (Json.String "s1803") (parse1803 {|{"a":1803}|})));
+  (* cost_matches *)
+  let cm w facts = match A1803.cost_matches (parse1803 w) facts with None -> "None" | Some v -> b1803 v in
+  p1803 "cm any empty2" (cm {|{"any":[]}|} []);
+  p1803 "cm all both true" (cm {|{"all":[{"x":{"equals":1803}},{"y":{"equals":3606}}]}|} [("x",A1803.Fact_number 1803.);("y",A1803.Fact_number 1803.)]);
+  p1803 "cm any missing fact" (cm {|{"any":[{"x":{"equals":1803}},{"y":{"equals":3606}}]}|} [("y",A1803.Fact_number 3606.)]);
+  p1803 "cm not missing" (cm {|{"not":{"x":{"equals":1803}}}|} [("x",A1803.Fact_number 1803.)]);
+  p1803 "cm not scalar" (cm {|{"not":"x1803"}|} []);
+  p1803 "cm gt inf bound" (cm {|{"x":{"gt":1e999}}|} [("x",A1803.Fact_number 1803.)]);
+  p1803 "cm equals num vs str" (cm {|{"x":{"equals":1803}}|} [("x",A1803.Fact_string "1803")]);
+  p1803 "cm in nums" (cm {|{"x":{"in":[1803,3606]}}|} [("x",A1803.Fact_number 3606.)]);
+  p1803 "cm lt str bound" (cm {|{"x":{"lt":1803}}|} [("x",A1803.Fact_number 1803.)]);
+  p1803 "cm gte eq bound" (cm {|{"x":{"gte":3606}}|} [("x",A1803.Fact_number 1803.)]);
+  p1803 "cm lte over" (cm {|{"x":{"lte":3606}}|} [("x",A1803.Fact_number 3606.)]);
+  p1803 "cm unknown key cond" (cm {|{"x":{"neq":1803}}|} [("x",A1803.Fact_number 3606.)]);
+  (* override/factor *)
+  p1803 "override overrides null" (js1803 (A1803.cost_override (parse1803 {|{"price":1803,"overrides":null}|}) []));
+  p1803 "override string item" (js1803 (A1803.cost_override (parse1803 {|{"price":1803,"overrides":["x1803"]}|}) []));
+  p1803 "override no when match" (js1803 (A1803.cost_override (parse1803 {|{"price":1803,"overrides":[{"when":{"x":{"equals":1}},"price":3606},{"price":5409}]}|}) []));
+  p1803 "override when missing fact" (js1803 (A1803.cost_override (parse1803 {|{"price":1803,"overrides":[{"when":{"x":{"equals":1803}},"price":3606},{"price":5409}]}|}) []));
+  let cf f path = string_of_float (A1803.cost_factor_at (parse1803 f) path) in
+  p1803 "cf bool leaf" (cf {|{"a":null}|} ["a"]);
+  p1803 "cf deep num" (cf {|{"a":{"b":3606}}|} ["a";"b"]);
+  p1803 "cf scalar mid path" (cf {|{"a":1803}|} ["a";"b"]);
+  p1803 "cf numeric string" (cf {|{"a":"x1803"}|} ["a"]);
+  p1803 "cf empty path obj" (cf {|1803|} []);
+  p1803 "cf arr leaf" (cf {|{"a":[1803,3606]}|} ["a";"0"]);
+  (* estimate *)
+  let est cost u facts = string_of_float (A1803.estimate_cost (parse1803 cost) u facts) in
+  let u = A1803.empty_cost_usage in
+  p1803 "est cache read priced" (est {|{"text":{"input":{"price":1000000,"cache":{"read":0}}}}|}
+    {u with input_tokens=Some 3606.; cache_read_input_tokens=Some 3606.} []);
+  p1803 "est zero usage" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 0.} []);
+  p1803 "est neg reasoning" (est {|{"text":{"output":{"price":1000000}}}|} {u with output_tokens=Some 1803.; reasoning_tokens=Some 3606.} []);
+  p1803 "est websearch zero" (est {|{"webSearch":{"price":1803}}|} {u with web_searches=Some 2.} []);
+  p1803 "est multiplier when match" (est {|{"text":{"input":{"price":1000000}},"multipliers":[{"when":{"x":{"equals":1}},"factor":2},{"factor":1803}]}|}
+    {u with input_tokens=Some 1803.} [("x",A1803.Fact_number 1.)]);
+  p1803 "est audio seconds unit" (est {|{"audio":{"input":{"unit":"second","price":1803}}}|} {u with media=[("audio","input",[("seconds",3606.)])]} []);
+  p1803 "est characters only" (est {|{"text":{"input":{"unit":"character","price":1000}}}|} {u with input_characters=Some 1803000.; input_tokens=Some 3606.} []);
+  p1803 "est nan usage" (est {|{"text":{"input":{"price":1000000}}}|} {u with input_tokens=Some infinity} []);
+  (* cost_facts / endpoint *)
+  let facts body usg ttl = String.concat "," (List.map (fun (k,v) -> k^"="^(match v with A1803.Fact_string s->s|A1803.Fact_number n->string_of_float n|A1803.Fact_bool x->b1803 x))
+    (A1803.cost_facts ~usage:usg ~body:(parse1803 body) ~date:"2027-01-01" ~utc_days:"1" ~utc_hours:"0" ?cache_ttl:ttl ())) in
+  p1803 "facts tier string" (facts {|{"service_tier":"flex1803","speed":"fast1803"}|} Turn.empty_usage None);
+  p1803 "facts ttl 1h val" (facts {|{"result":{}}|} Turn.empty_usage (Some "1h"));
+  p1803 "facts ctx cache read" (facts {|{}|} {Turn.empty_usage with inputTokens=Some 3606.; cacheReadInputTokens=Some 3606.} None);
+  p1803 "trim no slash" (String.escaped (A1803.trim_base_url "http://h1803/api/"));
+  p1803 "trim empty" (String.escaped (A1803.trim_base_url "/"));
+  p1803 "encode reserved" (A1803.encode_uri_component "a+b=c&d");
+  p1803 "encode tilde bang" (A1803.encode_uri_component "!1803*()");
+  p1803 "encode space pct" (A1803.encode_uri_component "x@y:z1803");
+  List.iter (fun s -> p1803 ("valid2 "^s) (b1803 (A1803.valid_url s)))
+    ["http://h1803:80/x"; "wss://h/x1803"; "https://h/%2"; "http://h1803-";
+     "https://h/p#1803"; "http://[::1]"; "http://h:0"; "http://.h1803"];
+  p1803 "query append second" (A1803.apply_query "http://h/p#frag" [("z",["1803"])]);
+  p1803 "query empty val" (A1803.apply_query "http://h/p?b=0" [("b",[""])]);
+  p1803 "query dup keys list" (A1803.apply_query "http://h/p?a=0" [("a",["1803";"3606"])]);
+  p1803 "query multi vals2" (A1803.apply_query "http://h/p" [("a",[]);("b",["1803"])]);
+  p1803 "render slash path" (match A1803.endpoint_render ~base_url:"http://h/api/" ~path:"v1803" () with Ok s->s|Error e->e);
+  p1803 "render query list" (match A1803.endpoint_render ~base_url:"http://h/" ~path:"/v1803" ~query:[("a",[])] () with Ok s->s|Error e->e);
+  p1803 "render no base path" (match A1803.endpoint_render ~base_url:"" ~path:"/v1803" () with Ok s->s|Error e->e);
+  (* normalize *)
+  let msg role content : A1803.history_message = { role; content } in
+  let call id name ns pe = A1803.History_tool_call { id; name; namespace=ns; provider_executed=pe } in
+  let res id name ns pe result = A1803.History_tool_result { id; name; namespace=ns; provider_executed=pe; result } in
+  let show msgs = String.concat " | " (List.map (fun (m:A1803.history_message) -> m.role^":["^String.concat "," (List.map (function
+    | A1803.History_text t -> "text:"^t | A1803.History_tool_call c -> "call:"^c.id^"/"^c.name
+    | A1803.History_tool_result r -> "res:"^r.id^"/"^r.name^"="^js1803 r.result | A1803.History_file j -> "file:"^js1803 j) m.content)^"]") msgs) in
+  let txt v = parse1803 ("{\"type\":\"text\",\"value\":\""^v^"\"}") in
+  p1803 "norm call result same msg" (show (A1803.normalize_tool_history [msg "assistant" [A1803.History_text "first1803"]; msg "assistant" [call "c1803" "f1803" None false];
+    msg "tool" [res "c1803" "f1803" None false (txt "ok1803")]]));
+  p1803 "norm pe call only" (show (A1803.normalize_tool_history [msg "assistant" [call "1803" "h1803" (Some "ns1803") true]; msg "tool" [res "1803" "h1803" (Some "ns1803") true (txt "ok1803")]]));
+  p1803 "norm dup result" (show (A1803.normalize_tool_history [msg "assistant" [call "1803" "f" None false; call "3606" "g" None true];
+    msg "tool" [res "1803" "f" None false (txt "a1803"); res "3606" "g" None true (txt "dup1803")]]));
+  p1803 "norm system only" (show (A1803.normalize_tool_history [msg "system" [A1803.History_text "dev1803"]]));
+  p1803 "norm file part" (show (A1803.normalize_tool_history [msg "user" [A1803.History_file (parse1803 {|{"uri":"u1803.png","mime":"image/png"}|})]]));
+  p1803 "norm ns mismatch" (show (A1803.normalize_tool_history [msg "assistant" [call "1803" "f" (Some "a1803") false];
+    msg "tool" [res "1803" "f" None false (txt "x1803")]]));
+  p1803 "norm assistant mid" (show (A1803.normalize_tool_history [msg "assistant" [A1803.History_text "mid1803"]; msg "tool" [res "1803" "f" None false (txt "x1803")]]));
+  (* fold *)
+  let showfold st = String.concat "," (List.map (function
+    | A1803.Fold_text t -> "T:"^t.text | A1803.Fold_reasoning r -> "R:"^r.text
+    | A1803.Fold_tool_call c -> "C:"^c.id^":"^c.name | A1803.Fold_tool_result r -> "Res:"^r.id
+    | A1803.Fold_compaction c -> "Comp:"^c.provider) (A1803.fold_content st)) in
+  let fold evs = let st = A1803.fold_empty () in List.iter (fun e -> ignore (A1803.fold_reduce st e)) evs; st in
+  p1803 "fold reasoning text same id" (showfold (fold [Turn.Text_delta{id="1803";text="a1803";native=None};
+    Turn.Reasoning_delta{id="3606";text="r1803";native=None}; Turn.Text_delta{id="1803";text="b1803";native=None}]));
+  p1803 "fold complete stop" (match A1803.fold_complete (fold [Turn.Text_delta{id="1";text="yo1803";native=None};
+    Turn.Text_delta{id="1";text="more1803";native=None}]) with Some _ -> "some" | None -> "none");
+  p1803 "fold partial reasoning" (match A1803.partial_of_fold (fold [Turn.Reasoning_delta{id="1803";text="part1803";native=None}]) with None -> "None" | Some x -> "Some:"^x.text);
+  p1803 "fold tool call direct" (let st = fold [
+      Turn.Tool_call{id="t1803a";name="f";namespace=None;input=Message.Object [];providerExecuted=None;native=None};
+      Turn.Tool_call{id="t1803b";name="g1803";namespace=None;input=Message.Object [];providerExecuted=None;native=None}] in
+    String.concat "," (List.map (fun (c:A1803.fold_tool_call) -> c.id) (A1803.fold_tool_calls st)));
+  p1803 "fold end text replace" (showfold (fold [Turn.Text_end{id="1";text=None;native=None}]));
+  p1803 "fold delta after end2" (showfold (fold [Turn.Text_delta{id="1";text="a";native=None};
+    Turn.Text_end{id="1";text=None;native=None}; Turn.Text_delta{id="1";text="b1803";native=None}]));
+  p1803 "fold reasoning end replace2" (showfold (fold [Turn.Reasoning_delta{id="1";text="r";native=None};
+    Turn.Reasoning_end{id="1";text=None;native=None}]));
+  (* secret/auth *)
+  let module Au1803 = A1803.Auth in
+  p1803 "secret placeholder2" (b1803 (A1803.Secret.is_placeholder (A1803.Secret.make "placeholder1803")) ^ b1803 (A1803.Secret.is_placeholder (A1803.Secret.make ""))
+    ^ A1803.Secret.to_string (A1803.Secret.make "sk-1803") ^ js1803 (A1803.Secret.to_json (A1803.Secret.make "sk-1803")));
+  let hdrs hs = String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) in
+  let apply d hs = match d.Au1803.apply hs with Ok hs -> "Ok "^hdrs hs | Error e -> "Err "^e.source^":"^e.message in
+  p1803 "auth get header exact" (match Au1803.get_header [("X-A","1803");("x-a","3606")] "x-a" with Some v -> v | None -> "none");
+  p1803 "auth set replace dup" (hdrs (Au1803.set_header [("X-A","1803");("x-a","3606")] "X-A" "5409"));
+  p1803 "auth remove exact" (hdrs (Au1803.remove_header [("X-A","1803");("X-B","3606")] "x-b"));
+  p1803 "auth bearer value" (apply (Au1803.bearer "tok1803") []);
+  p1803 "auth header empty name" (apply (Au1803.header "X-1803" "") []);
+  p1803 "auth api_key env first" (apply (Au1803.from_authentication ~env:(fun n -> if n="K2" then Some "v1803" else None) (Au1803.api_key ["K1";"K2"]) None) []);
+  p1803 "auth api_key env none" (apply (Au1803.from_authentication ~env:(fun _ -> Some "env1803") (Au1803.api_key ["K1803"]) None) []);
+  p1803 "auth api_key explicit none" (apply (Au1803.from_authentication ~env:(fun _ -> Some "env1803") (Au1803.api_key ["K"]) (Some (Some "tok1803"))) []);
+  p1803 "auth custom error" (apply (Au1803.custom (fun hs -> Ok hs)) [("a1803","b1803")]);
+  p1803 "auth and_then both ok" (apply (Au1803.and_then (Au1803.header "a" "1803") (Au1803.header "a" "3606")) []);
+  p1803 "auth or_else second" (apply (Au1803.or_else (Au1803.custom (fun _ -> Error (Au1803.missing "x1803"))) (Au1803.header "c" "3606")) []);
+  p1803 "auth to_ai_error named" (let (t,m) = Au1803.to_ai_error (Au1803.missing "K1803") in t^":"^m);
+  p1803 "auth config env set" (apply (Au1803.credential_bearer (Au1803.config ~env:(fun _ -> Some "env1803") "K1803")) []);
+  (* media *)
+  p1803 "kind forms4" (String.concat "," (List.map M1803.kind_of ["image/webp";"audio/wav";"video/webm";"application/json";"text/html";"IMAGE/PNG"]));
+  List.iter (fun (l,s) -> p1803 ("detect2 "^l) (match M1803.detect_media_type s with Some t -> t | None -> "none"))
+    [("gif87","GIF87a");("riff wave","RIFF\x00\x00\x00\x00WAVE");("pdf1803","%PDF-2.0");
+     ("jpeg sig","\xff\xd8\xff");("ogg sig","OggS")];
+  List.iter (fun s -> p1803 ("ext2 "^s) (match M1803.media_type_extension s with Some t -> t | None -> "none"))
+    ["image/png";"audio/wav";"video/webm";"text/plain";"image/gif"];
+  p1803 "filetype upper ext" (match M1803.file_media_type "junk1803" "photo1803.PNG" with Some t -> t | None -> "none");
+  p1803 "filetype dotfile" (match M1803.file_media_type "junk1803" "noext1803" with Some t -> t | None -> "none");
+  let asset a = a.M1803.media_type ^ "|" ^ (match a.M1803.source with M1803.Bytes r -> "bytes:"^hex1803 r.data | M1803.Base64 r -> "b64:"^r.data | M1803.Url r -> "url:"^r.url | M1803.Ref r -> "ref:"^r.provider^"/"^r.id) in
+  let tryasset f = try asset (f ()) with M1803.Invalid m -> "Invalid:"^m in
+  List.iter (fun s -> p1803 ("dataurl4 "^s) (tryasset (fun () -> M1803.from_data_url s)))
+    ["data:image/gif;base64,R0lG"; "data:video/mp4;base64,AAAA";
+     "data:image/png;base64,QQ=="; "data:;base64,QQ=="];
+  p1803 "parse data url b64" (match M1803.parse_data_url "data:image/gif;base64,R0lG" with Some a -> asset a | None -> "none");
+  List.iter (fun s -> p1803 ("isb64d "^String.escaped s) (b1803 (M1803.is_base64 s)))
+    ["QQ"; "QUE"; "QUJDRA=="; "QQ== "; "-_8="];
+  List.iter (fun s -> p1803 ("decodeheadd "^String.escaped s) (hex1803 (M1803.base64_decode_head s)))
+    ["/w=="; "//8="; "QUJDRA"; ""];
+  p1803 "b64 encode3" (String.concat "," (List.map M1803.base64_encode [""; "a"; "ab"; "\x00\x01"; "3606"]));
+  p1803 "make string url" (tryasset (fun () -> M1803.make (M1803.String_input "https://h/x1803.jpg")));
+  p1803 "make bytes png" (tryasset (fun () -> M1803.make (M1803.Bytes_input "GIF89a1803")));
+  p1803 "image data url" (tryasset (fun () -> M1803.image (M1803.String_input "https://h/x1803.mp4")));
+  p1803 "inline bytes2" (match M1803.inline (M1803.bytes ~media_type:"image/png" "\x89PNG") with Some (mt,enc,url) -> mt^"|"^enc^"|"^url | None -> "none");
+  p1803 "inline url" (match M1803.inline (M1803.url ~media_type:"video/mp4" "https://h/i1803.mp4") with Some _ -> "some" | None -> "none");
+  p1803 "is_image forms2" (String.concat "," (List.map (fun mt -> b1803 (M1803.is_image_asset (M1803.url ~media_type:mt "http://h")))
+    ["image/webp";"audio/mpeg";"image/svg+xml";"application/pdf"]));
+  p1803 "source b64 json" (js1803 (M1803.source_to_json (M1803.Base64 {data="QQ==";media_type="image/gif"})));
+  p1803 "source ref json" (js1803 (M1803.source_to_json (M1803.Ref {provider="openai";id="f1803";media_type=Some "image/png"})));
+  p1803 "source of json ref" (match M1803.source_of_json (parse1803 {|{"type":"url","url":"https://h/z1803.png"}|}) with Some s -> js1803 (M1803.source_to_json s) | None -> "none");
+  p1803 "asset json plain" (js1803 (M1803.asset_to_json (M1803.bytes ~media_type:"image/gif" "GIF89a")));
+  p1803 "local https ok" (match M1803.local_file_rejection (M1803.url "file:///tmp/x1803.png") with Some m -> m | None -> "none");
+  p1803 "expires set" (fo1803 (M1803.expires_at (M1803.url ~expires_at:1803. "https://h/x")));
+  p1803 "from tool file https" (asset (M1803.from_tool_file ~uri:"https://h/t1803.mp3" ~mime:"audio/mpeg"));
+  (* cache *)
+  let expl e = match e with C1803.No_explicit -> "none" | C1803.Explicit_all -> "all" | C1803.Explicit_targets t -> String.concat "+" t.targets in
+  List.iter (fun s -> p1803 ("gateway4 "^s) (expl (C1803.gateway_cache s)))
+    ["anthropic/claude-1803"; "azure/gpt-1803"; "vertex/gemini-1803"; "cohere/x1803"; "xai/x1803"];
+  let resolved r = Printf.sprintf "%b %b %s" r.C1803.r_tools r.C1803.r_system
+    (match r.C1803.r_messages with None -> "none" | Some C1803.Latest_user_message -> "user" | Some C1803.Latest_assistant -> "asst" | Some (C1803.Tail n) -> "tail"^string_of_int n) in
+  p1803 "resolve object tail" (resolved (C1803.resolve (Some (C1803.Object {tools=Some true;system=Some true;messages=Some (Some (C1803.Tail 0));ttl=Some "1h"}))));
+  p1803 "resolve object none-msg" (resolved (C1803.resolve (Some (C1803.Object {tools=Some true;system=Some true;messages=Some (Some C1803.Latest_assistant);ttl=Some "24h"}))));
+  p1803 "resolve absent" (resolved (C1803.resolve None));
+  p1803 "select no-explicit auto" (resolved (C1803.select_policy C1803.No_explicit None));
+  p1803 "select targets auto2" (resolved (C1803.select_policy (C1803.Explicit_targets {targets=["system"];max_breakpoints=Some 1}) None));
+  let part kind cache : C1803.part = { kind; cache } in
+  let hint ttl : C1803.hint = { ttl } in
+  let req tools system messages cache explicit : C1803.request = { tools; system; messages; cache; explicit } in
+  let showreq r = let ph (p1803:C1803.part) = p1803.kind^(match p1803.cache with None -> "" | Some h -> "*") in
+    "tools["^String.concat "," (List.map (function C1803.Tool t -> t.name^(match t.cache with None->""|Some _->"*") | C1803.Namespace ns -> ns.name^"("^string_of_int (List.length ns.tools)^")") r.C1803.tools)
+    ^"] sys["^String.concat "," (List.map ph r.C1803.system)
+    ^"] msgs["^String.concat "," (List.map (fun (m:C1803.message) -> m.role^":"^String.concat "+" (List.map ph m.content)) r.C1803.messages)^"]" in
+  let msgc role kinds : C1803.message = { role; content=List.map (fun k -> part k None) kinds; marker=false } in
+  p1803 "cache auto tools sys" (showreq (C1803.apply (req [C1803.Tool{name="b1803";cache=None};C1803.Namespace{name="ns1803";tools=[C1803.Tool{name="a1803";cache=None}]}]
+    [part "text" None] [msgc "user" ["text"]; msgc "assistant" ["text"]] (Some C1803.Auto) C1803.Explicit_all)));
+  p1803 "cache manual tool hint2" (showreq (C1803.with_manual (req [C1803.Tool{name="t1803";cache=None}] [part "text" None] [msgc "user" ["text";"text"]] None C1803.Explicit_all)
+    {C1803.tool_hints=[];system_hints=[(0,hint (Some "1h"))];message_hints=[((0,1),hint None)]}));
+  p1803 "cache manual mixed oob" (showreq (C1803.with_manual (req [] [] [] None C1803.Explicit_all)
+    {C1803.tool_hints=[(-1,hint None)];system_hints=[(1803,hint None)];message_hints=[((0,1803),hint None)]}));
+  p1803 "breakpoints cap0" (let bp = C1803.new_breakpoints ~cap:0 () in
+    Printf.sprintf "%d %d %d" bp.remaining bp.dropped C1803.max_breakpoints);
+  p1803 "cache control hint5m" (let bp = C1803.new_breakpoints () in
+    match C1803.cache_control bp (Some (hint (Some "5m"))) with Some j -> mjs1803 j | None -> "none");
+  p1803 "cache control drain" (let bp = C1803.new_breakpoints ~cap:2 () in
+    let first = C1803.cache_control bp None in
+    (match first with Some _ -> "some" | None -> "none") ^ "/" ^
+    (match C1803.cache_control bp None with Some _ -> "some" | None -> "none"));
+  p1803 "places none policy" (b1803 (C1803.places_markers (req [] [] [] None C1803.No_explicit)));
+  p1803 "openai ttl 24h" (String.concat "," (List.map (fun (k,v) -> k^"="^mjs1803 v) (C1803.openai_ttl_fields C1803.Explicit_all (Some (C1803.Object {tools=None;system=None;messages=None;ttl=Some "1h"})))));
+  p1803 "manual of applied2" (let r = C1803.apply (req [C1803.Tool{name="t1803";cache=None}] [part "text" None] [msgc "user" ["text"]] (Some C1803.Auto) C1803.Explicit_all) in
+    let m = C1803.manual_of_applied r in
+    Printf.sprintf "%d %d %d" (List.length m.tool_hints) (List.length m.system_hints) (List.length m.message_hints));
+  (* partial *)
+  p1803 "partial to json2" (js1803 (A1803.partial_to_json {A1803.text=""}));
+  p1803 "partial of json text" (match A1803.partial_of_json (parse1803 {|{"text":"hi1803"}|}) with Some x -> x.text | None -> "none");
+  p1803 "partial of json scalar" (match A1803.partial_of_json (parse1803 {|{"text":1803}|}) with Some x -> x.text | None -> "none");
+  p1803 "with partial set" (let e = {A1803.reason_tag="Y1803";message="m1803";partial=None} in
+    match (A1803.with_partial e (Some {A1803.text=""})).partial with Some x -> x.text | None -> "none");
+  p1803 "with partial keep" (let e = {A1803.reason_tag="Y1803";message="m1803";partial=Some {A1803.text=""}} in
+    match (A1803.with_partial e None).partial with Some x -> x.text | None -> "none");
+  (* extraction *)
+  let module E1803 = A1803.Extraction in
+  p1803 "ext consts2" (E1803.provider ^ "|" ^ E1803.route_name ^ "|" ^ string_of_int (List.length E1803.answer_types));
+  p1803 "ext endpoint plain" (E1803.endpoint_path "/a/b1803/" ^ "|" ^ E1803.endpoint_path "");
+  p1803 "ext body plain" (js1803 (E1803.body ~model_id:"m1803" ~input:"" ~fields:[] ()));
+  p1803 "ext validate bogus" (match E1803.validate_fields [("f1803", parse1803 {|{"type":"bogus1803"}|})] with Ok () -> "ok" | Error e -> e.tag^":"^e.message);
+  p1803 "ext is answer3" (String.concat "," (List.map (fun t -> b1803 (E1803.is_answer_type t)) ["boolean";"estimate";"bogus1803";""]));
+  let dec t s = match E1803.decode_answer t (parse1803 s) with Ok j -> js1803 j | Error () -> "Error" in
+  List.iter (fun (t,s) -> p1803 ("ext dec3 "^t^" "^s) (dec t s))
+    [("text",{|{"value":1803}|}); ("number",{|{"value":"1803"}|});
+     ("date",{|{"value":1803}|}); ("list",{|{"value":"x1803"}|});
+     ("estimate",{|{}|}); ("boolean",{|{"value":"true"}|})];
+  let resp fields env = match E1803.decode_response ~fields (parse1803 env) with
+    | Ok r -> String.concat "," (List.map (fun (k,v) -> k^"="^js1803 v) r.answers) ^ " usage=" ^
+        (match r.usage with Some u -> fo1803 u.inputTokens^"/"^fo1803 u.outputTokens^"/"^fo1803 u.totalTokens | None -> "none")
+    | Error e -> "Err "^e.tag^":"^e.message in
+  p1803 "ext resp two fields" (resp [("f",parse1803 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":"b1803"}}}}|});
+  p1803 "ext resp extra answer" (resp [("f",parse1803 {|{"type":"text"}|})]
+    {|{"result":{"answers":{"f":{"value":1803}}}}|});
+  p1803 "ext resp empty env" (resp [("f",parse1803 {|{"type":"text"}|})] {|{"result":{}}|});
+  (* compaction *)
+  let module Cp1803 = A1803.Compaction in
+  p1803 "comp part full" (match Cp1803.part_of_json (Message.Object [("type",Message.String "compaction");("provider",Message.String "q1803");("encrypted",Message.String "enc1803")]) with
+    Some c -> c.provider ^ "/" ^ (match c.id with Some i -> i | None -> "-") | None -> "none");
+  p1803 "comp part summary only2" (match Cp1803.part_of_json (Message.Object [("type",Message.String "text");("provider",Message.String "p1803")]) with
+    Some c -> c.provider | None -> "none");
+  p1803 "comp part null" (match Cp1803.part_of_json (Message.Array []) with
+    Some _ -> "some" | None -> "none");
+  p1803 "comp resp with usage" (match Cp1803.response_of_json (Message.Object [("replacement",Message.Array []);("usage",Message.Null)]) with
+    Some (r, u) -> string_of_int (List.length r) ^ "/" ^ b1803 (u <> None) | None -> "none");
+  p1803 "comp resp scalar" (match Cp1803.response_of_json Message.Null with
+    Some _ -> "some" | None -> "none");
+  p1803 "comp can forms2" (String.concat "," (List.map (fun m -> b1803 (Cp1803.can_compact ?mechanism:m Cp1803.no_compact_api))
+    [Some "endpoint"; Some "trigger1803"; Some ""]));
+  p1803 "comp unsupported trigger2" (match Cp1803.unsupported_compaction ~provider:"p1803" ~route:"r1803" ~mechanism:"endpoint1803" () with
+    Error m -> m | Ok x -> x.tag ^ "/" ^ x.operation ^ "/" ^ x.message);
+  p1803 "comp unsupported endpoint2" (match Cp1803.unsupported_compaction ~provider:"p1803" ~route:"r1803" ~mechanism:"" () with
+    Error m -> m | Ok x -> x.operation ^ "/" ^ x.message);
+  (* encoding *)
+  let module Re1803 = A1803.Request_encoding in
+  p1803 "enc of valid2" (String.concat "," (List.map (fun s -> match Re1803.of_string s with Some e -> Re1803.to_string e | None -> "none")
+    ["GZIP";"Zstd";"br";"identity"]));
+  p1803 "enc threshold2" (string_of_int (Re1803.fast_gzip_threshold / 1803));
+  p1803 "enc headers gzip" (let (hs, body) = Re1803.headers ~encoding:Re1803.Zstd "hi1803" in
+    String.concat "," (List.map (fun (k,v) -> k^"="^v) hs) ^ "|" ^ string_of_int (String.length body));
+  p1803 "enc compress small" (match Re1803.compress "x1803" (Some Re1803.Gzip) with Some (_, s) -> string_of_int (String.length s) | None -> "none");
+  p1803 "enc compress none enc" (match Re1803.compress "x1803" (Some Re1803.None_encoding) with Some _ -> "some" | None -> "none");
+  p1803 "enc decompress plain" (match Re1803.decompress Re1803.Gzip "not-gzip1803" with Some s -> s | None -> "none");
+  (* route *)
+  let module R1803 = A1803.Route_adapter in
+  let proto : (Json.t, string, int) R1803.protocol = { id="p1803";
+    body_from=(fun msgs tools -> Json.Object [("msgs",Json.Number (string_of_int (List.length msgs)));
+      ("tools",Json.Number (string_of_int (List.length tools)))]);
+    body_json=(fun j -> j); frame=(fun s -> if s="" then [] else String.split_on_char '\n' s);
+    initial=(fun () -> 0);
+    step=(fun st frame -> (st+1, if frame="finish" then
+      [Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}]
+      else [Turn.Text_delta{id="1";text=frame;native=None}])) } in
+  let api = R1803.http ~name:"n1803" ~kind:"k1803" ~protocol:proto ~path:"v1803" in
+  let model = { R1803.id="m1803"; provider="prov1803"; api } in
+  let reqh = R1803.request ~model:{model with api=R1803.with_base_url api "http://h/base1803/"} ~prompt:"hi1803" in
+  p1803 "route compile slash" (match R1803.compile reqh with Ok pr -> pr.url ^ " " ^ js1803 pr.body | Error e -> e.message);
+  p1803 "route terminal ok" (match R1803.require_terminal ~route:"r1803"
+      [Turn.Text_delta{id="1";text="hi1803";native=None};
+       Turn.Finish{finish={Turn.reason=Turn.Stop;detail=None;raw=None};usage=None;native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1803 "route terminal no finish" (match R1803.require_terminal ~route:"r1803"
+      [Turn.Text_delta{id="1";text="hi1803";native=None}; Turn.Text_delta{id="2";text="more1803";native=None}] with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1803 "route stream empty" (match R1803.stream ~send:(fun ~url:_ ~body:_ -> "") reqh with
+    Ok evs -> "ok " ^ string_of_int (List.length evs) | Error e -> e.tag^":"^e.message);
+  p1803 "route generate finish2" (match R1803.generate ~send:(fun ~url:_ ~body:_ -> "a1803\nb1803\nfinish") reqh with
+    Ok r -> "ok parts=" ^ string_of_int (List.length r.Turn.content) | Error e -> e.message)
+   );
+   let all1803 = List.rev !collected1803 in
+   let slice1803 a1803 b1803 =
+     List.filteri (fun i1803 _ -> i1803 >= a1803 && i1803 < b1803) all1803
+   in
+   check "D1803 1 token sub sum"
+     (slice1803 0 8 =
+      [
+        "1803.";
+        "0.";
+        "nan";
+        "1802.5";
+        "0.";
+        "-inf";
+        "None";
+        "3607." ])
+   ;
+   check "D1803 2 visible tool-result"
+     (slice1803 8 16 =
+      [
+        "0.";
+        "0.";
+        "0.";
+        "5409.";
+        "{\"type\":\"error\",\"value\":\"e1803\"}";
+        "{\"type\":\"json\",\"value\":[1803]}";
+        "{\"type\":\"text\",\"value\":false}";
+        "{\"type\":\"JSON\",\"value\":{}}" ])
+   ;
+   check "D1803 3 is-value sanitize"
+     (slice1803 16 24 =
+      [
+        "false";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1803 4 sanitize json allow repair"
+     (slice1803 24 32 =
+      [
+        "false";
+        "f78898a0";
+        "efbfbd";
+        "c280";
+        "e08080";
+        "f48fbfbf";
+        "f0908080";
+        "61efbfbdefbfbd62" ])
+   ;
+   check "D1803 5 repair parse-partial"
+     (slice1803 32 40 =
+      [
+        "780d0a7931383033";
+        "0b1b";
+        "e29da4";
+        "\"a1803\239\191\189\"";
+        "{\"k1803\239\191\189\":\"v1803\"}";
+        "{\"a\":[{\"b1803\":[{\"c1803\":\"\239\191\1891803\"}]}]}";
+        "511 496 0 -1804 0 12 0 13";
+        "{\\\"i\\\":1803,}" ])
+   ;
+   check "D1803 6 parse-partial shapes"
+     (slice1803 40 48 =
+      [
+        "{'j':3606}";
+        "\\\"\\\\udc00\\\\ud800\\\"";
+        "\\\"\\\\u1803\\\"";
+        "\\\"a\\\\u0008b\\\"";
+        "[true,false,]";
+        "Malformed:invalid number at position 0";
+        "[1803]";
+        "{}" ])
+   ;
+   check "D1803 7 parse-partial allow merge"
+     (slice1803 48 56 =
+      [
+        "\"x1803\"";
+        "[]";
+        "null";
+        "true";
+        "false";
+        "[]";
+        "Malformed:invalid number at position 0";
+        "1803" ])
+   ;
+   check "D1803 8 merge cost-matches"
+     (slice1803 56 64 =
+      [
+        "Malformed:invalid number at position 0";
+        "\"t1803\"";
+        "[1803]";
+        "{}";
+        "[1803e999]";
+        "[1803]";
+        "true";
+        "null" ])
+   ;
+   check "D1803 9 cost-matches ops"
+     (slice1803 64 72 =
+      [
+        "{\"a\":1803}";
+        "\"s1803\"";
+        "-Infinity";
+        "Infinity";
+        "true";
+        "{\"a\":1803}";
+        "{\"a\":{\"b\":3606}}";
+        "{\"a\":1803}" ])
+   ;
+   check "D1803 10 override factor"
+     (slice1803 72 80 =
+      [
+        "{\"a\":1803}";
+        "{\"a\":1803}";
+        "{\"a\":{\"b\":1803,\"c\":5409}}";
+        "{\"when\":{\"x\":1803},\"a\":3606}";
+        "{\"a\":1803}";
+        "false";
+        "false";
+        "None" ])
+   ;
+   check "D1803 11 factor estimate"
+     (slice1803 80 88 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "false";
+        "true" ])
+   ;
+   check "D1803 12 estimate facts trim encode"
+     (slice1803 88 96 =
+      [
+        "false";
+        "{\"price\":1803,\"overrides\":null}";
+        "{\"price\":1803,\"overrides\":[\"x1803\"]}";
+        "{\"price\":1803,\"overrides\":[{\"when\":{\"x\":{\"equals\":1}},\"price\":3606},{\"price\":5409}]}";
+        "{\"price\":1803,\"overrides\":[{\"when\":{\"x\":{\"equals\":1803}},\"price\":3606},{\"price\":5409}]}";
+        "1.";
+        "3606.";
+        "1803." ])
+   ;
+   check "D1803 13 encode valid-url"
+     (slice1803 96 104 =
+      [
+        "1.";
+        "1803.";
+        "1.";
+        "0.";
+        "0.";
+        "3606.";
+        "3.606";
+        "3606." ])
+   ;
+   check "D1803 14 valid-url query endpoint"
+     (slice1803 104 112 =
+      [
+        "6501618.";
+        "1803.";
+        "inf";
+        "serviceTier=flex1803,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "cacheTTL=1h,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "context=3606.,batch=false,date=2027-01-01,utcDays=1,utcHours=0";
+        "http://h1803/api";
+        "" ])
+   ;
+   check "D1803 15 endpoint normalize"
+     (slice1803 112 120 =
+      [
+        "a%2Bb%3Dc%26d";
+        "!1803*()";
+        "x%40y%3Az1803";
+        "true";
+        "true";
+        "true";
+        "true";
+        "true" ])
+   ;
+   check "D1803 16 normalize fold"
+     (slice1803 120 128 =
+      [
+        "true";
+        "true";
+        "true";
+        "http://h/p#frag?z=1803";
+        "http://h/p?b=";
+        "http://h/p?a=1803&a=3606";
+        "http://h/p?b=1803";
+        "http://h/apiv1803" ])
+   ;
+   check "D1803 17 fold secret auth"
+     (slice1803 128 136 =
+      [
+        "http://h/v1803?";
+        "InvalidRequest: Invalid request URL: /v1803";
+        "assistant:[text:first1803] | assistant:[call:c1803/f1803] | tool:[res:c1803/f1803={\"type\":\"text\",\"value\":\"ok1803\"}]";
+        "assistant:[call:1803/h1803] | tool:[res:1803/h1803={\"type\":\"text\",\"value\":\"ok1803\"}]";
+        "assistant:[call:1803/f,call:3606/g] | tool:[res:1803/f={\"type\":\"text\",\"value\":\"a1803\"},res:3606/g={\"type\":\"text\",\"value\":\"dup1803\"}]";
+        "system:[text:dev1803]";
+        "user:[file:{\"uri\":\"u1803.png\",\"mime\":\"image/png\"}]";
+        "assistant:[call:1803/f] | tool:[res:1803/f={\"type\":\"text\",\"value\":\"x1803\"}]" ])
+   ;
+   check "D1803 18 auth headers api-key"
+     (slice1803 136 144 =
+      [
+        "assistant:[text:mid1803] | tool:[res:1803/f={\"type\":\"text\",\"value\":\"x1803\"}]";
+        "T:a1803b1803,R:r1803";
+        "none";
+        "None";
+        "t1803a,t1803b";
+        "";
+        "T:ab1803";
+        "R:r" ])
+   ;
+   check "D1803 19 auth custom media kind"
+     (slice1803 144 152 =
+      [
+        "falsefalse<redacted>\"<redacted>\"";
+        "1803";
+        "x-a=5409";
+        "X-A=1803";
+        "Ok authorization=Bearer tok1803";
+        "Err value:Missing auth credential: value";
+        "Ok authorization=Bearer v1803";
+        "Ok authorization=Bearer env1803" ])
+   ;
+   check "D1803 20 media detect extension"
+     (slice1803 152 160 =
+      [
+        "Ok authorization=Bearer tok1803";
+        "Ok a1803=b1803";
+        "Ok a=3606";
+        "Ok c=3606";
+        "Authentication:Missing auth credential: K1803";
+        "Ok authorization=Bearer env1803";
+        "image,audio,video,other,document,image";
+        "image/gif" ])
+   ;
+   check "D1803 21 media data-url base64"
+     (slice1803 160 168 =
+      [
+        "audio/wav";
+        "application/pdf";
+        "image/jpeg";
+        "none";
+        "png";
+        "wav";
+        "webm";
+        "txt" ])
+   ;
+   check "D1803 22 base64 make inline"
+     (slice1803 168 176 =
+      [
+        "gif";
+        "image/png";
+        "none";
+        "image/gif|b64:R0lG";
+        "video/mp4|b64:AAAA";
+        "image/png|b64:QQ==";
+        "Invalid:Media data URLs must contain a MIME type and base64 data";
+        "image/gif|b64:R0lG" ])
+   ;
+   check "D1803 23 inline source asset"
+     (slice1803 176 184 =
+      [
+        "true";
+        "true";
+        "true";
+        "true";
+        "true";
+        "ff";
+        "ffff";
+        "41424344" ])
+   ;
+   check "D1803 24 asset gateway resolve"
+     (slice1803 184 192 =
+      [
+        "";
+        ",YQ==,YWI=,AAE=,MzYwNg==";
+        "application/octet-stream|url:https://h/x1803.jpg";
+        "image/gif|bytes:47494638396131383033";
+        "application/octet-stream|url:https://h/x1803.mp4";
+        "image/png|iVBORw==|data:image/png;base64,iVBORw==";
+        "none";
+        "true,false,true,false" ])
+   ;
+   check "D1803 25 resolve select cache"
+     (slice1803 192 200 =
+      [
+        "{\"type\":\"base64\",\"data\":\"QQ==\",\"mediaType\":\"image/gif\"}";
+        "{\"type\":\"ref\",\"provider\":\"openai\",\"id\":\"f1803\",\"mediaType\":\"image/png\"}";
+        "{\"type\":\"url\",\"url\":\"https://h/z1803.png\"}";
+        "{\"source\":{\"type\":\"bytes\",\"data\":\"R0lGODlh\",\"mediaType\":\"image/gif\"}}";
+        "local files cannot be sent by reference; read them with ai.file(path)";
+        "1803.";
+        "audio/mpeg|url:https://h/t1803.mp3";
+        "all" ])
+   ;
+   check "D1803 26 cache manual breakpoints"
+     (slice1803 200 208 =
+      [
+        "none";
+        "none";
+        "none";
+        "none";
+        "true true tail0";
+        "true true asst";
+        "true true tail1";
+        "false false none" ])
+   ;
+   check "D1803 27 breakpoints places partial"
+     (slice1803 208 216 =
+      [
+        "false true none";
+        "tools[b1803,ns1803(1)] sys[text*] msgs[user:text,assistant:text*]";
+        "tools[t1803] sys[text*] msgs[user:text+text*]";
+        "tools[] sys[] msgs[]";
+        "0 0 4";
+        "{\"type\":\"ephemeral\",\"ttl\":\"5m\"}";
+        "none/none";
+        "false" ])
+   ;
+   check "D1803 28 partial extraction"
+     (slice1803 216 224 =
+      [
+        "";
+        "1 1 1";
+        "{\"text\":\"\"}";
+        "hi1803";
+        "none";
+        "";
+        "";
+        "cloudflare-workers-ai|Cloudflare Run|9" ])
+   ;
+   check "D1803 29 extraction decode response"
+     (slice1803 224 232 =
+      [
+        "//a/b1803/|/";
+        "{\"model\":\"m1803\",\"state\":\"\",\"fields\":{}}";
+        "ok";
+        "false,true,false,false";
+        "Error";
+        "Error";
+        "Error";
+        "Error" ])
+   ;
+   check "D1803 30 compaction encoding"
+     (slice1803 232 240 =
+      [
+        "Error";
+        "Error";
+        "f={\"value\":\"b1803\"} usage=none";
+        "Err InvalidOutput:Cloudflare Run returned an invalid answer for f";
+        "Err InvalidOutput:Cloudflare Run returned no answer for f";
+        "q1803/-";
+        "none";
+        "none" ])
+   ;
+   check "D1803 31 encoding route"
+     (slice1803 240 248 =
+      [
+        "0/true";
+        "none";
+        "false,false,false";
+        "Unknown compaction mechanism: endpoint1803";
+        "Unknown compaction mechanism: ";
+        "none,none,none,none";
+        "1163";
+        "content-type=application/json,content-encoding=zstd|19" ])
+   ;
+   check "D1803 32 route terminal stream"
+     (slice1803 248 256 =
+      [
+        "25";
+        "none";
+        "none";
+        "http://h/base1803/v1803 {\"msgs\":1,\"tools\":0}";
+        "ok 2";
+        "Provider:The provider response ended unexpectedly.";
+        "Provider:The provider response ended unexpectedly.";
+        "ok parts=1" ]))
+  ;
   print_endline "test_serve_slice_c ok"
