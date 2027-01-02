@@ -550,7 +550,20 @@ let forward_headers entry ~headers ~loopback ~authorized ~host_port =
         "content-length";
         "transfer-encoding";
         "expect";
+        (* Server-set pseudo headers stay host-side (par811):
+           the upstream sees the client's real headers plus
+           the injected x-plugin-web- trust names below, never
+           the host's internal markers. *)
         "x-ococ-remote-loopback";
+        "x-raw-path";
+        "x-http-version";
+        "x-original-method";
+        "x-expect-unread";
+        "x-no-content-length";
+        "x-no-compress";
+        "x-chunked";
+        "x-preflight";
+        "x-connection-close-first";
       ]
     || starts_with "x-plugin-web-" name
   in

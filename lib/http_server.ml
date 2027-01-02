@@ -478,8 +478,35 @@ let parse_request ?(expect_unread = false) raw =
                         []
                         (List.filter
                            (fun (name, _) ->
-                             name <> "x-ococ-remote-loopback"
-                             && name <> "x-expect-unread")
+                             (* Internal pseudo headers are ours
+                                alone (par808-par811): client
+                                copies of every marker drop here,
+                                including the plugin-web trust
+                                names and the response-side
+                                markers, so they cannot ride
+                                request.headers into a handler or
+                                a plugin upstream. The one genuine
+                                inbound x-plugin-web- name is
+                                x-plugin-web-dispatch, the plugin
+                                backend's callback credential,
+                                which stays. *)
+                             not
+                               (List.mem name
+                                  [
+                                    "x-ococ-remote-loopback";
+                                    "x-expect-unread";
+                                    "x-plugin-web-spliced";
+                                    "x-plugin-web-secret";
+                                    "x-plugin-web-loopback";
+                                    "x-plugin-web-authorized";
+                                    "x-plugin-web-host-port";
+                                    "x-plugin-web-fallthrough";
+                                    "x-no-content-length";
+                                    "x-no-compress";
+                                    "x-chunked";
+                                    "x-preflight";
+                                    "x-connection-close-first";
+                                  ]))
                            parsed)
                     in
                     let chunked =
