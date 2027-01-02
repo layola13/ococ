@@ -3685,17 +3685,68 @@ let file_not_found path =
     [ ("path", Json.String path) ]
     ("File not found: " ^ path)
 
-(* server/src/content-headers.ts download/disposition. *)
+(* server/src/content-headers.ts download/disposition. The
+   fallback replaces per UTF-16 code unit (BMP one underscore,
+   astral two), filename* is encodeURIComponent with '()*
+   additionally escaped, and the mime downgrade regex carries
+   a word boundary after the matched type. *)
 let content_disposition name =
   if name = "" then "attachment"
   else
     let fallback =
-      String.map
-        (fun c ->
-          if c < '\x20' || c > '\x7e' || c = '"' || c = '\\' || c = '%'
-          then '_'
-          else c)
-        name
+      let buf = Buffer.create (String.length name) in
+      let n = String.length name in
+      let byte i = Char.code name.[i] in
+      let cont i = i < n && byte i land 0xc0 = 0x80 in
+      let rec go i =
+        if i < n then begin
+          let b = byte i in
+          if b < 0x80 then begin
+            Buffer.add_char buf
+              (if b < 0x20 || b > 0x7e || b = 0x22 || b = 0x5c || b = 0x25
+               then '_'
+               else name.[i]);
+            go (i + 1)
+          end
+          else
+            (* decode one UTF-8 sequence; an invalid byte is
+               one underscore, as is a BMP character, while an
+               astral character is a surrogate pair *)
+            let len, cp, min_cp =
+              if b land 0xe0 = 0xc0 then (2, b land 0x1f, 0x80)
+              else if b land 0xf0 = 0xe0 then (3, b land 0x0f, 0x800)
+              else if b land 0xf8 = 0xf0 then (4, b land 0x07, 0x10000)
+              else (0, 0, 0)
+            in
+            let valid =
+              len > 0 && i + len <= n
+              && List.for_all cont (List.init (len - 1) (fun k -> i + 1 + k))
+            in
+            if not valid then begin
+              Buffer.add_char buf '_';
+              go (i + 1)
+            end
+            else begin
+              let cp =
+                List.fold_left
+                  (fun acc k -> (acc lsl 6) lor (byte (i + k) land 0x3f))
+                  cp
+                  (List.init (len - 1) (fun k -> k + 1))
+              in
+              if cp < min_cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)
+              then begin
+                Buffer.add_char buf '_';
+                go (i + 1)
+              end
+              else begin
+                Buffer.add_string buf (if cp > 0xffff then "__" else "_");
+                go (i + len)
+              end
+            end
+        end
+      in
+      go 0;
+      Buffer.contents buf
     in
     let encoded =
       let buf = Buffer.create (String.length name) in
@@ -3703,7 +3754,7 @@ let content_disposition name =
         (fun c ->
           match c with
           | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~'
-          | '!' | '$' | '&' | '+' | ',' | '/' | ':' | ';' | '=' | '@' ->
+          | '!' ->
               Buffer.add_char buf c
           | c -> Printf.bprintf buf "%%%02X" (Char.code c))
         name;
@@ -3714,22 +3765,33 @@ let content_disposition name =
 
 let download_headers ~path ~mime =
   let lower = String.lowercase_ascii mime in
-  let starts prefix =
-    String.length lower >= String.length prefix
-    && String.sub lower 0 (String.length prefix) = prefix
+  let n = String.length lower in
+  let word_char c =
+    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '_'
   in
-  let contains needle =
+  (* regex \b after a match ending at [stop]: the matched type
+     ends in a word character, so the next character must be
+     absent or non-word *)
+  let boundary stop = stop >= n || not (word_char lower.[stop]) in
+  let starts_boundary prefix =
+    let plen = String.length prefix in
+    n >= plen && String.sub lower 0 plen = prefix && boundary plen
+  in
+  let contains_boundary needle =
+    let nlen = String.length needle in
     let rec go i =
-      i + String.length needle <= String.length lower
-      && (String.sub lower i (String.length needle) = needle || go (i + 1))
+      i + nlen <= n
+      && ((String.sub lower i nlen = needle && boundary (i + nlen))
+          || go (i + 1))
     in
     go 0
   in
   let content_type =
     if
-      starts "text/html" || starts "text/javascript"
-      || starts "application/javascript" || starts "application/x-javascript"
-      || contains "/xml" || contains "+xml"
+      starts_boundary "text/html" || starts_boundary "text/javascript"
+      || starts_boundary "application/javascript"
+      || starts_boundary "application/x-javascript"
+      || contains_boundary "/xml" || contains_boundary "+xml"
     then "text/plain; charset=utf-8"
     else mime
   in
