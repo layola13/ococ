@@ -43,23 +43,49 @@ pub fn cell_field(cell: &Cell) -> String {
     match cell {
         Cell::Null => "N".to_string(),
         Cell::Int(i) => format!("I{}", i),
-        Cell::Text(s) => format!("T{}", s),
+        Cell::Text(s) => {
+            let mut out = String::with_capacity(s.len() + 1);
+            out.push('T');
+            out.push_str(s);
+            out
+        }
     }
 }
 
 fn push_len_prefixed(buf: &mut Vec<u8>, field: &[u8]) {
-    let len = field.len();
-    buf.push(((len >> 24) & 0xff) as u8);
-    buf.push(((len >> 16) & 0xff) as u8);
-    buf.push(((len >> 8) & 0xff) as u8);
-    buf.push((len & 0xff) as u8);
+    buf.extend_from_slice(&(field.len() as u32).to_be_bytes());
     buf.extend_from_slice(field);
 }
 
+// Length-prefixed cell field written straight into the
+// key/hash buffer (perf: no intermediate String per
+// cell). Byte-identical to push_len_prefixed(cell_field).
+fn push_cell_field(buf: &mut Vec<u8>, cell: &Cell) {
+    match cell {
+        Cell::Null => push_len_prefixed(buf, b"N"),
+        Cell::Int(i) => {
+            let field = format!("I{}", i);
+            push_len_prefixed(buf, field.as_bytes());
+        }
+        Cell::Text(s) => {
+            buf.extend_from_slice(&((s.len() + 1) as u32).to_be_bytes());
+            buf.push(b'T');
+            buf.extend_from_slice(s.as_bytes());
+        }
+    }
+}
+
 pub fn row_hash(row: &[Cell]) -> String {
-    let mut buf: Vec<u8> = Vec::new();
+    let mut cap: usize = 0;
     for cell in row.iter() {
-        push_len_prefixed(&mut buf, cell_field(cell).as_bytes());
+        cap += 5 + match cell {
+            Cell::Text(s) => s.len(),
+            _ => 20,
+        };
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(cap);
+    for cell in row.iter() {
+        push_cell_field(&mut buf, cell);
     }
     md5_hex(&buf)
 }
@@ -98,8 +124,25 @@ pub fn tuple_key_fields(fields: &[String]) -> Vec<u8> {
 }
 
 pub fn tuple_key(cells: &[Cell]) -> Vec<u8> {
-    let fields: Vec<String> = cells.iter().map(cell_field).collect();
-    tuple_key_fields(&fields)
+    let mut buf: Vec<u8> = Vec::new();
+    for cell in cells.iter() {
+        push_cell_field(&mut buf, cell);
+    }
+    buf
+}
+
+// Row key into a caller-owned reusable buffer (perf:
+// find_many allocated a Vec<String> plus a key Vec for
+// every scanned row). Missing cells keep the
+// "\0missing" field shape.
+fn row_key_into(buf: &mut Vec<u8>, row: &[Cell], key_idx: &[usize]) {
+    buf.clear();
+    for &i in key_idx.iter() {
+        match row.get(i) {
+            Some(cell) => push_cell_field(buf, cell),
+            None => push_len_prefixed(buf, b"\0missing"),
+        }
+    }
 }
 
 // First matching row per tuple, request order and
@@ -134,22 +177,23 @@ pub fn find_many(
         wanted.insert(tuple_key(tuple), ());
     }
     let mut found: HashMap<Vec<u8>, Vec<Cell>> = HashMap::new();
+    let mut key: Vec<u8> = Vec::new();
     for row in rows.iter() {
-        let fields: Vec<String> = key_idx
-            .iter()
-            .map(|&i| match row.get(i) {
-                Some(cell) => cell_field(cell),
-                None => "\0missing".to_string(),
-            })
-            .collect();
-        let key = tuple_key_fields(&fields);
-        if wanted.contains_key(&key) && !found.contains_key(&key) {
-            found.insert(key, row.clone_cells());
+        row_key_into(&mut key, row, &key_idx);
+        if wanted.contains_key(key.as_slice())
+            && !found.contains_key(key.as_slice())
+        {
+            found.insert(key.clone(), row.clone_cells());
         }
     }
-    let mut out: Vec<Option<Vec<Cell>>> = Vec::new();
+    let mut out: Vec<Option<Vec<Cell>>> =
+        Vec::with_capacity(tuples.len());
     for tuple in tuples.iter() {
-        out.push(found.get(&tuple_key(tuple)).map(|r| r.clone_cells()));
+        key.clear();
+        for cell in tuple.iter() {
+            push_cell_field(&mut key, cell);
+        }
+        out.push(found.get(key.as_slice()).map(|r| r.clone_cells()));
     }
     Ok(out)
 }
@@ -402,7 +446,16 @@ pub fn probe_first_match(
         while all && i < key_idx.len() {
             match row.get(key_idx[i]) {
                 Some(cell) => {
-                    if cell_field(cell) != cell_field(&tuple[i]) {
+                    // Field-encoding equality is cell
+                    // equality (N / I<n> / T<s> are
+                    // disjoint, injective shapes).
+                    let same = match (cell, &tuple[i]) {
+                        (Cell::Null, Cell::Null) => true,
+                        (Cell::Int(a), Cell::Int(b)) => a == b,
+                        (Cell::Text(a), Cell::Text(b)) => a == b,
+                        _ => false,
+                    };
+                    if !same {
                         all = false;
                     }
                 }
@@ -612,22 +665,23 @@ pub fn find_many_streaming<F: FnMut() -> Option<Vec<Cell>> + Drop>(
         wanted.insert(tuple_key(tuple), ());
     }
     let mut found: HashMap<Vec<u8>, Vec<Cell>> = HashMap::new();
+    let mut key: Vec<u8> = Vec::new();
     while let Some(row) = next_row() {
-        let fields: Vec<String> = key_idx
-            .iter()
-            .map(|&i| match row.get(i) {
-                Some(cell) => cell_field(cell),
-                None => "\0missing".to_string(),
-            })
-            .collect();
-        let key = tuple_key_fields(&fields);
-        if wanted.contains_key(&key) && !found.contains_key(&key) {
-            found.insert(key, row.clone_cells());
+        row_key_into(&mut key, &row, &key_idx);
+        if wanted.contains_key(key.as_slice())
+            && !found.contains_key(key.as_slice())
+        {
+            found.insert(key.clone(), row.clone_cells());
         }
     }
-    let mut out: Vec<Option<Vec<Cell>>> = Vec::new();
+    let mut out: Vec<Option<Vec<Cell>>> =
+        Vec::with_capacity(tuples.len());
     for tuple in tuples.iter() {
-        out.push(found.get(&tuple_key(tuple)).map(|r| r.clone_cells()));
+        key.clear();
+        for cell in tuple.iter() {
+            push_cell_field(&mut key, cell);
+        }
+        out.push(found.get(key.as_slice()).map(|r| r.clone_cells()));
     }
     Ok(out)
 }

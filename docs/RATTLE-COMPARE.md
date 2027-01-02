@@ -338,3 +338,79 @@ plus the locked snapshot rewrite under the write lock
 and orphan .ckpt litter on crash. Journal does get
 folded by the locked path, so the file does not grow
 unbounded from this defect alone.
+
+## Perf batch 3 (2027-01-02, compile speed + perf, 8 shards)
+
+User ruling: multi-platform has a solution elsewhere;
+compile speed and performance are what must be fast.
+Same synthetic 20k corpus, `bench_perf.py` warmup 2 + 5
+median, tmpfs. One bench correction: conc8x50 kv_set
+previously errored `no such table: kv` (imported corpus
+had only table `t`), so earlier conc numbers measured
+only the serve scheduling floor, not acked writes. The
+bench now creates the kv table via serve before the
+conc phase; commit_stats confirms real group-commit
+acks (commits 656 = 600 update/delete/restore + create
++ 55 conc batches). Conc is therefore not comparable
+to the batch1/2 conc line.
+
+Compile speed: the compiler `--incremental` resident
+session is now wired as `./build.sh --incremental`
+/ `--watch` (dev loop only; product is a ~24MB dev
+binary, resident ~0.5GiB). Verified end-to-end (version
+string change reflected in the product): leaf/main body
+change rebuild median 0.030s, vs one-shot leaf rebuild
+= full build and OCaml leaf relink 0.27s. One-shot full
+build median 1.54s this batch (warmup 1 + 5, load ~1,
+crate now ~102k lines; batch2-era baseline 1.30s at
+~83k lines -- no full-build improvement claimed, the
+crate grew). Parallel codegen was already on by
+default (`--threads 1` is ~2x slower); `--fuel` no
+gain. Crate splitting was prototyped and rejected for
+now (rattle/CRATE-SPLIT.md): .rti-cached 14-crate build
+is slower than the monolith full build, +10.8% binary,
+and any pub-interface change cascades; the resident
+incremental session already eats the leaf-incremental
+win in one crate.
+
+| item | batch2 | batch3 | OCaml ref | sqlite ref |
+|---|---:|---:|---:|---:|
+| compile full one-shot | 1.30s | 1.54s (grew) | 87.1s | n/a |
+| compile leaf incremental | 1.36s | **0.030s resident** | 0.27s | n/a |
+| update x200 ack | 13.4 | 10.6 | 35.6 | 2.5 |
+| delete x200 + restore | 79.0 | **37.0** | 66.7 | 1.8 |
+| concurrent 8x50 kv ack | 87.0 (err path) | 104.8 (real ack) | 102 | 84 |
+| FTS build 20k | 95.8 | **70.5** | ~107 first | 62.3 |
+| FTS phrase | 2.43 | 2.70 | 2.3 | ~26 |
+| FTS bm25 | 1.15 | 1.24 | 1.2 | ~22 |
+| seal+unseal 3.65MB | 291.7 | **226.0** | 196 (4.66MB) | n/a |
+| Pss fts/search/idle | 21.5/24.2/20.8MiB | 18.5/19.6/16.4MiB | ~4MiB+helper | n/a |
+| FTS build transient VmHWM | ~44.5MiB | **32.1-34.0MiB** | n/a | n/a |
+| reader point get p50/p95 | 0.054/0.070ms | **0.030/0.043ms** | n/a | 0.012 p95 in-proc |
+
+What moved: delete via engine hidden eq-index probe
+(serve wired to delete_keys_classified; index built
+after 3 repeated eq deletes on >=2048-row tables,
+stamp-invalidated, journal/undo order unchanged);
+FTS build fused single-pass add_doc + encode sort-key
++ streaming fresh build in serve (sidecar bytes
+identical, masked-checksum verified); seal GCM context
+reuse + GHASH 4-block batching + buffered IO + nonce
+pool (syscalls 11,335 -> 98, envelope bytes unchanged,
+PBKDF2 120k format-fixed now ~57% of total); ack path
+cached append fd + single-buffer journal encode
+(persist syscalls per commit 10 -> 6, ack-before-fsync
+unchanged, file sha identical); reader probe cache
+(directory/block/chunk verification once per snapshot,
+binary-search block locate); FTS transient peak via
+streaming fresh build + drop-then-pack demote.
+
+Still behind, not softened: FTS build 70.5 vs sqlite
+62.3; seal ~1.15x OCaml on a smaller corpus (PBKDF2
+floor); phrase/bm25 ~1.1x OCaml within noise; conc
+real-ack 104.8 vs sqlite 84 (group-commit scheduling
+floor, gather pause); one-shot full compile did not
+improve (crate growth); incremental dev binary is
+24MB and resident-only, no cross-process cache.
+No full-superiority claim. All 15 test scripts + e2e
+OCaml differential green, diff_harness equal=121 gap=1.

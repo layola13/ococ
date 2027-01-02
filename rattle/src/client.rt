@@ -137,7 +137,12 @@ pub fn cell_to_field(cell: &Cell) -> String {
     match cell {
         Cell::Null => "N".to_string(),
         Cell::Int(i) => format!("I{}", i),
-        Cell::Text(s) => format!("T{}", s),
+        Cell::Text(s) => {
+            let mut out = String::with_capacity(s.len() + 1);
+            out.push('T');
+            out.push_str(s);
+            out
+        }
     }
 }
 
@@ -157,7 +162,7 @@ pub fn cell_of_field(f: &str) -> Result<Cell, ClassifiedError> {
 }
 
 pub fn cells_of_fields(fields: &[String]) -> Result<Vec<Cell>, ClassifiedError> {
-    let mut out: Vec<Cell> = Vec::new();
+    let mut out: Vec<Cell> = Vec::with_capacity(fields.len());
     for f in fields.iter() {
         out.push(cell_of_field(f)?);
     }
@@ -537,7 +542,8 @@ pub fn rows_of_payload(payload: &[String]) -> Result<Vec<Vec<Cell>>, ClassifiedE
                 && ncols >= 0
                 && payload.len() - 2 == (n as usize) * (ncols as usize) =>
         {
-            let mut rows: Vec<Vec<Cell>> = Vec::new();
+            let mut rows: Vec<Vec<Cell>> =
+                Vec::with_capacity(n as usize);
             let mut i = 0usize;
             while i < n as usize {
                 let start = 2 + i * (ncols as usize);
@@ -2501,35 +2507,44 @@ const MD5_K: [u32; 64] = [
     0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
 ];
 
-pub fn md5_hex(data: &[u8]) -> String {
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-    let mut msg: Vec<u8> = data.to_vec();
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
+// Incremental MD5 (perf): full 64-byte blocks are
+// processed in place from the caller's slice -- no
+// whole-input copy, no padding Vec, and the raw digest
+// is available for checksum compares without building
+// hex strings on the success path. Byte-identical
+// output to the previous one-shot implementation.
+#[derive(Drop)]
+struct Md5 {
+    state: [u32; 4],
+    buf: [u8; 64],
+    buflen: usize,
+    total: u64,
+}
+
+impl Md5 {
+    fn new() -> Md5 {
+        Md5 {
+            state: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476],
+            buf: [0; 64],
+            buflen: 0,
+            total: 0,
+        }
     }
-    let mut k = 0u32;
-    while k < 8 {
-        msg.push(((bit_len >> (8 * k)) & 0xff) as u8);
-        k += 1;
-    }
-    let mut chunk_start = 0usize;
-    while chunk_start < msg.len() {
+    fn block(&mut self, msg: &[u8]) {
         let mut m: [u32; 16] = [0; 16];
         let mut j = 0usize;
         while j < 16 {
-            let p = chunk_start + 4 * j;
-            m[j] = (msg[p] as u32)
-                | ((msg[p + 1] as u32) << 8)
-                | ((msg[p + 2] as u32) << 16)
-                | ((msg[p + 3] as u32) << 24);
+            let p = 4 * j;
+            m[j] = u32::from_le_bytes([
+                msg[p],
+                msg[p + 1],
+                msg[p + 2],
+                msg[p + 3],
+            ]);
             j += 1;
         }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        let (mut a, mut b, mut c, mut d) =
+            (self.state[0], self.state[1], self.state[2], self.state[3]);
         let mut i = 0usize;
         while i < 64 {
             let (f, g) = if i < 16 {
@@ -2552,21 +2567,81 @@ pub fn md5_hex(data: &[u8]) -> String {
             a = tmp;
             i += 1;
         }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-        chunk_start += 64;
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
     }
-    let mut out = String::new();
-    for word in [a0, b0, c0, d0] {
-        let mut k = 0u32;
-        while k < 4 {
-            out.push_str(&format!("{:02x}", (word >> (8 * k)) & 0xff));
-            k += 1;
+    fn update(&mut self, mut data: &[u8]) {
+        self.total = self.total.wrapping_add(data.len() as u64);
+        if self.buflen > 0 {
+            let take = (64 - self.buflen).min(data.len());
+            self.buf[self.buflen..self.buflen + take]
+                .copy_from_slice(&data[..take]);
+            self.buflen += take;
+            data = &data[take..];
+            if self.buflen == 64 {
+                let buf = self.buf;
+                self.block(&buf);
+                self.buflen = 0;
+            }
+        }
+        while data.len() >= 64 {
+            self.block(&data[..64]);
+            data = &data[64..];
+        }
+        if !data.is_empty() {
+            self.buf[..data.len()].copy_from_slice(data);
+            self.buflen = data.len();
         }
     }
+    fn finish(mut self) -> [u8; 16] {
+        let bit_len = self.total.wrapping_mul(8);
+        self.update(&[0x80]);
+        while self.buflen != 56 {
+            self.update(&[0]);
+        }
+        // Append length without counting it in total:
+        // buflen is 56, so write the 8 length bytes into
+        // the buffer and run the final block directly.
+        let mut k = 0usize;
+        while k < 8 {
+            self.buf[56 + k] = ((bit_len >> (8 * (k as u32))) & 0xff) as u8;
+            k += 1;
+        }
+        let buf = self.buf;
+        self.block(&buf);
+        let mut out = [0u8; 16];
+        let mut w = 0usize;
+        while w < 4 {
+            let bytes = self.state[w].to_le_bytes();
+            out[4 * w..4 * w + 4].copy_from_slice(&bytes);
+            w += 1;
+        }
+        out
+    }
+}
+
+fn md5_digest(data: &[u8]) -> [u8; 16] {
+    let mut h = Md5::new();
+    h.update(data);
+    h.finish()
+}
+
+fn hex_of(data: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(data.len() * 2);
+    let mut i = 0usize;
+    while i < data.len() {
+        out.push(HEX[(data[i] >> 4) as usize] as char);
+        out.push(HEX[(data[i] & 0x0f) as usize] as char);
+        i += 1;
+    }
     out
+}
+
+pub fn md5_hex(data: &[u8]) -> String {
+    hex_of(&md5_digest(data))
 }
 
 pub fn clone_cell(cell: &Cell) -> Cell {
@@ -2588,10 +2663,7 @@ pub const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024 + 64;
 pub const PROTO_VERSION: i64 = 1;
 
 fn put_u32(out: &mut Vec<u8>, n: usize) {
-    out.push(((n >> 24) & 0xff) as u8);
-    out.push(((n >> 16) & 0xff) as u8);
-    out.push(((n >> 8) & 0xff) as u8);
-    out.push((n & 0xff) as u8);
+    out.extend_from_slice(&(n as u32).to_be_bytes());
 }
 
 fn u32_at(payload: &[u8], i: usize) -> usize {
@@ -2612,6 +2684,39 @@ pub fn encode_frame(fields: &[String]) -> Vec<u8> {
         out.extend_from_slice(f.as_bytes());
     }
     out
+}
+
+// encode_frame for (id, op, args) without cloning the
+// argument Strings into a fields Vec first (perf: the
+// wire call path cloned every arg, then copied again
+// into the frame buffer).
+fn encode_frame_parts(id: &str, op: &str, args: &[String]) -> Vec<u8> {
+    let mut payload_len = 8 + id.len() + op.len();
+    for f in args.iter() {
+        payload_len += 4 + f.len();
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
+    put_u32(&mut out, payload_len);
+    put_u32(&mut out, id.len());
+    out.extend_from_slice(id.as_bytes());
+    put_u32(&mut out, op.len());
+    out.extend_from_slice(op.as_bytes());
+    for f in args.iter() {
+        put_u32(&mut out, f.len());
+        out.extend_from_slice(f.as_bytes());
+    }
+    out
+}
+
+fn write_frame_parts(
+    stream: &mut UnixStream,
+    id: &str,
+    op: &str,
+    args: &[String],
+) -> Result<(), String> {
+    stream
+        .write_all(&encode_frame_parts(id, op, args))
+        .map_err(|e| format!("{}", e))
 }
 
 // decode_payload_bytes_len: bounds + verbatim errors.
@@ -2677,21 +2782,26 @@ pub fn read_frame(
     stream: &mut UnixStream,
 ) -> Result<Option<Vec<String>>, TransportError> {
     let mut hdr = [0u8; 4];
-    // Distinguish EOF at byte 0 from a truncated header:
-    // read the first byte separately.
-    match stream.read(&mut hdr[0..1]) {
+    // Distinguish EOF at byte 0 from a truncated header.
+    // One read for the whole header (perf): a stream read
+    // returns what is available, so a short count then
+    // completes via read_exact_n with the same EOF
+    // shapes as the byte-at-a-time form.
+    let got = match stream.read(&mut hdr) {
         Ok(0) => return Ok(None),
-        Ok(_) => {}
+        Ok(n) => n,
         Err(e) => return Err(TransportError::Unix(format!("{}", e))),
-    }
-    match read_exact_n(stream, &mut hdr[1..4]) {
-        Ok(true) => {}
-        Ok(false) => {
-            return Err(TransportError::Classified(other_error(
-                "truncated frame header",
-            )))
+    };
+    if got < 4 {
+        match read_exact_n(stream, &mut hdr[got..4]) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(TransportError::Classified(other_error(
+                    "truncated frame header",
+                )))
+            }
+            Err(m) => return Err(TransportError::Unix(m)),
         }
-        Err(m) => return Err(TransportError::Unix(m)),
     }
     let len = u32_at(&hdr, 0);
     if len > MAX_FRAME_BYTES {
@@ -2812,9 +2922,7 @@ pub fn wire_call_plain(
     if pending_idle_close(client) {
         return Err(idle_close_error());
     }
-    let mut fields: Vec<String> = vec![id.clone(), op.to_string()];
-    fields.extend(args.iter().cloned());
-    if let Err(m) = write_frame(&mut client.stream, &fields) {
+    if let Err(m) = write_frame_parts(&mut client.stream, &id, op, args) {
         if pending_idle_close(client) {
             return Err(idle_close_error());
         }
@@ -2830,9 +2938,14 @@ pub fn wire_call_plain(
             if f.len() >= 2 && f[0] == "0" && f[1] == "idle-close" {
                 Err(idle_close_error())
             } else if f.len() >= 2 && f[0] == id && f[1] == "ok" {
-                Ok(f[2..].to_vec())
+                // Move payload fields out (perf), no clone.
+                Ok(f.into_iter().skip(2).collect())
             } else if f.len() >= 4 && f[0] == id && f[1] == "err" {
-                Err(classified(kind_of_string(&f[2]), f[3].clone()))
+                let kind = kind_of_string(&f[2]);
+                Err(classified(
+                    kind,
+                    f.into_iter().nth(3).unwrap_or_default(),
+                ))
             } else {
                 Err(other_error("malformed response frame"))
             }
@@ -2856,9 +2969,7 @@ pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
     if pending_idle_close(client) {
         return Err(idle_close_error());
     }
-    let mut fields: Vec<String> = vec![id.clone(), op.to_string()];
-    fields.extend(args.iter().cloned());
-    if let Err(m) = write_frame(&mut client.stream, &fields) {
+    if let Err(m) = write_frame_parts(&mut client.stream, &id, op, args) {
         if pending_idle_close(client) {
             return Err(idle_close_error());
         }

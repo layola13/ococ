@@ -50,6 +50,12 @@ def run_once(tag):
         for i in range(200):c.call("row_delete_keys","t","1","id",f"Tid{i}")
         for i in range(200):c.call("row_put","t",f"Tid{i}",f"Trestored body {i} database cache","I"+str(i))
         dele=(time.perf_counter()-t0)*1000
+        # kv table so conc8x50 kv_set really acks (before
+        # batch3 it errored "no such table: kv" and conc
+        # measured only the serve scheduling floor; import
+        # drops a leading key column, so create via serve)
+        r=c.call("create_table","kv","key","value","time_created","time_updated")
+        assert r[1]==b"ok",r
         def worker(k):
             cc=Client(sock);cc.call("hello","1")
             for i in range(50):cc.call("kv_set",f"k{k}-{i}",f"v{i}")

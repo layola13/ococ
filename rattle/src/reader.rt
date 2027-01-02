@@ -318,6 +318,8 @@ use crate::db_engine;
 use crate::db_persist;
 use crate::db_format::Cell as EngineCell;
 use crate::domain;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::os::unix::fs::{
     FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
@@ -381,7 +383,12 @@ fn cell_to_field(cell: &Cell) -> String {
     match cell {
         Cell::Null => "N".to_string(),
         Cell::Int(i) => format!("I{}", i),
-        Cell::Text(s) => format!("T{}", s),
+        Cell::Text(s) => {
+            let mut out = String::with_capacity(s.len() + 1);
+            out.push('T');
+            out.push_str(s);
+            out
+        }
     }
 }
 
@@ -723,13 +730,7 @@ fn corrupt(detail: &str) -> ClassifiedError {
 }
 
 fn hex_bytes(data: &[u8]) -> String {
-    let mut out = String::new();
-    let mut i: usize = 0;
-    while i < data.len() {
-        out.push_str(&format!("{:02x}", data[i]));
-        i += 1;
-    }
-    out
+    hex_of(data)
 }
 
 // Frame trailer: DUCKDB3 (and DUCKDB2 journal frames) carry
@@ -763,36 +764,44 @@ const MD5_K: [u32; 64] = [
     0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
 ];
 
-fn md5_hex(data: &[u8]) -> String {
-    let mut a0: u32 = 0x67452301;
-    let mut b0: u32 = 0xefcdab89;
-    let mut c0: u32 = 0x98badcfe;
-    let mut d0: u32 = 0x10325476;
-    // Padding: 0x80, zeros to 56 mod 64, bit length LE.
-    let mut msg: Vec<u8> = data.to_vec();
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
+// Incremental MD5 (perf): full 64-byte blocks are
+// processed in place from the caller's slice -- no
+// whole-input copy, no padding Vec, and the raw digest
+// is available for checksum compares without building
+// hex strings on the success path. Byte-identical
+// output to the previous one-shot implementation.
+#[derive(Drop)]
+struct Md5 {
+    state: [u32; 4],
+    buf: [u8; 64],
+    buflen: usize,
+    total: u64,
+}
+
+impl Md5 {
+    fn new() -> Md5 {
+        Md5 {
+            state: [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476],
+            buf: [0; 64],
+            buflen: 0,
+            total: 0,
+        }
     }
-    let mut k = 0u32;
-    while k < 8 {
-        msg.push(((bit_len >> (8 * k)) & 0xff) as u8);
-        k += 1;
-    }
-    let mut chunk_start = 0usize;
-    while chunk_start < msg.len() {
+    fn block(&mut self, msg: &[u8]) {
         let mut m: [u32; 16] = [0; 16];
         let mut j = 0usize;
         while j < 16 {
-            let p = chunk_start + 4 * j;
-            m[j] = (msg[p] as u32)
-                | ((msg[p + 1] as u32) << 8)
-                | ((msg[p + 2] as u32) << 16)
-                | ((msg[p + 3] as u32) << 24);
+            let p = 4 * j;
+            m[j] = u32::from_le_bytes([
+                msg[p],
+                msg[p + 1],
+                msg[p + 2],
+                msg[p + 3],
+            ]);
             j += 1;
         }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        let (mut a, mut b, mut c, mut d) =
+            (self.state[0], self.state[1], self.state[2], self.state[3]);
         let mut i = 0usize;
         while i < 64 {
             let (f, g) = if i < 16 {
@@ -815,21 +824,81 @@ fn md5_hex(data: &[u8]) -> String {
             a = tmp;
             i += 1;
         }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
-        chunk_start += 64;
+        self.state[0] = self.state[0].wrapping_add(a);
+        self.state[1] = self.state[1].wrapping_add(b);
+        self.state[2] = self.state[2].wrapping_add(c);
+        self.state[3] = self.state[3].wrapping_add(d);
     }
-    let mut out = String::new();
-    for word in [a0, b0, c0, d0] {
-        let mut k = 0u32;
-        while k < 4 {
-            out.push_str(&format!("{:02x}", (word >> (8 * k)) & 0xff));
-            k += 1;
+    fn update(&mut self, mut data: &[u8]) {
+        self.total = self.total.wrapping_add(data.len() as u64);
+        if self.buflen > 0 {
+            let take = (64 - self.buflen).min(data.len());
+            self.buf[self.buflen..self.buflen + take]
+                .copy_from_slice(&data[..take]);
+            self.buflen += take;
+            data = &data[take..];
+            if self.buflen == 64 {
+                let buf = self.buf;
+                self.block(&buf);
+                self.buflen = 0;
+            }
+        }
+        while data.len() >= 64 {
+            self.block(&data[..64]);
+            data = &data[64..];
+        }
+        if !data.is_empty() {
+            self.buf[..data.len()].copy_from_slice(data);
+            self.buflen = data.len();
         }
     }
+    fn finish(mut self) -> [u8; 16] {
+        let bit_len = self.total.wrapping_mul(8);
+        self.update(&[0x80]);
+        while self.buflen != 56 {
+            self.update(&[0]);
+        }
+        // Append length without counting it in total:
+        // buflen is 56, so write the 8 length bytes into
+        // the buffer and run the final block directly.
+        let mut k = 0usize;
+        while k < 8 {
+            self.buf[56 + k] = ((bit_len >> (8 * (k as u32))) & 0xff) as u8;
+            k += 1;
+        }
+        let buf = self.buf;
+        self.block(&buf);
+        let mut out = [0u8; 16];
+        let mut w = 0usize;
+        while w < 4 {
+            let bytes = self.state[w].to_le_bytes();
+            out[4 * w..4 * w + 4].copy_from_slice(&bytes);
+            w += 1;
+        }
+        out
+    }
+}
+
+fn md5_digest(data: &[u8]) -> [u8; 16] {
+    let mut h = Md5::new();
+    h.update(data);
+    h.finish()
+}
+
+fn hex_of(data: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(data.len() * 2);
+    let mut i = 0usize;
+    while i < data.len() {
+        out.push(HEX[(data[i] >> 4) as usize] as char);
+        out.push(HEX[(data[i] & 0x0f) as usize] as char);
+        i += 1;
+    }
     out
+}
+
+fn md5_hex(data: &[u8]) -> String {
+    hex_of(&md5_digest(data))
 }
 
 fn frame_trailer_len(format: u8) -> usize {
@@ -840,8 +909,9 @@ fn frame_checksum_ok(format: u8, data: &[u8], start: usize, len: usize) -> bool 
     if format >= 4 {
         lane64_sub(data, start, len) == u64_be_at(data, start + len)
     } else {
-        md5_hex(&data[start..start + len])
-            == hex_bytes(&data[start + len..start + len + 16])
+        md5_digest(&data[start..start + len])
+            .as_slice()
+            == &data[start + len..start + len + 16]
     }
 }
 
@@ -854,13 +924,16 @@ fn frame_checksum_ok(format: u8, data: &[u8], start: usize, len: usize) -> bool 
 const LANE64_PRIME: u64 = 0x100000001b3;
 
 fn load_le64(data: &[u8], pos: usize) -> u64 {
-    let mut w: u64 = 0;
-    let mut i: usize = 0;
-    while i < 8 {
-        w |= (data[pos + i] as u64) << (8 * (i as u32));
-        i += 1;
-    }
-    w
+    u64::from_le_bytes([
+        data[pos],
+        data[pos + 1],
+        data[pos + 2],
+        data[pos + 3],
+        data[pos + 4],
+        data[pos + 5],
+        data[pos + 6],
+        data[pos + 7],
+    ])
 }
 
 fn lane64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
@@ -1187,6 +1260,14 @@ struct Snapshot {
     // in memory and load_snapshot still owes the OCaml
     // persist half (.bak-v<old> + DUCKDB7 rewrite).
     migrated_from: Option<u32>,
+    // Verified-probe cache (perf): the snapshot bytes are
+    // immutable for the life of this load (reload builds a
+    // fresh Snapshot), so a sorted-index directory / block
+    // / row chunk that verified once verifies forever.
+    // Only successes are cached; a corrupt block/chunk
+    // re-verifies and re-errors on every probe, exactly
+    // as without the cache.
+    probe_cache: RefCell<ProbeCache>,
 }
 
 #[derive(Drop)]
@@ -1971,6 +2052,7 @@ fn parse_snapshot(
         data,
         mat: None,
         migrated_from: None,
+        probe_cache: RefCell::new(ProbeCache::new()),
     };
     // OCaml order: deserialize (journal replay) first,
     // then schema migration of the replayed db.
@@ -2075,6 +2157,7 @@ fn legacy_snapshot(
         data,
         mat: Some(mat),
         migrated_from: None,
+        probe_cache: RefCell::new(ProbeCache::new()),
     }
 }
 
@@ -2088,7 +2171,7 @@ fn parse_v1(
         return Err(corrupt("file too short"));
     }
     let body_len = len - 16;
-    if md5_hex(&data[..body_len]) != hex_bytes(&data[body_len..]) {
+    if md5_digest(&data[..body_len]).as_slice() != &data[body_len..] {
         return Err(corrupt("checksum mismatch"));
     }
     let mut cur = PCursor {
@@ -2151,8 +2234,8 @@ fn parse_v2(
             break;
         }
         let payload = &data[pos + 4..pos + 4 + n];
-        if md5_hex(payload)
-            != hex_bytes(&data[pos + 4 + n..pos + 4 + n + 16])
+        if md5_digest(payload).as_slice()
+            != &data[pos + 4 + n..pos + 4 + n + 16]
         {
             return Err(corrupt(&if first {
                 "log record checksum mismatch".to_string()
@@ -2791,18 +2874,27 @@ fn decode_segment(
 // Logical table columns after replay/migration/legacy,
 // else the directory shape.
 fn logical_columns(snap: &Snapshot, name: &str) -> Option<Vec<String>> {
+    logical_columns_ref(snap, name).map(|c| c.to_vec())
+}
+
+// Borrowed shape for the point-query path (perf): no
+// column-name clones per lookup.
+fn logical_columns_ref<'a>(
+    snap: &'a Snapshot,
+    name: &str,
+) -> Option<&'a [String]> {
     match &snap.mat {
         Some(mat) => {
             let mut i: usize = 0;
             while i < mat.len() {
                 if mat[i].name == name {
-                    return Some(mat[i].columns.clone());
+                    return Some(&mat[i].columns);
                 }
                 i += 1;
             }
             None
         }
-        None => find_table(snap, name).map(|t| t.columns.clone()),
+        None => find_table(snap, name).map(|t| t.columns.as_slice()),
     }
 }
 
@@ -2913,6 +3005,35 @@ struct SortedIndex {
     blocks: Vec<IndexBlock>,
 }
 
+// One parsed+directory-verified sorted index plus the
+// per-block checksum verdicts, keyed by segment
+// (offset, len) in the snapshot. See Snapshot::probe_cache.
+#[derive(Drop)]
+struct CachedIndex {
+    offset: u64,
+    len: u32,
+    si: SortedIndex,
+    verified: Vec<bool>,
+}
+
+#[derive(Drop)]
+struct ProbeCache {
+    indexes: Vec<CachedIndex>,
+    // Row-chunk verdicts: absolute chunk start -> chunk
+    // length verified at that start (a different length
+    // at the same start re-verifies).
+    chunks: HashMap<usize, usize>,
+}
+
+impl ProbeCache {
+    fn new() -> ProbeCache {
+        ProbeCache {
+            indexes: Vec::new(),
+            chunks: HashMap::new(),
+        }
+    }
+}
+
 impl SortedIndex {
     fn covering(&self) -> bool {
         self.mode != b'Y'
@@ -2985,11 +3106,12 @@ fn parse_sorted_header(
     let dir_md5 = &payload[header_prefix_len..header_prefix_len + 16];
     let dir_bytes =
         &payload[header_prefix_len + 16..header_prefix_len + 16 + dir_len];
-    let mut hashed: Vec<u8> = Vec::new();
-    hashed.extend_from_slice(&payload[..header_prefix_len]);
-    hashed.extend_from_slice(dir_bytes);
-    let actual = md5_hex(&hashed);
-    if actual != hex_bytes(dir_md5) {
+    let mut hasher = Md5::new();
+    hasher.update(&payload[..header_prefix_len]);
+    hasher.update(dir_bytes);
+    let actual_digest = hasher.finish();
+    if actual_digest.as_slice() != dir_md5 {
+        let actual = hex_bytes(&actual_digest);
         return Err(corrupt(&format!(
             "index directory checksum mismatch on {}.{}              (segment payload {} bytes, expected {}, actual {})",
             table,
@@ -3000,7 +3122,8 @@ fn parse_sorted_header(
         )));
     }
     cur.pos = header_prefix_len + 16;
-    let mut blocks: Vec<IndexBlock> = Vec::new();
+    let mut blocks: Vec<IndexBlock> =
+        Vec::with_capacity(n_blocks as usize);
     let mut bi: u32 = 0;
     while bi < n_blocks {
         let first = if compact {
@@ -3057,23 +3180,42 @@ fn verify_index_block(
     payload: &[u8],
     blk: &IndexBlock,
 ) -> Result<(), ClassifiedError> {
+    // Hex rendering is error-path only (perf): the
+    // success path compares raw values.
     let (actual_hex, ok) = if si.lane() {
         let actual = lane64_sub(payload, blk.offset, blk.len);
+        let ok = actual == u64_be_at(&blk.checksum, 0);
         (
-            format!("{:016x}", actual),
-            actual == u64_be_at(&blk.checksum, 0),
+            if ok {
+                String::new()
+            } else {
+                format!("{:016x}", actual)
+            },
+            ok,
         )
     } else if si.covering() {
         let actual = fnv1a64_sub(payload, blk.offset, blk.len);
+        let ok = actual == u64_be_at(&blk.checksum, 0);
         (
-            format!("{:016x}", actual),
-            actual == u64_be_at(&blk.checksum, 0),
+            if ok {
+                String::new()
+            } else {
+                format!("{:016x}", actual)
+            },
+            ok,
         )
     } else {
         let actual =
-            md5_hex(&payload[blk.offset..blk.offset + blk.len]);
-        let ok = actual == hex_bytes(&blk.checksum);
-        (actual, ok)
+            md5_digest(&payload[blk.offset..blk.offset + blk.len]);
+        let ok = actual.as_slice() == blk.checksum.as_slice();
+        (
+            if ok {
+                String::new()
+            } else {
+                hex_bytes(&actual)
+            },
+            ok,
+        )
     };
     if !ok {
         return Err(corrupt(&format!(
@@ -3219,6 +3361,133 @@ fn entry_key(
     }
 }
 
+// compare_cell(entry_key(..), key) without allocating
+// the entry key (perf: binary search decoded a fresh
+// String per step). Error shapes are entry_key's
+// verbatim; invalid-UTF-8 text falls back to the
+// allocating decode so lossy-conversion ordering is
+// preserved exactly.
+fn compare_entry_key(
+    si: &SortedIndex,
+    blk: &IndexBlock,
+    payload: &[u8],
+    pos: usize,
+    limit: usize,
+    key: &Cell,
+) -> Result<i32, ClassifiedError> {
+    if pos >= limit {
+        return Err(corrupt("index entry out of range"));
+    }
+    // Decoded entry key as (rank, int, text bytes):
+    // Null < Int < Text, as compare_cell.
+    let (rank, int_v, text): (i32, i64, Option<&[u8]>) =
+        if si.packed() && payload[pos] == 10 {
+            match &blk.first {
+                Cell::Int(base) => {
+                    let (d, _) = zigzag64_at(payload, pos + 1, limit)?;
+                    (1, base.wrapping_add(d), None)
+                }
+                _ => {
+                    return Err(corrupt(
+                        "packed key delta without base",
+                    ))
+                }
+            }
+        } else if si.compact() {
+            let tag = payload[pos];
+            if tag == 0 {
+                (0, 0, None)
+            } else if tag >= 1 && tag <= 8 {
+                let n = tag as usize;
+                if pos + 1 + n > limit {
+                    return Err(corrupt("truncated"));
+                }
+                (1, compact_int_at(payload, pos + 1, n), None)
+            } else if tag == 9 {
+                let mut cur = PCursor {
+                    data: payload,
+                    pos: pos + 1,
+                    limit,
+                };
+                let n = cur.get_uvarint().map_err(corrupt)?;
+                if n > MAX_CELL_BYTES as u64 {
+                    return Err(corrupt("cell over bound"));
+                }
+                let n = n as usize;
+                if cur.pos + n > limit {
+                    return Err(corrupt("truncated"));
+                }
+                (2, 0, Some(&payload[cur.pos..cur.pos + n]))
+            } else if tag >= 16 {
+                let n = (tag - 16) as usize;
+                if pos + 1 + n > limit {
+                    return Err(corrupt("truncated"));
+                }
+                (2, 0, Some(&payload[pos + 1..pos + 1 + n]))
+            } else {
+                return Err(corrupt("bad compact cell tag"));
+            }
+        } else {
+            let tag = payload[pos];
+            if tag == 0 {
+                (0, 0, None)
+            } else if tag == 1 {
+                if pos + 9 > limit {
+                    return Err(corrupt("truncated"));
+                }
+                (1, u64_be_at(payload, pos + 1) as i64, None)
+            } else if tag == 2 {
+                if pos + 5 > limit {
+                    return Err(corrupt("truncated"));
+                }
+                let n = u32_be_at(payload, pos + 1) as usize;
+                if pos + 5 + n > limit {
+                    return Err(corrupt("truncated"));
+                }
+                if n > MAX_CELL_BYTES {
+                    return Err(corrupt("cell over bound"));
+                }
+                (2, 0, Some(&payload[pos + 5..pos + 5 + n]))
+            } else {
+                return Err(corrupt("bad cell tag"));
+            }
+        };
+    let key_rank = match key {
+        Cell::Null => 0,
+        Cell::Int(_) => 1,
+        Cell::Text(_) => 2,
+    };
+    if rank != key_rank {
+        return Ok(if rank < key_rank { -1 } else { 1 });
+    }
+    match (rank, key) {
+        (1, Cell::Int(k)) => {
+            Ok(if int_v < *k {
+                -1
+            } else if int_v > *k {
+                1
+            } else {
+                0
+            })
+        }
+        (2, Cell::Text(k)) => {
+            let raw = text.expect("text rank carries bytes");
+            if std::str::from_utf8(raw).is_ok() {
+                // Valid UTF-8: byte order is String order.
+                Ok(match raw.cmp(k.as_bytes()) {
+                    std::cmp::Ordering::Less => -1,
+                    std::cmp::Ordering::Greater => 1,
+                    std::cmp::Ordering::Equal => 0,
+                })
+            } else {
+                let decoded = entry_key(si, blk, payload, pos, limit)?;
+                Ok(compare_cell(&decoded, key))
+            }
+        }
+        _ => Ok(0),
+    }
+}
+
 // Skip n covering-metadata cells (full-row probe shape).
 fn skip_meta_cells(
     si: &SortedIndex,
@@ -3323,7 +3592,7 @@ fn probe_block(
         return Err(corrupt("index block entry count out of range"));
     }
     // Entry positions, block-relative.
-    let mut positions: Vec<usize> = Vec::new();
+    let mut positions: Vec<usize> = Vec::with_capacity(count);
     if si.packed() {
         let mut pos = 4 + count;
         let mut i: usize = 0;
@@ -3361,8 +3630,9 @@ fn probe_block(
     let mut hi: usize = count;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let k = entry_key(si, blk, payload, entry_pos(mid), limit)?;
-        if compare_cell(&k, key) < 0 {
+        if compare_entry_key(si, blk, payload, entry_pos(mid), limit, key)?
+            < 0
+        {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -3372,8 +3642,7 @@ fn probe_block(
     let mut i = lo;
     while i < count {
         let pos = entry_pos(i);
-        let k = entry_key(si, blk, payload, pos, limit)?;
-        if compare_cell(&k, key) != 0 {
+        if compare_entry_key(si, blk, payload, pos, limit, key)? != 0 {
             break;
         }
         let mut p = if si.packed() {
@@ -3533,10 +3802,28 @@ fn verify_row_chunks(
         if clen < 1 || idx * 8 + 8 > seg.chunks.len() {
             return Err(corrupt("segment chunk out of range"));
         }
-        let actual =
-            lane64_sub(&snap.data, payload_start + start, clen);
-        if actual != u64_be_at(&seg.chunks, idx * 8) {
-            return Err(corrupt("segment chunk checksum mismatch"));
+        // Same immutable-snapshot verdict cache as the
+        // index blocks: a chunk that verified once is not
+        // re-hashed for every row fetched from it. The
+        // bounds checks above still run per fetch, and a
+        // mismatch is never cached.
+        let abs_start = payload_start + start;
+        let cached = snap
+            .probe_cache
+            .borrow()
+            .chunks
+            .get(&abs_start)
+            .map(|len| *len == clen)
+            .unwrap_or(false);
+        if !cached {
+            let actual = lane64_sub(&snap.data, abs_start, clen);
+            if actual != u64_be_at(&seg.chunks, idx * 8) {
+                return Err(corrupt("segment chunk checksum mismatch"));
+            }
+            snap.probe_cache
+                .borrow_mut()
+                .chunks
+                .insert(abs_start, clen);
         }
         idx += 1;
     }
@@ -3555,33 +3842,44 @@ fn fetch_index_row(
     if entry.offset + entry.len > snap.data.len() {
         return Err(corrupt("truncated"));
     }
+    // Raw compare; hex is error-path only (perf).
     let (expected_hex, actual_hex, ok) = match &entry.checksum {
         RowChecksum::Md5Prefix(pre) => {
-            let actual = md5_hex(
+            let actual = md5_digest(
                 &snap.data[entry.offset..entry.offset + entry.len],
             );
-            let actual_pre = actual[..8].to_string();
-            let expected = hex_bytes(pre);
-            let ok = actual_pre == expected;
-            (expected, actual_pre, ok)
+            let ok = &actual[..4] == pre.as_slice();
+            if ok {
+                (String::new(), String::new(), true)
+            } else {
+                (hex_bytes(pre), hex_bytes(&actual[..4]), false)
+            }
         }
         RowChecksum::Fnv64(expected) => {
             let actual =
                 fnv1a64_sub(&snap.data, entry.offset, entry.len);
-            (
-                format!("{:016x}", expected),
-                format!("{:016x}", actual),
-                actual == *expected,
-            )
+            if actual == *expected {
+                (String::new(), String::new(), true)
+            } else {
+                (
+                    format!("{:016x}", expected),
+                    format!("{:016x}", actual),
+                    false,
+                )
+            }
         }
         RowChecksum::Lane64(expected) => {
             let actual =
                 lane64_sub(&snap.data, entry.offset, entry.len);
-            (
-                format!("{:016x}", expected),
-                format!("{:016x}", actual),
-                actual == *expected,
-            )
+            if actual == *expected {
+                (String::new(), String::new(), true)
+            } else {
+                (
+                    format!("{:016x}", expected),
+                    format!("{:016x}", actual),
+                    false,
+                )
+            }
         }
         RowChecksum::Chunk64 => {
             verify_row_chunks(snap, table, entry.offset, entry.len)?;
@@ -3600,7 +3898,7 @@ fn fetch_index_row(
         pos: entry.offset,
         limit: entry.offset + entry.len,
     };
-    let mut row: Vec<Cell> = Vec::new();
+    let mut row: Vec<Cell> = Vec::with_capacity(table.columns.len());
     let mut ci: usize = 0;
     while ci < table.columns.len() {
         let cell = if compact {
@@ -3636,32 +3934,81 @@ fn index_probe(
     }
     let mut entries: Vec<IndexEntryRef> = Vec::new();
     if matches!(payload[0], b'Y' | b'Z' | b'W' | b'V' | b'U' | b'P') {
-        let si = parse_sorted_header(payload, &index.table, &index.column)?;
-        // Candidate range: first block with last >= key,
-        // then while the next block's first <= key.
-        let mut first = si.blocks.len();
-        let mut bi: usize = 0;
-        while bi < si.blocks.len() {
-            if compare_cell(&si.blocks[bi].last, key) >= 0 {
-                first = bi;
-                break;
-            }
-            bi += 1;
-        }
-        let mut past = first;
-        while past < si.blocks.len()
-            && compare_cell(&si.blocks[past].first, key) <= 0
+        // Parsed directory + block verdicts are cached on
+        // the snapshot (immutable bytes; see probe_cache):
+        // the directory MD5, directory parse and block
+        // lane64 run once per index/block per load, not
+        // once per point query. A failed parse/verify is
+        // never cached, so corrupt segments keep erroring
+        // on every probe with the same message.
+        let mut cache = snap.probe_cache.borrow_mut();
+        let mut ci: usize = 0;
+        while ci < cache.indexes.len()
+            && !(cache.indexes[ci].offset == index.offset
+                && cache.indexes[ci].len == index.len)
         {
-            past += 1;
+            ci += 1;
         }
+        if ci == cache.indexes.len() {
+            let si =
+                parse_sorted_header(payload, &index.table, &index.column)?;
+            let verified = vec![false; si.blocks.len()];
+            cache.indexes.push(CachedIndex {
+                offset: index.offset,
+                len: index.len,
+                si,
+                verified,
+            });
+        }
+        let entry = &mut cache.indexes[ci];
+        // Candidate range: first block with last >= key,
+        // then while the next block's first <= key. The
+        // directory validation (prev.last <= first <= last)
+        // makes both key sequences non-decreasing, so
+        // binary search finds the same range as the scan.
+        let blocks = &entry.si.blocks;
+        let mut lo: usize = 0;
+        let mut hi: usize = blocks.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if compare_cell(&blocks[mid].last, key) < 0 {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let first = lo;
+        let mut lo = first;
+        let mut hi = blocks.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if compare_cell(&blocks[mid].first, key) <= 0 {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let past = lo;
         let mut b = first;
         while b < past {
-            let blk = si.blocks[b].clone();
-            verify_index_block(&si, payload, &blk)?;
-            let mut found = probe_block(&si, payload, &blk, key)?;
+            if !entry.verified[b] {
+                verify_index_block(
+                    &entry.si,
+                    payload,
+                    &entry.si.blocks[b],
+                )?;
+                entry.verified[b] = true;
+            }
+            let mut found = probe_block(
+                &entry.si,
+                payload,
+                &entry.si.blocks[b],
+                key,
+            )?;
             entries.append(&mut found);
             b += 1;
         }
+        drop(cache);
     } else if payload[0] == b'X' {
         // Full-parse path: frame verified first.
         let start = verify_frame_at(
@@ -3731,13 +4078,13 @@ fn lookup_by(
     column: &str,
     key: &Cell,
 ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
-    let columns = match logical_columns(snap, table_name) {
+    let columns = match logical_columns_ref(snap, table_name) {
         Some(c) => c,
         None => {
             return Err(other(format!("no such table: {}", table_name)))
         }
     };
-    let col = match column_index(&columns, column) {
+    let col = match column_index(columns, column) {
         Some(c) => c,
         None => {
             return Err(other(format!(
@@ -3755,16 +4102,18 @@ fn lookup_by(
     // matching the key follow in insertion order.
     // Journal-created indexes (len 0, no persisted
     // segment) and materialized tables scan.
-    let overlay: Option<Vec<Vec<Cell>>> = match &snap.mat {
-        None => Some(Vec::new()),
+    // Borrowed, not cloned (perf): a large journal
+    // overlay was deep-cloned on every point query.
+    let overlay: Option<&[Vec<Cell>]> = match &snap.mat {
+        None => Some(&[]),
         Some(mat) => {
-            let mut found: Option<Vec<Vec<Cell>>> = None;
+            let mut found: Option<&[Vec<Cell>]> = None;
             let mut mi: usize = 0;
             while mi < mat.len() {
                 if mat[mi].name == table_name
                     && mat[mi].rows.is_none()
                 {
-                    found = Some(mat[mi].overlay.clone());
+                    found = Some(&mat[mi].overlay);
                 }
                 mi += 1;
             }
@@ -3780,9 +4129,9 @@ fn lookup_by(
             {
                 let table = find_table(snap, table_name)
                     .expect("index on directory table");
-                let index = snap.indexes[ii].clone();
+                let index = &snap.indexes[ii];
                 let mut out =
-                    index_probe(snap, table, col, &index, key)?;
+                    index_probe(snap, table, col, index, key)?;
                 let mut oi: usize = 0;
                 while oi < overlay.len() {
                     if col < overlay[oi].len()
@@ -4164,10 +4513,7 @@ fn base_replaced_error(expected: u64, found: u64) -> ClassifiedError {
 const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
 
 fn put_u32(out: &mut Vec<u8>, n: usize) {
-    out.push(((n >> 24) & 0xff) as u8);
-    out.push(((n >> 16) & 0xff) as u8);
-    out.push(((n >> 8) & 0xff) as u8);
-    out.push((n & 0xff) as u8);
+    out.extend_from_slice(&(n as u32).to_be_bytes());
 }
 
 fn encode_frame(fields: &[String]) -> Vec<u8> {
@@ -4177,7 +4523,7 @@ fn encode_frame(fields: &[String]) -> Vec<u8> {
         payload_len += 4 + fields[i].len();
         i += 1;
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
     put_u32(&mut out, payload_len);
     i = 0;
     while i < fields.len() {
@@ -4212,7 +4558,15 @@ fn decode_frame(data: &[u8]) -> Result<Option<(Vec<String>, usize)>, String> {
     if data.len() < 4 + n {
         return Err("truncated frame".to_string());
     }
-    let payload = &data[4..4 + n];
+    let fields = decode_fields(&data[4..4 + n])?;
+    Ok(Some((fields, 4 + n)))
+}
+
+// Field list of one frame payload; the serve loop
+// decodes the payload it already read instead of
+// re-assembling header+payload into a fresh buffer.
+fn decode_fields(payload: &[u8]) -> Result<Vec<String>, String> {
+    let n = payload.len();
     let mut fields: Vec<String> = Vec::new();
     let mut i: usize = 0;
     while i < n {
@@ -4227,7 +4581,7 @@ fn decode_frame(data: &[u8]) -> Result<Option<(Vec<String>, usize)>, String> {
         fields.push(String::from_utf8_lossy(raw).into_owned());
         i += 4 + len;
     }
-    Ok(Some((fields, 4 + n)))
+    Ok(fields)
 }
 
 fn unsupported(op: &str) -> ClassifiedError {
@@ -4464,7 +4818,7 @@ fn row_list_stream_frames(
             format!("{}", total),
             format!("{}", ncols),
         ]),
-        Err(e) => frames.push(reply_fields(id, &Err(e))),
+        Err(e) => frames.push(reply_fields(id, Err(e))),
     }
     frames
 }
@@ -4598,24 +4952,24 @@ struct ServeState {
 // reply uses id "0"; the caller passes that id through.
 fn reply_fields(
     id: &str,
-    reply: &Result<Vec<String>, ClassifiedError>,
+    reply: Result<Vec<String>, ClassifiedError>,
 ) -> Vec<String> {
+    // Owned reply (perf): payload fields move into the
+    // frame instead of being cloned cell by cell.
     match reply {
         Ok(payload) => {
             let mut out: Vec<String> =
-                vec![id.to_string(), "ok".to_string()];
-            let mut i: usize = 0;
-            while i < payload.len() {
-                out.push(payload[i].clone());
-                i += 1;
-            }
+                Vec::with_capacity(payload.len() + 2);
+            out.push(id.to_string());
+            out.push("ok".to_string());
+            out.extend(payload);
             out
         }
         Err(e) => vec![
             id.to_string(),
             "err".to_string(),
             error_kind_to_string(&e.kind).to_string(),
-            e.message.clone(),
+            e.message,
         ],
     }
 }
@@ -4624,7 +4978,7 @@ fn one_frame(
     id: &str,
     reply: Result<Vec<String>, ClassifiedError>,
 ) -> Dispatch {
-    Dispatch::Frames(vec![reply_fields(id, &reply)])
+    Dispatch::Frames(vec![reply_fields(id, reply)])
 }
 
 impl ServeState {
@@ -4639,7 +4993,7 @@ impl ServeState {
         if fields.len() < 2 {
             return Dispatch::Frames(vec![reply_fields(
                 "0",
-                &Err(other("malformed request frame".to_string())),
+                Err(other("malformed request frame".to_string())),
             )]);
         }
         let id = fields[0].as_str();
@@ -4718,10 +5072,10 @@ impl ServeState {
                 row_list_stream_frames(&self.loaded, id, &args[0]),
             ),
             "close" if args.is_empty() => Dispatch::Close(vec![
-                reply_fields(id, &Ok(Vec::new())),
+                reply_fields(id, Ok(Vec::new())),
             ]),
             "shutdown" if args.is_empty() => Dispatch::Shutdown(vec![
-                reply_fields(id, &Ok(vec!["shutting down".to_string()])),
+                reply_fields(id, Ok(vec!["shutting down".to_string()])),
             ]),
             _ => one_frame(id, Err(unsupported(op))),
         }
@@ -5035,9 +5389,14 @@ fn serve_conn(
         let timeout = idle_ms.map(Duration::from_millis);
         let _ = stream.set_read_timeout(timeout);
         let mut hdr = [0u8; 4];
-        match read_exact_n(stream, &mut hdr[0..1]) {
-            Ok(false) => return ConnOutcome::Next,
-            Ok(true) => {}
+        // One read for the whole header (perf): a stream
+        // read returns whatever is available, so the idle
+        // bound still applies only until the first byte
+        // lands; a partial header then completes under no
+        // timeout, exactly as the byte-at-a-time shape.
+        let got = match stream.read(&mut hdr) {
+            Ok(0) => return ConnOutcome::Next,
+            Ok(n) => n,
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut
@@ -5046,11 +5405,13 @@ fn serve_conn(
                 }
                 return ConnOutcome::Next;
             }
-        }
+        };
         let _ = stream.set_read_timeout(None);
-        match read_exact_n(stream, &mut hdr[1..4]) {
-            Ok(true) => {}
-            _ => return ConnOutcome::Next,
+        if got < 4 {
+            match read_exact_n(stream, &mut hdr[got..4]) {
+                Ok(true) => {}
+                _ => return ConnOutcome::Next,
+            }
         }
         let n = u32_at(&hdr, 0);
         if n > MAX_FRAME_BYTES {
@@ -5065,11 +5426,8 @@ fn serve_conn(
             // Truncated frame / unix error: drop, keep serving.
             _ => return ConnOutcome::Next,
         }
-        let mut frame_bytes: Vec<u8> = Vec::new();
-        frame_bytes.extend_from_slice(&hdr);
-        frame_bytes.extend_from_slice(&payload);
-        let fields = match decode_frame(&frame_bytes) {
-            Ok(Some((fields, _))) => fields,
+        let fields = match decode_fields(&payload) {
+            Ok(fields) => fields,
             // Truncated field: drop, keep serving.
             _ => return ConnOutcome::Next,
         };

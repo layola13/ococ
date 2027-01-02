@@ -1721,20 +1721,20 @@ impl Positions {
     }
 
     pub fn push(&mut self, pos: u32) {
-        // take-and-replace: no clone on any arm
-        let old =
-            std::mem::replace(self, Positions::Empty);
-        *self = match old {
-            Positions::Empty => Positions::One(pos),
-            Positions::One(a) => Positions::Two([a, pos]),
-            Positions::Two([a, b]) => {
-                Positions::Many(vec![a, b, pos])
+        match self {
+            Positions::Empty => {
+                *self = Positions::One(pos)
             }
-            Positions::Many(mut v) => {
-                v.push(pos);
-                Positions::Many(v)
+            Positions::One(a) => {
+                let a = *a;
+                *self = Positions::Two([a, pos]);
             }
-        };
+            Positions::Two(pair) => {
+                let (a, b) = (pair[0], pair[1]);
+                *self = Positions::Many(vec![a, b, pos]);
+            }
+            Positions::Many(v) => v.push(pos),
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -2123,89 +2123,62 @@ impl<'a> BuildTok<'a> {
     }
 }
 
-fn tokenize_build_fast<'a>(
-    t: &Tokenizer,
-    text: &'a str,
-) -> Option<Vec<BuildTok<'a>>> {
-    let porter = match t {
-        Tokenizer::Unicode61 => false,
-        Tokenizer::Porter => true,
+fn build_fast_porter(t: &Tokenizer) -> Option<bool> {
+    match t {
+        Tokenizer::Unicode61 => Some(false),
+        Tokenizer::Porter => Some(true),
         Tokenizer::Unicode61Opts(porter, opts)
             if opts.categories.is_none()
                 && opts.overrides.is_empty() =>
         {
-            *porter
+            Some(*porter)
         }
-        _ => return None,
-    };
-    if !text.is_ascii() {
-        return None;
+        _ => None,
     }
-    let bytes = text.as_bytes();
-    let mut tokens: Vec<BuildTok> =
-        Vec::with_capacity(text.len() / 8 + 2);
-    let mut i: usize = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if !(b.is_ascii_alphanumeric()) {
-            i += 1;
-            continue;
-        }
-        let lo = i;
-        let mut upper = false;
-        while i < bytes.len()
-            && bytes[i].is_ascii_alphanumeric()
+}
+
+// Group one token occurrence into the column's
+// distinct-term groups (first-seen order,
+// positions in occurrence order -- the exact
+// grouping the materialized token list produced).
+fn group_push<'a>(
+    groups: &mut Vec<(BuildTok<'a>, Positions)>,
+    tok: BuildTok<'a>,
+    pos: u32,
+) {
+    let want = tok.as_str();
+    for (term, positions) in groups.iter_mut() {
+        let have = term.as_str();
+        // length + first byte reject most groups
+        // before the full compare; empty tokens
+        // (general path only) compare whole
+        if have.len() == want.len()
+            && (want.is_empty()
+                || have.as_bytes()[0] == want.as_bytes()[0])
+            && have == want
         {
-            if bytes[i].is_ascii_uppercase() {
-                upper = true;
-            }
-            i += 1;
-        }
-        let slice = &bytes[lo..i];
-        if porter {
-            // stem_token_owned's non-CJK arm; an
-            // ASCII token has no CJK character.
-            // The stemmer sees the folded token.
-            let folded: Vec<u8> = if upper {
-                slice
-                    .iter()
-                    .map(|c| c.to_ascii_lowercase())
-                    .collect()
-            } else {
-                slice.to_vec()
-            };
-            tokens.push(BuildTok::Owned(
-                String::from_utf8_lossy(
-                    &porter_stem(&folded),
-                )
-                .into_owned(),
-            ));
-        } else if upper {
-            // ASCII slice: lowercasing bytes keeps
-            // valid UTF-8
-            tokens.push(BuildTok::Owned(
-                String::from_utf8(
-                    slice
-                        .iter()
-                        .map(|c| c.to_ascii_lowercase())
-                        .collect(),
-                )
-                .unwrap_or_default(),
-            ));
-        } else {
-            // ASCII slice is valid UTF-8 and already
-            // folded: borrow it, no allocation
-            tokens.push(BuildTok::Borrowed(
-                std::str::from_utf8(slice).unwrap_or(""),
-            ));
+            positions.push(pos);
+            return;
         }
     }
-    Some(tokens)
+    let mut positions = Positions::new();
+    positions.push(pos);
+    groups.push((tok, positions));
 }
 
 // Borrowed-text core: the build path tokenizes the
 // mirror row's cells in place instead of cloning
 // every indexed column's text per doc first.
+// Tokenize, doc-length accounting and per-column
+// grouping run in one pass per column: the fast
+// ASCII shape scans alphanumeric runs and groups
+// them directly (no materialized token Vec, no
+// second/third pass over it), and a non-ASCII
+// byte abandons the fast scan for the general
+// tokenizer before anything is inserted, so the
+// emission is tokenize_with's exact one either
+// way. Groups live in one Vec (term + positions),
+// not two parallel ones.
 pub fn add_doc_refs(
     idx: &mut Index,
     key: DocKey,
@@ -2230,70 +2203,145 @@ pub fn add_doc_refs(
     // segment) carries across column boundaries
     // exactly as the materialized token list did.
     let cjk_units = cjk_len_applies(&idx.tokenizer);
+    let fast_porter = build_fast_porter(&idx.tokenizer);
     let mut len_units: i64 = 0;
     let mut cjk_seg: i64 = 0;
     for (col, text) in column_texts.iter().enumerate() {
-        let tokens: Vec<BuildTok> =
-            match tokenize_build_fast(&idx.tokenizer, text) {
-                Some(tokens) => tokens,
-                None => tokenize_with(&idx.tokenizer, text)
-                    .into_iter()
-                    .map(BuildTok::Owned)
-                    .collect(),
-            };
-        for tok in &tokens {
-            if cjk_units {
-                match token_len_class(tok.as_str()) {
-                    TokenLenClass::Word => {
-                        if cjk_seg > 0 {
-                            len_units += 4;
-                            cjk_seg = 0;
-                        }
-                        len_units += 4;
-                    }
-                    TokenLenClass::CjkUni => cjk_seg += 1,
-                    TokenLenClass::CjkBi => {}
-                }
-            } else {
-                len_units += 4;
-            }
-            if keep_terms
-                && !terms.iter().any(|t| t == tok.as_str())
-            {
-                terms.push(tok.as_str().to_string());
-            }
-        }
-        // group positions per distinct term in this
-        // col; Positions inline the first two, so
-        // grouping allocates nothing per term
-        let mut col_terms: Vec<BuildTok> =
-            Vec::with_capacity(tokens.len().min(16));
-        let mut col_positions: Vec<Positions> =
-            Vec::with_capacity(tokens.len().min(16));
-        for (pos, tok) in tokens.into_iter().enumerate() {
-            let mut found: Option<usize> = None;
-            for (k, t) in col_terms.iter().enumerate() {
-                if t.as_str() == tok.as_str() {
-                    found = Some(k);
+        let mut groups: Vec<(BuildTok, Positions)> =
+            Vec::with_capacity(16);
+        let mut fast_done = false;
+        if let Some(porter) = fast_porter {
+            let bytes = text.as_bytes();
+            let mut pos: u32 = 0;
+            let mut i: usize = 0;
+            let mut ascii = true;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if b >= 128 {
+                    ascii = false;
                     break;
                 }
+                if !matches!(
+                    b,
+                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9'
+                ) {
+                    i += 1;
+                    continue;
+                }
+                let lo = i;
+                let mut upper = false;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'a'..=b'z' | b'0'..=b'9' => {}
+                        b'A'..=b'Z' => upper = true,
+                        _ => break,
+                    }
+                    i += 1;
+                }
+                let slice = &bytes[lo..i];
+                let tok = if porter {
+                    // stem_token_owned's non-CJK arm;
+                    // an ASCII token has no CJK
+                    // character. The stemmer sees
+                    // the folded token.
+                    let folded: Vec<u8> = if upper {
+                        slice
+                            .iter()
+                            .map(|c| c.to_ascii_lowercase())
+                            .collect()
+                    } else {
+                        slice.to_vec()
+                    };
+                    BuildTok::Owned(
+                        String::from_utf8_lossy(
+                            &porter_stem(&folded),
+                        )
+                        .into_owned(),
+                    )
+                } else if upper {
+                    // ASCII slice: lowercasing bytes
+                    // keeps valid UTF-8
+                    BuildTok::Owned(
+                        String::from_utf8(
+                            slice
+                                .iter()
+                                .map(|c| {
+                                    c.to_ascii_lowercase()
+                                })
+                                .collect(),
+                        )
+                        .unwrap_or_default(),
+                    )
+                } else {
+                    // ASCII slice is valid UTF-8
+                    // and already folded: borrow
+                    // it, no allocation
+                    BuildTok::Borrowed(
+                        std::str::from_utf8(slice)
+                            .unwrap_or(""),
+                    )
+                };
+                group_push(&mut groups, tok, pos);
+                pos += 1;
             }
-            match found {
-                Some(k) => col_positions[k].push(pos as u32),
-                None => {
-                    col_terms.push(tok);
-                    let mut positions = Positions::new();
-                    positions.push(pos as u32);
-                    col_positions.push(positions);
+            if ascii {
+                fast_done = true;
+                // every fast token is Word class:
+                // a pending CJK segment from an
+                // earlier column closes on the
+                // first of them, then 4 units each
+                if pos > 0 {
+                    if cjk_seg > 0 {
+                        len_units += 4;
+                        cjk_seg = 0;
+                    }
+                    len_units += 4 * pos as i64;
+                }
+            } else {
+                groups.clear();
+            }
+        }
+        if !fast_done {
+            for (pos, tok) in
+                tokenize_with(&idx.tokenizer, text)
+                    .into_iter()
+                    .enumerate()
+            {
+                if cjk_units {
+                    match token_len_class(&tok) {
+                        TokenLenClass::Word => {
+                            if cjk_seg > 0 {
+                                len_units += 4;
+                                cjk_seg = 0;
+                            }
+                            len_units += 4;
+                        }
+                        TokenLenClass::CjkUni => {
+                            cjk_seg += 1
+                        }
+                        TokenLenClass::CjkBi => {}
+                    }
+                } else {
+                    len_units += 4;
+                }
+                group_push(
+                    &mut groups,
+                    BuildTok::Owned(tok),
+                    pos as u32,
+                );
+            }
+        }
+        if keep_terms {
+            // distinct terms in first-seen order:
+            // the groups' order per column is the
+            // token scan's first-seen order
+            for (tok, _) in &groups {
+                if !terms.iter().any(|t| t == tok.as_str()) {
+                    terms.push(tok.as_str().to_string());
                 }
             }
         }
-        for (k, tok) in col_terms.into_iter().enumerate() {
-            // positions move, never clone
-            let positions = std::mem::replace(
-                &mut col_positions[k],
-                Positions::Empty,
-            );
+        for (tok, positions) in groups {
             // a lazy index joins token by token:
             // decode this token's sidecar entries
             // before appending (OCaml add_doc via
@@ -2301,7 +2349,12 @@ pub fn add_doc_refs(
             // them with a fresh cell. The get_mut
             // hit arm is that same contains check:
             // a resident term needs no join and no
-            // owned key allocation.
+            // owned key allocation. A fresh term's
+            // posting Vec starts at capacity 1, so
+            // the many single-doc terms are exact
+            // (no growth slack for shrink_index to
+            // realloc away); hot terms grow by
+            // doubling from there as before.
             let posting = Posting {
                 did,
                 col: col as u32,
@@ -2316,12 +2369,16 @@ pub fn add_doc_refs(
                             postings_of_mut(idx, &owned);
                         idx.postings
                             .entry(owned)
-                            .or_insert_with(Vec::new)
+                            .or_insert_with(|| {
+                                Vec::with_capacity(1)
+                            })
                             .push(posting);
                     } else {
                         idx.postings
                             .entry(tok.into_owned())
-                            .or_insert_with(Vec::new)
+                            .or_insert_with(|| {
+                                Vec::with_capacity(1)
+                            })
                             .push(posting);
                     }
                 }
@@ -2334,10 +2391,7 @@ pub fn add_doc_refs(
     let len = len_units;
     idx.total_len += len;
     idx.n_docs += 1;
-    while (idx.docs.len() as u32) <= did {
-        idx.docs.push(None);
-    }
-    idx.docs[did as usize] = Some(Doc {
+    let doc = Doc {
         key,
         did,
         ord,
@@ -2350,7 +2404,18 @@ pub fn add_doc_refs(
                 row: Vec::new(),
             }))
         },
-    });
+    };
+    if did as usize == idx.docs.len() {
+        // sequential build: append directly
+        // instead of pushing a None slot and
+        // overwriting it
+        idx.docs.push(Some(doc));
+    } else {
+        while (idx.docs.len() as u32) <= did {
+            idx.docs.push(None);
+        }
+        idx.docs[did as usize] = Some(doc);
+    }
     did
 }
 
@@ -4850,13 +4915,9 @@ const LANE64_PRIME: u64 = 0x100000001b3;
 const LANE128_PRIME2: u64 = 0xff51afd7ed558ccd;
 
 fn load_le64(data: &[u8], pos: usize) -> u64 {
-    let mut w: u64 = 0;
-    let mut i: usize = 0;
-    while i < 8 {
-        w |= (data[pos + i] as u64) << (8 * (i as u32));
-        i += 1;
-    }
-    w
+    u64::from_le_bytes(
+        data[pos..pos + 8].try_into().unwrap_or([0; 8]),
+    )
 }
 
 pub fn lane64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
@@ -5227,10 +5288,62 @@ fn dec_i64(buf: &mut [u8; 20], v: i64) -> usize {
     n + 1
 }
 
-// Same framing bytes as row_key_framing, fed to
-// the streaming lane128 in place: no per-row
-// framing Vec on the sync/build path.
+// Same framing bytes as row_key_framing. Rows
+// whose framing fits a stack buffer (the build
+// shape) assemble it there and hash one-shot:
+// the streaming form copies every piece through
+// its 32-byte tail buffer first. Larger rows
+// keep the streaming feed, byte-identical either
+// way (stream == one-shot is selftest-pinned).
 pub fn row_key_digest(row: &[Cell]) -> [u8; 16] {
+    let mut buf = [0u8; 1024];
+    let mut n: usize = 0;
+    let mut fits = true;
+    for cell in row {
+        match cell {
+            Cell::Null => {
+                if n + 2 > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'N';
+                buf[n + 1] = b';';
+                n += 2;
+            }
+            Cell::Int(i) => {
+                let mut dec = [0u8; 20];
+                let d = dec_i64(&mut dec, *i);
+                if n + d + 2 > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'I';
+                buf[n + 1..n + 1 + d]
+                    .copy_from_slice(&dec[..d]);
+                buf[n + 1 + d] = b';';
+                n += d + 2;
+            }
+            Cell::Text(s) => {
+                let mut dec = [0u8; 20];
+                let d = dec_u64(&mut dec, s.len() as u64);
+                if n + d + 2 + s.len() + 1 > buf.len() {
+                    fits = false;
+                    break;
+                }
+                buf[n] = b'T';
+                buf[n + 1..n + 1 + d]
+                    .copy_from_slice(&dec[..d]);
+                buf[n + 1 + d] = b':';
+                buf[n + d + 2..n + d + 2 + s.len()]
+                    .copy_from_slice(s.as_bytes());
+                buf[n + d + 2 + s.len()] = b';';
+                n += d + 3 + s.len();
+            }
+        }
+    }
+    if fits {
+        return lane128_sub(&buf, 0, n);
+    }
     let mut lane = Lane128::new();
     for cell in row {
         match cell {
@@ -5269,6 +5382,64 @@ pub fn row_key_base(row: &[Cell]) -> String {
     hex_of_bytes(&row_key_digest(row))
 }
 
+// Occurrence counter over row digests: open
+// addressing on the digest's own bytes (already
+// a uniform 128-bit hash, so a xor-fold and one
+// multiply spread it) instead of a general
+// HashMap re-hashing the 16-byte key per row.
+// Load factor stays under 1/2 by construction
+// (table sized from the row count), probing is
+// linear, and the answers are the HashMap
+// entry counter's exact ones.
+#[derive(Drop)]
+struct DigestSeen {
+    slots: Vec<([u8; 16], i64, bool)>,
+    mask: usize,
+}
+
+impl DigestSeen {
+    fn new(rows: usize) -> DigestSeen {
+        let mut cap: usize = 16;
+        while cap < rows.saturating_mul(2) {
+            cap <<= 1;
+        }
+        DigestSeen {
+            slots: vec![([0; 16], 0, false); cap],
+            mask: cap - 1,
+        }
+    }
+
+    // Next occurrence count for this digest;
+    // first sighting is occurrence 0.
+    fn next_occ(&mut self, digest: &[u8; 16]) -> i64 {
+        let lo = u64::from_le_bytes(
+            digest[0..8].try_into().unwrap_or([0; 8]),
+        );
+        let hi = u64::from_le_bytes(
+            digest[8..16].try_into().unwrap_or([0; 8]),
+        );
+        let mut h = (lo ^ hi)
+            .wrapping_mul(0x9e3779b97f4a7c15);
+        h ^= h >> 29;
+        let mut at = (h as usize) & self.mask;
+        loop {
+            let slot = &mut self.slots[at];
+            if !slot.2 {
+                slot.0 = *digest;
+                slot.1 = 1;
+                slot.2 = true;
+                return 0;
+            }
+            if slot.0 == *digest {
+                let occ = slot.1;
+                slot.1 += 1;
+                return occ;
+            }
+            at = (at + 1) & self.mask;
+        }
+    }
+}
+
 // (key, ord, row) with occurrence suffixes, so
 // identical duplicate rows are distinct docs and
 // any cell change is a remove+add. Keys are the
@@ -5277,17 +5448,12 @@ pub fn row_key_base(row: &[Cell]) -> String {
 pub fn keyed_rows(
     rows: &Vec<Vec<Cell>>,
 ) -> Vec<(DocKey, u32, Vec<Cell>)> {
-    let mut seen: HashMap<[u8; 16], i64> =
-        HashMap::with_capacity(rows.len());
+    let mut seen = DigestSeen::new(rows.len());
     let mut out: Vec<(DocKey, u32, Vec<Cell>)> =
         Vec::with_capacity(rows.len());
     for (ord, row) in rows.iter().enumerate() {
         let digest = row_key_digest(row);
-        // next occurrence count for this digest;
-        // first sighting is occurrence 0
-        let next = seen.entry(digest).or_insert(0);
-        let occ = *next;
-        *next += 1;
+        let occ = seen.next_occ(&digest);
         out.push((
             DocKey::Digest(digest, occ as u64),
             ord as u32,
@@ -5304,15 +5470,12 @@ pub fn keyed_rows(
 pub fn keyed_rows_ref<'a>(
     rows: &'a Vec<Vec<Cell>>,
 ) -> Vec<(DocKey, u32, &'a Vec<Cell>)> {
-    let mut seen: HashMap<[u8; 16], i64> =
-        HashMap::with_capacity(rows.len());
+    let mut seen = DigestSeen::new(rows.len());
     let mut out: Vec<(DocKey, u32, &'a Vec<Cell>)> =
         Vec::with_capacity(rows.len());
     for (ord, row) in rows.iter().enumerate() {
         let digest = row_key_digest(row);
-        let next = seen.entry(digest).or_insert(0);
-        let occ = *next;
-        *next += 1;
+        let occ = seen.next_occ(&digest);
         out.push((
             DocKey::Digest(digest, occ as u64),
             ord as u32,
@@ -5562,7 +5725,18 @@ pub fn shrink_index(idx: &mut Index) {
         }
     }
     for entries in idx.postings.values_mut() {
-        entries.shrink_to_fit();
+        // only realloc where the slack is worth
+        // returning: exact/small-slack Vecs (the
+        // single-doc terms now build exact) would
+        // pay a realloc per term to save bytes
+        // the allocator rounds up anyway. Capacity
+        // is not observable in any answer or in
+        // the sidecar bytes.
+        if entries.capacity()
+            > entries.len() + entries.len() / 2 + 4
+        {
+            entries.shrink_to_fit();
+        }
         for entry in entries.iter_mut() {
             entry.positions.shrink_to_fit();
         }
@@ -5583,6 +5757,19 @@ pub fn sync_index_keyed(
     idx: &mut Index,
     keyed: &Vec<(DocKey, u32, &Vec<Cell>)>,
     col_idxs: &[usize],
+) -> bool {
+    sync_index_keyed_inner(idx, keyed, col_idxs, false)
+}
+
+// keys_unique: the caller built keyed rows with
+// occurrence suffixes (keyed_rows_ref), so no key
+// repeats and the duplicate scan is skipped --
+// the same boolean it would compute.
+fn sync_index_keyed_inner(
+    idx: &mut Index,
+    keyed: &Vec<(DocKey, u32, &Vec<Cell>)>,
+    col_idxs: &[usize],
+    keys_unique: bool,
 ) -> bool {
     // built at entry, before removals: a removed
     // doc's key is by construction not in keyed,
@@ -5635,7 +5822,9 @@ pub fn sync_index_keyed(
     // early exit on the first repeat, dropped
     // before the add loop like the sorted copy it
     // replaces (same boolean answer)
-    let has_dup_keys = {
+    let has_dup_keys = if keys_unique {
+        false
+    } else {
         let mut seen: HashSet<([u8; 16], u64)> =
             HashSet::with_capacity(keyed.len());
         let mut seen_raw: Vec<&str> = Vec::new();
@@ -5661,9 +5850,26 @@ pub fn sync_index_keyed(
     };
     if idx.docs.is_empty() && keyed.len() > 1024 {
         // fresh build: docs Vec at final size, no
-        // doubling growth transient under the peak
+        // doubling growth transient under the peak;
+        // the postings map likewise starts near its
+        // final bucket count (distinct terms are at
+        // most a small multiple of the doc count in
+        // the shapes that build this large, and the
+        // reserve is bounded by the doc count), so
+        // the add loop does not rehash the growing
+        // term table repeatedly
         idx.docs.reserve(keyed.len());
+        if idx.postings.is_empty() {
+            idx.postings.reserve(keyed.len());
+        }
     }
+    // No live doc at entry and no duplicate keyed
+    // row: every keyed row is an add, so the
+    // per-row by_key hash lookup is skipped (its
+    // answer is None for each, by construction).
+    let all_add = !has_dup_keys
+        && by_key.digest.is_empty()
+        && by_key.raw.is_empty();
     let n_removed = removed.len() as i64;
     // Phase 254: removals need complete doc terms,
     // so they materialize lazy postings first; an
@@ -5676,7 +5882,11 @@ pub fn sync_index_keyed(
     }
     let mut added: i64 = 0;
     for (key, ord, row) in keyed {
-        match by_key.get(key) {
+        match if all_add {
+            None
+        } else {
+            by_key.get(key)
+        } {
             Some(did) => {
                 if let Some(Some(doc)) =
                     idx.docs.get_mut(did as usize)
@@ -5729,7 +5939,12 @@ pub fn sync_index(
     rows: &Vec<Vec<Cell>>,
     col_idxs: &[usize],
 ) -> bool {
-    sync_index_keyed(idx, &keyed_rows_ref(rows), col_idxs)
+    sync_index_keyed_inner(
+        idx,
+        &keyed_rows_ref(rows),
+        col_idxs,
+        true,
+    )
 }
 
 // refresh_docs: fingerprint already matched, only
@@ -5885,18 +6100,20 @@ fn put_trust(out: &mut Vec<u8>, trust: &Option<TrustStat>) {
 //
 // Memory shape: the blob Vec is pre-sized from the
 // resident counts, the token directory borrows
-// token bytes from the postings keys / lazy blob
-// (no cloned token Strings), and each token's
-// entry body encodes in one pass into a reused
-// scratch Vec (the length prefix is known only
-// once the body exists): did runs are the groups
-// while entries stay in non-decreasing did order
-// -- every build/sync/decode shape -- and a
-// decrease (crafted sidecar only) discards the
-// scratch and keeps the old grouping path. No
-// per-token groups Vec or did->group HashMap on
-// the monotonic path. Blob bytes are unchanged
-// in both paths: groups are first-appearance did
+// token bytes and entry lists from the postings /
+// lazy blob (no cloned token Strings, no
+// per-token hash lookup), and each monotonic
+// token's entry body length is counted first so
+// the body writes straight into the blob behind
+// its length prefix (no scratch copy): did runs
+// are the groups while entries stay in
+// non-decreasing did order -- every
+// build/sync/decode shape -- and a decrease
+// (crafted sidecar only) keeps the old grouping
+// path into a reused scratch. No per-token
+// groups Vec or did->group HashMap on the
+// monotonic path. Blob bytes are unchanged in
+// both paths: groups are first-appearance did
 // order with segments in entry order, which for
 // monotonic entries is exactly the run order.
 pub fn encode_index_blob_gen(
@@ -5914,7 +6131,7 @@ pub fn encode_index_blob_gen(
         + idx.table.len()
         + idx.fingerprint.len()
         + (idx.next_did as usize) * 22
-        + idx.postings.len() * 16
+        + idx.postings.len() * 24
         + ((idx.total_len.max(0) as usize) / 4) * 3;
     for column in &idx.columns {
         estimate += column.len() + 2;
@@ -5948,12 +6165,44 @@ pub fn encode_index_blob_gen(
             break;
         }
         match slot {
-            Some(doc) => {
-                out.push(1);
-                put_key(&mut out, &doc.key);
-                put_varint(&mut out, doc.len as u64);
-                put_varint(&mut out, doc.ord as u64);
-            }
+            Some(doc) => match &doc.key {
+                // present flag + key flag + digest
+                // + three varints assembled on the
+                // stack, one extend per doc slot
+                // instead of push/extend/push/push
+                DocKey::Digest(digest, occ) => {
+                    let mut buf = [0u8; 48];
+                    buf[0] = 1;
+                    buf[1] = 1;
+                    buf[2..18].copy_from_slice(digest);
+                    let mut n: usize = 18;
+                    for v in [
+                        *occ,
+                        doc.len as u64,
+                        doc.ord as u64,
+                    ] {
+                        let mut v = v;
+                        loop {
+                            if v < 128 {
+                                buf[n] = v as u8;
+                                n += 1;
+                                break;
+                            }
+                            buf[n] =
+                                ((v & 127) | 128) as u8;
+                            n += 1;
+                            v >>= 7;
+                        }
+                    }
+                    out.extend_from_slice(&buf[..n]);
+                }
+                DocKey::Raw(_) => {
+                    out.push(1);
+                    put_key(&mut out, &doc.key);
+                    put_varint(&mut out, doc.len as u64);
+                    put_varint(&mut out, doc.ord as u64);
+                }
+            },
             None => out.push(0),
         }
         did += 1;
@@ -5962,18 +6211,58 @@ pub fn encode_index_blob_gen(
         out.push(0);
         did += 1;
     }
-    // materialized tokens plus still-lazy ones
+    // Materialized tokens plus still-lazy ones
     // (phase 254: lazy entry bytes copy verbatim,
     // never decoded at persist); a token in both
     // (joined by add_doc) is materialized-only.
     // Borrowed bytes: a lazy token that is not
     // valid UTF-8 reads as the empty token, exactly
     // lazy_dir_entries' unwrap_or_default shape.
-    let mut tokens: Vec<&[u8]> =
-        Vec::with_capacity(idx.postings.len());
+    // Each materialized token carries its entries
+    // reference through the sort, so the encode
+    // loop does no per-token hash lookup to get
+    // them back; lazy tokens carry None and take
+    // the verbatim-copy lookup below. The sort is
+    // stable, so for a token in both, the
+    // materialized pair (pushed first) precedes
+    // the lazy one and the dedup walk keeps it --
+    // the same token set and sorted order (String
+    // order is byte order) as the old
+    // collect/sort/dedup/get shape; blob bytes
+    // unchanged.
+    // Sort key: the token's first eight bytes
+    // big-endian, zero-padded. (key, token) order
+    // is exactly byte-lexicographic order -- a
+    // difference inside the first eight bytes
+    // decides both, a prefix token pads below any
+    // continuation byte, and equal keys fall back
+    // to the full compare -- but nearly every
+    // comparison resolves on the integer key
+    // instead of a slice compare. The sort is
+    // stable, so equal tokens keep push order.
+    fn token_sort_key(token: &[u8]) -> u64 {
+        let mut key: u64 = 0;
+        let n = token.len().min(8);
+        let mut i: usize = 0;
+        while i < n {
+            key |= (token[i] as u64) << (56 - 8 * i as u32);
+            i += 1;
+        }
+        key
+    }
+    let mut tokens: Vec<(
+        u64,
+        &[u8],
+        Option<&Vec<Posting>>,
+    )> = Vec::with_capacity(idx.postings.len());
     for (token, entries) in &idx.postings {
         if !entries.is_empty() {
-            tokens.push(token.as_bytes());
+            let token = token.as_bytes();
+            tokens.push((
+                token_sort_key(token),
+                token,
+                Some(entries),
+            ));
         }
     }
     if let Some(lz) = &idx.lazy {
@@ -5981,33 +6270,49 @@ pub fn encode_index_blob_gen(
             if !e.consumed {
                 let slice =
                     &lz.blob[e.tok_off..e.tok_off + e.tok_len];
-                if std::str::from_utf8(slice).is_ok() {
-                    tokens.push(slice);
-                } else {
-                    tokens.push(b"");
-                }
+                let token: &[u8] =
+                    if std::str::from_utf8(slice).is_ok() {
+                        slice
+                    } else {
+                        b""
+                    };
+                tokens.push((
+                    token_sort_key(token),
+                    token,
+                    None,
+                ));
             }
         }
     }
-    // same token set as the old contains-guarded
-    // merge (non-empty postings union lazy), in
-    // the same sorted order (String order is byte
-    // order); blob bytes unchanged
-    tokens.sort();
-    tokens.dedup();
-    put_varint(&mut out, tokens.len() as u64);
-    // reused per-token entry-body scratch
+    tokens.sort_by(|a, b| {
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1))
+    });
+    let mut n_tokens: u64 = 0;
+    let mut prev_token: Option<&[u8]> = None;
+    for (_, token, _) in &tokens {
+        if prev_token != Some(token) {
+            n_tokens += 1;
+            prev_token = Some(token);
+        }
+    }
+    put_varint(&mut out, n_tokens);
+    // reused entry-body scratch, non-monotonic
+    // (crafted) tokens only
     let mut body: Vec<u8> = Vec::new();
-    for token in &tokens {
+    let mut prev_token: Option<&[u8]> = None;
+    for (_, token, entries_opt) in &tokens {
+        if prev_token == Some(token) {
+            continue;
+        }
+        prev_token = Some(token);
+        let token_start = out.len();
         put_bytes(&mut out, token);
-        // postings keys and valid lazy tokens are
-        // UTF-8; the empty fallback is too
-        let token_str =
-            std::str::from_utf8(token).unwrap_or("");
-        let entries = match idx.postings.get(token_str) {
-            Some(entries) => entries,
+        let entries = match entries_opt {
+            Some(entries) => *entries,
             None => {
                 // still-lazy: verbatim entry range
+                let token_str =
+                    std::str::from_utf8(token).unwrap_or("");
                 let mut copied = false;
                 if let Some(lz) = &idx.lazy {
                     if let Some(at) =
@@ -6034,11 +6339,29 @@ pub fn encode_index_blob_gen(
                 &idx.postings[token_str]
             }
         };
-        // one pass over the entries into the
-        // scratch body, did runs as groups; a did
-        // decrease discards the scratch and falls
-        // through to the grouping path below
-        body.clear();
+        // Did runs are the groups while entries
+        // stay in non-decreasing did order -- every
+        // build/sync/decode shape. The body writes
+        // in one pass straight into out behind
+        // placeholder length/group-count varints
+        // sized from the entry count (exact for the
+        // build shapes: ~8 body bytes per entry);
+        // the placeholders are patched in place, or
+        // the body shifts by the width difference
+        // when the estimate's varint width was off
+        // (many positions per entry, huge dids).
+        // A did decrease (crafted) truncates back
+        // to the token head and takes the grouping
+        // path below. Blob bytes are the counted
+        // form's exact ones either way.
+        let len_at = out.len();
+        let width_len =
+            varint_len((entries.len() * 8 + 16) as u64);
+        out.resize(len_at + width_len, 0);
+        let groups_at = out.len();
+        let width_groups =
+            varint_len(entries.len() as u64);
+        out.resize(groups_at + width_groups, 0);
         let mut n_groups: u64 = 0;
         let mut prev_did: Option<u32> = None;
         let mut monotonic = true;
@@ -6059,27 +6382,76 @@ pub fn encode_index_blob_gen(
                 j += 1;
             }
             n_groups += 1;
-            put_varint(&mut body, entry_did as u64);
-            put_varint(&mut body, (j - i) as u64);
+            put_varint(&mut out, entry_did as u64);
+            put_varint(&mut out, (j - i) as u64);
             for seg in &entries[i..j] {
-                put_varint(&mut body, seg.col as u64);
+                put_varint(&mut out, seg.col as u64);
                 put_varint(
-                    &mut body,
+                    &mut out,
                     seg.positions.len() as u64,
                 );
-                put_positions(&mut body, &seg.positions);
+                put_positions(&mut out, &seg.positions);
             }
             i = j;
         }
         if monotonic {
-            put_varint(
-                &mut out,
-                (varint_len(n_groups) + body.len()) as u64,
-            );
-            put_varint(&mut out, n_groups);
-            out.extend_from_slice(&body);
+            let groups_body_len =
+                out.len() - groups_at - width_groups;
+            let actual_width_groups =
+                varint_len(n_groups);
+            let actual_body_len =
+                actual_width_groups + groups_body_len;
+            let actual_width_len =
+                varint_len(actual_body_len as u64);
+            let delta = (actual_width_len
+                + actual_width_groups) as i64
+                - (width_len + width_groups) as i64;
+            if delta != 0 {
+                let src = groups_at + width_groups;
+                let dst = len_at + actual_width_len
+                    + actual_width_groups;
+                let n = groups_body_len;
+                if delta > 0 {
+                    let old_len = out.len();
+                    out.resize(
+                        old_len + delta as usize,
+                        0,
+                    );
+                    let mut k = n;
+                    while k > 0 {
+                        k -= 1;
+                        out[dst + k] = out[src + k];
+                    }
+                } else {
+                    let mut k: usize = 0;
+                    while k < n {
+                        out[dst + k] = out[src + k];
+                        k += 1;
+                    }
+                    out.truncate(
+                        out.len() - (-delta) as usize,
+                    );
+                }
+            }
+            // patch the two placeholder varints
+            let mut at = len_at;
+            for v in [actual_body_len as u64, n_groups] {
+                let mut v = v;
+                loop {
+                    if v < 128 {
+                        out[at] = v as u8;
+                        at += 1;
+                        break;
+                    }
+                    out[at] = ((v & 127) | 128) as u8;
+                    at += 1;
+                    v >>= 7;
+                }
+            }
             continue;
         }
+        out.truncate(token_start);
+        put_bytes(&mut out, token);
         // non-monotonic (crafted): group segments
         // by did in one pass, first-appearance
         // order for dids and segments alike (the
@@ -6163,6 +6535,15 @@ impl<'a> Cursor<'a> {
     // bc_varint: at most 9 bytes (shift < 63), value
     // fits the OCaml 63-bit int.
     fn varint(&mut self) -> Option<u64> {
+        // single-byte fast path: most sidecar
+        // varints (lengths, counts, small dids)
+        if self.pos < self.end {
+            let b = self.raw[self.pos];
+            if b < 128 {
+                self.pos += 1;
+                return Some(b as u64);
+            }
+        }
         let mut shift: u32 = 0;
         let mut acc: u64 = 0;
         loop {
@@ -7019,10 +7400,20 @@ pub fn packed_create(
         did += 1;
     }
     let n_tokens = bounded(cur.varint()?)?;
-    let mut tok_off: Vec<usize> = Vec::new();
-    let mut tok_len: Vec<usize> = Vec::new();
-    let mut ent_off: Vec<usize> = Vec::new();
-    let mut ent_len: Vec<usize> = Vec::new();
+    // directory Vecs pre-sized (capped, so a
+    // crafted count cannot force a huge allocation
+    // before the entries prove themselves; larger
+    // directories grow as before) instead of
+    // doubling up from empty on every demote
+    let dir_cap = (n_tokens as usize).min(1 << 18);
+    let mut tok_off: Vec<usize> =
+        Vec::with_capacity(dir_cap);
+    let mut tok_len: Vec<usize> =
+        Vec::with_capacity(dir_cap);
+    let mut ent_off: Vec<usize> =
+        Vec::with_capacity(dir_cap);
+    let mut ent_len: Vec<usize> =
+        Vec::with_capacity(dir_cap);
     let mut t: u64 = 0;
     while t < n_tokens {
         let len = cur.varint()? as usize;
@@ -7068,7 +7459,15 @@ pub fn packed_create(
     }
     raw.drain(..blob_off);
     raw.truncate(blob_len);
-    raw.shrink_to_fit();
+    // shrink only where the slack is worth a
+    // realloc+copy of the whole blob: the common
+    // single-index sidecar leaves a header's worth
+    // of slack, and copying megabytes to return
+    // it costs more than the residency saves.
+    // Capacity is not observable in answers.
+    if raw.capacity() > raw.len() + raw.len() / 8 + 4096 {
+        raw.shrink_to_fit();
+    }
     tok_off.shrink_to_fit();
     tok_len.shrink_to_fit();
     ent_off.shrink_to_fit();
@@ -11960,6 +12359,92 @@ pub fn selftest2() -> i64 {
         encode_index_blob(&vdecoded) == vblob
             && ords_of(&vdecoded, &cols, "needle") == vec![199]
             && df_of(&vdecoded, "common") == 199,
+        &mut checks,
+        &mut fails,
+    );
+    // encode placeholder widths: a body far
+    // larger than the entry-count estimate (one
+    // entry, 200 positions: length varint grows)
+    // and far smaller (2100 tiny entries: the
+    // estimate crosses a varint width the body
+    // does not) both roundtrip byte-identically,
+    // as does a crafted non-monotonic entry list
+    // (grouping path after the one-pass truncate)
+    let mut gidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let mut repeated = String::new();
+    let mut k = 0;
+    while k < 200 {
+        repeated.push_str("echo ");
+        k += 1;
+    }
+    add_doc(&mut gidx, "w0", 0, &vec![repeated]);
+    let gblob = encode_index_blob(&gidx);
+    let (_, gdecoded) =
+        decode_index_blob("ft", &gblob).unwrap();
+    check2(
+        "encode length width grows roundtrip",
+        encode_index_blob(&gdecoded) == gblob
+            && df_of(&gdecoded, "echo") == 1,
+        &mut checks,
+        &mut fails,
+    );
+    let mut sidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    let mut i = 0;
+    while i < 2100 {
+        add_doc(
+            &mut sidx,
+            &format!("s{}", i),
+            i,
+            &vec!["common".to_string()],
+        );
+        i += 1;
+    }
+    let sblob = encode_index_blob(&sidx);
+    let (_, sdecoded) =
+        decode_index_blob("ft", &sblob).unwrap();
+    check2(
+        "encode length width shrinks roundtrip",
+        encode_index_blob(&sdecoded) == sblob
+            && df_of(&sdecoded, "common") == 2100,
+        &mut checks,
+        &mut fails,
+    );
+    let mut nidx =
+        empty_index("ft", "docs", cols.clone(), u61.clone());
+    add_doc(
+        &mut nidx,
+        "n0",
+        0,
+        &vec!["alpha beta".to_string()],
+    );
+    add_doc(
+        &mut nidx,
+        "n1",
+        1,
+        &vec!["alpha gamma".to_string()],
+    );
+    // crafted: a second segment for did 0 after
+    // did 1's entry (non-monotonic)
+    let mut extra_positions = Positions::new();
+    extra_positions.push(7);
+    nidx.postings
+        .get_mut("alpha")
+        .unwrap()
+        .push(Posting {
+            did: 0,
+            col: 0,
+            positions: extra_positions,
+        });
+    let nblob = encode_index_blob(&nidx);
+    let (_, ndecoded) =
+        decode_index_blob("ft", &nblob).unwrap();
+    check2(
+        "encode non-monotonic entries roundtrip",
+        canonical_postings(&ndecoded)
+            == canonical_postings(&nidx)
+            && encode_index_blob(&ndecoded) == nblob,
         &mut checks,
         &mut fails,
     );

@@ -199,15 +199,14 @@
 
 use crate::db_engine::{
     apply_op, cells_bytes, classified, create_index, create_table, declared_indexes,
-    delete_where, encode_save_frame, error_kind_to_string, find_table, insert,
-    invalidate_indexes, journal,
+    delete_where, error_kind_to_string, find_table, insert, invalidate_indexes, journal,
     journal_op_table, lookup_by, map_rows_journal, open_db, replay_journal_tail,
     select_all, table_columns, ClassifiedError, Db, ErrorKind, JournalOp,
 };
 use crate::db_format::{
     compare_cell, emit_directory, format_of_magic, frame, header_payload, lane64,
     lane64_sub, parse_directory, parse_frame_at, parse_frame_seq, parse_header_payload,
-    put_cell, put_str, put_u16, put_u32, put_u64, Cell, Cursor, Directory, IndexDir,
+    put_cell, put_row, put_str, put_u16, put_u32, put_u64, Cell, Cursor, Directory, IndexDir,
     SegmentDir, TableDir, CURRENT_SCHEMA_VERSION, INDEX_BLOCK_ENTRIES, MAGIC_V1, MAGIC_V7,
     MAX_CELL_BYTES, MAX_COLUMNS, MAX_NAME_BYTES, MAX_RECORD_BYTES, MAX_ROWS, MAX_TABLES,
     PACKED_MAX_AVG_ROW, SEGMENT_MAX_BYTES, SEGMENT_MAX_ROWS, SEG_CHUNK_BYTES,
@@ -1776,6 +1775,35 @@ pub struct PersistDb {
     // the txn-pending direct-save refusal is lifted
     // only for the participant saves themselves.
     pub txn_participant: bool,
+    // Cached journal-append fd (ack path): opening,
+    // fstat-guarding, seeking and closing the base
+    // file on every ack cost four syscalls beside
+    // the write+fsync that carry the ack. The cache
+    // is keyed by (path, inode) and revalidated on
+    // every append against the same path stat
+    // save_classified already took for the stale /
+    // appendable / writable judgements, so a
+    // replaced, vanished, truncated or chmodded
+    // base refuses exactly as the per-ack open did;
+    // any key mismatch drops the fd and reopens
+    // with the full fd guard. offset is the known
+    // fd position (usize::MAX = unknown, seek
+    // first); only this pdb writes through the fd,
+    // so a successful append leaves it exactly at
+    // the new base_len. Dropped on snapshot (the
+    // rename replaces the inode) and on a stale
+    // refusal, so a replaced inode's space is not
+    // held. The ack order is unchanged: frame
+    // write, fsync, then return.
+    pub append_cache: Option<AppendCache>,
+}
+
+#[derive(Drop)]
+pub struct AppendCache {
+    pub path: String,
+    pub ino: u64,
+    pub file: std::fs::File,
+    pub offset: usize,
 }
 
 #[derive(Drop, Clone, PartialEq)]
@@ -1821,6 +1849,7 @@ pub fn open_persist_db() -> PersistDb {
         base_stat_mono: None,
         base_digest_tail: None,
         txn_participant: false,
+        append_cache: None,
     }
 }
 
@@ -3197,6 +3226,9 @@ pub fn save_snapshot_classified(
         return Err(persist_refused("save"));
     }
     txn_pending_guard(pdb, "save", path)?;
+    // The snapshot rename replaces the base inode;
+    // the cached append fd would name the old one.
+    pdb.append_cache = None;
     // Phase 297: temp beside the resolved target and
     // rename over it, so a symlinked db path keeps
     // its link; path stays the binding name.
@@ -3392,8 +3424,7 @@ pub fn save_snapshot_classified(
     }
     let dir_fsync_error = fsync_dir_hard(&write_path).err();
     // Settle state: journal folded into the snapshot.
-    pdb.db.journal = Vec::new();
-    pdb.db.journal_bytes = 0;
+    clear_journal(pdb);
     pdb.db.journal_overflow = false;
     pdb.db.user_version_dirty = false;
     pdb.db.reindex_dirty = false;
@@ -3477,6 +3508,142 @@ pub fn save_snapshot_classified(
 
 // ---- journal append save ----
 
+// Clear the journal after a durable save, retaining
+// a bounded capacity so the next apply does not
+// realloc the op vec per ack; a huge batch's
+// capacity is dropped instead of held (RSS bound).
+fn clear_journal(pdb: &mut PersistDb) {
+    if pdb.db.journal.capacity() > 1024 {
+        pdb.db.journal = Vec::new();
+    } else {
+        pdb.db.journal.clear();
+    }
+    pdb.db.journal_bytes = 0;
+}
+
+// One journal op payload written straight into the
+// frame buffer: byte-identical to db_engine
+// encode_op_payload (same tags and field order --
+// the on-disk format does not change), without the
+// per-op Vec and the copy into the batch/frame
+// buffers encode_save_frame pays per ack. Keep the
+// two encoders in lockstep; the append byte-compare
+// against the previous binary pins the output.
+fn write_journal_op(buf: &mut Vec<u8>, op: &JournalOp) {
+    match op {
+        JournalOp::JCreate(name, columns) => {
+            buf.push(b'C');
+            put_str(buf, name);
+            put_u32(buf, columns.len() as u32);
+            let mut i: usize = 0;
+            while i < columns.len() {
+                put_str(buf, &columns[i]);
+                i += 1;
+            }
+        }
+        JournalOp::JInsert(name, row) => {
+            buf.push(b'I');
+            put_str(buf, name);
+            put_u32(buf, row.len() as u32);
+            put_row(buf, row);
+        }
+        JournalOp::JDelete(name, row) => {
+            buf.push(b'D');
+            put_str(buf, name);
+            put_u32(buf, row.len() as u32);
+            put_row(buf, row);
+        }
+        JournalOp::JCreateIndex(name, column) => {
+            buf.push(b'K');
+            put_str(buf, name);
+            put_str(buf, column);
+        }
+        JournalOp::JKeyedBatch(name, key_column, entries) => {
+            buf.push(b'B');
+            put_str(buf, name);
+            put_str(buf, key_column);
+            put_u32(buf, entries.len() as u32);
+            let mut i: usize = 0;
+            while i < entries.len() {
+                put_cell(buf, &entries[i].0);
+                put_u32(buf, entries[i].1.len() as u32);
+                put_row(buf, &entries[i].1);
+                i += 1;
+            }
+        }
+        JournalOp::JKeyedDeleteBatch(name, key_column, keys) => {
+            buf.push(b'E');
+            put_str(buf, name);
+            put_str(buf, key_column);
+            put_u32(buf, keys.len() as u32);
+            let mut i: usize = 0;
+            while i < keys.len() {
+                put_cell(buf, &keys[i]);
+                i += 1;
+            }
+        }
+        JournalOp::JReplace(name, old_row, new_row) => {
+            buf.push(b'R');
+            put_str(buf, name);
+            put_u32(buf, old_row.len() as u32);
+            put_row(buf, old_row);
+            put_u32(buf, new_row.len() as u32);
+            put_row(buf, new_row);
+        }
+    }
+}
+
+// One save's journal frame in a single allocation:
+// BE32 payload length + payload (bare op, or the
+// 'A' batch wrap for several) + lane64 trailer,
+// exactly encode_save_frame's bytes. The length
+// field is filled after the payload lands, so the
+// journal_bytes capacity hint can be approximate;
+// the record bound is judged on the real payload
+// length, same error as frame().
+fn encode_journal_frame(
+    ops: &[JournalOp],
+    journal_bytes: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if ops.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hint = journal_bytes.saturating_add(64);
+    let cap = if hint < 128 {
+        128
+    } else if hint > MAX_RECORD_BYTES + 12 {
+        MAX_RECORD_BYTES + 12
+    } else {
+        hint
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity(cap);
+    buf.extend_from_slice(&[0u8; 4]);
+    if ops.len() == 1 {
+        write_journal_op(&mut buf, &ops[0]);
+    } else {
+        buf.push(b'A');
+        put_u32(&mut buf, ops.len() as u32);
+        let mut i: usize = 0;
+        while i < ops.len() {
+            let len_at = buf.len();
+            buf.extend_from_slice(&[0u8; 4]);
+            write_journal_op(&mut buf, &ops[i]);
+            let payload_len = (buf.len() - len_at - 4) as u32;
+            buf[len_at..len_at + 4]
+                .copy_from_slice(&payload_len.to_be_bytes());
+            i += 1;
+        }
+    }
+    let payload_len = buf.len() - 4;
+    if payload_len > MAX_RECORD_BYTES {
+        return Err("record over 268435456 bytes");
+    }
+    buf[0..4].copy_from_slice(&(payload_len as u32).to_be_bytes());
+    let trailer = lane64(&buf[4..]);
+    put_u64(&mut buf, trailer);
+    Ok(buf)
+}
+
 // save_append_inner: one frame for the whole save
 // (batch frame when multi-op), base inode/size guard,
 // torn-tail truncation, fsync before ack, truncate
@@ -3508,7 +3675,18 @@ fn save_append_inner(
     }
     // Phase 299: append onto a read-only file refused
     // classified, journal retained. meta is
-    // save_classified's shared stat when present.
+    // save_classified's shared stat when present; the
+    // direct entry stats once and reuses that stat
+    // for the writable judgement and the append-cache
+    // validation below.
+    let owned_meta = match meta {
+        Some(_) => None,
+        None => std::fs::metadata(path).ok(),
+    };
+    let meta = match meta {
+        Some(m) => Some(m),
+        None => owned_meta.as_ref(),
+    };
     match meta {
         Some(m) => check_writable_stat(path, m)?,
         None => check_append_writable(path)?,
@@ -3516,63 +3694,123 @@ fn save_append_inner(
     // Encode in place: the journal is only cleared
     // after the fsync below, no deep clone per ack.
     let ops_len = pdb.db.journal.len();
-    let framed = match encode_save_frame(&pdb.db.journal) {
-        Ok(f) => f,
-        Err(e) => {
-            return Err(other(format!(
-                "save: journal record over 268435456 bytes; journal retained, compact to snapshot instead ({})",
-                e
-            )))
-        }
-    };
+    let framed =
+        match encode_journal_frame(&pdb.db.journal, pdb.db.journal_bytes) {
+            Ok(f) => f,
+            Err(e) => {
+                return Err(other(format!(
+                    "save: journal record over 268435456 bytes; journal retained, compact to snapshot instead ({})",
+                    e
+                )))
+            }
+        };
     if framed.is_empty() {
         return Ok(());
     }
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(path)
-        .map_err(io_save)?;
-    let meta = file.metadata().map_err(io_save)?;
-    let ino_ok = match pdb.base_ino {
-        Some(ino) => meta.ino() == ino,
-        None => true,
-    };
-    let size = meta.len() as usize;
-    if !ino_ok
-        || !(size == pdb.base_len || (pdb.base_torn && size > pdb.base_len))
-    {
-        return Err(other(format!(
-            "save: base file changed under us (expected inode {} size {}, found inode {} size {}); journal retained, reload and retry",
-            match pdb.base_ino {
-                Some(ino) => format!("{}", ino),
-                None => String::from("?"),
-            },
-            pdb.base_len,
-            meta.ino(),
-            size
-        )));
-    }
+    // Append fd: reuse the cached one when this ack's
+    // path stat proves it still names the base (same
+    // path, inode is the stat's and the recorded
+    // base inode, size is base_len or a torn tail);
+    // otherwise drop it and open fresh behind the
+    // full fd inode/size guard. The guard judgements
+    // and error are the per-ack open's either way.
     let base_len = pdb.base_len;
-    let append_result = (|| -> Result<(), ClassifiedError> {
-        if pdb.base_torn {
-            file.set_len(base_len as u64).map_err(io_save)?;
+    let size_ok = |size: usize| {
+        size == base_len || (pdb.base_torn && size > base_len)
+    };
+    let mut cache = pdb.append_cache.take();
+    let cache_ok = match (&cache, meta) {
+        (Some(c), Some(m)) => {
+            c.path == path
+                && c.ino == m.ino()
+                && match pdb.base_ino {
+                    Some(ino) => c.ino == ino,
+                    None => true,
+                }
+                && size_ok(m.len() as usize)
         }
-        file.seek(SeekFrom::Start(base_len as u64))
+        _ => false,
+    };
+    if !cache_ok {
+        cache = None;
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
             .map_err(io_save)?;
-        write_all(&mut file, &framed)?;
-        fsync_file(&file)?;
-        Ok(())
-    })();
+        let fd_meta = file.metadata().map_err(io_save)?;
+        let ino_ok = match pdb.base_ino {
+            Some(ino) => fd_meta.ino() == ino,
+            None => true,
+        };
+        let size = fd_meta.len() as usize;
+        if !ino_ok || !size_ok(size) {
+            return Err(other(format!(
+                "save: base file changed under us (expected inode {} size {}, found inode {} size {}); journal retained, reload and retry",
+                match pdb.base_ino {
+                    Some(ino) => format!("{}", ino),
+                    None => String::from("?"),
+                },
+                base_len,
+                fd_meta.ino(),
+                size
+            )));
+        }
+        cache = Some(AppendCache {
+            path: path.to_string(),
+            ino: fd_meta.ino(),
+            file,
+            offset: usize::MAX,
+        });
+    }
+    let mut cache = match cache {
+        Some(c) => c,
+        None => unreachable!(),
+    };
+    // Write at base_len (seek only when the fd
+    // position is not already known to be there),
+    // fsync, and only then settle/ack.
+    let mut append_result: Result<(), ClassifiedError> = Ok(());
+    if pdb.base_torn {
+        append_result = cache
+            .file
+            .set_len(base_len as u64)
+            .map_err(io_save);
+        cache.offset = usize::MAX;
+    }
+    if append_result.is_ok() && cache.offset != base_len {
+        append_result = cache
+            .file
+            .seek(SeekFrom::Start(base_len as u64))
+            .map(|_| ())
+            .map_err(io_save);
+        if append_result.is_ok() {
+            cache.offset = base_len;
+        }
+    }
+    if append_result.is_ok() {
+        append_result = write_all(&mut cache.file, &framed);
+        if append_result.is_ok() {
+            cache.offset = base_len + framed.len();
+        } else {
+            cache.offset = usize::MAX;
+        }
+    }
+    if append_result.is_ok() {
+        append_result = fsync_file(&cache.file);
+    }
     if let Err(e) = append_result {
         // Truncate back best-effort; if even that
         // fails, mark the tail torn for the retry.
-        match file.set_len(base_len as u64) {
+        // The fd stays cached (inode still the base);
+        // its position is unknown after a failure.
+        cache.offset = usize::MAX;
+        match cache.file.set_len(base_len as u64) {
             Ok(()) => {
-                let _ = file.sync_all();
+                let _ = cache.file.sync_all();
             }
             Err(_) => {
                 pdb.base_torn = true;
-                pdb.base_torn_bytes = match file.metadata() {
+                pdb.base_torn_bytes = match cache.file.metadata() {
                     Ok(m) => {
                         let s = m.len() as usize;
                         if s > base_len {
@@ -3585,12 +3823,12 @@ fn save_append_inner(
                 };
             }
         }
+        pdb.append_cache = Some(cache);
         return Err(e);
     }
     pdb.journal_base_frames += ops_len;
     pdb.journal_base_real_frames += 1;
-    pdb.db.journal = Vec::new();
-    pdb.db.journal_bytes = 0;
+    clear_journal(pdb);
     pdb.base_len = base_len + framed.len();
     pdb.base_torn = false;
     pdb.base_torn_bytes = 0;
@@ -3598,9 +3836,11 @@ fn save_append_inner(
     // are reused; the prefix is not re-read. Fast path
     // resumes the partial chunk from framed in memory;
     // any doubt falls back to the generic record.
-    if !record_base_digest_append(pdb, base_len, path, &framed, &file) {
+    if !record_base_digest_append(pdb, base_len, path, &framed, &cache.file)
+    {
         record_base_digest(pdb, Some(base_len), path);
     }
+    pdb.append_cache = Some(cache);
     Ok(())
 }
 
@@ -3610,9 +3850,24 @@ pub fn save_classified(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<(), ClassifiedError> {
+    save_classified_decision(pdb, path).map(|_| ())
+}
+
+// save_classified plus the branch it took, so
+// ack_append_classified reports the landed outcome
+// from this same pass instead of pre-statting the
+// base twice more to predict it.
+fn save_classified_decision(
+    pdb: &mut PersistDb,
+    path: &str,
+) -> Result<SaveDecision, ClassifiedError> {
     validate_write_path(40, path)?;
     let (stale, meta) = stale_base_meta(pdb, path);
     if stale {
+        // The cached append fd names the replaced /
+        // vanished inode; drop it so its space is not
+        // held and a retry after restore reopens.
+        pdb.append_cache = None;
         return Err(stale_base_error(pdb, path));
     }
     txn_pending_guard(pdb, "save", path)?;
@@ -3656,14 +3911,20 @@ pub fn save_classified(
                 }
             }
         }
-        return save_snapshot_classified(pdb, path);
+        save_snapshot_classified(pdb, path)?;
+        return Ok(SaveDecision::Snapshot);
     }
-    match save_decision(pdb, true) {
-        SaveDecision::Noop => Ok(()),
+    let decision = save_decision(pdb, true);
+    match decision {
+        SaveDecision::Noop => Ok(SaveDecision::Noop),
         SaveDecision::Append => {
-            save_append_inner(pdb, path, true, meta.as_ref())
+            save_append_inner(pdb, path, true, meta.as_ref())?;
+            Ok(SaveDecision::Append)
         }
-        SaveDecision::Snapshot => save_snapshot_classified(pdb, path),
+        SaveDecision::Snapshot => {
+            save_snapshot_classified(pdb, path)?;
+            Ok(SaveDecision::Snapshot)
+        }
     }
 }
 
@@ -4515,12 +4776,12 @@ fn lane128_absorb_blocks(
 // Finalize from block state: tail is the last
 // total_len % 32 bytes (the 8-byte then byte phase
 // into lane 0), then the combine with total_len.
-fn lane128_finish(
+fn lane128_finish_pair(
     h_in: [u64; 4],
     g_in: [u64; 4],
     tail: &[u8],
     total_len: usize,
-) -> Vec<u8> {
+) -> (u64, u64) {
     let mut h = h_in;
     let mut g = g_in;
     let mut i: usize = 0;
@@ -4543,10 +4804,65 @@ fn lane128_finish(
     gv = (gv ^ g[2]).wrapping_mul(LANE128_PRIME2);
     gv = (gv ^ g[3]).wrapping_mul(LANE128_PRIME2);
     gv ^= (total_len as u64).wrapping_mul(LANE128_PRIME);
+    (hv, gv)
+}
+
+fn lane128_finish(
+    h_in: [u64; 4],
+    g_in: [u64; 4],
+    tail: &[u8],
+    total_len: usize,
+) -> Vec<u8> {
+    let (hv, gv) = lane128_finish_pair(h_in, g_in, tail, total_len);
     let mut out: Vec<u8> = Vec::new();
     put_u64(&mut out, hv);
     put_u64(&mut out, gv);
     out
+}
+
+// lane128_finish appended into an existing buffer
+// (the ack digest resume pushes chunk entries into
+// acc without a fresh 16-byte Vec per entry).
+fn lane128_finish_into(
+    out: &mut Vec<u8>,
+    h_in: [u64; 4],
+    g_in: [u64; 4],
+    tail: &[u8],
+    total_len: usize,
+) {
+    let (hv, gv) = lane128_finish_pair(h_in, g_in, tail, total_len);
+    put_u64(out, hv);
+    put_u64(out, gv);
+}
+
+// Hex of a lane128 pair pushed into a String (the
+// segment entry of the recorded base digest),
+// without the intermediate digest Vec + hex String.
+fn push_lane128_hex(
+    out: &mut String,
+    h_in: [u64; 4],
+    g_in: [u64; 4],
+    tail: &[u8],
+    total_len: usize,
+) {
+    let (hv, gv) = lane128_finish_pair(h_in, g_in, tail, total_len);
+    let digits = b"0123456789abcdef";
+    let mut shift: u32 = 60;
+    loop {
+        out.push(digits[((hv >> shift) & 0xf) as usize] as char);
+        if shift == 0 {
+            break;
+        }
+        shift -= 4;
+    }
+    let mut shift: u32 = 60;
+    loop {
+        out.push(digits[((gv >> shift) & 0xf) as usize] as char);
+        if shift == 0 {
+            break;
+        }
+        shift -= 4;
+    }
 }
 
 pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> Vec<u8> {
@@ -5206,13 +5522,29 @@ fn wall_now() -> f64 {
     }
 }
 
+// OPENCODE_DUCK_FULL_DIGEST=off, cached per process
+// like fp_trust_age: std has no set_var, so the knob
+// is fixed at spawn; avoids a getenv + String alloc
+// on every ack's digest resume.
+static FULL_DIGEST_OFF: std::sync::OnceLock<bool> =
+    std::sync::OnceLock::new();
+
+fn full_digest_off() -> bool {
+    *FULL_DIGEST_OFF
+        .get_or_init(|| env_is_off("OPENCODE_DUCK_FULL_DIGEST"))
+}
+
 // Segment digests fully before append_from that a
-// retained old digest can supply.
-pub fn base_digest_reuse(
+// retained old digest can supply, as the byte range
+// of the reused hex inside the old digest plus the
+// first recomputed segment. Validates the exact
+// "S<append_from>:" prefix by parsing it, no
+// format! allocation per ack.
+fn base_digest_reuse_range(
     old: &Option<String>,
     append_from: usize,
     len: usize,
-) -> Option<(String, usize)> {
+) -> Option<((usize, usize), usize)> {
     if append_from == 0 || append_from > len {
         return None;
     }
@@ -5220,18 +5552,50 @@ pub fn base_digest_reuse(
         Some(d) => d,
         None => return None,
     };
-    let prefix = format!("S{}:", append_from);
-    let nsegs = (append_from + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
-    if digest.len() != prefix.len() + 32 * nsegs
-        || !digest.starts_with(&prefix)
+    let bytes = digest.as_bytes();
+    if bytes.is_empty() || bytes[0] != b'S' {
+        return None;
+    }
+    let mut value: usize = 0;
+    let mut i: usize = 1;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        value = value
+            .checked_mul(10)?
+            .checked_add((bytes[i] - b'0') as usize)?;
+        i += 1;
+    }
+    // Canonical prefix only: at least one digit, no
+    // leading zero (the recorded form never has one),
+    // then ':'.
+    if i == 1
+        || (i > 2 && bytes[1] == b'0')
+        || i >= bytes.len()
+        || bytes[i] != b':'
+        || value != append_from
     {
         return None;
     }
+    let prefix_len = i + 1;
+    let nsegs = (append_from + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
+    if digest.len() != prefix_len + 32 * nsegs {
+        return None;
+    }
     let reused = append_from / BASE_DIGEST_SEGMENT;
-    Some((
-        digest[prefix.len()..prefix.len() + 32 * reused].to_string(),
-        reused,
-    ))
+    Some(((prefix_len, prefix_len + 32 * reused), reused))
+}
+
+pub fn base_digest_reuse(
+    old: &Option<String>,
+    append_from: usize,
+    len: usize,
+) -> Option<(String, usize)> {
+    let ((start, end), reused) =
+        base_digest_reuse_range(old, append_from, len)?;
+    let digest = match old {
+        Some(d) => d,
+        None => return None,
+    };
+    Some((digest[start..end].to_string(), reused))
 }
 
 pub const BASE_DIGEST_CHUNK: usize = 64 * 1024;
@@ -5316,7 +5680,7 @@ fn base_region_digest_file_gen(
     if len == 0 {
         return None;
     }
-    if env_is_off("OPENCODE_DUCK_FULL_DIGEST") {
+    if full_digest_off() {
         let mut parts: Vec<u8> = Vec::new();
         let offsets = [0usize, len.saturating_sub(BASE_DIGEST_WINDOW)];
         let mut oi: usize = 0;
@@ -5493,6 +5857,11 @@ pub fn record_base_digest(
     append_from: Option<usize>,
     path: &str,
 ) {
+    if append_from.is_none() {
+        // A fresh base era (load / snapshot / migrate):
+        // the cached append fd names the old base.
+        pdb.append_cache = None;
+    }
     let before = base_stat_of(path);
     let reuse = match append_from {
         Some(old_len) => {
@@ -5596,52 +5965,60 @@ fn record_base_digest_append(
 ) -> bool {
     if framed.is_empty()
         || pdb.base_len != append_from + framed.len()
-        || env_is_off("OPENCODE_DUCK_FULL_DIGEST")
+        || full_digest_off()
     {
         return false;
     }
-    let (reused_hex, first_seg) =
-        match base_digest_reuse(&pdb.base_digest, append_from, pdb.base_len)
-        {
+    let ((reused_start, reused_end), first_seg) =
+        match base_digest_reuse_range(
+            &pdb.base_digest,
+            append_from,
+            pdb.base_len,
+        ) {
             Some(reuse) => reuse,
             None => return false,
         };
     let seg_start = first_seg * BASE_DIGEST_SEGMENT;
-    // Validate the cache and lift out only what the
-    // resume mutates (acc, lane_tail); no whole-tail
-    // clone per ack.
-    let (mut acc, mut covered_len, mut chunk_len, mut h, mut g, mut lane_tail) =
-        match &pdb.base_digest_tail {
-            Some(tail)
-                if tail.path == path
-                    && tail.seg_start == seg_start
-                    && tail.covered_len >= seg_start
-                    && (tail.covered_len - seg_start)
-                        % BASE_DIGEST_CHUNK
-                        == 0
-                    && tail.acc.len()
-                        == BASE_DIGEST_ENTRY
-                            * ((tail.covered_len - seg_start)
-                                / BASE_DIGEST_CHUNK)
-                    && tail.chunk_len < BASE_DIGEST_CHUNK
-                    && tail.covered_len + tail.chunk_len == append_from
-                    && tail.lane_tail.len() == tail.chunk_len % 32
-                    && pdb.base_len
-                        <= seg_start + BASE_DIGEST_SEGMENT =>
-            {
-                (
-                    tail.acc.clone(),
-                    tail.covered_len,
-                    tail.chunk_len,
-                    tail.lane_h,
-                    tail.lane_g,
-                    tail.lane_tail.clone(),
-                )
-            }
-            _ => return false,
-        };
+    // Validate the cache borrowed first (any doubt
+    // returns false with pdb untouched), then take
+    // ownership: acc, lane_tail and path allocations
+    // carry into the new tail with no clone per ack.
+    let tail_ok = match &pdb.base_digest_tail {
+        Some(tail) => {
+            tail.path == path
+                && tail.seg_start == seg_start
+                && tail.covered_len >= seg_start
+                && (tail.covered_len - seg_start) % BASE_DIGEST_CHUNK == 0
+                && tail.acc.len()
+                    == BASE_DIGEST_ENTRY
+                        * ((tail.covered_len - seg_start)
+                            / BASE_DIGEST_CHUNK)
+                && tail.chunk_len < BASE_DIGEST_CHUNK
+                && tail.covered_len + tail.chunk_len == append_from
+                && tail.lane_tail.len() == tail.chunk_len % 32
+                && pdb.base_len <= seg_start + BASE_DIGEST_SEGMENT
+        }
+        None => false,
+    };
+    if !tail_ok {
+        return false;
+    }
+    let tail = match pdb.base_digest_tail.take() {
+        Some(t) => t,
+        None => return false,
+    };
+    let tail_path = tail.path;
+    let mut acc = tail.acc;
+    let mut covered_len = tail.covered_len;
+    let mut chunk_len = tail.chunk_len;
+    let mut h = tail.lane_h;
+    let mut g = tail.lane_g;
+    let mut lane_tail = tail.lane_tail;
     // Stream framed through the partial chunk, closing
     // full 64KiB chunks into acc entries as they fill.
+    // lane_tail is the absorb buffer: extend, absorb
+    // whole blocks, drain them, leaving chunk_len % 32
+    // bytes -- no per-ack copy-out allocation.
     let mut fed: usize = 0;
     while fed < framed.len() {
         let room = BASE_DIGEST_CHUNK - chunk_len;
@@ -5650,45 +6027,90 @@ fn record_base_digest_append(
         } else {
             framed.len() - fed
         };
-        let mut buf = lane_tail;
-        buf.extend_from_slice(&framed[fed..fed + take]);
-        let absorbed =
-            lane128_absorb_blocks(&mut h, &mut g, &buf, 0, buf.len());
-        lane_tail = buf[absorbed..].to_vec();
+        lane_tail.extend_from_slice(&framed[fed..fed + take]);
+        let absorbed = lane128_absorb_blocks(
+            &mut h,
+            &mut g,
+            &lane_tail,
+            0,
+            lane_tail.len(),
+        );
+        if absorbed > 0 {
+            lane_tail.drain(..absorbed);
+        }
         chunk_len += take;
         fed += take;
         if chunk_len == BASE_DIGEST_CHUNK {
             put_u32(&mut acc, (covered_len - seg_start) as u32);
-            acc.extend_from_slice(&lane128_finish(
+            lane128_finish_into(
+                &mut acc,
                 h,
                 g,
                 &lane_tail,
                 BASE_DIGEST_CHUNK,
-            ));
+            );
             covered_len += BASE_DIGEST_CHUNK;
             chunk_len = 0;
             h = LANE128_SEED_H;
             g = LANE128_SEED_G;
-            lane_tail = Vec::new();
+            lane_tail.clear();
         }
     }
-    // Segment digest over acc plus the partial chunk
-    // entry (none when the segment just filled).
-    let mut seg_acc = acc.clone();
-    if chunk_len > 0 {
-        put_u32(&mut seg_acc, (covered_len - seg_start) as u32);
-        seg_acc.extend_from_slice(&lane128_finish(
-            h,
-            g,
-            &lane_tail,
-            chunk_len,
-        ));
+    if lane_tail.capacity() > 8192 {
+        // A huge frame grew the absorb buffer; do not
+        // hold it for the sake of <=31 tail bytes.
+        lane_tail = lane_tail.to_vec();
     }
-    let seg_hex = hex_of(&lane128_sub(&seg_acc, 0, seg_acc.len()));
-    pdb.base_digest = Some(format!(
-        "S{}:{}{}",
-        pdb.base_len, reused_hex, seg_hex
-    ));
+    // Segment digest over acc plus the partial chunk
+    // entry (none when the segment just filled): the
+    // entry is pushed onto acc, hashed, and truncated
+    // back off instead of cloning acc per ack. The
+    // recorded string is built in one allocation,
+    // reused hex copied straight from the old digest.
+    let acc_len = acc.len();
+    if chunk_len > 0 {
+        put_u32(&mut acc, (covered_len - seg_start) as u32);
+        lane128_finish_into(&mut acc, h, g, &lane_tail, chunk_len);
+    }
+    let mut digest = String::with_capacity(
+        24 + (reused_end - reused_start) + 32,
+    );
+    digest.push('S');
+    let mut digits = [0u8; 20];
+    let mut ndigits: usize = 0;
+    let mut rest = pdb.base_len;
+    loop {
+        digits[ndigits] = b'0' + (rest % 10) as u8;
+        ndigits += 1;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    while ndigits > 0 {
+        ndigits -= 1;
+        digest.push(digits[ndigits] as char);
+    }
+    digest.push(':');
+    match &pdb.base_digest {
+        Some(old) => {
+            digest.push_str(&old[reused_start..reused_end]);
+        }
+        None => {}
+    }
+    let mut seg_h = LANE128_SEED_H;
+    let mut seg_g = LANE128_SEED_G;
+    let absorbed =
+        lane128_absorb_blocks(&mut seg_h, &mut seg_g, &acc, 0, acc.len());
+    push_lane128_hex(
+        &mut digest,
+        seg_h,
+        seg_g,
+        &acc[absorbed..],
+        acc.len(),
+    );
+    acc.truncate(acc_len);
+    pdb.base_digest = Some(digest);
     pdb.base_digest_tail =
         if pdb.base_len == seg_start + BASE_DIGEST_SEGMENT {
             // Full final segment: hex is segment-reused
@@ -5696,7 +6118,7 @@ fn record_base_digest_append(
             None
         } else {
             Some(BaseDigestTail {
-                path: path.to_string(),
+                path: tail_path,
                 seg_start,
                 covered_len,
                 acc,
@@ -5781,10 +6203,12 @@ pub fn base_digest_matches(
     path: &str,
     st: &(u64, usize, f64, f64),
 ) -> bool {
-    let digest = match &pdb.base_digest {
-        None => return true,
-        Some(d) => d.clone(),
-    };
+    // Fingerprint first, borrowed: the steady ack
+    // never clones the retained digest (or rehashes)
+    // when the stat fingerprint is trusted.
+    if pdb.base_digest.is_none() {
+        return true;
+    }
     let fingerprint_ok = match pdb.base_stat {
         Some((ino, size, mtime, ctime)) => {
             st.0 == ino
@@ -5796,8 +6220,8 @@ pub fn base_digest_matches(
         None => false,
     };
     fingerprint_ok
-        || base_region_digest(&None, path, pdb.base_len)
-            == Some(digest)
+        || base_region_digest(&None, path, pdb.base_len).as_deref()
+            == pdb.base_digest.as_deref()
 }
 
 // Identical-copy rename over a lazy-loaded base:
@@ -5809,20 +6233,22 @@ pub fn rebind_identical_base(
     path: &str,
     st: &(u64, usize, f64, f64),
 ) -> bool {
-    let (base_path, base_ino, digest) = match (
+    // Borrowed checks first: this runs on every ack
+    // (stale_base_meta), and the steady case -- inode
+    // unchanged -- must not clone base_path/digest.
+    let base_ino = match (
         &pdb.base_path,
         pdb.base_ino,
         &pdb.base_digest,
     ) {
-        (Some(p), Some(ino), Some(d)) => (p.clone(), ino, d.clone()),
+        (Some(p), Some(ino), Some(_)) if p == path => ino,
         _ => return false,
     };
-    if base_path != path
-        || pdb.base_format < 3
+    if pdb.base_format < 3
         || pdb.base_torn
         || st.0 == base_ino
         || st.1 != pdb.base_len
-        || env_is_off("OPENCODE_DUCK_FULL_DIGEST")
+        || full_digest_off()
     {
         return false;
     }
@@ -5842,7 +6268,8 @@ pub fn rebind_identical_base(
     if before.0 == base_ino
         || before.1 != pdb.base_len
         || base_region_digest_file(&mut file, &None, pdb.base_len)
-            != Some(digest)
+            .as_deref()
+            != pdb.base_digest.as_deref()
     {
         return false;
     }
@@ -8351,8 +8778,7 @@ pub fn save_snapshot_preserving(
     }
     let dir_fsync_error = fsync_dir_hard(write_path).err();
     // Settle state, as the canonical snapshot does.
-    pdb.db.journal = Vec::new();
-    pdb.db.journal_bytes = 0;
+    clear_journal(pdb);
     pdb.db.journal_overflow = false;
     pdb.db.user_version_dirty = false;
     pdb.db.reindex_dirty = false;
@@ -8454,18 +8880,15 @@ pub enum AckOutcome {
 }
 
 // Journal append + fsync before ack (or the snapshot
-// rewrite save_classified's decision requires).
+// rewrite save_classified's decision requires). The
+// reported outcome is the branch the save itself
+// took (identical-rename rebind included), from one
+// pass -- no pre-stat pair to predict it.
 pub fn ack_append_classified(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<AckOutcome, ClassifiedError> {
-    // Offer the identical-rename rebind first so the
-    // reported outcome matches what actually lands;
-    // a truly stale base errors inside save_classified.
-    let _ = stale_base(pdb, path);
-    let appendable = appendable_base(pdb, path);
-    let decision = save_decision(pdb, appendable);
-    save_classified(pdb, path)?;
+    let decision = save_classified_decision(pdb, path)?;
     Ok(match decision {
         SaveDecision::Noop => AckOutcome::Noop,
         SaveDecision::Append => AckOutcome::Appended,
@@ -8484,10 +8907,18 @@ pub fn ack_checkpoint_classified(
     } else {
         0
     };
+    // One stat serves the stale and appendable
+    // judgements (stale_base_meta also offers the
+    // identical-rename rebind, as stale_base did).
+    let (stale, meta) = stale_base_meta(pdb, path);
+    let appendable = match &meta {
+        Some(m) => appendable_base_stat(pdb, path, m),
+        None => false,
+    };
     if pdb.base_path.as_deref() == Some(path)
         && tail + pdb.db.journal_bytes >= threshold_bytes
-        && appendable_base(pdb, path)
-        && !stale_base(pdb, path)
+        && appendable
+        && !stale
         && !savepoint_active(pdb)
     {
         validate_write_path(40, path)?;

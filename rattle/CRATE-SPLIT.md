@@ -1,0 +1,122 @@
+# duck-rattle crate 拆分分析（S8，2027-01-02，基线 79ccb17）
+
+结论先行：**现在不值得为编译速度拆多 crate**。全量拆分不更快、预编译
+`.rti` 全量更慢且二进制变大；增量收益主要来自编译器已有的
+`--incremental` 进程内细粒度重编（单 crate 即可，叶子本体改动
+0.03–0.08s）。拆分只在需要跨进程/CI 缓存或分片并行构建时才成立，
+届时用下文的粗粒度边界 + wrapper root，shard 文件零改动。
+
+计时环境：4 核共享机、同期其他 shard 在编（load 1.2–7.9），绝对值
+方差大，只看量级与相对关系。编译器
+`~/workspace/local-tools/rattle-3237c1496/rattle`，std 只传预编译
+`.rti`，产物 `/tmp/duck-s8`，原型在 `/tmp/duck-s8-proto/`（未入仓）。
+
+## 依赖图（17 文件，97,291 行；grep `use`/`crate::`/`mod::`）
+
+```
+db_format(907) ──< db_engine(3254) ──< db_persist(9823) ──┬─< backend(2225) ─< store(5778) ─┐
+domain(14408) ────────────────────────────────────────────┼─< reader(5219) ─────────────────┤
+tokenizer(2976) ─< fts(13783) ────────────────────────────┼─< serve(11593) ─────────────────┤
+sealed(7460) ─────────────────────────────────────────────┘        ▲                         ├─< main(5564)
+cli(2770) ⇄ client(5824) ─< lookup(884) ───────────────────────────┘                         │
+convert(3498) ───────────────────────────────────────────────────────────────────────────────┘
+geopoly(1325)：无人引用（仅 main 的 pub mod 声明，二进制里是死代码）
+```
+
+要点：
+
+- **唯一环：cli ⇄ client**。cli 大量用 client，client 反调
+  `crate::cli::parse_ocaml_int`（client.rt:173）一处。拆分时二者
+  必须同 crate（或先把该函数下沉到 client/新叶模块，属改 shard，
+  本轮未做）。lookup 只依赖 client，建议随 cli 同 crate。
+- 其余是干净 DAG。无 `pub(crate)`/`pub(super)`（仅一处注释），
+  跨模块访问全走 `pub` 项，跨 crate 可见性无障碍。
+- domain 自带 `Cell` 等类型、与 db_format 的 `Cell` 是两套，靠
+  backend/store/reader 接缝转换；domain 零依赖，是天然叶 crate。
+- main 直接依赖 10 个模块（cli/client/convert/db_engine/db_format/
+  db_persist/reader/sealed/serve/store），不直接碰
+  backend/domain/fts/geopoly/lookup/tokenizer。
+
+## 原型证据（/tmp 副本，未动仓内 shard）
+
+1. **wrapper root 别名法可行**：每 crate 一个新 root 文件
+   `pub mod X; pub use duck_<dep>::<dep>;`，shard 里的
+   `crate::<dep>::...` 原样解析；main 只把 16 行 `pub mod` 换成
+   `pub use duck_<x>::<x>;`。全量 14 crate（每模块一 crate、
+   cli+client+lookup 合一）一次 `build` 成功，`--version` 正常，
+   二进制 2,877,344B vs 单体 2,877,408B（−64B）。
+2. **预编译 `.rti` 路线**：每 crate 五步
+   interface/codegen-interface/bodies/export/object 产
+   `.rti/.rtc/.rtg/.rts`（同 std 预编译法），依赖须传**全部传递**
+   接口（含 std 的 core/os/global/access/alloc/heap），只传
+   core,std 会报 `no codegen interface declares the item ...`。
+   五步默认单线程，须加 `--threads 4`。
+3. **版本校验严格**：本体/私有改动不改变接口版本，下游旧产物可
+   直接重链接并吃到新本体（tokenizer 改 stem 行为、fts 产物不
+   重编，输出即变）；**任何 pub 接口改动（含纯新增 pub fn）**
+   都使下游产物失效，链接报
+   ``error: `mid` was compiled against another version of `leaf` ``，
+   必须按逆依赖闭包逐级重编。
+4. **缓存是手动的**：改了叶源码但不重编其产物，链接照常成功且
+   用旧行为（无 mtime/hash 自动失效）。拆分必须自带编排
+   （源码 hash + 依赖接口 hash 判定重编集），否则静默用旧代码。
+5. **`--incremental`（单 crate）**：启动全量后每行 stdin 触发
+   一次、回 `ok`/`failed`。全量 97k 副本实测：无改动 0.004s、
+   main 版本串本体改 0.034s、tokenizer 本体改 0.031s、注释改
+   0.01s、domain pub const 改 0.37–0.73s。代价：增量产物
+   23.95MB（正常构建 2.88MB，不剥离），只能作开发回路，
+   发布/验收仍走 `build.sh` 正常构建；且会话须常驻。
+
+## 计时对照（量级）
+
+| 场景 | 单体 | 拆分 |
+|---|---|---|
+| 全量（97k） | 2.4–6.1s | split-src 一次构建 2.5–3.5s（同量级）；14 crate 并行预编译 4.26s + 链接 main 0.7–1.6s，**更慢** |
+| 子集全量（fts+tok+domain+geo，32k） | 中位 1.23s | split-src 中位 1.07s；顺序预编译+链接 3.40s |
+| 叶子本体改、跨进程 | 全量重编 2.4–6.1s | 重编叶 crate 0.3–3.0s（fts 0.98/domain 2.96，噪声大）+ 链接 0.23–1.6s，约 2–4 倍 |
+| 叶子本体改、常驻会话 | `--incremental` 0.03–0.08s | 不需要拆 |
+| 接口改（加 pub fn） | 全量重编 | 叶 + 逆闭包逐级重编，db_format 级联 7 crate/43k 行，可超单体 |
+| 二进制体积 | 2,877,408B | split-src −64B；`.rti` 链接 3,188,608B（+10.8%） |
+| 缓存体积 | — | 14 crate 产物 21MB，不宜入仓 |
+
+## 建议边界（若将来真拆，粗粒度 10 crate）
+
+细粒度（每模块一 crate）固定成本高：每 crate 五步各重读 std
+接口、接口改动级联面大。按「链上相邻合并、环合并、叶合并」：
+
+1. `duck_db` = db_format+db_engine+db_persist（13,984）
+2. `duck_domain` = domain（14,408）
+3. `duck_fts` = tokenizer+fts（16,759）
+4. `duck_sealed` = sealed（7,460）
+5. `duck_cli` = cli+client+lookup（9,478，环所迫）
+6. `duck_store` = backend+store（8,003）
+7. `duck_reader` = reader（5,219）
+8. `duck_serve` = serve（11,593）
+9. `duck_convert` = convert+geopoly（4,823；geopoly 可考虑直接
+   不进二进制）
+10. `duck_rattle` = main（5,564）
+
+接口级联（逆闭包）：duck_db→store/reader/serve/main；
+duck_domain→store/reader/main；duck_fts/duck_sealed/duck_cli→
+serve/main；其余只→main。本体改动不级联，只重编本 crate+链接。
+
+## 风险与前置条件
+
+- 编排器必须做 hash 失效判定（见证据 4），且失败时不留半新
+  产物（接口不匹配时编译器会删掉旧输出二进制，实测）。
+- `.rti` 链接体积 +10.8%，与体积/Pss 门冲突时需先复核；
+  split-src 一次构建无此问题但也无缓存收益。
+- 泛型/inline 体经 `.rtg` 导出，下游 object 步须带全部传递
+  `.rtg`；漏传即链接期报错，编排须按传递闭包生成参数。
+- 拆分后 shard 间新加 `crate::` 引用若跨 crate 需同步改
+  wrapper 别名与依赖表，属持续税；单 crate 无此税。
+
+## 建议动作
+
+1. **不拆**。开发回路改用常驻 `--incremental`（或 `--watch`）
+   会话触发重编，验收/发布仍 `build.sh` 全量。这一步零代码
+   改动、增量收益最大（0.03–0.08s vs 全量数秒）。
+2. 若 CI/跨进程缓存成为真需求，再按上表 10 crate + wrapper
+   root 落地（main 声明区 16 行替换、新增 9 个 root 文件、
+   build.sh 改编排），预期跨进程叶子增量约 2–4 倍、全量不赚
+   甚至略亏、体积 +~11% 需验收。

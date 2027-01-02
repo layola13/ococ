@@ -144,12 +144,25 @@
 //     rows from the live engine) so the first
 //     packed search does not rebuild and retain
 //     the full mirror the demote just dropped.
-//     The create/refresh build
-//     runs over a scoped mirror (registry +
-//     source tables) that is dropped before
-//     encode/persist, so neither the full-table
-//     mirror copy nor the encode transient stacks
-//     on the build peak. Dropping alone does not
+//     The create/refresh build of a provably
+//     fresh index streams row by row from the
+//     live engine (fts_refresh_one: same keys,
+//     add_doc, fingerprint and synced tail as
+//     ensure's empty-index sync, definition
+//     resolved over a registry-only light
+//     mirror), so no source-row mirror copy
+//     coexists with the materialized index; any
+//     other shape runs over a scoped mirror
+//     (registry + source tables) dropped before
+//     encode/persist. The create-time demote
+//     likewise drops the materialized indexes
+//     and releases their pages before creating
+//     the packed forms from the just-persisted
+//     sidecar when every demote gate provably
+//     passes, instead of stacking the sidecar
+//     raw read on the resident index; otherwise
+//     demote_to_packed runs exactly as before.
+//     Dropping alone does not
 //     return pages: the per-thread mimalloc-style
 //     heap keeps the freed mirror/index/search
 //     segments, so after a demote/eviction (and
@@ -3550,37 +3563,386 @@ fn fts_release_kept() {
     std::alloc::release_kept();
 }
 
+// Streaming fresh build for one index: the
+// scoped-mirror build's peak is live table +
+// mirror copy of the source rows + materialized
+// index (+ sync keyed/seen transients), and the
+// demote then stacks the sidecar raw read and
+// packed form on the resident index -- together
+// the create transient VmHWM. When the index is
+// provably fresh (no resident index, packed form,
+// preencoded blob or sidecar blob under the
+// name), ensure_index_def's only possible shape
+// is the empty-index full sync, so serve streams
+// that sync itself row by row from the live
+// engine: one converted row at a time, the same
+// lossy cells the mirror would carry, the same
+// digest+occurrence keys (keyed_rows_ref), the
+// same add_doc_row_keyed, fingerprint, shrink,
+// trust and synced-currency tail. The definition
+// resolves over a light mirror (registry +
+// tokenizer registry only) through the same
+// fts::defs / tokenizer_of / columns_of_string
+// calls, in ensure's order, so error shapes and
+// precedence are unchanged; the source table is
+// the first lossy-name match, as the mirror find
+// resolves it. Any other shape (resident /
+// packed / sidecar decode / sync diff) keeps the
+// scoped-mirror refresh_mgr path exactly.
+fn fts_refresh_one(
+    srv: &mut Server,
+    name: &[u8],
+) -> Result<(), String> {
+    let name_s =
+        String::from_utf8_lossy(name).into_owned();
+    let keep: Vec<Vec<u8>> = vec![
+        FTS_REGISTRY.to_vec(),
+        FTS_TOK_REGISTRY.to_vec(),
+    ];
+    let light = fts_mirror_filtered(srv, Some(&keep));
+    let defs = fts::defs(&light)?;
+    let mut found: Option<(String, String)> = None;
+    for (n, table, column_spec) in &defs {
+        if *n == name_s {
+            found =
+                Some((table.clone(), column_spec.clone()));
+            break;
+        }
+    }
+    let (table, column_spec) = match found {
+        Some(pair) => pair,
+        None => {
+            return Err(format!(
+                "unknown fts index: {}",
+                name_s
+            ));
+        }
+    };
+    let tokenizer = fts::tokenizer_of(&light, &name_s)?;
+    let columns = fts::columns_of_string(&column_spec)?;
+    let mut table_idx: Option<usize> = None;
+    let mut i: usize = 0;
+    while i < srv.db.tables.len() {
+        if String::from_utf8_lossy(&srv.db.tables[i].name)
+            .as_ref()
+            == table.as_str()
+        {
+            table_idx = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    let table_idx = match table_idx {
+        Some(idx) => idx,
+        None => {
+            return Err(format!("no such table: {}", table));
+        }
+    };
+    let table_columns: Vec<String> = srv.db.tables
+        [table_idx]
+        .columns
+        .iter()
+        .map(|c| String::from_utf8_lossy(c).into_owned())
+        .collect();
+    let mut col_idxs: Vec<usize> = Vec::new();
+    for column in &columns {
+        match fts::column_index_of(&table_columns, column) {
+            Some(idx) => col_idxs.push(idx),
+            None => {
+                return Err(format!(
+                    "no such column: {}",
+                    column
+                ));
+            }
+        }
+    }
+    let resident = srv.fts_mgr.indexes.contains_key(&name_s)
+        || srv.fts_mgr.packed.contains_key(&name_s)
+        || srv.fts_mgr.preencoded.contains_key(&name_s);
+    if !resident {
+        // The decode shape is the only other ensure
+        // outcome; a sidecar blob under the name
+        // keeps the mirror path. Loading here is
+        // the load ensure would do on that path.
+        fts::load_sidecar(&mut srv.fts_mgr);
+    }
+    if resident || srv.fts_mgr.saved.contains_key(&name_s) {
+        drop(light);
+        let mirror =
+            fts_mirror_scoped(srv, &vec![name.to_vec()]);
+        let result = fts::refresh_mgr(
+            &mut srv.fts_mgr,
+            &mirror,
+            &name_s,
+        );
+        drop(mirror);
+        return result;
+    }
+    // Other indexes' saved blobs are a sidecar
+    // cache, not build input; drop them so they
+    // do not stack under the build (the tail
+    // persist reloads the sidecar it rewrites).
+    if !srv.fts_mgr.saved.is_empty() {
+        srv.fts_mgr.saved.clear();
+        srv.fts_mgr.sidecar_loaded = false;
+    }
+    let n_rows = srv.db.tables[table_idx].rows.len();
+    let mut idx = fts::empty_index(
+        &name_s,
+        &table,
+        columns.clone(),
+        tokenizer.clone(),
+    );
+    // drop_doc_rows_now on the empty index, as
+    // ensure runs it before the sync.
+    if srv.fts_mgr.drop_doc_rows {
+        idx.rows_lazy = true;
+    }
+    if n_rows > 1024 {
+        idx.docs.reserve(n_rows);
+    }
+    let mut seen: std::collections::HashMap<[u8; 16], i64> =
+        std::collections::HashMap::with_capacity(n_rows);
+    let mut ord: usize = 0;
+    while ord < n_rows {
+        let row = &srv.db.tables[table_idx].rows[ord];
+        let mut cells: Vec<fts::Cell> =
+            Vec::with_capacity(row.len());
+        for cell in row {
+            cells.push(match cell {
+                EngCell::Null => fts::Cell::Null,
+                EngCell::Int(n) => fts::Cell::Int(*n),
+                EngCell::Text(t) => fts::Cell::Text(
+                    String::from_utf8_lossy(t).into_owned(),
+                ),
+            });
+        }
+        let digest = fts::row_key_digest(&cells);
+        let next = seen.entry(digest).or_insert(0);
+        let occ = *next;
+        *next += 1;
+        let key = fts::DocKey::Digest(digest, occ as u64);
+        fts::add_doc_row_keyed(
+            &mut idx,
+            &key,
+            ord as u32,
+            &cells,
+            &col_idxs,
+        );
+        ord += 1;
+    }
+    drop(seen);
+    if n_rows > 0 {
+        idx.last_added = n_rows as i64;
+        idx.last_removed = 0;
+    }
+    // Fingerprint over the doc keys in row order
+    // (fresh dids are dense in ordinal order, so
+    // slot order is row order), collected after
+    // the occurrence map is gone.
+    let mut keys: Vec<fts::DocKey> =
+        Vec::with_capacity(n_rows);
+    for slot in &idx.docs {
+        if let Some(doc) = slot {
+            keys.push(doc.key.clone());
+        }
+    }
+    idx.fingerprint = fts::fingerprint_of_keys(
+        &table,
+        &columns,
+        &tokenizer,
+        &keys,
+    );
+    drop(keys);
+    if n_rows >= 1024 {
+        fts::shrink_index(&mut idx);
+    }
+    idx.trust_stat =
+        fts::trust_stat_for(&srv.fts_mgr, &light);
+    if idx.rows_lazy
+        && n_rows > 0
+        && idx.n_docs > 1024
+        && idx.last_added > idx.n_docs / 2
+    {
+        for slot in idx.docs.iter_mut() {
+            if let Some(doc) = slot {
+                doc.clear_terms();
+            }
+        }
+        idx.terms_deferred = true;
+    }
+    idx.synced_db_id = light.id;
+    idx.synced_stamp = fts::db_mutation_stamp(
+        &light,
+        &[table.as_str(), fts::REGISTRY, fts::TOK_REGISTRY],
+    );
+    idx.synced_rows = n_rows as i64;
+    idx.synced_seq = fts::db_change_seq(&light);
+    idx.synced_columns = table_columns;
+    srv.fts_mgr.indexes.insert(name_s, idx);
+    // The deferred persist the caller tail runs
+    // is the persist ensure would have deferred.
+    srv.fts_mgr.persisted = false;
+    Ok(())
+}
+
+// One resident index's demote snapshot: the
+// expect triple packed_create_file proves plus
+// the stats/synced fields demote_locked stamps
+// onto the packed form.
+#[derive(Drop)]
+struct FtsDemoteSnap {
+    name: String,
+    table: String,
+    columns: Vec<String>,
+    tokenizer: fts::Tokenizer,
+    trust_stat: Option<fts::TrustStat>,
+    source: String,
+    last_added: i64,
+    last_removed: i64,
+    synced_db_id: u64,
+    synced_stamp: Vec<i64>,
+    synced_rows: i64,
+    synced_seq: i64,
+    synced_columns: Vec<String>,
+}
+
+// Create-time demote without the coexistence
+// peak: demote_locked creates each packed form
+// (whole-sidecar raw read + trimmed blob) while
+// the materialized index is still resident, then
+// clears the indexes. When every demote gate
+// already provably passes -- persisted sidecar
+// just written from these indexes, packed
+// enabled, trust stat present, sidecar a regular
+// file in size bounds -- snapshot the stamped
+// fields, drop the indexes and saved cache,
+// hand their pages back, and only then create
+// the packed forms from the sidecar file: the
+// final manager state is demote_locked's, the
+// transient is live table + raw + packed with no
+// index under it. Any gate that does not provably
+// pass keeps fts::demote_to_packed exactly (a
+// shape that cannot pack stays materialized).
+// The one narrowed window: the sidecar is
+// replaced or corrupted between the tail persist
+// and the packed create inside this same call,
+// where the old order would have kept the index
+// and this order drops it first; the next ensure
+// then rebuilds/decodes the exact index content
+// from the registry and rows, only the stats
+// source/last_* stamp can differ in that race.
+fn fts_demote_after_refresh(srv: &mut Server) -> bool {
+    let mgr = &srv.fts_mgr;
+    let eligible = !fts::env_is_off("OPENCODE_DUCK_FTS_DEMOTE")
+        && !mgr.defer_persist
+        && mgr.persisted
+        && !mgr.suppress_persist
+        && !mgr.indexes.is_empty()
+        && fts::packed_enabled()
+        && mgr
+            .indexes
+            .values()
+            .all(|idx| {
+                idx.pending_persist == 0
+                    && idx.trust_stat.is_some()
+            });
+    if !eligible {
+        return fts::demote_to_packed(&mut srv.fts_mgr);
+    }
+    let path = fts::sidecar_path(&srv.fts_mgr.db_path);
+    let sidecar_ok = match std::fs::metadata(&path) {
+        Ok(meta) => {
+            meta.is_file()
+                && (meta.len() as usize)
+                    > fts::SIDECAR_MAGIC.len() + 33
+                && (meta.len() as usize)
+                    <= fts::MAX_SIDECAR_BYTES
+        }
+        Err(_) => false,
+    };
+    if !sidecar_ok {
+        return fts::demote_to_packed(&mut srv.fts_mgr);
+    }
+    let mut snaps: Vec<FtsDemoteSnap> = Vec::new();
+    for (name, idx) in &srv.fts_mgr.indexes {
+        snaps.push(FtsDemoteSnap {
+            name: name.clone(),
+            table: idx.table.clone(),
+            columns: idx.columns.clone(),
+            tokenizer: idx.tokenizer.clone(),
+            trust_stat: idx.trust_stat,
+            source: idx.source.clone(),
+            last_added: idx.last_added,
+            last_removed: idx.last_removed,
+            synced_db_id: idx.synced_db_id,
+            synced_stamp: idx.synced_stamp.clone(),
+            synced_rows: idx.synced_rows,
+            synced_seq: idx.synced_seq,
+            synced_columns: idx.synced_columns.clone(),
+        });
+    }
+    srv.fts_mgr.indexes.clear();
+    srv.fts_mgr.saved.clear();
+    srv.fts_mgr.sidecar_loaded = false;
+    // Index pages back to the OS before the raw
+    // sidecar read maps its own, instead of the
+    // read stacking on the resident index.
+    fts_release_kept();
+    let mut all_packed = true;
+    for snap in snaps {
+        match fts::packed_create_file(
+            &srv.fts_mgr,
+            &snap.name,
+            Some((
+                snap.table,
+                snap.columns,
+                snap.tokenizer,
+                snap.trust_stat,
+            )),
+        ) {
+            Some(mut pk) => {
+                pk.stats_source = snap.source;
+                pk.last_added = snap.last_added;
+                pk.last_removed = snap.last_removed;
+                pk.synced_db_id = snap.synced_db_id;
+                pk.synced_stamp = snap.synced_stamp;
+                pk.synced_rows = snap.synced_rows;
+                pk.synced_seq = snap.synced_seq;
+                pk.synced_columns = snap.synced_columns;
+                srv.fts_mgr.packed.insert(snap.name, pk);
+            }
+            None => all_packed = false,
+        }
+    }
+    all_packed
+}
+
 // Create/refresh tail shared by the dispatch
 // fts_create arm, fts_create_apply's refresh
-// branch and the post-commit flush: build over a
-// scoped mirror with persist deferred, drop the
-// mirror (and the cache) before encode/persist,
-// then demote to packed at once when every
-// resident index packs -- the materialized index
-// does not stay resident under the search path,
-// and stamped stats stay byte-identical. A
-// refresh error with no successful refresh
-// persists and demotes nothing, as before.
+// branch and the post-commit flush: refresh each
+// name with persist deferred (streaming fresh
+// build, or scoped mirror dropped before the
+// encode), then persist and demote to packed at
+// once when every resident index packs -- the
+// materialized index does not stay resident
+// under the search path, and stamped stats stay
+// byte-identical. A refresh error with no
+// successful refresh persists and demotes
+// nothing, as before.
 fn fts_refresh_names(
     srv: &mut Server,
     names: &Vec<Vec<u8>>,
 ) -> Result<(), String> {
     fts_mgr_prepare(srv);
     // free a resident full mirror before the
-    // scoped build stacks on it
+    // build stacks on it
     srv.fts_mirror_cache = None;
-    let mirror = fts_mirror_scoped(srv, names);
     srv.fts_mgr.defer_persist = true;
     let mut first_error: Option<String> = None;
     let mut any_ok = false;
     for name in names {
-        let name_s =
-            String::from_utf8_lossy(name).into_owned();
-        match fts::refresh_mgr(
-            &mut srv.fts_mgr,
-            &mirror,
-            &name_s,
-        ) {
+        match fts_refresh_one(srv, name) {
             Ok(()) => any_ok = true,
             Err(m) => {
                 if first_error.is_none() {
@@ -3590,11 +3952,10 @@ fn fts_refresh_names(
         }
     }
     srv.fts_mgr.defer_persist = false;
-    drop(mirror);
     srv.fts_mirror_cache = None;
     if any_ok {
         fts::persist(&mut srv.fts_mgr);
-        if fts::demote_to_packed(&mut srv.fts_mgr) {
+        if fts_demote_after_refresh(srv) {
             srv.fts_search_count = 0;
             // Mirror + materialized index + encode
             // transient are all freed by now; hand
@@ -6435,27 +6796,23 @@ fn row_delete_keys_op(
         ));
     }
     let pairs = pairs_of(b"row_delete_keys", rest)?;
-    let mut key_idx: Vec<usize> = Vec::new();
-    let mut cells: Vec<EngCell> = Vec::new();
     let mut i: usize = 0;
     while i < pairs.len() {
-        match db_engine::column_index(&columns, &pairs[i].0) {
-            None => {
-                return Err(other(&concat2(
-                    b"no such column: ",
-                    &pairs[i].0,
-                )));
-            }
-            Some(ci) => key_idx.push(ci),
+        if db_engine::column_index(&columns, &pairs[i].0).is_none() {
+            return Err(other(&concat2(
+                b"no such column: ",
+                &pairs[i].0,
+            )));
         }
-        cells.push(pairs[i].1.clone());
         i += 1;
     }
     srv.dirty = true;
-    let n = db_engine::delete_where_classified(
+    // Eq-shaped delete: engine hidden index probe
+    // instead of opaque-pred full-table scan.
+    let n = db_engine::delete_keys_classified(
         &mut srv.db,
         table,
-        |row: &Vec<EngCell>| row_matches(row, &key_idx, &cells),
+        &pairs,
     )
     .map_err(eng_err)?;
     Ok(count_payload(n))

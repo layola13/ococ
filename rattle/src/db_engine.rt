@@ -323,6 +323,54 @@ pub struct UndoLog {
     pub index_touched: Vec<Vec<u8>>,
 }
 
+// Hidden equality index for eq-known deletes
+// (delete_keys): built adaptively after repeated
+// eq deletes on a large table, never declared, not
+// journaled/persisted. Entries are sorted by
+// compare_cell; ids are stable row identities in
+// position order (row_ids strictly increasing:
+// appends take larger ids, deletes preserve order),
+// so a probe maps id -> position by binary search
+// and deletes never renumber surviving rows.
+// Invalidation: stamp is the table_mutations counter
+// at build/last maintenance plus row count and
+// columns, revalidated on every probe; every
+// journaling mutation bumps the counter, so any
+// mutation path that does not maintain the index
+// (map/keyed/replay/generic delete via
+// invalidate_indexes, external journaling writers)
+// makes the stamp mismatch and the index is dropped
+// and rebuilt. Insert and delete_keys maintain it
+// incrementally and restamp. Undo rollback and
+// savepoint restore drop it explicitly (they rewind
+// the counter). Direct non-journaling row
+// replacement is caught by the row-count/columns
+// check, except same-shape materialization, which
+// preserves logical rows and order.
+// One distinct key: first id inline (u64::MAX =
+// empty, rest then also empty), further ids in rest.
+// Most keys are singletons, so build avoids a Vec
+// allocation per distinct key.
+#[derive(Drop)]
+pub struct HiddenEntry {
+    pub key: Cell,
+    pub first: u64,
+    pub rest: Vec<u64>,
+}
+
+#[derive(Drop)]
+pub struct HiddenIndex {
+    pub table: Vec<u8>,
+    pub column: usize,
+    pub columns: Vec<Vec<u8>>,
+    pub built: bool,
+    pub scans: usize,
+    pub stamp: u64,
+    pub entries: Vec<HiddenEntry>,
+    pub row_ids: Vec<u64>,
+    pub next_id: u64,
+}
+
 #[derive(Drop)]
 pub struct Db {
     pub tables: Vec<Table>,
@@ -343,6 +391,7 @@ pub struct Db {
     // serve guards open one, around a single apply;
     // it is never active across a save/load swap.
     pub undo: Option<UndoLog>,
+    pub hidden_indexes: Vec<HiddenIndex>,
 }
 
 pub fn open_db() -> Db {
@@ -360,6 +409,7 @@ pub fn open_db() -> Db {
         change_seq: 0,
         savepoints: Vec::new(),
         undo: None,
+        hidden_indexes: Vec::new(),
     }
 }
 
@@ -558,19 +608,34 @@ pub fn cells_bytes(cells: &[Cell]) -> usize {
 // counter always advances; past the cap the journal is
 // dropped and overflow sticks until save/savepoint
 // restore. (Change-feed recording is a gap, see header.)
+pub fn mutation_counter(db: &Db, table: &[u8]) -> u64 {
+    let mut i: usize = 0;
+    while i < db.table_mutations.len() {
+        if db.table_mutations[i].0.as_slice() == table {
+            return db.table_mutations[i].1;
+        }
+        i += 1;
+    }
+    0
+}
+
 pub fn journal(db: &mut Db, op: JournalOp, bytes: usize) {
-    let table = journal_op_table(&op).to_vec();
+    // Slice compare first: the table name is cloned
+    // only for a first-seen table, not on every ack.
     let mut found = false;
     let mut i: usize = 0;
     while i < db.table_mutations.len() {
-        if db.table_mutations[i].0 == table {
+        if db.table_mutations[i].0.as_slice()
+            == journal_op_table(&op)
+        {
             db.table_mutations[i].1 += 1;
             found = true;
         }
         i += 1;
     }
     if !found {
-        db.table_mutations.push((table, 1));
+        db.table_mutations
+            .push((journal_op_table(&op).to_vec(), 1));
     }
     if !db.journal_overflow {
         db.journal.push(op);
@@ -691,12 +756,230 @@ pub fn declared_indexes(db: &Db) -> Vec<(Vec<u8>, Vec<u8>)> {
 // Drop in-memory index state for table after a
 // delete/update. The declaration itself stays; the index
 // rebuilds from live rows on next lookup.
-pub fn invalidate_indexes(db: &mut Db, table: &[u8]) {
+fn invalidate_declared_indexes(db: &mut Db, table: &[u8]) {
     undo_touch_indexes(db, table);
     let mut i: usize = 0;
     while i < db.indexes.len() {
         if db.indexes[i].table == table {
             db.indexes[i].cache = None;
+        }
+        i += 1;
+    }
+}
+
+pub fn invalidate_indexes(db: &mut Db, table: &[u8]) {
+    invalidate_declared_indexes(db, table);
+    // A built hidden index is dropped by any mutation
+    // path that does not maintain it; the unbuilt
+    // scan counter shell survives (it records eq
+    // delete repetition, not row state).
+    let mut i: usize = 0;
+    while i < db.hidden_indexes.len() {
+        if db.hidden_indexes[i].built
+            && db.hidden_indexes[i].table.as_slice() == table
+        {
+            db.hidden_indexes.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn hidden_find(db: &Db, table: &[u8], column: usize) -> Option<usize> {
+    let mut i: usize = 0;
+    while i < db.hidden_indexes.len() {
+        if db.hidden_indexes[i].column == column
+            && db.hidden_indexes[i].table.as_slice() == table
+        {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+// Binary search entries by compare_cell order.
+fn hidden_entry_pos(
+    entries: &[HiddenEntry],
+    key: &Cell,
+) -> Result<usize, usize> {
+    let mut lo: usize = 0;
+    let mut hi: usize = entries.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let c = compare_cell(&entries[mid].key, key);
+        if c < 0 {
+            lo = mid + 1;
+        } else if c > 0 {
+            hi = mid;
+        } else {
+            return Ok(mid);
+        }
+    }
+    Err(lo)
+}
+
+fn hidden_entry_push(entry: &mut HiddenEntry, id: u64) {
+    if entry.first == u64::MAX {
+        entry.first = id;
+    } else {
+        entry.rest.push(id);
+    }
+}
+
+fn hidden_entry_remove(entry: &mut HiddenEntry, id: u64) {
+    if entry.first == id {
+        if entry.rest.is_empty() {
+            entry.first = u64::MAX;
+        } else {
+            entry.first = entry.rest.remove(0);
+        }
+        return;
+    }
+    let mut j: usize = 0;
+    while j < entry.rest.len() {
+        if entry.rest[j] == id {
+            entry.rest.remove(j);
+            return;
+        }
+        j += 1;
+    }
+}
+
+fn hidden_entry_ids(entry: &HiddenEntry) -> Vec<u64> {
+    let mut ids: Vec<u64> = Vec::new();
+    if entry.first != u64::MAX {
+        ids.push(entry.first);
+        ids.extend_from_slice(&entry.rest);
+    }
+    ids
+}
+
+fn hidden_valid(db: &Db, hi: usize, ti: usize) -> bool {
+    let h = &db.hidden_indexes[hi];
+    h.built
+        && h.stamp == mutation_counter(db, &h.table)
+        && h.row_ids.len() == db.tables[ti].rows.len()
+        && h.columns == db.tables[ti].columns
+}
+
+fn build_hidden_index(db: &mut Db, mut hi: usize, ti: usize) {
+    // Cap resident hidden indexes: drop the oldest
+    // built one (never the one being built).
+    let mut built_count: usize = 0;
+    let mut i: usize = 0;
+    while i < db.hidden_indexes.len() {
+        if db.hidden_indexes[i].built {
+            built_count += 1;
+        }
+        i += 1;
+    }
+    if built_count >= 4 {
+        i = 0;
+        while i < db.hidden_indexes.len() {
+            if db.hidden_indexes[i].built && i != hi {
+                db.hidden_indexes.remove(i);
+                if i < hi {
+                    hi -= 1;
+                }
+                break;
+            }
+            i += 1;
+        }
+    }
+    let column = db.hidden_indexes[hi].column;
+    let len = db.tables[ti].rows.len();
+    let mut pairs: Vec<(Cell, u64)> = Vec::with_capacity(len);
+    i = 0;
+    while i < len {
+        let row = &db.tables[ti].rows[i];
+        if column < row.len() {
+            pairs.push((row[column].clone(), i as u64));
+        }
+        i += 1;
+    }
+    pairs.sort_by(|a, b| {
+        let c = compare_cell(&a.0, &b.0);
+        if c < 0 {
+            std::cmp::Ordering::Less
+        } else if c > 0 {
+            std::cmp::Ordering::Greater
+        } else {
+            a.1.cmp(&b.1)
+        }
+    });
+    let mut entries: Vec<HiddenEntry> = Vec::new();
+    i = 0;
+    while i < pairs.len() {
+        let key = pairs[i].0.clone();
+        let first = pairs[i].1;
+        i += 1;
+        let mut rest: Vec<u64> = Vec::new();
+        while i < pairs.len() && compare_cell(&pairs[i].0, &key) == 0 {
+            rest.push(pairs[i].1);
+            i += 1;
+        }
+        entries.push(HiddenEntry { key, first, rest });
+    }
+    let mut row_ids: Vec<u64> = Vec::with_capacity(len);
+    i = 0;
+    while i < len {
+        row_ids.push(i as u64);
+        i += 1;
+    }
+    let stamp = mutation_counter(db, &db.hidden_indexes[hi].table);
+    let columns = db.tables[ti].columns.clone();
+    let h = &mut db.hidden_indexes[hi];
+    h.columns = columns;
+    h.entries = entries;
+    h.row_ids = row_ids;
+    h.next_id = len as u64;
+    h.stamp = stamp;
+    h.built = true;
+    h.scans = 0;
+}
+
+// Insert-side hidden maintenance, called before the
+// journal() of the insert: stamp is restamped to
+// counter+1, the value journal() is about to set
+// (it bumps exactly once per call). A brand-new key
+// would shift the sorted entries vec, so that index
+// is dropped instead and rebuilt by later eq
+// deletes; restored keys (entry kept, ids emptied
+// by the delete) append in O(log n).
+fn hidden_note_insert(db: &mut Db, table: &[u8], cells: &[Cell]) {
+    let mut i: usize = 0;
+    while i < db.hidden_indexes.len() {
+        if db.hidden_indexes[i].built
+            && db.hidden_indexes[i].table.as_slice() == table
+        {
+            let column = db.hidden_indexes[i].column;
+            let id = db.hidden_indexes[i].next_id;
+            let mut drop_it = false;
+            if column < cells.len() {
+                match hidden_entry_pos(
+                    &db.hidden_indexes[i].entries,
+                    &cells[column],
+                ) {
+                    Ok(ei) => {
+                        hidden_entry_push(
+                            &mut db.hidden_indexes[i].entries[ei],
+                            id,
+                        );
+                    }
+                    Err(_) => {
+                        drop_it = true;
+                    }
+                }
+            }
+            if drop_it {
+                db.hidden_indexes.remove(i);
+                continue;
+            }
+            db.hidden_indexes[i].row_ids.push(id);
+            db.hidden_indexes[i].next_id += 1;
+            db.hidden_indexes[i].stamp =
+                mutation_counter(db, table) + 1;
         }
         i += 1;
     }
@@ -852,6 +1135,7 @@ pub fn insert_classified(
     db.tables[ti].rows.push(cells.clone());
     undo_note_insert(db, name);
     index_note_insert(db, name, &cells);
+    hidden_note_insert(db, name, &cells);
     let bytes = cells_bytes(&cells) + 32;
     journal(db, JournalOp::JInsert(name.to_vec(), cells), bytes);
     Ok(())
@@ -905,6 +1189,22 @@ pub fn delete_where_classified<F: Fn(&Vec<Cell>) -> bool + Drop>(
             hits.push(i);
         }
     }
+    delete_hits(db, ti, name, hits, false)
+}
+
+// Shared delete tail: remove hit positions (ascending),
+// journal newest removed first, undo entry when a
+// guard is active. keep_hidden is for delete_keys,
+// which maintains its hidden index itself; every
+// other caller drops built hidden indexes via
+// invalidate_indexes.
+fn delete_hits(
+    db: &mut Db,
+    ti: usize,
+    name: &[u8],
+    hits: Vec<usize>,
+    keep_hidden: bool,
+) -> Result<usize, ClassifiedError> {
     let n = hits.len();
     if n == 0 {
         return Ok(0);
@@ -958,7 +1258,11 @@ pub fn delete_where_classified<F: Fn(&Vec<Cell>) -> bool + Drop>(
         rows.truncate(w);
         db.tables[ti].rows = rows;
     }
-    invalidate_indexes(db, name);
+    if keep_hidden {
+        invalidate_declared_indexes(db, name);
+    } else {
+        invalidate_indexes(db, name);
+    }
     if undo_active(db) {
         undo_push(
             db,
@@ -1288,6 +1592,188 @@ pub fn replace_qualified(
     to_string_err(replace_qualified_classified(db, table, key_cols, cells))
 }
 
+// Eq-known delete (row_delete_keys shape): rows
+// matching every (column, cell) pair, journal/undo
+// shape identical to delete_where with the equality
+// predicate. Repeated eq deletes on a large table
+// build and then probe a hidden index on the first
+// pair's column (see HiddenIndex); until then, and
+// on any stamp mismatch, this is the plain scan.
+pub fn delete_keys_classified(
+    db: &mut Db,
+    table: &[u8],
+    pairs: &[(Vec<u8>, Cell)],
+) -> Result<usize, ClassifiedError> {
+    if pairs.is_empty() {
+        return Err(other(String::from(
+            "row_delete_keys needs nkeys col/cell pairs",
+        )));
+    }
+    let mut key_cols: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < pairs.len() {
+        key_cols.push(pairs[i].0.clone());
+        i += 1;
+    }
+    let (_, key_idx) = qualified_columns(db, table, &key_cols)?;
+    let ti = find_table(db, table).unwrap();
+    let column = key_idx[0];
+    // Locate or create the hidden-index shell for
+    // (table, column); validate a built index.
+    let mut hi = match hidden_find(db, table, column) {
+        Some(hi) => hi,
+        None => {
+            db.hidden_indexes.push(HiddenIndex {
+                table: table.to_vec(),
+                column,
+                columns: Vec::new(),
+                built: false,
+                scans: 0,
+                stamp: 0,
+                entries: Vec::new(),
+                row_ids: Vec::new(),
+                next_id: 0,
+            });
+            db.hidden_indexes.len() - 1
+        }
+    };
+    if db.hidden_indexes[hi].built && !hidden_valid(db, hi, ti) {
+        db.hidden_indexes.remove(hi);
+        db.hidden_indexes.push(HiddenIndex {
+            table: table.to_vec(),
+            column,
+            columns: Vec::new(),
+            built: false,
+            scans: 0,
+            stamp: 0,
+            entries: Vec::new(),
+            row_ids: Vec::new(),
+            next_id: 0,
+        });
+        hi = db.hidden_indexes.len() - 1;
+    }
+    if !db.hidden_indexes[hi].built {
+        db.hidden_indexes[hi].scans += 1;
+        if db.tables[ti].rows.len() >= 2048
+            && db.hidden_indexes[hi].scans >= 3
+        {
+            build_hidden_index(db, hi, ti);
+            // Building may have dropped an older index
+            // and shifted positions; re-locate.
+            hi = hidden_find(db, table, column).unwrap();
+        }
+    }
+    if db.hidden_indexes[hi].built {
+        // Probe: ids for the first pair's value, mapped
+        // to positions, verified against every pair.
+        // A verification failure drops the index and
+        // falls back to the scan below.
+        let mut hits: Vec<usize> = Vec::new();
+        let mut hit_ids: Vec<u64> = Vec::new();
+        let mut verified = true;
+        if let Ok(ei) = hidden_entry_pos(
+            &db.hidden_indexes[hi].entries,
+            &pairs[0].1,
+        ) {
+            let ids = hidden_entry_ids(&db.hidden_indexes[hi].entries[ei]);
+            let mut k: usize = 0;
+            while k < ids.len() {
+                // row_ids is strictly increasing.
+                let row_ids = &db.hidden_indexes[hi].row_ids;
+                let mut lo: usize = 0;
+                let mut hi2: usize = row_ids.len();
+                while lo < hi2 {
+                    let mid = lo + (hi2 - lo) / 2;
+                    if row_ids[mid] < ids[k] {
+                        lo = mid + 1;
+                    } else {
+                        hi2 = mid;
+                    }
+                }
+                if lo >= row_ids.len() || row_ids[lo] != ids[k] {
+                    verified = false;
+                    break;
+                }
+                let pos = lo;
+                let row = &db.tables[ti].rows[pos];
+                let mut all = true;
+                let mut j: usize = 0;
+                while j < key_idx.len() {
+                    if key_idx[j] >= row.len()
+                        || row[key_idx[j]] != pairs[j].1
+                    {
+                        all = false;
+                    }
+                    j += 1;
+                }
+                if all {
+                    hits.push(pos);
+                    hit_ids.push(ids[k]);
+                } else if key_idx.len() == 1 {
+                    // Single-pair probe must match exactly;
+                    // anything else means stale state.
+                    verified = false;
+                    break;
+                }
+                k += 1;
+            }
+        }
+        if verified {
+            // Positions from ascending ids are ascending.
+            let n = delete_hits(db, ti, table, hits.clone(), true)?;
+            if n > 0 {
+                // Maintain: drop deleted ids from the
+                // entry and their positions from row_ids,
+                // then restamp to the post-journal counter.
+                if let Ok(ei) = hidden_entry_pos(
+                    &db.hidden_indexes[hi].entries,
+                    &pairs[0].1,
+                ) {
+                    let entry =
+                        &mut db.hidden_indexes[hi].entries[ei];
+                    let mut k: usize = 0;
+                    while k < hit_ids.len() {
+                        hidden_entry_remove(entry, hit_ids[k]);
+                        k += 1;
+                    }
+                }
+                let mut h = hits.len();
+                while h > 0 {
+                    h -= 1;
+                    db.hidden_indexes[hi].row_ids.remove(hits[h]);
+                }
+                db.hidden_indexes[hi].stamp =
+                    mutation_counter(db, table);
+            }
+            return Ok(n);
+        }
+        db.hidden_indexes.remove(hi);
+    }
+    // Scan fallback, identical predicate shape.
+    let pairs_owned: Vec<(Vec<u8>, Cell)> = pairs.to_vec();
+    delete_where_classified(db, table, |row: &Vec<Cell>| {
+        let mut all = true;
+        let mut k: usize = 0;
+        while k < key_idx.len() {
+            if key_idx[k] >= row.len()
+                || row[key_idx[k]] != pairs_owned[k].1
+            {
+                all = false;
+            }
+            k += 1;
+        }
+        all
+    })
+}
+
+pub fn delete_keys(
+    db: &mut Db,
+    table: &[u8],
+    pairs: &[(Vec<u8>, Cell)],
+) -> Result<usize, String> {
+    to_string_err(delete_keys_classified(db, table, pairs))
+}
+
 pub fn delete_keys_qualified_classified(
     db: &mut Db,
     table: &[u8],
@@ -1298,25 +1784,7 @@ pub fn delete_keys_qualified_classified(
             "row_delete_keys_qualified needs nkeys col/cell pairs",
         )));
     }
-    let mut key_cols: Vec<Vec<u8>> = Vec::new();
-    let mut i: usize = 0;
-    while i < pairs.len() {
-        key_cols.push(pairs[i].0.clone());
-        i += 1;
-    }
-    let (_, key_idx) = qualified_columns(db, table, &key_cols)?;
-    let pairs_owned: Vec<(Vec<u8>, Cell)> = pairs.to_vec();
-    delete_where_classified(db, table, |row: &Vec<Cell>| {
-        let mut all = true;
-        let mut k: usize = 0;
-        while k < key_idx.len() {
-            if key_idx[k] >= row.len() || row[key_idx[k]] != pairs_owned[k].1 {
-                all = false;
-            }
-            k += 1;
-        }
-        all
-    })
+    delete_keys_classified(db, table, pairs)
 }
 
 pub fn delete_keys_qualified(
@@ -3057,6 +3525,7 @@ pub fn restore_savepoint(db: &mut Db, sp: &SavepointState) {
     // guard inverses recorded against the old state;
     // the guard's later commit/rollback is a no-op.
     db.undo = None;
+    db.hidden_indexes = Vec::new();
     db.tables = sp.tables.clone();
     db.indexes = sp.indexes.clone();
     db.schema_version = sp.schema_version;

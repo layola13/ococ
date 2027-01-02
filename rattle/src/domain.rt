@@ -1117,6 +1117,36 @@ pub struct Savepoint {
     pub attachments: Vec<(String, Savepoint)>,
 }
 
+// Hidden equality index for delete_where_eq
+// (db_engine HiddenIndex twin): adaptive build on
+// repeated eq deletes over a large table, sorted
+// entries, stable row ids in position order, stamp
+// = table_mutations counter + row count + columns
+// revalidated per probe. Journaling mutations bump
+// the counter, so unmaintained paths invalidate by
+// stamp mismatch; invalidate_indexes and replay
+// drop it explicitly; restore clears it; insert_row
+// and the eq-delete probe maintain it.
+#[derive(Drop)]
+pub struct MemHiddenEntry {
+    pub key: Cell,
+    pub first: u64,
+    pub rest: Vec<u64>,
+}
+
+#[derive(Drop)]
+pub struct MemHiddenIndex {
+    pub table: String,
+    pub column: usize,
+    pub columns: Vec<String>,
+    pub built: bool,
+    pub scans: usize,
+    pub stamp: i64,
+    pub entries: Vec<MemHiddenEntry>,
+    pub row_ids: Vec<u64>,
+    pub next_id: u64,
+}
+
 // In-memory carrier for the pure logic. Persistence
 // file IO is S1; journal/feed/keyed/attach shapes and
 // lazy raise points are batch 4 above.
@@ -1152,6 +1182,63 @@ pub struct MemDb {
     // Attached schemas, attach order (phase 165).
     pub attachments: Vec<Attachment>,
     pub base_path: Option<String>,
+    pub hidden_indexes: Vec<MemHiddenIndex>,
+}
+
+fn hidden_entry_pos(
+    entries: &Vec<MemHiddenEntry>,
+    key: &Cell,
+) -> Result<usize, usize> {
+    let mut lo: usize = 0;
+    let mut hi: usize = entries.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let c = compare_cell(&entries[mid].key, key);
+        if c < 0 {
+            lo = mid + 1;
+        } else if c > 0 {
+            hi = mid;
+        } else {
+            return Ok(mid);
+        }
+    }
+    Err(lo)
+}
+
+fn hidden_entry_push(entry: &mut MemHiddenEntry, id: u64) {
+    if entry.first == u64::MAX {
+        entry.first = id;
+    } else {
+        entry.rest.push(id);
+    }
+}
+
+fn hidden_entry_remove(entry: &mut MemHiddenEntry, id: u64) {
+    if entry.first == id {
+        if entry.rest.is_empty() {
+            entry.first = u64::MAX;
+        } else {
+            entry.first = entry.rest.remove(0);
+        }
+        return;
+    }
+    let mut j: usize = 0;
+    while j < entry.rest.len() {
+        if entry.rest[j] == id {
+            entry.rest.remove(j);
+            return;
+        }
+        j += 1;
+    }
+}
+
+fn hidden_entry_ids(entry: &MemHiddenEntry) -> Vec<u64> {
+    let mut ids: Vec<u64> = Vec::new();
+    if entry.first != u64::MAX {
+        ids.push(entry.first);
+        ids.extend_from_slice(&entry.rest);
+    }
+    ids
 }
 
 fn clone_table(t: &MemTable) -> MemTable {
@@ -1491,8 +1578,31 @@ impl MemDb {
         name: &str,
         removed: &Vec<Vec<Cell>>,
     ) {
+        self.journal_delete_rows_gen(name, removed, false);
+    }
+
+    // Eq-delete probe form: the caller maintains its
+    // hidden index, so invalidation keeps it.
+    fn journal_delete_rows_keep_hidden(
+        &mut self,
+        name: &str,
+        removed: &Vec<Vec<Cell>>,
+    ) {
+        self.journal_delete_rows_gen(name, removed, true);
+    }
+
+    fn journal_delete_rows_gen(
+        &mut self,
+        name: &str,
+        removed: &Vec<Vec<Cell>>,
+        keep_hidden: bool,
+    ) {
         if !removed.is_empty() {
-            self.invalidate_indexes(name);
+            if keep_hidden {
+                self.invalidate_indexes_keep_hidden(name);
+            } else {
+                self.invalidate_indexes(name);
+            }
         }
         let mut i = removed.len();
         while i > 0 {
@@ -1653,6 +1763,11 @@ impl MemDb {
     // invalidate_indexes: delete/map/cascade drop every
     // hash cache on the table and stale its snapshot.
     pub fn invalidate_indexes(&mut self, table: &str) {
+        self.drop_built_hidden(table);
+        self.invalidate_indexes_keep_hidden(table);
+    }
+
+    fn invalidate_indexes_keep_hidden(&mut self, table: &str) {
         let mut i: usize = 0;
         while i < self.keyed_cache.len() {
             if self.keyed_cache[i].0 == table {
@@ -1862,6 +1977,7 @@ impl MemDb {
             lazy_faults: Vec::new(),
             attachments: Vec::new(),
             base_path: None,
+            hidden_indexes: Vec::new(),
         }
     }
 
@@ -2037,6 +2153,222 @@ impl MemDb {
         }
     }
 
+    fn mutation_counter_of(&self, table: &str) -> i64 {
+        let mut i: usize = 0;
+        while i < self.table_mutations.len() {
+            if self.table_mutations[i].0 == table {
+                return self.table_mutations[i].1;
+            }
+            i += 1;
+        }
+        0
+    }
+
+    fn drop_built_hidden(&mut self, table: &str) {
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].built
+                && self.hidden_indexes[i].table == table
+            {
+                self.hidden_indexes.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn hidden_find(&self, table: &str, column: usize) -> Option<usize> {
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].column == column
+                && self.hidden_indexes[i].table == table
+            {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
+    }
+
+    fn hidden_valid(&self, hi: usize, ti: usize) -> bool {
+        let h = &self.hidden_indexes[hi];
+        h.built
+            && h.stamp == self.mutation_counter_of(&h.table)
+            && h.row_ids.len() == self.tables[ti].rows.len()
+            && h.columns == self.tables[ti].columns
+    }
+
+    fn build_hidden_index(&mut self, mut hi: usize, ti: usize) {
+        let mut built_count: usize = 0;
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].built {
+                built_count += 1;
+            }
+            i += 1;
+        }
+        if built_count >= 4 {
+            i = 0;
+            while i < self.hidden_indexes.len() {
+                if self.hidden_indexes[i].built && i != hi {
+                    self.hidden_indexes.remove(i);
+                    if i < hi {
+                        hi -= 1;
+                    }
+                    break;
+                }
+                i += 1;
+            }
+        }
+        let column = self.hidden_indexes[hi].column;
+        let len = self.tables[ti].rows.len();
+        let mut pairs: Vec<(Cell, u64)> = Vec::with_capacity(len);
+        i = 0;
+        while i < len {
+            let row = &self.tables[ti].rows[i];
+            if column < row.len() {
+                pairs.push((clone_cell(&row[column]), i as u64));
+            }
+            i += 1;
+        }
+        pairs.sort_by(|a, b| {
+            let c = compare_cell(&a.0, &b.0);
+            if c < 0 {
+                std::cmp::Ordering::Less
+            } else if c > 0 {
+                std::cmp::Ordering::Greater
+            } else {
+                a.1.cmp(&b.1)
+            }
+        });
+        let mut entries: Vec<MemHiddenEntry> = Vec::new();
+        i = 0;
+        while i < pairs.len() {
+            let key = clone_cell(&pairs[i].0);
+            let first = pairs[i].1;
+            i += 1;
+            let mut rest: Vec<u64> = Vec::new();
+            while i < pairs.len()
+                && compare_cell(&pairs[i].0, &key) == 0
+            {
+                rest.push(pairs[i].1);
+                i += 1;
+            }
+            entries.push(MemHiddenEntry { key, first, rest });
+        }
+        let mut row_ids: Vec<u64> = Vec::with_capacity(len);
+        i = 0;
+        while i < len {
+            row_ids.push(i as u64);
+            i += 1;
+        }
+        let stamp =
+            self.mutation_counter_of(&self.hidden_indexes[hi].table);
+        let columns = self.tables[ti].columns.clone();
+        let h = &mut self.hidden_indexes[hi];
+        h.columns = columns;
+        h.entries = entries;
+        h.row_ids = row_ids;
+        h.next_id = len as u64;
+        h.stamp = stamp;
+        h.built = true;
+        h.scans = 0;
+    }
+
+    // Before the insert's journal(): stamp restamps to
+    // counter+1. A brand-new key drops the index
+    // instead of shifting sorted entries.
+    fn hidden_note_insert(&mut self, table: &str, cells: &Vec<Cell>) {
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].built
+                && self.hidden_indexes[i].table == table
+            {
+                let column = self.hidden_indexes[i].column;
+                let id = self.hidden_indexes[i].next_id;
+                let mut drop_it = false;
+                if column < cells.len() {
+                    match hidden_entry_pos(
+                        &self.hidden_indexes[i].entries,
+                        &cells[column],
+                    ) {
+                        Ok(ei) => {
+                            hidden_entry_push(
+                                &mut self.hidden_indexes[i]
+                                    .entries[ei],
+                                id,
+                            );
+                        }
+                        Err(_) => {
+                            drop_it = true;
+                        }
+                    }
+                }
+                if drop_it {
+                    self.hidden_indexes.remove(i);
+                    continue;
+                }
+                self.hidden_indexes[i].row_ids.push(id);
+                self.hidden_indexes[i].next_id += 1;
+                self.hidden_indexes[i].stamp =
+                    self.mutation_counter_of(table) + 1;
+            }
+            i += 1;
+        }
+    }
+
+    // Remove ascending hit positions; removed rows in
+    // ascending order. Few/end hits descending-remove,
+    // spread hits single-pass compaction.
+    fn remove_hits(
+        &mut self,
+        ti: usize,
+        hits: &Vec<usize>,
+    ) -> Vec<Vec<Cell>> {
+        let n = hits.len();
+        let mut removed: Vec<Vec<Cell>> = Vec::with_capacity(n);
+        if n == 0 {
+            return removed;
+        }
+        let len = self.tables[ti].rows.len();
+        let tail = len - hits[0];
+        let mut shift: usize = 0;
+        let mut h: usize = 0;
+        while h < n && shift <= tail * 4 {
+            shift += len - hits[h];
+            h += 1;
+        }
+        if shift <= tail * 4 {
+            let mut h = n;
+            while h > 0 {
+                h -= 1;
+                removed.push(self.tables[ti].rows.remove(hits[h]));
+            }
+            removed.reverse();
+        } else {
+            let mut rows =
+                std::mem::take(&mut self.tables[ti].rows);
+            let mut h: usize = 0;
+            let mut w = hits[0];
+            let mut r = hits[0];
+            while r < len {
+                if h < n && hits[h] == r {
+                    removed.push(std::mem::take(&mut rows[r]));
+                    h += 1;
+                } else {
+                    if w < r {
+                        rows[w] = std::mem::take(&mut rows[r]);
+                    }
+                    w += 1;
+                }
+                r += 1;
+            }
+            rows.truncate(w);
+            self.tables[ti].rows = rows;
+        }
+        removed
+    }
+
     // insert_classified: no-table, width, capacity, then
     // check_cells + FK row check; appends (observable end).
     pub fn insert_row(
@@ -2061,6 +2393,7 @@ impl MemDb {
         self.fk_check_row(name, None, cells)?;
         let row = clone_row(cells);
         self.tables[ti].rows.push(row);
+        self.hidden_note_insert(name, cells);
         let bytes = cells_bytes(cells) + 32;
         self.journal(
             JournalOp::Insert(
@@ -2119,11 +2452,130 @@ impl MemDb {
         if let Err(e) = self.materialize_classified(name) {
             return Err(e.message);
         }
-        // Hits first over borrowed rows, then compact
-        // in place by header move: kept rows are never
-        // cloned (the old partition cloned every row
-        // of the table per delete). Removed rows move
-        // out whole for journal/FK; order unchanged.
+        // Hidden eq index: shell/validate/build, then
+        // probe; otherwise scan. Hits are ascending
+        // positions either way; removed rows move out
+        // whole for journal/FK, order unchanged.
+        let mut hi = match self.hidden_find(name, col) {
+            Some(hi) => hi,
+            None => {
+                self.hidden_indexes.push(MemHiddenIndex {
+                    table: String::from(name),
+                    column: col,
+                    columns: Vec::new(),
+                    built: false,
+                    scans: 0,
+                    stamp: 0,
+                    entries: Vec::new(),
+                    row_ids: Vec::new(),
+                    next_id: 0,
+                });
+                self.hidden_indexes.len() - 1
+            }
+        };
+        if self.hidden_indexes[hi].built
+            && !self.hidden_valid(hi, ti)
+        {
+            self.hidden_indexes.remove(hi);
+            self.hidden_indexes.push(MemHiddenIndex {
+                table: String::from(name),
+                column: col,
+                columns: Vec::new(),
+                built: false,
+                scans: 0,
+                stamp: 0,
+                entries: Vec::new(),
+                row_ids: Vec::new(),
+                next_id: 0,
+            });
+            hi = self.hidden_indexes.len() - 1;
+        }
+        if !self.hidden_indexes[hi].built {
+            self.hidden_indexes[hi].scans += 1;
+            if self.tables[ti].rows.len() >= 2048
+                && self.hidden_indexes[hi].scans >= 3
+            {
+                self.build_hidden_index(hi, ti);
+                hi = self.hidden_find(name, col).unwrap();
+            }
+        }
+        if self.hidden_indexes[hi].built {
+            let mut hits: Vec<usize> = Vec::new();
+            let mut hit_ids: Vec<u64> = Vec::new();
+            let mut verified = true;
+            if let Ok(ei) = hidden_entry_pos(
+                &self.hidden_indexes[hi].entries,
+                value,
+            ) {
+                let ids = hidden_entry_ids(
+                    &self.hidden_indexes[hi].entries[ei],
+                );
+                let mut k: usize = 0;
+                while k < ids.len() {
+                    let row_ids = &self.hidden_indexes[hi].row_ids;
+                    let mut lo: usize = 0;
+                    let mut hi2: usize = row_ids.len();
+                    while lo < hi2 {
+                        let mid = lo + (hi2 - lo) / 2;
+                        if row_ids[mid] < ids[k] {
+                            lo = mid + 1;
+                        } else {
+                            hi2 = mid;
+                        }
+                    }
+                    if lo >= row_ids.len() || row_ids[lo] != ids[k] {
+                        verified = false;
+                        break;
+                    }
+                    let row = &self.tables[ti].rows[lo];
+                    if col >= row.len()
+                        || compare_cell(&row[col], value) != 0
+                    {
+                        verified = false;
+                        break;
+                    }
+                    hits.push(lo);
+                    hit_ids.push(ids[k]);
+                    k += 1;
+                }
+            }
+            if verified {
+                let n = hits.len();
+                let removed = self.remove_hits(ti, &hits);
+                if name == "session_message" && n > 0 {
+                    self.sm_index = None;
+                }
+                self.journal_delete_rows_keep_hidden(
+                    name, &removed,
+                );
+                if n > 0 {
+                    if let Ok(ei) = hidden_entry_pos(
+                        &self.hidden_indexes[hi].entries,
+                        value,
+                    ) {
+                        let entry =
+                            &mut self.hidden_indexes[hi].entries[ei];
+                        let mut k: usize = 0;
+                        while k < hit_ids.len() {
+                            hidden_entry_remove(entry, hit_ids[k]);
+                            k += 1;
+                        }
+                    }
+                    let mut h = hits.len();
+                    while h > 0 {
+                        h -= 1;
+                        self.hidden_indexes[hi]
+                            .row_ids
+                            .remove(hits[h]);
+                    }
+                    self.hidden_indexes[hi].stamp =
+                        self.mutation_counter_of(name);
+                }
+                self.fk_cascade(name, &removed)?;
+                return Ok(n);
+            }
+            self.hidden_indexes.remove(hi);
+        }
         let mut hits: Vec<usize> = Vec::new();
         for (i, row) in
             self.tables[ti].rows.iter().enumerate()
@@ -2135,57 +2587,7 @@ impl MemDb {
             }
         }
         let n = hits.len();
-        let mut removed: Vec<Vec<Cell>> =
-            Vec::with_capacity(n);
-        if n > 0 {
-            // Few/end hits: descending Vec::remove
-            // memmoves each tail once; spread hits
-            // take the single-pass compaction (same
-            // estimate as db_engine delete_where).
-            let len = self.tables[ti].rows.len();
-            let tail = len - hits[0];
-            let mut shift: usize = 0;
-            let mut h: usize = 0;
-            while h < n && shift <= tail * 4 {
-                shift += len - hits[h];
-                h += 1;
-            }
-            if shift <= tail * 4 {
-                let mut h = n;
-                while h > 0 {
-                    h -= 1;
-                    removed.push(
-                        self.tables[ti].rows.remove(hits[h]),
-                    );
-                }
-                removed.reverse();
-            } else {
-                let mut rows = std::mem::take(
-                    &mut self.tables[ti].rows,
-                );
-                let mut h: usize = 0;
-                let mut w = hits[0];
-                let mut r = hits[0];
-                while r < len {
-                    if h < n && hits[h] == r {
-                        removed.push(std::mem::take(
-                            &mut rows[r],
-                        ));
-                        h += 1;
-                    } else {
-                        if w < r {
-                            rows[w] = std::mem::take(
-                                &mut rows[r],
-                            );
-                        }
-                        w += 1;
-                    }
-                    r += 1;
-                }
-                rows.truncate(w);
-                self.tables[ti].rows = rows;
-            }
-        }
+        let removed = self.remove_hits(ti, &hits);
         if name == "session_message" && n > 0 {
             self.sm_index = None;
         }
@@ -3633,6 +4035,7 @@ impl MemDb {
         self.journal_overflow = sp.journal_overflow;
         self.table_mutations = sp.table_mutations.clone();
         self.sm_index = None;
+        self.hidden_indexes = Vec::new();
         if self.change_seq > sp.change_seq {
             self.change_seq += 1;
             self.changes.clear();
@@ -4197,6 +4600,10 @@ impl MemDb {
         &mut self,
         op: &JournalOp,
     ) -> Result<(), ClassifiedError> {
+        // Replay mutates without journaling: no hidden
+        // index survives it.
+        let replay_table = String::from(journal_op_table(op));
+        self.drop_built_hidden(&replay_table);
         match op {
             JournalOp::Create(name, columns) => {
                 if self.table_index(name).is_none() {
@@ -5356,11 +5763,11 @@ impl MemDb {
             Some(ti) => ti,
         };
         self.materialize_classified(name)?;
-        // Hits first over borrowed rows, then compact
-        // in place by header move: kept rows are never
-        // cloned (the old partition cloned every row
-        // of the table per delete). Removed rows move
-        // out whole for journal/FK; order unchanged.
+        // Hits first over borrowed rows, then remove by
+        // header move: kept rows are never cloned.
+        // Removed rows move out whole for journal/FK;
+        // order unchanged. journal_delete_rows drops
+        // any built hidden eq index on this table.
         let mut hits: Vec<usize> = Vec::new();
         for (i, row) in
             self.tables[ti].rows.iter().enumerate()
@@ -5370,57 +5777,7 @@ impl MemDb {
             }
         }
         let n = hits.len();
-        let mut removed: Vec<Vec<Cell>> =
-            Vec::with_capacity(n);
-        if n > 0 {
-            // Few/end hits: descending Vec::remove
-            // memmoves each tail once; spread hits
-            // take the single-pass compaction (same
-            // estimate as db_engine delete_where).
-            let len = self.tables[ti].rows.len();
-            let tail = len - hits[0];
-            let mut shift: usize = 0;
-            let mut h: usize = 0;
-            while h < n && shift <= tail * 4 {
-                shift += len - hits[h];
-                h += 1;
-            }
-            if shift <= tail * 4 {
-                let mut h = n;
-                while h > 0 {
-                    h -= 1;
-                    removed.push(
-                        self.tables[ti].rows.remove(hits[h]),
-                    );
-                }
-                removed.reverse();
-            } else {
-                let mut rows = std::mem::take(
-                    &mut self.tables[ti].rows,
-                );
-                let mut h: usize = 0;
-                let mut w = hits[0];
-                let mut r = hits[0];
-                while r < len {
-                    if h < n && hits[h] == r {
-                        removed.push(std::mem::take(
-                            &mut rows[r],
-                        ));
-                        h += 1;
-                    } else {
-                        if w < r {
-                            rows[w] = std::mem::take(
-                                &mut rows[r],
-                            );
-                        }
-                        w += 1;
-                    }
-                    r += 1;
-                }
-                rows.truncate(w);
-                self.tables[ti].rows = rows;
-            }
-        }
+        let removed = self.remove_hits(ti, &hits);
         if name == "session_message" && n > 0 {
             self.sm_index = None;
         }
