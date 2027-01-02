@@ -7510,10 +7510,18 @@ type subagent_job = {
   agent : string;
   description : string;
   started_ms : int;
+  (* Durable background row key (job.notification_id), assigned
+     at creation (subagent-job.ts jobs.start background:true);
+     the report notice is admitted under this id. *)
+  notification_id : string;
   mutable status : string;
   mutable completed_ms : int option;
   mutable body : string option;
   mutable claimed : bool;
+  (* The durable row was completed (notice admitted) or
+     quiet-cancelled away; a late settle must not resurrect
+     it. *)
+  mutable row_done : bool;
 }
 
 let subagent_jobs : (string, subagent_job) Hashtbl.t = Hashtbl.create 16
@@ -7557,6 +7565,31 @@ let notify_subagent_updated child_id job =
     (fun hook -> try hook (subagent_job_json child_id job) with _ -> ())
     !subagent_updated_hook
 
+(* job.ts persistBackground for a subagent job: upsert its
+   durable row (running at creation, terminal at settle /
+   caller-cancel) unless the row was already completed. *)
+let persist_subagent_job child_id job =
+  if not job.row_done then
+    Job_recovery.persist_subagent_row
+      ~notification_id:job.notification_id
+      ~parent_session_id:job.parent_id ~child_session_id:child_id
+      ~agent:job.agent ~description:job.description
+      ~status:
+        (match job.status with
+         | "completed" -> Job_recovery.Completed
+         | "error" -> Job_recovery.Error_status
+         | "cancelled" -> Job_recovery.Cancelled
+         | _ -> Job_recovery.Running)
+      ~output:(if job.status = "completed" then job.body else None)
+      ~error:(if job.status = "error" then job.body else None)
+      ~started_ms:job.started_ms
+
+(* completeBackground / quiet cancel: delete the row and keep
+   a late settle from resurrecting it. *)
+let complete_subagent_row job =
+  job.row_done <- true;
+  Job_recovery.delete_row job.notification_id
+
 (* subagent-completion.ts text(): last assistant message only,
    text parts joined with a blank line, empty parts dropped *)
 let last_assistant_text (session : Session.t) =
@@ -7592,6 +7625,8 @@ let wake_for_notice ctx session_id =
    (subagent-completion.ts deliver): admitted into the parent
    inbox (synthetic, steer) unless claimed. *)
 let deliver_subagent_notice ctx job child_id =
+  if job.row_done then ()
+  else
   let state =
     match job.status with
     | "error" -> "error"
@@ -7613,8 +7648,7 @@ let deliver_subagent_notice ctx job child_id =
   in
   ignore
     (Session_deep.admit ctx.deep ~session_id:job.parent_id
-       ~id:("msg_" ^ Message.Identifier.ascending ())
-       ~kind:"synthetic"
+       ~id:job.notification_id ~kind:"synthetic"
        ~payload:
          (Json.Object
             [
@@ -7630,6 +7664,9 @@ let deliver_subagent_notice ctx job child_id =
                   ] );
             ])
        ~delivery:"steer" ~admitted_after:0);
+  (* Notice admitted: the durable row is complete
+     (subagent-completion.ts completeBackground). *)
+  complete_subagent_row job;
   wake_for_notice ctx job.parent_id
 
 (* permission.assert for the subagent tool (tool/plugin/subagent.ts):
@@ -7725,14 +7762,22 @@ let subagent_handler_of ctx ~session ~agent ~emit ~run_child ?ask ?saved
               agent = recovery.agent;
               description = recovery.description;
               started_ms = int_of_float (Unix.gettimeofday () *. 1000.);
+              notification_id = "msg_" ^ Message.Identifier.ascending ();
               status = "running";
               completed_ms = None;
               body = None;
               claimed = false;
+              row_done = false;
             }
           in
           with_subagent_jobs (fun () ->
               Hashtbl.replace subagent_jobs recovery.child_session_id job);
+          (* Background work is durable before its run forks
+             (subagent-job.ts jobs.start background:true). *)
+          Option.iter
+            (fun wired -> Job_recovery.attach (Some (Store_wiring.db wired)))
+            ctx.wired;
+          persist_subagent_job recovery.child_session_id job;
           notify_subagent_updated recovery.child_session_id job;
           acp_child_status ctx ~child_id:recovery.child_session_id
             "created" None;
@@ -7792,6 +7837,10 @@ let subagent_handler_of ctx ~session ~agent ~emit ~run_child ?ask ?saved
                               | None -> None));
                         not job.claimed))
                 in
+                (* Settle re-upserts the terminal row (a cancelled
+                   job syncs its cancelled status unless its row
+                   was already completed by the cancel path). *)
+                persist_subagent_job recovery.child_session_id job;
                 if job.status <> "cancelled" then
                   notify_subagent_updated recovery.child_session_id job;
                 acp_child_status ctx
@@ -8708,6 +8757,8 @@ let cancel_handler_of ctx ~session =
                       | _ -> None)
                 in
                 Option.iter (notify_subagent_updated id) cancelled_job;
+                (* Quiet cancel deletes the durable row. *)
+                Option.iter complete_subagent_row cancelled_job;
                 Background_jobs.cancel_session id;
                 ignore (Session_execution.interrupt id);
                 if reported then Tool_hooks.Cancel.Finished
@@ -9281,6 +9332,9 @@ let namespace_handler_of ctx ~session ~run_child =
                 | _ -> None)
           in
           Option.iter (notify_subagent_updated session_id) cancelled_job;
+          (* Interrupt syncs the cancelled row; no notice is
+             delivered on this path, so the row stays. *)
+          Option.iter (persist_subagent_job session_id) cancelled_job;
           Background_jobs.cancel_session session_id;
           ignore (Session_execution.interrupt session_id);
           Background_jobs.cancel_session session_id;
@@ -10075,6 +10129,170 @@ let sweep_shell_recovery ctx =
                    `Delivered));
     }
 
+(* Restart sweep for image/codemode/subagent rows (restart.ts
+   recoverToolJob / recoverCodeModeJob / recoverSubagent):
+   terminal rows replay their notice resume:false and delete
+   on admit, a running image/codemode row reports cancelled,
+   an invalid subagent row deletes silently, and a running
+   subagent row rehydrates as a held registry job (its row
+   stays; child execution resume is not swept here). A
+   running codemode interruption wakes an idle owner when
+   full_codemode is on (failJob), other notices do not. *)
+let sweep_generic_recovery ctx =
+  let db = Option.map Store_wiring.db ctx.wired in
+  Job_recovery.attach db;
+  let admit_notice ~session_id ~notice_id ~text ~description ~metadata
+      ~wake =
+    match Session_deep.find_inbox ctx.deep notice_id with
+    | Some item ->
+        if item.Session_deep.session_id = session_id then `Delivered
+        else `Conflict
+    | None ->
+        let already_promoted =
+          match Session_store.get ctx.store session_id with
+          | Some session ->
+              Session.history session
+              |> List.exists (fun message ->
+                     Message.id message = notice_id)
+          | None -> false
+        in
+        if already_promoted then `Delivered
+        else begin
+          ignore
+            (Session_deep.admit ctx.deep ~session_id ~id:notice_id
+               ~kind:"synthetic"
+               ~payload:
+                 (Json.Object
+                    [
+                      ("text", Json.String text);
+                      ("description", Json.String description);
+                      ("metadata", metadata);
+                    ])
+               ~delivery:"steer" ~admitted_after:0);
+          if wake then wake_for_notice ctx session_id;
+          `Delivered
+        end
+  in
+  Job_recovery.sweep_generic ~db
+    {
+      Job_recovery.deliver_generic =
+        (fun record ~state ~body ->
+          let open Job_recovery in
+          match Session_store.get ctx.store record.g_session_id with
+          | None -> `Session_gone
+          | Some _ -> (
+              match record.g_kind with
+              | "image" ->
+                  if
+                    deliver_media_notice ctx
+                      ~session_id:record.g_session_id ~kind:"image"
+                      ~id:record.g_id ~state
+                      ~notification_id:record.g_notification_id
+                      ~resume:false ?path:record.g_path body
+                  then `Delivered
+                  else `Conflict
+              | "codemode" ->
+                  admit_notice ~session_id:record.g_session_id
+                    ~notice_id:record.g_notification_id
+                    ~text:
+                      (Printf.sprintf
+                         "<background-result kind=\"codemode\" id=\"%s\" \
+                          state=\"%s\">\n%s\n</background-result>"
+                         record.g_id state body)
+                    ~description:"Script"
+                    ~metadata:
+                      (Json.Object
+                         [
+                           ("source", Json.String "codemode");
+                           ("jobID", Json.String record.g_id);
+                           ("state", Json.String state);
+                         ])
+                    ~wake:
+                      (record.g_status = Running
+                      && flag_of ctx "full_codemode")
+              | _ ->
+                  (* subagent report to the parent *)
+                  let child_id =
+                    Option.value record.g_child_session_id
+                      ~default:record.g_id
+                  in
+                  let description =
+                    Option.value record.g_description ~default:""
+                  in
+                  admit_notice ~session_id:record.g_session_id
+                    ~notice_id:record.g_notification_id
+                    ~text:
+                      (Printf.sprintf
+                         "<background-result kind=\"subagent\" \
+                          sessionID=\"%s\" state=\"%s\" \
+                          description=\"%s\">\n%s\n</background-result>"
+                         child_id state description body)
+                    ~description
+                    ~metadata:
+                      (Json.Object
+                         [
+                           ("source", Json.String "subagent");
+                           ("childID", Json.String child_id);
+                           ( "agent",
+                             Json.String
+                               (Option.value record.g_agent ~default:"") );
+                           ("state", Json.String state);
+                         ])
+                    ~wake:false));
+      subagent_valid =
+        (fun record ->
+          let open Job_recovery in
+          match record.g_child_session_id with
+          | None -> false
+          | Some child_id -> (
+              match
+                ( Session_store.get ctx.store child_id,
+                  Session_store.get ctx.store record.g_session_id )
+              with
+              | Some child, Some _ ->
+                  child.Session.parentID = Some record.g_session_id
+              | _ -> false));
+      live_running =
+        (fun record ->
+          let open Job_recovery in
+          match record.g_kind with
+          | "codemode" ->
+              Codemode_exec.job_status record.g_id = Some "running"
+          | "image" -> (
+              match
+                Background_jobs.find record.g_session_id record.g_id
+              with
+              | Some job ->
+                  job.Background_jobs.status = Background_jobs.Running
+              | None -> false)
+          | _ ->
+              with_subagent_jobs (fun () ->
+                  match
+                    Hashtbl.find_opt subagent_jobs record.g_id
+                  with
+                  | Some job -> job.status = "running"
+                  | None -> false));
+      rehydrate_subagent =
+        (fun record ->
+          let open Job_recovery in
+          with_subagent_jobs (fun () ->
+              if not (Hashtbl.mem subagent_jobs record.g_id) then
+                Hashtbl.replace subagent_jobs record.g_id
+                  {
+                    parent_id = record.g_session_id;
+                    agent = Option.value record.g_agent ~default:"";
+                    description =
+                      Option.value record.g_description ~default:"";
+                    started_ms = Int64.to_int record.g_time_created;
+                    notification_id = record.g_notification_id;
+                    status = "running";
+                    completed_ms = None;
+                    body = None;
+                    claimed = false;
+                    row_done = false;
+                  }));
+    }
+
 (* The step message currently settling tools, for codemode-inner
    media calls whose dispatch context carries no message id (the
    inner registry context is built before the step). Set around
@@ -10301,11 +10519,29 @@ let media_handler_of ctx ~session ~(agent : Agent.info) =
                           let id =
                             "image_" ^ Message.Identifier.ascending ()
                           in
+                          (* image-generate.ts jobs.start: background
+                             from creation with an explicit
+                             notificationID and recovery {kind:image,
+                             sessionID, path:stem, model:ref}, so the
+                             durable row lands before the run forks. *)
+                          let notification_id =
+                            "msg_" ^ Message.Identifier.ascending ()
+                          in
+                          Option.iter
+                            (fun wired ->
+                              Job_recovery.attach
+                                (Some (Store_wiring.db wired)))
+                            ctx.wired;
                           let job =
                             Background_jobs.register
                               ~session_id:session.Session.id
                               ~kind:Background_jobs.Image ~id ~path:stem
-                              ~model:model_ref ()
+                              ~model:model_ref ~notification_id
+                              ~recovery:
+                                (Job_recovery.image_recovery_json
+                                   ~session_id:session.Session.id
+                                   ~path:stem ~model:model_ref)
+                              ()
                           in
                           let payload =
                             Json.Object
@@ -10358,11 +10594,17 @@ let media_handler_of ctx ~session ~(agent : Agent.info) =
                                         Background_jobs.Error_status
                                       else Background_jobs.Completed)
                                      body;
-                                   ignore
-                                     (deliver_media_notice ctx
-                                        ~session_id:session.Session.id
-                                        ~kind:"image" ~id ~state ~path:stem
-                                        body)
+                                   (* notifyWhenDone: admit the notice
+                                      under the notification id, then
+                                      completeBackground deletes the
+                                      row; a conflict keeps it for the
+                                      restart sweep. *)
+                                   if
+                                     deliver_media_notice ctx
+                                       ~session_id:session.Session.id
+                                       ~kind:"image" ~id ~state
+                                       ~notification_id ~path:stem body
+                                   then Job_recovery.delete_row notification_id
                                  in
                                  match
                                    Generate_ops.generate_image env payload
@@ -14929,6 +15171,8 @@ let () =
       | None -> false
       | Some job ->
           notify_subagent_updated id job;
+          if quiet then complete_subagent_row job
+          else persist_subagent_job id job;
           Background_jobs.cancel_session id;
           ignore (Session_execution.interrupt id);
           if not quiet then
@@ -27274,7 +27518,8 @@ let configure_generate_ops ?(sweep = true) ctx =
      (restart.ts recoverVideoJob), once per process. *)
   if sweep then begin
     sweep_video_recovery ctx;
-    sweep_shell_recovery ctx
+    sweep_shell_recovery ctx;
+    sweep_generic_recovery ctx
   end
 
 let () = video_recovery_hook := Some (configure_generate_ops)

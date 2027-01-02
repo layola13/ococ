@@ -5582,6 +5582,12 @@ type job = {
   (* job/list.ts: only backgrounded jobs are listed; a foreground
      execute that settles inline is consumed, never listed. *)
   mutable backgrounded : bool;
+  (* Durable background row key (job.notification_id), assigned
+     when the job first backgrounds (job.ts create with
+     background:true / markBackground); the notice is admitted
+     under this id ([notice_id]). Foreground jobs have none and
+     write no row. *)
+  mutable notification_id : string option;
   (* Per-job diff collector (diffs.ts): this job's files only. *)
   diffs : diff_collector;
 }
@@ -5669,6 +5675,29 @@ let notice_id run_id =
   in
   "msg_" ^ stripped
 
+(* job.ts persistBackground for a backgrounded script: upsert
+   its durable row (running at backgrounding, terminal at
+   settle/caller-cancel). A claimed (wait read it inline) or
+   quiet-cancelled job deletes its row instead of resurrecting
+   a terminal one. *)
+let persist_job_row (job : job) ~output ~error =
+  match job.notification_id with
+  | None -> ()
+  | Some notification_id ->
+      if job.quiet_cancelled || (job.claimed && job.status <> "cancelled")
+      then Job_recovery.delete_row notification_id
+      else
+        Job_recovery.persist_codemode_row ~notification_id ~id:job.id
+          ~session_id:job.session_id
+          ~status:
+            (match job.status with
+             | "completed" -> Job_recovery.Completed
+             | "error" -> Job_recovery.Error_status
+             | "cancelled" -> Job_recovery.Cancelled
+             | _ -> Job_recovery.Running)
+          ~output ~error
+          ~started_ms:(int_of_float (job.started_at *. 1000.))
+
 let block_timeout_ms = 120_000
 
 let waited_text timeout_ms =
@@ -5712,12 +5741,17 @@ let start_job (host : host) ~session_id ?(mode = Codemode.plain_mode) ?diffs
       cancelled = false;
       quiet_cancelled = false;
       backgrounded = background;
+      notification_id = (if background then Some (notice_id id) else None);
       diffs = Option.value diffs ~default:(make_diff_collector ());
     }
   in
   Mutex.lock jobs_mutex;
   Hashtbl.replace jobs id job;
   Mutex.unlock jobs_mutex;
+  (* Background work is durable before its run forks (job.ts
+     create persistBackground); a foreground script writes no
+     row until it backgrounds. *)
+  if background then persist_job_row job ~output:None ~error:None;
   if background then notify_updated job;
   (* Repl bindings carry into the job's own host *)
   let bindings =
@@ -5821,10 +5855,8 @@ let start_job (host : host) ~session_id ?(mode = Codemode.plain_mode) ?diffs
         match outcome with
         | None -> ()
         | Some outcome ->
-        if not claimed then
-          match !notice_handler with
-          | None -> ()
-          | Some handler ->
+            if job.cancelled then ()
+            else
               let calls tool_calls =
                 List.map
                   (fun (c : tool_call_record) ->
@@ -5856,10 +5888,21 @@ let start_job (host : host) ~session_id ?(mode = Codemode.plain_mode) ?diffs
                            ~suggestions:error.suggestions ~warnings:[] ~logs
                            (calls tool_calls)) )
               in
-              (try
-                 handler ~session_id ~job_id:id ~status:job.status ~output
-                   ~error
-               with _ -> ()))
+              (* Settle re-upserts the terminal row (claimed /
+                 quiet-cancelled deletes instead); a foreground
+                 job has no notification id and writes nothing. *)
+              persist_job_row job ~output ~error;
+              if not claimed then
+                match !notice_handler with
+                | None -> ()
+                | Some handler ->
+                    (try
+                       handler ~session_id ~job_id:id ~status:job.status
+                         ~output ~error
+                     with _ -> ());
+                    (* Notice admitted: the durable row is complete
+                       (job.ts completeBackground). *)
+                    Option.iter Job_recovery.delete_row job.notification_id)
       ()
   in
   job
@@ -5915,15 +5958,20 @@ let all_running_jobs () =
 
 let claim_job id =
   Mutex.lock jobs_mutex;
-  let claimed =
+  let claimed_job =
     match Hashtbl.find_opt jobs id with
     | Some job when not job.claimed ->
         job.claimed <- true;
-        true
-    | _ -> false
+        Some job
+    | _ -> None
   in
   Mutex.unlock jobs_mutex;
-  claimed
+  (* Wait read the result inline: no notice, no durable row
+     (job.ts completeBackground on deliver=false). *)
+  Option.iter
+    (fun job -> Option.iter Job_recovery.delete_row job.notification_id)
+    claimed_job;
+  Option.is_some claimed_job
 
 let job_status id =
   Mutex.lock jobs_mutex;
@@ -6052,6 +6100,11 @@ let cancel_job ?(quiet = true) id =
   in
   Mutex.unlock jobs_mutex;
   Option.iter notify_updated cancelled_job;
+  (* Caller cancel persists its cancelled row, quiet cancel
+     deletes it (job.ts cancelInternal). *)
+  Option.iter
+    (fun job -> persist_job_row job ~output:None ~error:None)
+    cancelled_job;
   (match cancelled_job with
    | Some job when not quiet -> (
        match !notice_handler with
@@ -6059,7 +6112,8 @@ let cancel_job ?(quiet = true) id =
            (try
               handler ~session_id:job.session_id ~job_id:job.id
                 ~status:"cancelled" ~output:None ~error:None
-            with _ -> ())
+            with _ -> ());
+           Option.iter Job_recovery.delete_row job.notification_id
        | None -> ())
    | _ -> ());
   Option.is_some cancelled_job
@@ -6082,6 +6136,10 @@ let cancel_session_jobs session_id =
       end)
     jobs;
   Mutex.unlock jobs_mutex;
+  (* cancelSession deletes the session's rows with the jobs. *)
+  List.iter
+    (fun job -> Option.iter Job_recovery.delete_row job.notification_id)
+    !cancelled;
   List.iter notify_updated !cancelled
 
 (* Blocks until the job settles (or timeout_ms passes) *)
@@ -7177,11 +7235,15 @@ let execute_tool_full (host : host) ~session_id ?(mode = Codemode.plain_mode)
              ignore (claim_job job.id);
              settled outcome
          | None ->
-             (* job.ts background(): moved to background publishes
-                the listed running shape. *)
+             (* job.ts background()/markBackground: assign the
+                notification id, persist the durable row, and
+                publish the listed running shape. *)
              Mutex.lock jobs_mutex;
              job.backgrounded <- true;
+             if job.notification_id = None then
+               job.notification_id <- Some (notice_id job.id);
              Mutex.unlock jobs_mutex;
+             persist_job_row job ~output:None ~error:None;
              notify_updated job;
              let calls =
                match collector.diff_calls with
@@ -7277,12 +7339,14 @@ let resume_job (host : host) ~session_id ~job_id =
           cancelled = false;
           quiet_cancelled = false;
           backgrounded = true;
+          notification_id = Some (notice_id job_id);
           diffs = restore_diff_collector state.diffs;
         }
       in
       Mutex.lock jobs_mutex;
       Hashtbl.replace jobs job_id job;
       Mutex.unlock jobs_mutex;
+      persist_job_row job ~output:None ~error:None;
       notify_updated job;
       let _thread =
         Thread.create
@@ -7324,7 +7388,13 @@ let resume_job (host : host) ~session_id ~job_id =
             if job.status <> "suspended" then
               job.completed_at <- Some (Unix.gettimeofday ());
             Mutex.unlock jobs_mutex;
-            if job.status <> "suspended" then notify_updated job)
+            if job.status <> "suspended" then begin
+              let body = job_body job in
+              persist_job_row job
+                ~output:(if job.status = "completed" then body else None)
+                ~error:(if job.status = "error" then body else None);
+              notify_updated job
+            end)
           ()
       in
       Some job

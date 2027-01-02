@@ -1277,10 +1277,21 @@ let image_body ~provider ~base_url ~default_response_format route
 let register_media_job payload kind id =
   match string_field payload "sessionID" with
   | Some session_id ->
+      let path = string_field payload "path" in
+      let model = string_field payload "model" in
+      (* image-generate.ts recovery {kind:image, sessionID,
+         path, model}: with all three the background job is
+         durable from creation; without them it never persists,
+         as a job with no recovery record. *)
+      let recovery =
+        match (kind, path, model) with
+        | Background_jobs.Image, Some path, Some model ->
+            Some (Job_recovery.image_recovery_json ~session_id ~path ~model)
+        | _ -> None
+      in
       ignore
-        (Background_jobs.register ~session_id ~kind ~id
-           ?path:(string_field payload "path")
-           ?model:(string_field payload "model") ())
+        (Background_jobs.register ~session_id ~kind ~id ?path ?model
+           ?recovery ())
   | None -> ()
 
 let multipart_body fields file =
