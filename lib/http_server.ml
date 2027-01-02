@@ -2802,9 +2802,9 @@ and handle_inner_dispatch_native ?password ~(handler : handler) request =
                     ("allow", String.concat ", " methods) :: base.headers;
                 })
 
-(* HttpMiddleware.compression: gzip when the client accepts it
-   (brotli has no compressor here; identity stays valid), never
-   for no-transform / already-encoded / tiny / empty responses. *)
+(* HttpMiddleware.compression: server preference br, then gzip,
+   then deflate (par803), never for no-transform /
+   already-encoded / tiny / empty responses. *)
 let gzip_body body =
   match Platform.Which.which ~bin:(Platform.Paths.current ()).bin "gzip" with
   | None -> None
@@ -2899,11 +2899,57 @@ let accepts_encoding request name =
 
 let accepts_gzip request = accepts_encoding request "gzip"
 
+(* Brotli (par803): pure-OCaml stored-meta-block stream
+   (RFC 7932): WBITS=16, then uncompressed meta-blocks of at
+   most 65536 bytes (ISLAST=0, MNIBBLES=0, MLEN-1 in 16 bits,
+   ISUNCOMPRESSED=1, byte align, raw bytes), ending in a last
+   empty meta-block. No external brotli binary or library is
+   assumed (the gzip path's binary may be absent too, and
+   linking libbrotli would break the platform packages), so
+   the br body carries the payload verbatim with a few bytes
+   of overhead per 64 KiB instead of the original's ratio;
+   content-encoding, negotiation and Vary match. *)
+let brotli_body body =
+  let buf = Buffer.create (String.length body + 16) in
+  let pending = ref 0 in
+  let pending_bits = ref 0 in
+  let put value count =
+    pending := !pending lor (value lsl !pending_bits);
+    pending_bits := !pending_bits + count;
+    while !pending_bits >= 8 do
+      Buffer.add_char buf (Char.chr (!pending land 0xff));
+      pending := !pending lsr 8;
+      pending_bits := !pending_bits - 8
+    done
+  in
+  let align () =
+    if !pending_bits > 0 then put 0 (8 - !pending_bits)
+  in
+  put 0 1;
+  let length = String.length body in
+  let rec chunks offset =
+    if offset < length then begin
+      let chunk = min 65536 (length - offset) in
+      put 0 1;
+      put 0 2;
+      put (chunk - 1) 16;
+      put 1 1;
+      align ();
+      Buffer.add_substring buf body offset chunk;
+      chunks (offset + chunk)
+    end
+  in
+  chunks 0;
+  put 1 1;
+  put 1 1;
+  align ();
+  Buffer.contents buf
+
 (* zlib-wrapped deflate from the gzip stream: strip the 10-byte
    gzip header (no name/extra from gzip -cn) and 8-byte trailer,
    prepend the zlib header, append Adler-32 of the body. The
-   original prefers br, then gzip, then deflate (par168); with no
-   brotli compressor here deflate covers the gzip-refused case. *)
+   original prefers br, then gzip, then deflate (par168/803);
+   deflate covers the br-and-gzip-refused case. *)
 let deflate_body body =
   match gzip_body body with
   | Some gz when String.length gz > 18 ->
@@ -3332,6 +3378,17 @@ let response_compressible response =
   | Some value -> compressible_content_type value
   | None -> false
 
+let has_no_transform headers =
+  let lower =
+    String.lowercase_ascii
+      (Option.value (List.assoc_opt "cache-control" headers) ~default:"")
+  in
+  let rec find i =
+    i + 12 <= String.length lower
+    && (String.sub lower i 12 = "no-transform" || find (i + 1))
+  in
+  find 0
+
 let compress_response request response =
   (* HttpMiddleware.compression eligibility (par798): 1xx, 204,
      206 and 304 are never compressed (a Range slice keeps its
@@ -3352,18 +3409,6 @@ let compress_response request response =
           response.headers;
     }
   else
-  let cache_control =
-    Option.value (List.assoc_opt "cache-control" response.headers)
-      ~default:""
-  in
-  let no_transform =
-    let lower = String.lowercase_ascii cache_control in
-    let rec find i =
-      i + 12 <= String.length lower
-      && (String.sub lower i 12 = "no-transform" || find (i + 1))
-    in
-    find 0
-  in
   if
     response.status < 200 || response.status = 204
     || response.status = 206 || response.status = 304
@@ -3371,12 +3416,20 @@ let compress_response request response =
     || String.length response.body < 1024
     || not (response_compressible response)
     || List.mem_assoc "content-encoding" response.headers
-    || no_transform
-    || not (accepts_gzip request || accepts_encoding request "deflate")
+    || has_no_transform response.headers
+    || not
+         (accepts_encoding request "br" || accepts_gzip request
+         || accepts_encoding request "deflate")
   then response
   else
+    (* Server preference order br > gzip > deflate (par803):
+       the first algorithm the client accepts with a positive
+       q-value wins, whatever the q magnitudes or client
+       order. The strict qvalue parser is par168's. *)
     let encoding, compressed =
-      if accepts_gzip request then ("gzip", gzip_body response.body)
+      if accepts_encoding request "br" then
+        ("br", Some (brotli_body response.body))
+      else if accepts_gzip request then ("gzip", gzip_body response.body)
       else ("deflate", deflate_body response.body)
     in
     match compressed with
@@ -3439,6 +3492,24 @@ let handle ?password ~(handler : handler) request =
               response.headers;
         }
       else response
+    in
+    (* Compression early returns (par803): 204/304, an already
+       present Content-Encoding (identity included) and
+       Cache-Control: no-transform return from the middleware
+       before Vary: Accept-Encoding is set, so CORS leaves
+       Vary: Origin. Captured before the event fallback below
+       adds its own encoding; the event stream itself keeps
+       Accept-Encoding in its Vary either way
+       (compressEventStream), so it is exempt. *)
+    let compression_early_return =
+      not
+        (request.path = "/api/event" && request.method_ = "GET"
+        && response.status = 200
+        && List.assoc_opt "content-type" response.headers
+           = Some "text/event-stream")
+      && (response.status = 204 || response.status = 304
+         || List.mem_assoc "content-encoding" response.headers
+         || has_no_transform response.headers)
     in
     (* Buffered /api/event fallback: same compressEventStream
        rule as the streaming path (explicit gzip only, GET only). *)
@@ -3523,7 +3594,7 @@ let handle ?password ~(handler : handler) request =
     let vary =
       if List.mem_assoc "vary" response.headers then []
       else if
-        empty_body || shell_head
+        empty_body || shell_head || compression_early_return
         || List.mem_assoc "x-no-compress" response.headers
         || response.status < 200 || response.status = 206
         || not (response_compressible response)
@@ -3535,9 +3606,11 @@ let handle ?password ~(handler : handler) request =
            1xx and 206 likewise return from compression
            untouched, so no Accept-Encoding enters the Vary
            (par798), and neither does an absent or
-           non-compressible content type (par802). HEAD on an
-           api route keeps Accept-Encoding: its body was
-           non-empty before the strip. *)
+           non-compressible content type (par802), and neither
+           do 204/304, already-encoded or no-transform
+           responses (par803). HEAD on an api route keeps
+           Accept-Encoding: its body was non-empty before the
+           strip. *)
         [ ("vary", "Origin") ]
       else [ ("vary", "Origin, Accept-Encoding") ]
     in

@@ -124,8 +124,9 @@ let () =
       (request_of "GET" "/api/event" "accept-encoding: br\r\n")
       response
   in
-  check "br only stays identity"
-    (List.assoc_opt "content-encoding" identity.headers = None);
+  (* par803: br is served now (server preference br first) *)
+  check "br only served br"
+    (List.assoc_opt "content-encoding" identity.headers = Some "br");
   (* HTTP/1.0 stream head: close-delimited, no chunked *)
   let head10 =
     Server_sse.response_head_for
