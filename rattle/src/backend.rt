@@ -1215,44 +1215,147 @@ pub fn fk_error(table: &str, column: &str, parent: &str) -> ClassifiedError {
 // ---- init_tables execution ----
 
 pub fn schema_columns(table: &str) -> Option<Vec<Vec<u8>>> {
-    let schema = crate::domain::known_schema();
+    // Batch 13 S8: known_schema is a static slice now;
+    // the only allocation left is the owned column
+    // bytes the engine create consumes, pre-sized.
+    for def in crate::domain::known_schema() {
+        if def.name == table {
+            let mut out: Vec<Vec<u8>> =
+                Vec::with_capacity(def.columns.len());
+            for c in def.columns {
+                out.push(c.as_bytes().to_vec());
+            }
+            return Some(out);
+        }
+    }
+    None
+}
+
+fn domain_indexes_declared(db: &db_engine::Db) -> bool {
+    if db.indexes.len() < DOMAIN_INDEXES.len() {
+        return false;
+    }
     let mut i: usize = 0;
-    while i < schema.len() {
-        if schema[i].name == table {
-            return Some(
-                schema[i]
-                    .columns
-                    .iter()
-                    .map(|c| c.as_bytes().to_vec())
-                    .collect(),
-            );
+    while i < DOMAIN_INDEXES.len() {
+        if db.indexes[i].table.as_slice()
+            != DOMAIN_INDEXES[i].table.as_bytes()
+            || db.indexes[i].column.as_slice()
+                != DOMAIN_INDEXES[i].column.as_bytes()
+        {
+            return false;
         }
         i += 1;
     }
-    None
+    // create_index refuses a missing table/column before
+    // its already-declared check, so the skip is only
+    // sound when every indexed table/column is present.
+    let mut last_table: &str = "";
+    let mut last_ti: usize = 0;
+    let mut j: usize = 0;
+    while j < DOMAIN_INDEXES.len() {
+        let idx = &DOMAIN_INDEXES[j];
+        if idx.table != last_table {
+            match db_engine::find_table(db, idx.table.as_bytes()) {
+                Some(ti) => {
+                    last_table = idx.table;
+                    last_ti = ti;
+                }
+                None => return false,
+            }
+        }
+        if db_engine::column_index(
+            &db.tables[last_ti].columns,
+            idx.column.as_bytes(),
+        )
+        .is_none()
+        {
+            return false;
+        }
+        j += 1;
+    }
+    true
 }
 
 // init_tables + init_classified: 33 inits in order, then
 // domain indexes; failure is Other, chain short-circuits.
 pub fn init_tables_exec(db: &mut db_engine::Db) -> Result<(), ClassifiedError> {
-    for entry in TABLE_INITS {
-        let columns = match schema_columns(entry.table) {
-            Some(c) => c,
-            None => {
-                return Err(init_classified_error(format!(
-                    "no such table: {}",
-                    entry.table
-                )))
+    // Prefix shape: the 33 tables already present in
+    // TABLE_INITS order (prior init / persisted load).
+    // Then every per-entry exists check below answers
+    // skip; any deviation takes the exact loop.
+    let mut tables_ready = db.tables.len() >= TABLE_INITS.len();
+    if tables_ready {
+        let mut i: usize = 0;
+        while i < TABLE_INITS.len() {
+            if db.tables[i].name.as_slice()
+                != TABLE_INITS[i].table.as_bytes()
+            {
+                tables_ready = false;
+                break;
             }
-        };
-        if let Err(msg) = db_engine::p15_init(db, entry.table.as_bytes(), columns) {
+            i += 1;
+        }
+    }
+    if !tables_ready {
+        for entry in TABLE_INITS {
+            // Batch 13 S8: existing-table fast path. p15_init
+            // swallows the create error when the table exists,
+            // and known names/columns cannot trip the
+            // name-length / column-count / duplicate-column
+            // checks preceding the exists check, so skipping
+            // is answer-identical (no journal/undo either
+            // way: create refuses before both). The old shape
+            // rebuilt the schema Vec, the column bytes, and a
+            // sorted clone inside create_table for all 33
+            // tables on every open/reload. Missing tables
+            // take the identical create path below, and
+            // domain indexes still run unconditionally.
+            if db_engine::find_table(db, entry.table.as_bytes())
+                .is_some()
+            {
+                continue;
+            }
+            let columns = match schema_columns(entry.table) {
+                Some(c) => c,
+                None => {
+                    return Err(init_classified_error(format!(
+                        "no such table: {}",
+                        entry.table
+                    )))
+                }
+            };
+            if let Err(msg) = db_engine::p15_init(db, entry.table.as_bytes(), columns) {
+                return Err(init_classified_error(msg));
+            }
+        }
+    }
+    // Same declaration order and errors as
+    // db_engine::init_domain_indexes, but over the
+    // static DOMAIN_INDEXES table: the engine body
+    // rebuilds a Vec of 42 owned byte pairs and clones
+    // both halves again per create_index call.
+    // Fast path: the 42 indexes already declared in
+    // declaration order (the shape every prior
+    // init_tables / persisted load leaves) and every
+    // indexed table/column still present -- then each
+    // create_index below would answer Ok with no side
+    // effect, so skip the 42 find_table/find_index
+    // scans. Any deviation falls through to the exact
+    // loop, preserving first-error order and the
+    // partial-declaration side effects.
+    if domain_indexes_declared(db) {
+        return Ok(());
+    }
+    for idx in DOMAIN_INDEXES {
+        if let Err(msg) = db_engine::create_index(
+            db,
+            idx.table.as_bytes(),
+            idx.column.as_bytes(),
+        ) {
             return Err(init_classified_error(msg));
         }
     }
-    match db_engine::init_domain_indexes(db) {
-        Ok(()) => Ok(()),
-        Err(msg) => Err(init_classified_error(msg)),
-    }
+    Ok(())
 }
 
 pub fn fresh_db_exec() -> Result<db_engine::Db, ClassifiedError> {
@@ -1308,14 +1411,42 @@ pub fn replace_row_exec(
 
 // row_put: insert; an existing row with the same key
 // columns is the UNIQUE refusal (p15_insert shape).
-pub fn put_row_exec(
+// Batch 13 S8 allocation trim, semantics unchanged:
+// key columns resolve against the table's borrowed
+// column list (table_columns cloned the whole
+// Vec<Vec<u8>> per put), key index/cell Vecs are
+// pre-sized, and the UNIQUE "what" label is built in
+// one exact-capacity String instead of format!+join
+// (two allocations; bytes identical, including the
+// trailing dot when key_cols is empty). The PutKeyCol
+// trait lets the &[&str] entry and the ApplyOp
+// Vec<String> entry share the body with no
+// intermediate Vec<&str> rebuild per op.
+pub trait PutKeyCol {
+    fn key_str(&self) -> &str;
+}
+
+impl PutKeyCol for String {
+    fn key_str(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl<'a> PutKeyCol for &'a str {
+    fn key_str(&self) -> &str {
+        self
+    }
+}
+
+fn put_row_core<K: PutKeyCol>(
     db: &mut db_engine::Db,
     table: &str,
-    key_cols: &[&str],
+    key_cols: &[K],
     cells: Vec<Cell>,
 ) -> Result<(), ClassifiedError> {
-    let columns = match db_engine::table_columns(db, table.as_bytes()) {
-        Some(c) => c,
+    let nkeys = key_cols.len();
+    let ti = match db_engine::find_table(db, table.as_bytes()) {
+        Some(ti) => ti,
         None => {
             return Err(classified(
                 ErrorKind::Other,
@@ -1323,9 +1454,14 @@ pub fn put_row_exec(
             ))
         }
     };
-    let mut key_idx: Vec<usize> = Vec::new();
-    for col in key_cols {
-        match db_engine::column_index(&columns, col.as_bytes()) {
+    let mut key_idx: Vec<usize> = Vec::with_capacity(nkeys);
+    let mut ki: usize = 0;
+    while ki < nkeys {
+        let col = key_cols[ki].key_str();
+        match db_engine::column_index(
+            &db.tables[ti].columns,
+            col.as_bytes(),
+        ) {
             Some(i) => key_idx.push(i),
             None => {
                 return Err(classified(
@@ -1334,6 +1470,7 @@ pub fn put_row_exec(
                 ))
             }
         }
+        ki += 1;
     }
     // Batch 12 S8: a short row whose key columns fall
     // past its end used to panic indexing cells below;
@@ -1347,8 +1484,32 @@ pub fn put_row_exec(
             "column count mismatch".to_string(),
         ));
     }
-    let what = format!("{}.{}", table, key_cols.join("."));
-    let key_cells: Vec<Cell> = key_idx.iter().map(|i| cells[*i].clone()).collect();
+    let mut what_len = table.len() + 1;
+    let mut wi: usize = 0;
+    while wi < nkeys {
+        what_len += key_cols[wi].key_str().len();
+        if wi > 0 {
+            what_len += 1;
+        }
+        wi += 1;
+    }
+    let mut what = String::with_capacity(what_len);
+    what.push_str(table);
+    what.push('.');
+    let mut wj: usize = 0;
+    while wj < nkeys {
+        if wj > 0 {
+            what.push('.');
+        }
+        what.push_str(key_cols[wj].key_str());
+        wj += 1;
+    }
+    let mut key_cells: Vec<Cell> = Vec::with_capacity(nkeys);
+    let mut ci: usize = 0;
+    while ci < key_idx.len() {
+        key_cells.push(cells[key_idx[ci]].clone());
+        ci += 1;
+    }
     let result = db_engine::p15_insert_classified(
         db,
         table.as_bytes(),
@@ -1370,6 +1531,15 @@ pub fn put_row_exec(
         Ok(()) => Ok(()),
         Err(e) => Err(map_engine_error(&e)),
     }
+}
+
+pub fn put_row_exec(
+    db: &mut db_engine::Db,
+    table: &str,
+    key_cols: &[&str],
+    cells: Vec<Cell>,
+) -> Result<(), ClassifiedError> {
+    put_row_core(db, table, key_cols, cells)
 }
 
 pub fn delete_keys_exec(
@@ -1474,10 +1644,8 @@ pub fn apply_op_exec(
             table,
             key_cols,
             cells,
-        } => {
-            let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
-            put_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
-        }
+        } => put_row_core(db, table, key_cols, cells.clone())
+            .map(|()| 1usize),
         ApplyOp::DeleteKeys { table, pairs } => {
             let owned: Vec<(Vec<u8>, Cell)> = pairs
                 .iter()
@@ -1529,6 +1697,111 @@ pub fn apply_ops_exec(
     let mut failure: Option<ClassifiedError> = None;
     for op in ops {
         match apply_op_exec(db, op) {
+            Ok(n) => count += n,
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        }
+    }
+    match failure {
+        Some(e) => {
+            let _ = db_engine::rollback_to_classified(db, APPLY_SAVEPOINT.as_bytes());
+            let _ = db_engine::release_classified(db, APPLY_SAVEPOINT.as_bytes());
+            Err(e)
+        }
+        None => match db_engine::release_classified(db, APPLY_SAVEPOINT.as_bytes()) {
+            Ok(()) => Ok(count),
+            Err(e) => Err(map_engine_error(&e)),
+        },
+    }
+}
+
+// Owned-op apply entries (batch 13 S8 production
+// wiring): store composites compute an owned
+// Vec<ApplyOp> and then apply it; the borrowed entries
+// above deep-clone every op's cells (Text bytes
+// included) because the list outlives the call. These
+// twins consume the list and move cells/pair values
+// into the engine -- same op order, same validation,
+// same classified errors, same persisted bytes; only
+// the clone is gone. Coordinator recipe: switch
+// store's apply_ops_sequential (embedded composite
+// path) to apply_ops_sequential_owned_exec, moving
+// the computed list in; the daemon bulk path is
+// unchanged. Atomic twin mirrors apply_ops_exec's
+// savepoint shape exactly (empty list: Ok(0), no
+// savepoint, no engine contact).
+pub fn apply_op_owned_exec(
+    db: &mut db_engine::Db,
+    op: ApplyOp,
+) -> Result<usize, ClassifiedError> {
+    match op {
+        ApplyOp::Replace {
+            table,
+            key_cols,
+            cells,
+        } => {
+            let owned: Vec<Vec<u8>> =
+                key_cols.iter().map(|c| c.as_bytes().to_vec()).collect();
+            match db_engine::replace_qualified_classified(
+                db,
+                table.as_bytes(),
+                &owned,
+                cells,
+            ) {
+                Ok(()) => Ok(1),
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+        ApplyOp::Put {
+            table,
+            key_cols,
+            cells,
+        } => put_row_core(db, &table, &key_cols, cells)
+            .map(|()| 1usize),
+        ApplyOp::DeleteKeys { table, pairs } => {
+            let owned: Vec<(Vec<u8>, Cell)> = pairs
+                .into_iter()
+                .map(|(c, v)| (c.as_bytes().to_vec(), v))
+                .collect();
+            match db_engine::delete_keys_qualified_classified(
+                db,
+                table.as_bytes(),
+                &owned,
+            ) {
+                Ok(n) => Ok(n),
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+    }
+}
+
+pub fn apply_ops_sequential_owned_exec(
+    db: &mut db_engine::Db,
+    ops: Vec<ApplyOp>,
+) -> Result<usize, ClassifiedError> {
+    let mut count: usize = 0;
+    for op in ops {
+        count += apply_op_owned_exec(db, op)?;
+    }
+    Ok(count)
+}
+
+pub fn apply_ops_owned_exec(
+    db: &mut db_engine::Db,
+    ops: Vec<ApplyOp>,
+) -> Result<usize, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if let Err(e) = db_engine::savepoint_classified(db, APPLY_SAVEPOINT.as_bytes()) {
+        return Err(map_engine_error(&e));
+    }
+    let mut count: usize = 0;
+    let mut failure: Option<ClassifiedError> = None;
+    for op in ops {
+        match apply_op_owned_exec(db, op) {
             Ok(n) => count += n,
             Err(e) => {
                 failure = Some(e);

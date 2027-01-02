@@ -2995,6 +2995,29 @@ fn put_u32(out: &mut Vec<u8>, n: usize) {
     out.extend_from_slice(&(n as u32).to_be_bytes());
 }
 
+// Single-pass frame encode (batch 13 S5): write a
+// zero length placeholder, append the fields, then
+// backpatch the payload length -- the direct
+// encoders no longer pre-scan every cell to size
+// the frame before writing it (the retained wbuf
+// capacity covers the steady shape; a cold buffer
+// grows geometrically as extend_from_slice always
+// did past the exact reserve). Bytes are identical
+// to the pre-scan form, which the
+// OPENCODE_DUCK_CLIENT_FAST_BULK=off rollback
+// keeps (see the pipeline window comment).
+fn frame_len_placeholder(out: &mut Vec<u8>) -> usize {
+    let at = out.len();
+    out.extend_from_slice(&[0u8; 4]);
+    at
+}
+
+fn backpatch_frame_len(out: &mut Vec<u8>, at: usize) {
+    let n = out.len() - at - 4;
+    out[at..at + 4]
+        .copy_from_slice(&(n as u32).to_be_bytes());
+}
+
 fn u32_at(payload: &[u8], i: usize) -> usize {
     ((payload[i] as usize) << 24)
         | ((payload[i + 1] as usize) << 16)
@@ -3743,7 +3766,7 @@ pub fn wire_call_plain(
         }
         return Err(daemon_lost_error(&m));
     }
-    if client.wbuf.capacity() > 262144 {
+    if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
     read_reply(client, &id_buf[..id_len])
@@ -3769,7 +3792,7 @@ pub fn wire_call_batch(
         }
         return Err(daemon_lost_error(&m));
     }
-    if client.wbuf.capacity() > 262144 {
+    if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
     read_reply(client, &id_buf[..id_len])
@@ -3932,18 +3955,27 @@ fn encode_put_append<C: DirectCell>(
     table: &str,
     cells: &[C],
 ) {
-    let mut payload_len = 8 + id.len() + 7 + 4 + table.len();
-    for cell in cells.iter() {
-        payload_len += 4 + cell_field_len(cell);
-    }
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len =
+            8 + id.len() + 7 + 4 + table.len();
+        for cell in cells.iter() {
+            payload_len += 4 + cell_field_len(cell);
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "row_put");
     put_field_str(out, table);
     for cell in cells.iter() {
         put_cell_field(out, cell);
+    }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
     }
 }
 
@@ -3954,16 +3986,23 @@ fn encode_replace_append<C: DirectCell>(
     key_cols: &[String],
     cells: &[C],
 ) {
-    let mut payload_len = 8 + id.len() + 11 + 4 + table.len()
-        + 4 + decimal_len(key_cols.len() as u64);
-    for col in key_cols.iter() {
-        payload_len += 4 + col.len();
-    }
-    for cell in cells.iter() {
-        payload_len += 4 + cell_field_len(cell);
-    }
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len = 8 + id.len() + 11 + 4
+            + table.len()
+            + 4
+            + decimal_len(key_cols.len() as u64);
+        for col in key_cols.iter() {
+            payload_len += 4 + col.len();
+        }
+        for cell in cells.iter() {
+            payload_len += 4 + cell_field_len(cell);
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "row_replace");
@@ -3977,6 +4016,9 @@ fn encode_replace_append<C: DirectCell>(
     }
     for cell in cells.iter() {
         put_cell_field(out, cell);
+    }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
     }
 }
 
@@ -4006,13 +4048,23 @@ fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
     table: &str,
     pairs: &[(K, C)],
 ) {
-    let mut payload_len = 8 + id.len() + 15 + 4 + table.len()
-        + 4 + decimal_len(pairs.len() as u64);
-    for (col, cell) in pairs.iter() {
-        payload_len += 4 + col.key_str().len() + 4 + cell_field_len(cell);
-    }
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len = 8 + id.len() + 15 + 4
+            + table.len()
+            + 4
+            + decimal_len(pairs.len() as u64);
+        for (col, cell) in pairs.iter() {
+            payload_len += 4
+                + col.key_str().len()
+                + 4
+                + cell_field_len(cell);
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "row_delete_keys");
@@ -4024,6 +4076,9 @@ fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
     for (col, cell) in pairs.iter() {
         put_field_str(out, col.key_str());
         put_cell_field(out, cell);
+    }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
     }
 }
 
@@ -4087,7 +4142,7 @@ fn wire_call_direct<T: Drop, F: FnMut(&mut Vec<u8>, &[u8]) + Drop, G: FnMut(&mut
         }
         return Err(daemon_lost_error(&m));
     }
-    if client.wbuf.capacity() > 262144 {
+    if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
     read(client, &id_buf[..id_len])
@@ -4250,13 +4305,22 @@ pub fn wire_call_delete_keys_count_bytes(
 // covers the run, acks in frame order after the
 // covering fsync; rollback
 // OPENCODE_DUCK_SERVE_READ_AHEAD=off), so the
-// pipeline window here (64 ops) now also merges
-// fsyncs serve-side. The batch frame remains
-// the atomic one-fsync shape; pipeline remains
-// the non-atomic independent-op shape. Batch 12
-// S6 extends both shapes to kv_set/kv_delete
+// pipeline window here now also merges fsyncs
+// serve-side. The batch frame remains the atomic
+// one-fsync shape; pipeline remains the
+// non-atomic independent-op shape. Batch 12 S6
+// extends both shapes to kv_set/kv_delete
 // (KvApplyOp below) and drops the tagged-op Vec
 // from the apply_ops_cells production entry.
+// Batch 13 S5 raises the client window to 256
+// ops (byte bound unchanged; serve still merges
+// 64 per commit, the daemon walks commit groups
+// from the socket buffer with no client
+// turnaround between them), makes the production
+// Pipeline entries count-only, and encodes
+// single-pass; rollback
+// OPENCODE_DUCK_CLIENT_FAST_BULK=off (see the
+// pipeline window bounds comment).
 //
 // Design-cost accounting (lion ordering, batch
 // 12): update/delete vs sqlite is not an encode
@@ -4291,7 +4355,8 @@ pub fn wire_call_delete_keys_count_bytes(
 //   journal threshold triggers inside the batch
 //   is paid by that batch (shape-independent
 //   ~65ms spikes observed on kv sweeps).
-// - Pipeline: windows of 64 ops / 256KiB, one
+// - Pipeline: windows of 256 ops / 256KiB
+//   (64 ops under the FAST_BULK rollback), one
 //   write per window, acks in id order, each
 //   ack after the fsync covering its op. With
 //   serve read-ahead the window's fsyncs merge
@@ -4432,8 +4497,72 @@ pub enum KvApplyOp<'a> {
 // than the byte bound still rides alone). The
 // window is also the ack-lost unknown set bound
 // and the wbuf growth bound per exchange.
+//
+// Batch 13 S5 (update/delete production bulk):
+// the ops bound rises 64 -> 256 (byte bound
+// unchanged, so wbuf growth and the unknown-bytes
+// set are unchanged; the ack-lost unknown count
+// bound is the stated widening). Serve read-ahead
+// still merges at most 64 group-writes per commit
+// fsync, so a 200-op sweep now rides one client
+// write and the daemon walks its commit groups
+// from the socket buffer with no client
+// turnaround (ack scan + next-window encode)
+// between groups; paired interleaved vs the
+// rollback arm (same binary, synthetic 200-row
+// corpus, tmpfs, checkpoint threshold raised,
+// medians/mins of 56 rounds): pipe put
+// 0.593 -> 0.579ms med (min 0.512 -> 0.470),
+// pipe delete 0.913 -> 0.839 (0.839 -> 0.789),
+// kv pipe delete 0.789 -> 0.732, kv pipe set
+// 7.160 -> 7.046, batch put 0.363 -> 0.345,
+// batch delete/kv batch/seq within noise. The
+// same
+// batch makes the production Pipeline entries
+// count-only (no PipelineOutcome results Vec),
+// encodes batch/pipeline/single frames in one
+// pass (length backpatched, no args_shape /
+// payload_len pre-scan, pipeline window filled
+// encode-and-truncate instead of a planning
+// scan), and retains wbuf up to 1MiB (a full
+// 256KiB window's grown capacity crossed the old
+// 256KiB shrink threshold, so every large window
+// freed and regrew the buffer). Frame bytes,
+// ack order and ack-after-fsync are untouched.
+// Rollback: OPENCODE_DUCK_CLIENT_FAST_BULK=off
+// (read once per process, the CLIENT_DIRECT
+// shape) restores the 64-op window, the results
+// Vec production pipeline, the pre-scan encoders
+// with exact reserve, and the 256KiB wbuf shrink.
 pub const PIPELINE_WINDOW_OPS: usize = 64;
+pub const PIPELINE_WINDOW_OPS_FAST: usize = 256;
 pub const PIPELINE_WINDOW_BYTES: usize = 256 * 1024;
+pub const CLIENT_FAST_BULK_ENV: &str =
+    "OPENCODE_DUCK_CLIENT_FAST_BULK";
+
+pub fn client_fast_bulk_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| !env_is_off_exec(CLIENT_FAST_BULK_ENV))
+}
+
+fn pipeline_window_ops() -> usize {
+    if client_fast_bulk_enabled() {
+        PIPELINE_WINDOW_OPS_FAST
+    } else {
+        PIPELINE_WINDOW_OPS
+    }
+}
+
+// Retained-wbuf shrink threshold (batch 13 S5):
+// see the window comment above.
+fn wbuf_retain_cap() -> usize {
+    if client_fast_bulk_enabled() {
+        1024 * 1024
+    } else {
+        262144
+    }
+}
 
 // One bulk op shape, two cell inputs (batch 10):
 // batch-frame encode, pipeline window planning
@@ -4780,13 +4909,23 @@ fn encode_kv_set_append(
     value: &[u8],
     now_ms: Option<i64>,
 ) {
-    let mut payload_len =
-        8 + id.len() + 6 + 4 + key.len() + 4 + value.len();
-    if let Some(now) = now_ms {
-        payload_len += 4 + i64_decimal_len(now);
-    }
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len = 8
+            + id.len()
+            + 6
+            + 4
+            + key.len()
+            + 4
+            + value.len();
+        if let Some(now) = now_ms {
+            payload_len += 4 + i64_decimal_len(now);
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "kv_set");
@@ -4795,6 +4934,9 @@ fn encode_kv_set_append(
     if let Some(now) = now_ms {
         put_field_i64(out, now);
     }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
+    }
 }
 
 fn encode_kv_delete_append(
@@ -4802,13 +4944,21 @@ fn encode_kv_delete_append(
     id: &[u8],
     key: &[u8],
 ) {
-    let payload_len = 8 + id.len() + 9 + 4 + key.len();
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let payload_len = 8 + id.len() + 9 + 4 + key.len();
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "kv_delete");
     put_field_bytes(out, key);
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
+    }
 }
 
 impl<'a> DirectOp for KvApplyOp<'a> {
@@ -4908,19 +5058,31 @@ fn encode_direct_batch_into<O: DirectOp>(
     id: &[u8],
     ops: &[O],
 ) {
-    let mut payload_len =
-        8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
-    for op in ops.iter() {
-        let (nargs, arg_bytes) = op.args_shape();
-        payload_len += 4
-            + op.name().len()
-            + 4
-            + decimal_len(nargs as u64)
-            + arg_bytes;
-    }
     out.clear();
-    out.reserve(payload_len + 4);
-    put_u32(out, payload_len);
+    // Batch 13 S5: single pass with backpatched
+    // length; the args_shape pre-scan over every
+    // cell of every op survives only in the
+    // FAST_BULK=off rollback arm.
+    let at = if client_fast_bulk_enabled() {
+        frame_len_placeholder(out)
+    } else {
+        let mut payload_len = 8
+            + id.len()
+            + 5
+            + 4
+            + decimal_len(ops.len() as u64);
+        for op in ops.iter() {
+            let (nargs, arg_bytes) = op.args_shape();
+            payload_len += 4
+                + op.name().len()
+                + 4
+                + decimal_len(nargs as u64)
+                + arg_bytes;
+        }
+        out.reserve(payload_len + 4);
+        put_u32(out, payload_len);
+        usize::MAX
+    };
     put_u32(out, id.len());
     out.extend_from_slice(id);
     put_field_str(out, "batch");
@@ -4936,6 +5098,9 @@ fn encode_direct_batch_into<O: DirectOp>(
         put_u32(out, nlen);
         out.extend_from_slice(&num[..nlen]);
         op.put_args(out);
+    }
+    if at != usize::MAX {
+        backpatch_frame_len(out, at);
     }
 }
 
@@ -5131,10 +5296,16 @@ fn direct_frame_bytes<O: DirectOp>(
 }
 
 // Ops in the next pipeline window starting at
-// `start`: at most PIPELINE_WINDOW_OPS ops and
+// `start`: at most pipeline_window_ops() ops
+// (256 fast / 64 rollback, batch 13 S5) and
 // PIPELINE_WINDOW_BYTES encoded bytes, always at
 // least one op (an oversize op rides alone, as it
 // would sequentially). Pure; pinned in harness.
+// The fast wire path fills windows
+// encode-and-truncate (wire_pipeline_window) and
+// composes identical windows without this scan;
+// the planning form survives for the rollback arm
+// and as the public window-shape API.
 fn pipeline_window_len_g<O: DirectOp>(
     ops: &[O],
     start: usize,
@@ -5142,7 +5313,9 @@ fn pipeline_window_len_g<O: DirectOp>(
 ) -> usize {
     let mut n = 0usize;
     let mut bytes = 0usize;
-    while start + n < ops.len() && n < PIPELINE_WINDOW_OPS {
+    while start + n < ops.len()
+        && n < pipeline_window_ops()
+    {
         let id_len =
             decimal_len((first_id + n as i64) as u64);
         let frame = direct_frame_bytes(id_len, &ops[start + n]);
@@ -5216,10 +5389,197 @@ fn not_sent_error() -> ClassifiedError {
     )
 }
 
+// Pipeline ack sink (batch 13 S5): the window
+// exchange and executor loop are written once
+// over where acks land. ResultsSink is the
+// PipelineOutcome shape (per-op results for
+// callers that inspect them). CountSink is the
+// production apply shape: apply_ops_cells /
+// apply_kv_ops_exec Pipeline mode only ever
+// summed the counts and surfaced the first error,
+// so the results Vec (one Result slot per op,
+// plus an ack-lost/not-sent error String per
+// unacked op) was pure allocation; the count sink
+// folds counts and flags in place and constructs
+// only the first error. any_write_landed /
+// poisoned mirror the executor's post-scan of the
+// results Vec verbatim: landed = any Ok ack or a
+// malformed-count ack (daemon acked ok, shape
+// rejected locally); poisoned = any io/oom-shaped
+// result, ack-lost included.
+trait PipelineSink {
+    fn ack(&mut self, r: Result<i64, ClassifiedError>);
+    fn ack_lost(&mut self);
+    fn not_sent(&mut self);
+    fn seen(&self) -> usize;
+    fn errors(&self) -> usize;
+    fn any_write_landed(&self) -> bool;
+    fn poisoned(&self) -> bool;
+}
+
+#[derive(Drop)]
+struct ResultsSink {
+    results: Vec<Result<i64, ClassifiedError>>,
+    errors: usize,
+    landed: bool,
+    poisoned: bool,
+}
+
+impl ResultsSink {
+    fn new(capacity: usize) -> ResultsSink {
+        ResultsSink {
+            results: Vec::with_capacity(capacity),
+            errors: 0,
+            landed: false,
+            poisoned: false,
+        }
+    }
+
+    fn note(&mut self, r: &Result<i64, ClassifiedError>) {
+        match r {
+            Ok(_) => self.landed = true,
+            Err(e) => {
+                self.errors += 1;
+                if e.message == "malformed delete reply" {
+                    self.landed = true;
+                }
+                if matches!(
+                    e.kind,
+                    ErrorKind::IoError
+                        | ErrorKind::OutOfMemoryError
+                ) {
+                    self.poisoned = true;
+                }
+            }
+        }
+    }
+}
+
+impl PipelineSink for ResultsSink {
+    fn ack(&mut self, r: Result<i64, ClassifiedError>) {
+        self.note(&r);
+        self.results.push(r);
+    }
+
+    fn ack_lost(&mut self) {
+        let r = Err(ack_lost_error());
+        self.note(&r);
+        self.results.push(r);
+    }
+
+    fn not_sent(&mut self) {
+        let r = Err(not_sent_error());
+        self.note(&r);
+        self.results.push(r);
+    }
+
+    fn seen(&self) -> usize {
+        self.results.len()
+    }
+
+    fn errors(&self) -> usize {
+        self.errors
+    }
+
+    fn any_write_landed(&self) -> bool {
+        self.landed
+    }
+
+    fn poisoned(&self) -> bool {
+        self.poisoned
+    }
+}
+
+#[derive(Drop)]
+struct CountSink {
+    count: i64,
+    first_err: Option<ClassifiedError>,
+    seen: usize,
+    errors: usize,
+    landed: bool,
+    poisoned: bool,
+}
+
+impl CountSink {
+    fn new() -> CountSink {
+        CountSink {
+            count: 0,
+            first_err: None,
+            seen: 0,
+            errors: 0,
+            landed: false,
+            poisoned: false,
+        }
+    }
+
+    fn note_err(&mut self, e: ClassifiedError) {
+        self.errors += 1;
+        if e.message == "malformed delete reply" {
+            self.landed = true;
+        }
+        if matches!(
+            e.kind,
+            ErrorKind::IoError | ErrorKind::OutOfMemoryError
+        ) {
+            self.poisoned = true;
+        }
+        if self.first_err.is_none() {
+            self.first_err = Some(e);
+        }
+    }
+}
+
+impl PipelineSink for CountSink {
+    fn ack(&mut self, r: Result<i64, ClassifiedError>) {
+        self.seen += 1;
+        match r {
+            Ok(n) => {
+                self.count += n;
+                self.landed = true;
+            }
+            Err(e) => self.note_err(e),
+        }
+    }
+
+    fn ack_lost(&mut self) {
+        self.seen += 1;
+        self.errors += 1;
+        self.poisoned = true;
+        if self.first_err.is_none() {
+            self.first_err = Some(ack_lost_error());
+        }
+    }
+
+    fn not_sent(&mut self) {
+        self.seen += 1;
+        self.errors += 1;
+        if self.first_err.is_none() {
+            self.first_err = Some(not_sent_error());
+        }
+    }
+
+    fn seen(&self) -> usize {
+        self.seen
+    }
+
+    fn errors(&self) -> usize {
+        self.errors
+    }
+
+    fn any_write_landed(&self) -> bool {
+        self.landed
+    }
+
+    fn poisoned(&self) -> bool {
+        self.poisoned
+    }
+}
+
 // One window exchange on an established client:
 // probe once, one write_all of the concatenated
-// frames, then acks in id order. Returns
-// Ok(outcome-so-far) once any ack arrived or the
+// frames, then acks in id order. `ops` is the
+// remaining op slice; returns (consumed,
+// ack_lost_from) once any ack arrived or the
 // failure is ack-lost shaped; Err only for the
 // pre-ack idle-close shapes with_client_core may
 // retry (probe hit, write failed into a pending
@@ -5227,27 +5587,66 @@ fn not_sent_error() -> ClassifiedError {
 // in all three the daemon never applied these
 // frames, the same guarantee the single-op retry
 // already relies on).
-fn wire_pipeline_window<O: DirectOp>(
+//
+// Window fill (batch 13 S5): the fast arm encodes
+// op by op up to the ops bound and truncates the
+// first frame that crosses the byte bound (id
+// un-consumed), composing exactly the window
+// pipeline_window_len_g planned -- same break
+// condition on exact frame bytes -- without the
+// planning scan over every cell. The rollback arm
+// encodes exactly the caller-planned slice.
+fn wire_pipeline_window<O: DirectOp, S: PipelineSink>(
     client: &mut WireClient,
     ops: &[O],
     base: usize,
-    results: &mut Vec<Result<i64, ClassifiedError>>,
-) -> Result<Option<usize>, ClassifiedError> {
+    sink: &mut S,
+) -> Result<(usize, Option<usize>), ClassifiedError> {
     if probe_idle_close(client) {
         return Err(idle_close_error());
     }
     let first_id = client.next_id;
     client.wbuf.clear();
-    for op in ops.iter() {
-        let mut id_buf = [0u8; 20];
-        let id_len =
-            decimal_into(&mut id_buf, client.next_id as u64);
-        client.next_id += 1;
-        op.encode_frame_append(
-            &mut client.wbuf,
-            &id_buf[..id_len],
-        );
+    let mut consumed = 0usize;
+    if client_fast_bulk_enabled() {
+        let bound = pipeline_window_ops();
+        while consumed < ops.len() && consumed < bound {
+            let mark = client.wbuf.len();
+            let mut id_buf = [0u8; 20];
+            let id_len = decimal_into(
+                &mut id_buf,
+                client.next_id as u64,
+            );
+            client.next_id += 1;
+            ops[consumed].encode_frame_append(
+                &mut client.wbuf,
+                &id_buf[..id_len],
+            );
+            if consumed > 0
+                && client.wbuf.len() > PIPELINE_WINDOW_BYTES
+            {
+                client.wbuf.truncate(mark);
+                client.next_id -= 1;
+                break;
+            }
+            consumed += 1;
+        }
+    } else {
+        for op in ops.iter() {
+            let mut id_buf = [0u8; 20];
+            let id_len = decimal_into(
+                &mut id_buf,
+                client.next_id as u64,
+            );
+            client.next_id += 1;
+            op.encode_frame_append(
+                &mut client.wbuf,
+                &id_buf[..id_len],
+            );
+        }
+        consumed = ops.len();
     }
+    let ops = &ops[..consumed];
     if let Err(e) = client.stream.write_all(&client.wbuf) {
         if pending_idle_close(client) {
             // Restore ids: nothing was applied, the
@@ -5259,12 +5658,12 @@ fn wire_pipeline_window<O: DirectOp>(
         // durable. Whole window is ack-lost.
         let mut i = 0usize;
         while i < ops.len() {
-            results.push(Err(ack_lost_error()));
+            sink.ack_lost();
             i += 1;
         }
-        return Ok(Some(base));
+        return Ok((consumed, Some(base)));
     }
-    if client.wbuf.capacity() > 262144 {
+    if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
     let mut i = 0usize;
@@ -5290,7 +5689,7 @@ fn wire_pipeline_window<O: DirectOp>(
             }
         };
         match ack {
-            Ok(n) => results.push(Ok(n)),
+            Ok(n) => sink.ack(Ok(n)),
             Err(e) => {
                 if i == 0
                     && matches!(e.kind, ErrorKind::IoError)
@@ -5312,12 +5711,12 @@ fn wire_pipeline_window<O: DirectOp>(
                 // order. The executor drops the
                 // connection afterwards if any result
                 // is io/oom-shaped.
-                results.push(Err(e));
+                sink.ack(Err(e));
             }
         }
         i += 1;
     }
-    Ok(None)
+    Ok((consumed, None))
 }
 
 // call_stream_body: chunk frames folded row by row;
@@ -5349,7 +5748,7 @@ pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
         }
         return Err(daemon_lost_error(&m));
     }
-    if client.wbuf.capacity() > 262144 {
+    if client.wbuf.capacity() > wbuf_retain_cap() {
         client.wbuf = Vec::new();
     }
     let malformed = || {
@@ -7633,8 +8032,8 @@ pub fn apply_batch_direct_bytes_exec(
     apply_batch_many(exec, file, sock, ops)
 }
 
-// Pipelined bulk: windows of PIPELINE_WINDOW_OPS /
-// PIPELINE_WINDOW_BYTES, one write_all + in-order
+// Pipelined bulk: windows of pipeline_window_ops()
+// / PIPELINE_WINDOW_BYTES, one write_all + in-order
 // acks per window, windows sequential. NOT atomic
 // (see DirectApplyOp section): within a window,
 // ops after a failing op were already sent; after
@@ -7644,52 +8043,60 @@ pub fn apply_batch_direct_bytes_exec(
 // when any op acked ok or any ack was lost (a
 // prefix may be durable; the reader must not serve
 // a stale snapshot).
-fn apply_pipeline_g<O: DirectOp>(
+//
+// Batch 13 S5: the loop is generic over the ack
+// sink (PipelineSink). apply_pipeline_g keeps the
+// per-op PipelineOutcome; apply_pipeline_count_g
+// is the production count-only shape (no results
+// Vec). Both share window composition, stop
+// rules, write-note and conn-drop decisions.
+fn apply_pipeline_sink_g<O: DirectOp, S: PipelineSink + Drop, M: FnMut() -> S + Drop>(
     exec: &mut ExecSession,
     file: Option<&str>,
     sock: &str,
     ops: &[O],
-) -> Result<PipelineOutcome, ClassifiedError> {
-    if ops.is_empty() {
-        return Ok(PipelineOutcome {
-            results: Vec::new(),
-            ack_lost_from: None,
-            conn_dropped: false,
-        });
-    }
+    make: &mut M,
+) -> Result<(S, Option<usize>, bool), ClassifiedError> {
     let mut f = |client: &mut WireClient| {
-        let mut results: Vec<Result<i64, ClassifiedError>> =
-            Vec::with_capacity(ops.len());
+        let mut sink = make();
         let mut ack_lost_from: Option<usize> = None;
         let mut conn_dropped = false;
         let mut start = 0usize;
         let mut stopped = false;
         while start < ops.len() {
             if stopped {
-                results.push(Err(not_sent_error()));
+                sink.not_sent();
                 start += 1;
                 continue;
             }
-            let wlen =
-                pipeline_window_len_g(ops, start, client.next_id);
-            let before = results.len();
+            // Fast arm: the window fn fills from the
+            // remaining slice encode-and-truncate.
+            // Rollback arm: caller-planned slice.
+            let wlen = if client_fast_bulk_enabled() {
+                ops.len() - start
+            } else {
+                pipeline_window_len_g(
+                    ops,
+                    start,
+                    client.next_id,
+                )
+            };
+            let before = sink.seen();
+            let errors_before = sink.errors();
             match wire_pipeline_window(
                 client,
                 &ops[start..start + wlen],
                 start,
-                &mut results,
+                &mut sink,
             ) {
-                Ok(lost) => {
+                Ok((consumed, lost)) => {
                     if lost.is_some() {
                         ack_lost_from = lost;
                         stopped = true;
-                    } else if results[before..]
-                        .iter()
-                        .any(|r| r.is_err())
-                    {
+                    } else if sink.errors() > errors_before {
                         stopped = true;
                     }
-                    start += wlen;
+                    start += consumed;
                 }
                 Err(e) => {
                     // Pre-ack idle-close: retryable
@@ -7703,13 +8110,22 @@ fn apply_pipeline_g<O: DirectOp>(
                     // ack-lost -- but the connection
                     // is dead and must drop, and the
                     // retry must never resend the
-                    // windows that already acked.
+                    // windows that already acked. The
+                    // window size is recomputed from
+                    // the restored id base (error path
+                    // only; composition is the
+                    // planning form's either arm).
                     if before == 0 {
                         return Err(e);
                     }
+                    let wlen = pipeline_window_len_g(
+                        ops,
+                        start,
+                        client.next_id,
+                    );
                     let mut i = 0usize;
                     while i < wlen {
-                        results.push(Err(not_sent_error()));
+                        sink.not_sent();
                         i += 1;
                     }
                     conn_dropped = true;
@@ -7718,52 +8134,88 @@ fn apply_pipeline_g<O: DirectOp>(
                 }
             }
         }
-        Ok(PipelineOutcome {
-            results,
-            ack_lost_from,
-            conn_dropped,
-        })
+        Ok((sink, ack_lost_from, conn_dropped))
     };
     let mut result = with_client_core(exec, file, sock, &mut f);
-    if let Ok(outcome) = &result {
+    if let Ok((sink, ack_lost_from, conn_dropped)) = &result {
         // A malformed count ack also means the
         // write landed (daemon acked ok, shape
         // rejected locally), as in the single-op
-        // direct path.
-        let any_ok = outcome.results.iter().any(|r| {
-            r.is_ok()
-                || match r {
-                    Err(e) => {
-                        e.message == "malformed delete reply"
-                    }
-                    Ok(_) => false,
-                }
-        });
-        if any_ok || outcome.ack_lost_from.is_some() {
+        // direct path; the sink tracked it.
+        if sink.any_write_landed()
+            || ack_lost_from.is_some()
+        {
             note_write(&mut exec.session);
         }
         // io/oom-shaped results mean the connection
         // state is unknown; drop it so the next call
         // reconnects instead of reading a desynced
         // stream. Daemon classified errors keep it.
-        let poisoned = outcome.conn_dropped
-            || outcome.ack_lost_from.is_some()
-            || outcome.results.iter().any(|r| match r {
-                Err(e) => matches!(
-                    e.kind,
-                    ErrorKind::IoError
-                        | ErrorKind::OutOfMemoryError
-                ),
-                Ok(_) => false,
-            });
+        let poisoned = *conn_dropped
+            || ack_lost_from.is_some()
+            || sink.poisoned();
         if poisoned {
             drop_conn(exec);
-            if let Ok(outcome) = &mut result {
-                outcome.conn_dropped = true;
+            if let Ok((_, _, conn_dropped)) = &mut result {
+                *conn_dropped = true;
             }
         }
     }
     result
+}
+
+fn apply_pipeline_g<O: DirectOp>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[O],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(PipelineOutcome {
+            results: Vec::new(),
+            ack_lost_from: None,
+            conn_dropped: false,
+        });
+    }
+    let mut make = || ResultsSink::new(ops.len());
+    let (sink, ack_lost_from, conn_dropped) =
+        apply_pipeline_sink_g(exec, file, sock, ops, &mut make)?;
+    Ok(PipelineOutcome {
+        results: sink.results,
+        ack_lost_from,
+        conn_dropped,
+    })
+}
+
+// Production count-only pipeline (batch 13 S5):
+// summed count, first error in op order surfaces
+// (the apply_ops_cells / apply_kv_ops_exec
+// Pipeline contract), no per-op results Vec.
+// Rollback arm keeps the outcome path verbatim.
+fn apply_pipeline_count_g<O: DirectOp>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[O],
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if !client_fast_bulk_enabled() {
+        let outcome = apply_pipeline_g(exec, file, sock, ops)?;
+        let mut count: i64 = 0;
+        for result in outcome.results.into_iter() {
+            count += result?;
+        }
+        return Ok(count);
+    }
+    let mut make = || CountSink::new();
+    let (sink, _, _) =
+        apply_pipeline_sink_g(exec, file, sock, ops, &mut make)?;
+    match sink.first_err {
+        Some(e) => Err(e),
+        None => Ok(sink.count),
+    }
 }
 
 
@@ -7984,13 +8436,10 @@ pub fn apply_kv_ops_exec(
             if ops.len() == 1 {
                 return apply_kv_single(exec, file, sock, &ops[0]);
             }
-            let outcome =
-                apply_kv_pipeline_exec(exec, file, sock, ops)?;
-            let mut count: i64 = 0;
-            for result in outcome.results.into_iter() {
-                count += result?;
-            }
-            Ok(count)
+            // Count-only pipeline (batch 13 S5);
+            // rollback arm inside keeps the
+            // outcome-Vec path.
+            apply_pipeline_count_g(exec, file, sock, ops)
         }
     }
 }
@@ -9112,12 +9561,10 @@ pub fn apply_ops_cells<C: DirectCell>(
             apply_batch_many(exec, file, sock, ops)
         }
         BulkMode::Pipeline => {
-            let outcome = apply_pipeline_g(exec, file, sock, ops)?;
-            let mut count: i64 = 0;
-            for result in outcome.results.into_iter() {
-                count += result?;
-            }
-            Ok(count)
+            // Count-only pipeline (batch 13 S5);
+            // rollback arm inside keeps the
+            // outcome-Vec path.
+            apply_pipeline_count_g(exec, file, sock, ops)
         }
     }
 }

@@ -102,19 +102,18 @@ int duck_c_sink_column(const uint64_t *recs,
         size_t l1_at = (size_t)(mixed >> l1_shift) &
                        (l1_slots - 1);
         uint64_t *l1_entry = &l1[2 * l1_at];
-        if (i + 1 < rec_count) {
-            /* Prefetch the next token's L1 entry
-             * (16KiB table), not its memo entry:
-             * the memo prefetch pulled a random
-             * line of the 1MiB table per token
-             * even when the L1 then hit. */
-            uint64_t nm =
-                memo_mixed(recs[4 * (i + 1)]);
-            __builtin_prefetch(
-                &l1[2 * ((size_t)(nm >> l1_shift) &
-                         (l1_slots - 1))],
-                1, 1);
-        }
+        /* No next-token prefetch (batch 13 S1):
+         * the batch-12 form prefetched the next
+         * token's L1 entry, paying a second
+         * memo_mixed multiply and a prefetch
+         * issue per token for a 16KiB table that
+         * stays cache-resident on the narrow
+         * shapes and is direct-mapped thrash on
+         * the wide ones. Paired C micro (process
+         * CPU, best of 7, interleaved): sink
+         * cjk-shape 9.9 -> 8.8ms per 20k docs,
+         * wide-vocab sink 6.8-11 -> 6.3-6.5.
+         * Entries picked and bytes unchanged. */
         if (l1_entry[0] == key &&
             (uint32_t)l1_entry[1] == len &&
             (uint32_t)(l1_entry[1] >> 32) != 0 &&
@@ -262,30 +261,20 @@ int duck_c_sink_flush(uint64_t *touched,
 
     for (ti = 0; ti < touched_count; ti++) {
         uint64_t *acc;
-        if (ti + 1 < touched_count) {
-            uint32_t next_field =
-                (uint32_t)touched[4 * (ti + 1)];
-            if (next_field != 0 &&
-                next_field < TENTATIVE &&
-                next_field - 1 < slot_count) {
-                const unsigned char *nvec =
-                    slots +
-                    (size_t)(next_field - 1) *
-                        slot_stride +
-                    entries_off;
-                uint64_t nptr, nlen;
-                __builtin_prefetch(nvec, 1, 1);
-                memcpy(&nptr, nvec, 8);
-                memcpy(&nlen, nvec + 16, 8);
-                if (nptr != 0 &&
-                    nlen <= (UINT64_MAX - nptr) / 32) {
-                    __builtin_prefetch(
-                        (const void *)(uintptr_t)(
-                            nptr + nlen * 32),
-                        1, 1);
-                }
-            }
-        }
+        /* No next-term prefetch (batch 13 S1):
+         * the old form loaded the next term's
+         * Vec header (a dependent load chain)
+         * and prefetched its posting tail per
+         * posting. On the cjk shape the ~75 hot
+         * tails are already cache-resident, and
+         * on a cold-tail shape (45 random slots
+         * of 20000) the prefetch still lost:
+         * paired C micro flush narrow 8.8 ->
+         * 7.0ms, wide 9.1 -> 7.5, cold-tail
+         * 21-24 -> 19-21 per 20k docs. The
+         * out-of-order core overlaps the tail
+         * loads without the issue cost. Posting
+         * order and bytes unchanged. */
         acc = &touched[4 * ti];
         uint32_t field = (uint32_t)acc[0];
         uint32_t count = (uint32_t)(acc[0] >> 32);
@@ -625,5 +614,110 @@ int duck_c_encode_entries(uint64_t *directory,
              (size_t)body;
     }
     *out_len = (size_t)(w - out);
+    return DUCK_SINK_OK;
+}
+
+/* ---- sidecar checksum lane64 over parts ---- */
+
+/* One 32-byte block of the Lane64 recurrence
+ * (fts.rt Lane64::block): four lanes, each
+ * xor-then-multiply by the FNV prime. Loads
+ * are memcpy so part pointers need no
+ * alignment (blob slices start at arbitrary
+ * offsets in the caller's buffers). */
+static void lane64_block(uint64_t h[4],
+                         const unsigned char *p) {
+    int lane;
+    for (lane = 0; lane < 4; lane++) {
+        uint64_t w;
+        memcpy(&w, p + 8 * lane, 8);
+        h[lane] = (h[lane] ^ w) * 0x100000001b3ULL;
+    }
+}
+
+int duck_c_lane64_parts(const uint64_t *directory,
+                        size_t part_count,
+                        uint64_t *out_lane) {
+    uint64_t h[4] = {0xcbf29ce484222325ULL,
+                     0x9e3779b97f4a7c15ULL,
+                     0xc2b2ae3d27d4eb4fULL,
+                     0x165667b19e3779f9ULL};
+    unsigned char buf[32];
+    size_t buf_len = 0;
+    uint64_t total = 0;
+    size_t part;
+
+    if (out_lane == NULL ||
+        (directory == NULL && part_count != 0)) {
+        return DUCK_SINK_REFUSE;
+    }
+    /* Validate every part before folding any:
+     * a refusal must leave *out_lane untouched
+     * and the caller re-runs the pure stream
+     * over the same parts. */
+    for (part = 0; part < part_count; part++) {
+        uint64_t len = directory[2 * part + 1];
+        if (directory[2 * part] == 0 && len != 0) {
+            return DUCK_SINK_REFUSE;
+        }
+        if (len > UINT64_MAX - total) {
+            return DUCK_SINK_REFUSE;
+        }
+        total += len;
+    }
+    total = 0;
+    for (part = 0; part < part_count; part++) {
+        const unsigned char *data =
+            (const unsigned char *)(uintptr_t)
+                directory[2 * part];
+        size_t len = (size_t)directory[2 * part + 1];
+        total += len;
+        if (buf_len > 0) {
+            size_t take = 32 - buf_len;
+            if (take > len) {
+                take = len;
+            }
+            memcpy(buf + buf_len, data, take);
+            buf_len += take;
+            data += take;
+            len -= take;
+            if (buf_len == 32) {
+                lane64_block(h, buf);
+                buf_len = 0;
+            }
+        }
+        while (len >= 32) {
+            lane64_block(h, data);
+            data += 32;
+            len -= 32;
+        }
+        if (len > 0) {
+            memcpy(buf, data, len);
+            buf_len = len;
+        }
+    }
+    {
+        /* Lane64::finish: buffered tail folds
+         * into lane 0 as 8-byte words then
+         * bytes, lanes combine in order, total
+         * length xors last. */
+        uint64_t h0 = h[0];
+        size_t i = 0;
+        uint64_t mix;
+        while (i + 8 <= buf_len) {
+            uint64_t w;
+            memcpy(&w, buf + i, 8);
+            h0 = (h0 ^ w) * 0x100000001b3ULL;
+            i += 8;
+        }
+        while (i < buf_len) {
+            h0 = (h0 ^ buf[i]) * 0x100000001b3ULL;
+            i++;
+        }
+        mix = (h0 ^ h[1]) * 0x100000001b3ULL;
+        mix = (mix ^ h[2]) * 0x100000001b3ULL;
+        mix = (mix ^ h[3]) * 0x100000001b3ULL;
+        *out_lane = mix ^ total;
+    }
     return DUCK_SINK_OK;
 }

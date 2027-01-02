@@ -211,15 +211,41 @@ static void compress_sha_ni(uint32_t h[8],
  * SHA-NI layout and the 16 message words given
  * as values; the digest words come back in
  * h layout (v0 = h[0..3], v1 = h[4..7]) ready
- * to be the next block's first message words. */
-__attribute__((target("sha,sse4.1,ssse3")))
-static void compress_sha_ni_regs(__m128i s0, __m128i s1,
-                                 __m128i m0, __m128i m1,
-                                 __m128i m2, __m128i m3,
-                                 __m128i *v0, __m128i *v1)
+ * to be the next block's first message words.
+ *
+ * Batch 13 S6: always_inline with a struct
+ * return (the batch-12 shape was an out-of-line
+ * call per compression, digest words round-
+ * tripping through stack slots -- 240k calls per
+ * 120k-iteration derive), the fixed tail's
+ * rounds take K pre-added once by the caller
+ * (mk2/mk3), and each schedule vector is
+ * computed into a fresh variable right after
+ * the rounds that last read its inputs instead
+ * of immediately before its own rounds, so the
+ * msg1/msg2 latency overlaps the rnds2 chain
+ * instead of extending it. Same compressions,
+ * same order, byte-identical derived key;
+ * paired CPU ratio ~0.91 against the batch-12
+ * loop (synthetic harness, interleaved). The
+ * schedule words are message-derived key
+ * material in registers/spills, the same
+ * recorded bound as before (audit doc). */
+typedef struct {
+    __m128i v0, v1;
+} sha_ni_pair;
+
+__attribute__((target("sha,sse4.1,ssse3"),
+               always_inline))
+static inline sha_ni_pair compress_sha_ni_regs(
+    __m128i s0, __m128i s1, __m128i m0, __m128i m1,
+    __m128i mk2, __m128i mk3, __m128i m2, __m128i m3)
 {
     __m128i state0 = s0, state1 = s1, msg, tmp;
     __m128i abcd_save = state0, efgh_save = state1;
+    __m128i w0, w1, w2, w3, w4, w5, w6, w7, w8, w9,
+        w10, w11;
+    sha_ni_pair r;
 
 #define RND4(i, m)                                                     \
     do {                                                               \
@@ -231,35 +257,44 @@ static void compress_sha_ni_regs(__m128i s0, __m128i s1,
         msg = _mm_shuffle_epi32(msg, 0x0E);                            \
         state0 = _mm_sha256rnds2_epu32(state0, state1, msg);           \
     } while (0)
-#define SCHED(a, b, c, d)                                              \
+#define RND4K(mk)                                                      \
     do {                                                               \
-        (a) = _mm_sha256msg1_epu32((a), (b));                          \
-        (a) = _mm_add_epi32((a), _mm_alignr_epi8((d), (c), 4));        \
-        (a) = _mm_sha256msg2_epu32((a), (d));                          \
+        msg = (mk);                                                    \
+        state1 = _mm_sha256rnds2_epu32(state1, state0, msg);           \
+        msg = _mm_shuffle_epi32(msg, 0x0E);                            \
+        state0 = _mm_sha256rnds2_epu32(state0, state1, msg);           \
     } while (0)
+#define SCHEDV(a, b, c, d)                                             \
+    _mm_sha256msg2_epu32(                                              \
+        _mm_add_epi32(_mm_sha256msg1_epu32((a), (b)),                  \
+                      _mm_alignr_epi8((d), (c), 4)),                   \
+        (d))
 
-    RND4(0, m0); RND4(4, m1); RND4(8, m2); RND4(12, m3);
-    SCHED(m0, m1, m2, m3); RND4(16, m0);
-    SCHED(m1, m2, m3, m0); RND4(20, m1);
-    SCHED(m2, m3, m0, m1); RND4(24, m2);
-    SCHED(m3, m0, m1, m2); RND4(28, m3);
-    SCHED(m0, m1, m2, m3); RND4(32, m0);
-    SCHED(m1, m2, m3, m0); RND4(36, m1);
-    SCHED(m2, m3, m0, m1); RND4(40, m2);
-    SCHED(m3, m0, m1, m2); RND4(44, m3);
-    SCHED(m0, m1, m2, m3); RND4(48, m0);
-    SCHED(m1, m2, m3, m0); RND4(52, m1);
-    SCHED(m2, m3, m0, m1); RND4(56, m2);
-    SCHED(m3, m0, m1, m2); RND4(60, m3);
+    RND4(0, m0);   w0 = SCHEDV(m0, m1, m2, m3);
+    RND4(4, m1);   w1 = SCHEDV(m1, m2, m3, w0);
+    RND4K(mk2);    w2 = SCHEDV(m2, m3, w0, w1);
+    RND4K(mk3);    w3 = SCHEDV(m3, w0, w1, w2);
+    RND4(16, w0);  w4 = SCHEDV(w0, w1, w2, w3);
+    RND4(20, w1);  w5 = SCHEDV(w1, w2, w3, w4);
+    RND4(24, w2);  w6 = SCHEDV(w2, w3, w4, w5);
+    RND4(28, w3);  w7 = SCHEDV(w3, w4, w5, w6);
+    RND4(32, w4);  w8 = SCHEDV(w4, w5, w6, w7);
+    RND4(36, w5);  w9 = SCHEDV(w5, w6, w7, w8);
+    RND4(40, w6);  w10 = SCHEDV(w6, w7, w8, w9);
+    RND4(44, w7);  w11 = SCHEDV(w7, w8, w9, w10);
+    RND4(48, w8);  RND4(52, w9);
+    RND4(56, w10); RND4(60, w11);
 #undef RND4
-#undef SCHED
+#undef RND4K
+#undef SCHEDV
 
     state0 = _mm_add_epi32(state0, abcd_save);
     state1 = _mm_add_epi32(state1, efgh_save);
     tmp = _mm_shuffle_epi32(state0, 0x1B);
     state1 = _mm_shuffle_epi32(state1, 0xB1);
-    *v1 = _mm_alignr_epi8(state1, tmp, 8);
-    *v0 = _mm_blend_epi16(tmp, state1, 0xF0);
+    r.v1 = _mm_alignr_epi8(state1, tmp, 8);
+    r.v0 = _mm_blend_epi16(tmp, state1, 0xF0);
+    return r;
 }
 
 /* h[8] words to SHA-NI state layout (the
@@ -294,6 +329,13 @@ static void pbkdf2_rounds_sha_ni(const uint32_t inner[8],
      * bit length (64 + 32) * 8 = 768. */
     const __m128i m2 = _mm_set_epi32(0, 0, 0, (int)0x80000000u);
     const __m128i m3 = _mm_set_epi32(768, 0, 0, 0);
+    /* Batch 13 S6: tail rounds' message+K, once. */
+    const __m128i mk2 = _mm_add_epi32(
+        m2, _mm_set_epi32((int)K256[11], (int)K256[10],
+                          (int)K256[9], (int)K256[8]));
+    const __m128i mk3 = _mm_add_epi32(
+        m3, _mm_set_epi32((int)K256[15], (int)K256[14],
+                          (int)K256[13], (int)K256[12]));
     uint32_t i;
     sha_ni_state_of(inner, &is0, &is1);
     sha_ni_state_of(outer, &os0, &os1);
@@ -304,11 +346,12 @@ static void pbkdf2_rounds_sha_ni(const uint32_t inner[8],
     acc0 = u0;
     acc1 = u1v;
     for (i = 1; i < iters; i++) {
-        __m128i v0, v1;
-        compress_sha_ni_regs(is0, is1, u0, u1v, m2, m3,
-                             &v0, &v1);
-        compress_sha_ni_regs(os0, os1, v0, v1, m2, m3,
-                             &u0, &u1v);
+        sha_ni_pair p = compress_sha_ni_regs(
+            is0, is1, u0, u1v, mk2, mk3, m2, m3);
+        sha_ni_pair q = compress_sha_ni_regs(
+            os0, os1, p.v0, p.v1, mk2, mk3, m2, m3);
+        u0 = q.v0;
+        u1v = q.v1;
         acc0 = _mm_xor_si128(acc0, u0);
         acc1 = _mm_xor_si128(acc1, u1v);
     }

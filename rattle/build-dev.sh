@@ -8,8 +8,26 @@
 # binary. Pass OUT to override; use a unique OUT per
 # concurrent session. No cache files are written anywhere
 # (the shadow src copy lives in a temp dir, removed on exit).
+# Batch13 S7: if /tmp has <64MiB free (it is a small
+# shared tmpfs on this box and filled to 100% during
+# the batch) and /dev/shm has >=256MiB free, the
+# default OUT moves to /dev/shm/duck-rattle-dev --
+# the echo below always names the actual path. An
+# explicit OUT always wins.
 set -eu
 cd "$(dirname "$0")"
 OUT="${1:-/tmp/duck-rattle-dev}"
+if [ -z "${1:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  _tmp_free="$(df -Pk /tmp 2>/dev/null | awk 'NR == 2 {print $4}')"
+  _shm_free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {print $4}')"
+  case "$_tmp_free:$_shm_free" in
+    *[!0-9:]*|:*|*:) ;;
+    *)
+      if [ "$_tmp_free" -lt 65536 ] && [ "$_shm_free" -ge 262144 ]; then
+        OUT=/dev/shm/duck-rattle-dev
+      fi
+      ;;
+  esac
+fi
 echo "build-dev.sh: watching src/, dev binary at $OUT" >&2
 exec ./build.sh --watch "$OUT"

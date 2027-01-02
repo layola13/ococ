@@ -823,6 +823,43 @@ fn fold_grouped_enabled() -> bool {
     })
 }
 
+// Batch 13 S3 re-priced the representation
+// floor and rejected three mechanisms with
+// numbers, so none of them land: (1) allocator
+// segment pre-touch (touch one byte per page of
+// 64-256KiB arenas sized 0.5-1.5x segment
+// payload, drop, then decode): fresh-process
+// paired CPU ratio 1.007-1.017 (48 pairs, worse),
+// daemon fold-CPU paired 0.926 then 1.029 on
+// repeat -- the kept-segment reuse does not
+// repay the touch, because the cold cost is
+// allocator page/bin metadata setup per size
+// class, not page faults (touching 4.7MB costs
+// only ~0.25ms). (2) Column-grouped text
+// allocation (descriptor pass, then texts one
+// size class at a time): paired CPU 1.01, wall
+// min worse -- allocation order is not the cost
+// in this allocator, confirming batch 12's
+// grouped-rows neutrality. (3) C descriptor
+// scan + fill of preallocated buffers: batch 11
+// already priced descriptor traffic negative
+// (1.21 vs 1.09ms warm) and C still cannot
+// construct Rattle-owned buffers (heap is not
+// glibc malloc; its allocate entry is not a
+// C-linkable symbol), so the 60k allocations
+// stay Rattle-side either way. Per-allocation
+// cold cost measured 70-100ns (20k x cap7/96/140
+// shapes 0.81/1.80/1.80-2.76ms); capcopy text
+// construction and exact-capacity row Vecs are
+// already the cheapest shapes probed. What
+// lands instead is strict work removal in the
+// decode/read path below: grouped burst header
+// writes without per-row push checks, a cached
+// row-header pointer for per-cell set_len, and
+// no zero-fill memset on the segment scratch
+// read. The floor itself still does not move
+// without a Cell representation change
+// (db_format + engine + serve surface).
 fn fold_c_enabled() -> bool {
     static V: std::sync::OnceLock<bool> =
         std::sync::OnceLock::new();
@@ -1041,14 +1078,34 @@ fn parse_segment_compact_into(
     // before any allocation; every later check,
     // message and their order are unchanged.
     let grouped = fold_grouped_enabled();
+    let rows_ptr = rows_out.as_mut_ptr();
     if grouped {
+        // Burst-write the row headers through spare
+        // capacity (batch 13 S3): capacity for
+        // rows_base + n is reserved above, so push's
+        // per-row len/capacity check is redundant;
+        // publish the whole burst with one set_len.
+        // An allocation panic mid-burst leaks the
+        // headers written so far (len not yet
+        // published) -- the process is aborting on
+        // OOM either way, as with push.
         let mut i: usize = 0;
         while i < n {
-            rows_out.push(Vec::with_capacity(n_cols));
+            // SAFETY: rows_base + i < rows_base + n
+            // <= capacity (reserve above).
+            unsafe {
+                std::ptr::write(
+                    rows_ptr.add(rows_base + i),
+                    Vec::with_capacity(n_cols),
+                );
+            }
             i += 1;
         }
+        // SAFETY: the n headers above are initialized.
+        unsafe {
+            rows_out.set_len(rows_base + n);
+        }
     }
-    let rows_ptr = rows_out.as_mut_ptr();
     let mut spans: Vec<(usize, usize)> = if want_spans {
         Vec::with_capacity(n)
     } else {
@@ -1097,11 +1154,20 @@ fn parse_segment_compact_into(
         // the cells written so far. The row allocation
         // never reallocates during the loop (capacity
         // is n_cols up front, grouped slot or local).
-        let row_ptr = if grouped {
-            rows_out[rows_base + r].as_mut_ptr()
+        // Cache the row header pointer (batch 13
+        // S3): the per-cell set_len below used to
+        // re-index rows_out (bounds check + offset
+        // math) for every cell of every row.
+        let row_hdr = if grouped {
+            // SAFETY: rows_base + r < rows_out.len()
+            // (grouped burst published n headers) and
+            // rows_out does not grow during the loop,
+            // so the header stays put.
+            unsafe { rows_ptr.add(rows_base + r) }
         } else {
-            row.as_mut_ptr()
+            &mut row as *mut Vec<Cell>
         };
+        let row_ptr = unsafe { (*row_hdr).as_mut_ptr() };
         let mut j: usize = 0;
         while j < n_cols {
             let cell: Cell;
@@ -1225,11 +1291,7 @@ fn parse_segment_compact_into(
             // during the loop in either mode).
             unsafe {
                 std::ptr::write(row_ptr.add(j), cell);
-                if grouped {
-                    rows_out[rows_base + r].set_len(j + 1);
-                } else {
-                    row.set_len(j + 1);
-                }
+                (*row_hdr).set_len(j + 1);
             }
             j += 1;
         }
@@ -3316,20 +3378,41 @@ fn read_base_range(
 }
 
 // Into a caller-owned scratch buffer (batch 8 S3):
-// resize zero-fills only growth past the previous
-// length, so a reused segment buffer pays neither
-// a fresh allocation nor a full zero-fill per read.
+// a reused segment buffer pays no fresh allocation
+// per read. Batch 13 S3: no resize zero-fill
+// either -- reserve + set_len publishes the spare
+// capacity and read_at overwrites every byte
+// before Ok; the first segment's ~157KiB memset
+// (and any growth memset) is gone from the fold.
+// On error the buffer is truncated to 0 so no
+// caller can observe the uninitialized tail, and
+// reuse starts from a clean length.
 fn read_base_range_into(
     file: &std::fs::File,
     offset: usize,
     len: usize,
     buf: &mut Vec<u8>,
 ) -> Result<(), ClassifiedError> {
-    buf.resize(len, 0);
+    if buf.capacity() < len {
+        buf.reserve(len - buf.len());
+    }
+    // SAFETY: capacity >= len (reserve above; the
+    // reserve amount covers len because it is
+    // relative to the current length). Bytes are
+    // uninitialized until read_at fills them; the
+    // error paths truncate to 0 before returning,
+    // and u8 has no drop, so no uninitialized byte
+    // is read or dropped as a value.
+    unsafe {
+        buf.set_len(len);
+    }
     let mut got: usize = 0;
     while got < len {
         match file.read_at(&mut buf[got..len], (offset + got) as u64) {
-            Ok(0) => return Err(corrupt_db("truncated")),
+            Ok(0) => {
+                buf.truncate(0);
+                return Err(corrupt_db("truncated"));
+            }
             Ok(n) => got += n,
             Err(e)
                 if e.kind() == std::io::ErrorKind::Interrupted =>
@@ -3337,6 +3420,7 @@ fn read_base_range_into(
                 continue;
             }
             Err(e) => {
+                buf.truncate(0);
                 return Err(classified(
                     ErrorKind::IoError,
                     format!("load: {}", e),

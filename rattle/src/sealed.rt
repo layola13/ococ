@@ -7752,6 +7752,20 @@ struct SealedEmitState {
     jobs: Vec<SealedEmitJob>,
     jobs_bytes: usize,
     threads: usize,
+    // Batch 13 S6 derive overlap: while true, the
+    // key is still deriving on a spawned thread
+    // (sealed_seal_stream), so emit_chunk queues
+    // and feeds the terminator MD5 at enqueue
+    // time instead of flushing (there is no ctx
+    // yet, and the header is not written). The
+    // queue cap rises to 4MiB / 1024 records for
+    // this phase only; reaching it resolves the
+    // derive (join, header, flush) and clears
+    // this. Nonces are still drawn at enqueue in
+    // file order, after the header nonce, so the
+    // envelope bytes given the same salt/nonces
+    // are the sequential ones.
+    defer_flush: bool,
 }
 
 // One queued seal record: plaintext chunk plus the
@@ -8054,18 +8068,38 @@ fn sealed_stream_emit_chunk(
     // failed and this and later chunks emit
     // nothing, while already-queued records still
     // flush, exactly as the sequential shape.
-    let (nonce, has_nonce) = match ctx {
-        None => ([0; 12], false),
-        Some(_) => match sealed_stream_emit_nonce_arr(st) {
-            None => {
-                if count_digest {
-                    sealed_md5_update(md5, &chunk);
+    // During derive overlap (defer_flush) there is
+    // no ctx yet but the mode is encrypted, so
+    // nonces are drawn the same way.
+    let (nonce, has_nonce) =
+        if ctx.is_some() || st.defer_flush {
+            match sealed_stream_emit_nonce_arr(st) {
+                None => {
+                    if count_digest {
+                        sealed_md5_update(md5, &chunk);
+                    }
+                    st.failed = true;
+                    return Ok(());
                 }
-                st.failed = true;
-                return Ok(());
+                Some(nonce) => (nonce, true),
             }
-            Some(nonce) => (nonce, true),
-        },
+        } else {
+            ([0; 12], false)
+        };
+    // Derive overlap: feed the terminator digest
+    // now, on the main thread, while the PBKDF2
+    // thread runs -- the digest is over exactly
+    // the queued chunks in file order, the same
+    // bytes the flush-time feed produced. The
+    // job then carries count_digest=false so the
+    // resolve flush does not feed it twice.
+    let count_digest = if st.defer_flush {
+        if count_digest {
+            sealed_md5_update(md5, &chunk);
+        }
+        false
+    } else {
+        count_digest
     };
     st.jobs_bytes += chunk.len();
     st.jobs.push(SealedEmitJob {
@@ -8075,7 +8109,9 @@ fn sealed_stream_emit_chunk(
         has_nonce,
         count_digest,
     });
-    if st.jobs_bytes >= 1048576 || st.jobs.len() >= 512 {
+    if !st.defer_flush
+        && (st.jobs_bytes >= 1048576 || st.jobs.len() >= 512)
+    {
         sealed_stream_flush_jobs(st, out, ctx, md5)?;
     }
     Ok(())
@@ -8119,6 +8155,147 @@ fn sealed_stream_feed(
             data[off..off + len].to_vec(),
         )?;
         i += 1;
+    }
+    Ok(())
+}
+
+// Derive-overlap rollback switch (batch 13 S6):
+// DUCK_RATTLE_SEAL_OVERLAP=0 (or off/false/no)
+// keeps the sequential derive-then-stream shape
+// in sealed_seal_stream. Read once per seal.
+fn sealed_seal_overlap_enabled() -> bool {
+    match std::env::var("DUCK_RATTLE_SEAL_OVERLAP") {
+        Ok(v) => {
+            let lv = v.to_lowercase();
+            !(lv == "0" || lv == "off" || lv == "false"
+                || lv == "no")
+        }
+        Err(_) => true,
+    }
+}
+
+// Resolve a spawned derive (batch 13 S6): join
+// the PBKDF2 thread, build the GCM ctx, write
+// the header (its nonce was drawn before the
+// spawn, so pool order is the sequential one),
+// then flush the records queued while deriving.
+// Nothing was written before this point, so a
+// derivation/verifier failure here leaves the
+// same empty output the sequential shape left;
+// a flush IO error is suppressed when the stream
+// already failed, matching the final-flush rule
+// in sealed_seal_stream. No-op when no derive is
+// outstanding.
+fn sealed_stream_resolve_derive(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    ctx: &mut Option<SealedGcmCtx>,
+    key: &mut Option<Vec<u8>>,
+    handle: &mut Option<
+        std::thread::JoinHandle<Option<Vec<u8>>>,
+    >,
+    mode: &SealedMode,
+    salt: &[u8],
+    iters: u32,
+    header_nonce: &[u8],
+    md5: &mut SealedMd5,
+) -> Result<(), SealedError> {
+    let h = match handle.take() {
+        Some(h) => h,
+        None => return Ok(()),
+    };
+    // join returns the thread's value directly in
+    // this std (a panicking derive propagates, as
+    // a panicking crypt worker does in flush).
+    let derived = h.join();
+    let k = match derived {
+        Some(k) => k,
+        None => {
+            return Err(sealed_other_error(
+                sealed_missing_factor_message(mode)
+                    .unwrap_or_else(|| {
+                        "sealed mode: missing factor"
+                            .to_string()
+                    }),
+            ))
+        }
+    };
+    let c = sealed_gcm_ctx(&k[..], true);
+    let (ct, tag) = sealed_gcm_encrypt_ctx(
+        &c,
+        header_nonce,
+        sealed_verifier_plain().as_bytes(),
+    );
+    let header = match sealed_build_header(
+        mode,
+        iters,
+        salt,
+        header_nonce,
+        &tag,
+        &ct,
+        true,
+    ) {
+        Some(hdr) => hdr,
+        None => {
+            return Err(sealed_other_error(
+                "sealed mode: verifier encryption failed"
+                    .to_string(),
+            ))
+        }
+    };
+    *key = Some(k);
+    *ctx = Some(c);
+    sealed_stream_emit_raw(st, out, &header)?;
+    st.defer_flush = false;
+    match sealed_stream_flush_jobs(st, out, ctx, md5) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            if st.failed {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+// Cap check for the derive-overlap queue: at
+// 4MiB of queued plaintext / 1024 records the
+// derive is resolved even if it has not
+// finished, bounding the transient queue (the
+// flush then holds the batch plus its
+// ciphertext, as the 1MiB shape did at its own
+// cap). Called after each enqueue site in
+// sealed_seal_stream; a no-op outside overlap.
+fn sealed_stream_maybe_resolve_derive(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    ctx: &mut Option<SealedGcmCtx>,
+    key: &mut Option<Vec<u8>>,
+    handle: &mut Option<
+        std::thread::JoinHandle<Option<Vec<u8>>>,
+    >,
+    mode: &SealedMode,
+    salt: &[u8],
+    iters: u32,
+    header_nonce: &[u8],
+    md5: &mut SealedMd5,
+) -> Result<(), SealedError> {
+    if st.defer_flush
+        && (st.jobs_bytes >= 4194304 || st.jobs.len() >= 1024)
+    {
+        sealed_stream_resolve_derive(
+            st,
+            out,
+            ctx,
+            key,
+            handle,
+            mode,
+            salt,
+            iters,
+            header_nonce,
+            md5,
+        )?;
     }
     Ok(())
 }
@@ -8172,33 +8349,6 @@ pub fn sealed_seal_stream(
             ))
         }
     };
-    let key: Option<Vec<u8>> = match mode {
-        SealedMode::NoneMode => None,
-        _ => match sealed_derive_key(
-            mode,
-            passphrase,
-            machine_id,
-            &salt,
-            iters,
-        ) {
-            Some(k) => Some(k),
-            None => {
-                return Err(sealed_other_error(
-                    sealed_missing_factor_message(mode)
-                        .unwrap_or_else(|| {
-                            "sealed mode: missing factor"
-                                .to_string()
-                        }),
-                ))
-            }
-        },
-    };
-    // One GCM context (with GHASH tables) for the
-    // verifier and every record under this key.
-    let ctx: Option<SealedGcmCtx> = match &key {
-        Some(k) => Some(sealed_gcm_ctx(k, true)),
-        None => None,
-    };
     let mut st = SealedEmitState {
         sealed_len: 0,
         failed: false,
@@ -8208,47 +8358,151 @@ pub fn sealed_seal_stream(
         jobs: Vec::new(),
         jobs_bytes: 0,
         threads: sealed_stream_threads(),
+        defer_flush: false,
     };
-    let header = match &ctx {
-        None => sealed_build_header(
-            mode,
-            0,
-            &salt,
-            &[],
-            &[],
-            &[],
-            true,
-        ),
-        Some(c) => match sealed_stream_emit_nonce(&mut st) {
-            None => None,
-            Some(nonce) => {
-                let (ct, tag) = sealed_gcm_encrypt_ctx(
-                    c,
-                    &nonce,
-                    sealed_verifier_plain().as_bytes(),
-                );
-                sealed_build_header(
-                    mode,
-                    iters,
-                    &salt,
-                    &nonce,
-                    &tag,
-                    &ct,
-                    true,
-                )
+    // Batch 13 S6: PBKDF2 (120k iterations, the
+    // serial floor of seal) used to run before
+    // any plaintext was read, and the terminator
+    // MD5 -- the other serial chain, ~2.7ms/MiB
+    // -- only overlapped the worker crypt at
+    // flush time, where it was the batch
+    // bottleneck against two GCM workers. Now,
+    // when more than one thread is available, the
+    // derive runs on a spawned thread while the
+    // main thread reads, queues and MD5s the
+    // plaintext (defer_flush); the header is
+    // written at resolve time, before any record,
+    // with the header nonce drawn before the
+    // spawn so nonce pool order is unchanged.
+    // Envelope bytes given the same salt/nonces,
+    // record order, digest and error messages are
+    // the sequential ones; a failure while
+    // deriving/queueing writes nothing (the
+    // caller discards the temp on the final error
+    // either way). DUCK_RATTLE_SEAL_OVERLAP=0
+    // restores the sequential shape. The factor
+    // material is checked before the spawn so a
+    // missing factor refuses before any reading,
+    // exactly as the sequential derive did; the
+    // material Vec moves to the derive thread and
+    // is dropped there, the same lifecycle the
+    // sequential derive_key gave it.
+    let mut key: Option<Vec<u8>> = None;
+    // One GCM context (with GHASH tables) for the
+    // verifier and every record under this key.
+    let mut ctx: Option<SealedGcmCtx> = None;
+    let mut derive_handle: Option<
+        std::thread::JoinHandle<Option<Vec<u8>>>,
+    > = None;
+    let mut header_nonce: Vec<u8> = Vec::new();
+    match mode {
+        SealedMode::NoneMode => {}
+        _ => {
+            let material = match sealed_factor_material(
+                mode,
+                passphrase,
+                machine_id,
+            ) {
+                Some(m) if iters != 0 => m,
+                _ => {
+                    return Err(sealed_other_error(
+                        sealed_missing_factor_message(mode)
+                            .unwrap_or_else(|| {
+                                "sealed mode: missing factor"
+                                    .to_string()
+                            }),
+                    ))
+                }
+            };
+            if st.threads > 1
+                && sealed_seal_overlap_enabled()
+            {
+                header_nonce =
+                    match sealed_stream_emit_nonce(&mut st)
+                    {
+                        Some(nonce) => nonce,
+                        None => {
+                            return Err(sealed_other_error(
+                                "sealed mode: verifier encryption failed"
+                                    .to_string(),
+                            ))
+                        }
+                    };
+                let salt2 = salt.clone();
+                derive_handle = Some(std::thread::spawn(
+                    move || {
+                        sealed_pbkdf2(&material, &salt2, iters)
+                    },
+                ));
+                st.defer_flush = true;
+            } else {
+                let k = match sealed_pbkdf2(
+                    &material, &salt, iters,
+                ) {
+                    Some(k) => k,
+                    None => {
+                        return Err(sealed_other_error(
+                            sealed_missing_factor_message(
+                                mode,
+                            )
+                            .unwrap_or_else(|| {
+                                "sealed mode: missing factor"
+                                    .to_string()
+                            }),
+                        ))
+                    }
+                };
+                ctx = Some(sealed_gcm_ctx(&k, true));
+                key = Some(k);
             }
-        },
-    };
-    let header = match header {
-        Some(h) => h,
-        None => {
-            return Err(sealed_other_error(
-                "sealed mode: verifier encryption failed"
-                    .to_string(),
-            ))
         }
-    };
-    sealed_stream_emit_raw(&mut st, out, &header)?;
+    }
+    if !st.defer_flush {
+        let header = match &ctx {
+            None => sealed_build_header(
+                mode,
+                0,
+                &salt,
+                &[],
+                &[],
+                &[],
+                true,
+            ),
+            Some(c) => {
+                match sealed_stream_emit_nonce(&mut st) {
+                    None => None,
+                    Some(nonce) => {
+                        let (ct, tag) =
+                            sealed_gcm_encrypt_ctx(
+                                c,
+                                &nonce,
+                                sealed_verifier_plain()
+                                    .as_bytes(),
+                            );
+                        sealed_build_header(
+                            mode,
+                            iters,
+                            &salt,
+                            &nonce,
+                            &tag,
+                            &ct,
+                            true,
+                        )
+                    }
+                }
+            }
+        };
+        let header = match header {
+            Some(h) => h,
+            None => {
+                return Err(sealed_other_error(
+                    "sealed mode: verifier encryption failed"
+                        .to_string(),
+                ))
+            }
+        };
+        sealed_stream_emit_raw(&mut st, out, &header)?;
+    }
     let mut md5 = sealed_md5_init();
     let mut plain_len: usize = 0;
     let trailer: usize = if &magic[..] == b"DUCKDB3\n" {
@@ -8264,6 +8518,18 @@ pub fn sealed_seal_stream(
         &mut plain_len,
         false,
         magic,
+    )?;
+    sealed_stream_maybe_resolve_derive(
+        &mut st,
+        out,
+        &mut ctx,
+        &mut key,
+        &mut derive_handle,
+        mode,
+        &salt,
+        iters,
+        &header_nonce,
+        &mut md5,
     )?;
     let mut pos: usize = 8;
     let mut stop = false;
@@ -8319,6 +8585,18 @@ pub fn sealed_seal_stream(
                                     true,
                                     chunk,
                                 )?;
+                                sealed_stream_maybe_resolve_derive(
+                                    &mut st,
+                                    out,
+                                    &mut ctx,
+                                    &mut key,
+                                    &mut derive_handle,
+                                    mode,
+                                    &salt,
+                                    iters,
+                                    &header_nonce,
+                                    &mut md5,
+                                )?;
                             }
                         }
                         off += take;
@@ -8356,12 +8634,39 @@ pub fn sealed_seal_stream(
                         segment_first,
                         chunk,
                     )?;
+                    sealed_stream_maybe_resolve_derive(
+                        &mut st,
+                        out,
+                        &mut ctx,
+                        &mut key,
+                        &mut derive_handle,
+                        mode,
+                        &salt,
+                        iters,
+                        &header_nonce,
+                        &mut md5,
+                    )?;
                 }
             }
             first = false;
             off += take;
         }
     }
+    // Resolve an outstanding derive before the
+    // terminator: header first, then the queued
+    // records (their digest was fed at enqueue).
+    sealed_stream_resolve_derive(
+        &mut st,
+        out,
+        &mut ctx,
+        &mut key,
+        &mut derive_handle,
+        mode,
+        &salt,
+        iters,
+        &header_nonce,
+        &mut md5,
+    )?;
     // Complete the digest: queued plaintext feeds
     // it at flush time.
     match sealed_stream_flush_jobs(&mut st, out, &ctx, &mut md5) {

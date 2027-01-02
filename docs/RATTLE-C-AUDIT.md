@@ -252,6 +252,46 @@ is process-global and never re-probed (a
 migration to a lesser CPU mid-process is out
 of model, same as before).
 
+Batch 13 S6 update (seal守成, same kernel
+file): the SHA-NI PBKDF2 compression is now
+`always_inline` with a struct return instead
+of an out-of-line call per compression with
+digest words round-tripping through stack
+slots, the fixed tail rounds take message+K
+pre-added once, and each schedule vector is
+computed into a fresh variable right after
+the rounds that last read its inputs so
+msg1/msg2 latency overlaps the rnds2 chain.
+No semantic change: same compressions, same
+order, derived key byte-identical (probe vs
+`hashlib.pbkdf2_hmac` at iters 1..100000,
+refusal shapes unchanged), paired CPU ratio
+~0.91 against the batch-12 loop. Audit
+re-check for the new shape: the schedule
+vectors w0..w11 are message-derived key
+material held in registers and any compiler
+spill slots -- the same recorded bound as the
+batch-12 register loop, no new named stack
+buffer, nothing new to wipe; the stack-residue
+probe still finds the synthetic material zero
+times on NI and portable paths. ASan+UBSan
+probe (PBKDF2 material/salt length grid, GCM
+lengths 0..70000 incl. tag-mismatch
+out-untouched, MD5 blocks + refusal) is clean
+and NI vs `DUCK_FORCE_PORTABLE` output is
+byte-identical. Rollback unchanged:
+`DUCK_RATTLE_C=0` selects the pure body; the
+kernel's refusal contract is untouched. The
+seal-side derive overlap in `sealed.rt` (same
+batch, not a C kernel) spawns the PBKDF2 on a
+thread while the main thread reads/queues/
+MD5s plaintext; the factor material Vec moves
+to that thread and drops there, the derived
+key returns by value -- same material/key
+lifecycle as the sequential derive, no extra
+copy retained. `DUCK_RATTLE_SEAL_OVERLAP=0`
+restores the sequential shape.
+
 ## duck_inflate.c -- zlib inflate
 
 Bounds. Output is exact-length: every write
@@ -486,6 +526,53 @@ sealed envelope, as before.
   on this box; the deflate indeterminate read
   is established from the caller contract plus
   poisoned-scratch equivalence, not MSan).
+
+## Batch 13 additions
+
+- `duck_c_lane64_parts` (duck_sink.c, new):
+  sidecar persist checksum, four-lane Lane64
+  same recurrence/seeds/32B folding/tail/total
+  mixing as the pure stream; caller uses it
+  only at total >= 64KiB. Bounds: full
+  validation before folding -- NULL directory
+  (part_count > 0), NULL out_lane, NULL part
+  with nonzero length, total-length u64
+  overflow all refuse with `*out_lane`
+  untouched; parts read-only, not retained,
+  no malloc/IO/layout reads; memcpy loads so
+  part pointers need no alignment. Refusal or
+  `DUCK_RATTLE_C=0` falls back to the pure
+  stream, value byte-identical; pure function,
+  no state commit. No ISA dispatch (baseline
+  x86-64); `-DDUCK_FORCE_PORTABLE` probe
+  output byte-identical. ASan+UBSan probe:
+  100000B random data in nine chunkings
+  (1/7/31/32/33/64/1000/99991/100000) all
+  equal and match the python oracle
+  (92ff372a3de7021b); empty/zero-length/NULL+0
+  equal the empty lane (a60157b1e8a1d1fc);
+  unaligned part matches oracle; four refusal
+  shapes rc=-1 with out holding its sentinel.
+  No key material.
+- duck_sink.c prefetch deletions (sink L1,
+  flush Vec-head/posting-tail): constant-only,
+  entry selection/posting order/sidecar bytes
+  unchanged, spill/encode probe bytes pinned.
+- duck_hot.c PBKDF2 SHA-NI kernel
+  (always_inline compression, struct return,
+  schedule vectors w0..w11): message-derived
+  key material in registers/spill slots, same
+  documented bound class as batch 12, no new
+  named stack buffer to wipe; residue probe
+  NI/portable 0 hits. ASan+UBSan probe
+  (PBKDF2 material/salt length grid, GCM
+  0..70000 incl. tag-mismatch out untouched,
+  MD5 blocks + refusals) clean; NI vs
+  `DUCK_FORCE_PORTABLE` byte-identical;
+  PBKDF2 vs hashlib iters 1..100000 exact,
+  refusal shapes unchanged. Derived key
+  byte-identical (same compression, same
+  order).
 
 ## Appendix: probe sources (pinned for replay)
 

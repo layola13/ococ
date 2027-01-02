@@ -3338,7 +3338,28 @@ fn entry_grow(len: usize, vocab: usize) -> usize {
         !env_is_off("OPENCODE_DUCK_FTS_ENTRY_GROW")
     });
     let grow = len.max(4) * 2;
-    if floor && len >= 32 && vocab <= 2048
+    // Batch 13 S1: a proven-hot term in a
+    // very narrow vocabulary (the cjk shape's
+    // ~75 terms, each heading for ~12k
+    // postings) reserves 16384 at once
+    // instead of 4096: one growth copy of
+    // ~32 postings instead of copies at
+    // 4k/8k/12k (~10MB of realloc copy per
+    // 20k-doc cjkpure build). The vocab gate
+    // is far tighter than the 4096 floor's
+    // (128 vs 2048) because the chunk is
+    // 512KiB: at most 128 terms can hold one,
+    // and only once each is past 32 postings;
+    // the cjk shape's hot terms take it while
+    // the unique row terms have only brought
+    // the vocabulary to ~107. Slack is
+    // shrink_index's to return, capacity is
+    // unobservable, same env rollback.
+    if floor && len >= 32 && vocab <= 128
+        && grow < 16384
+    {
+        16384
+    } else if floor && len >= 32 && vocab <= 2048
         && grow < 4096
     {
         4096
@@ -3821,6 +3842,11 @@ unsafe extern "C" {
         out_cap: usize,
         out_start: usize,
         out_len: *mut usize,
+    ) -> i32;
+    fn duck_c_lane64_parts(
+        directory: *const u64,
+        part_count: usize,
+        out_lane: *mut u64,
     ) -> i32;
 }
 
@@ -5611,6 +5637,14 @@ pub fn add_doc_refs(
             let mut pos: u32 = 0;
             let mut i: usize = 0;
             let mut ascii = true;
+            // batch 13 S4 wiring: alpha fast
+            // shape (tokenizer.rt) at each
+            // token start, non-porter only;
+            // None falls to the general scan
+            // unchanged. Rollback
+            // DUCK_RATTLE_TOK_ALPHA_FAST=off.
+            let alpha_fast = !porter
+                && crate::tokenizer::tok_alpha_fast_enabled();
             // alnum test, arithmetic form: the
             // range-match form paid up to six
             // compares per byte. (b | 32) folds
@@ -5633,6 +5667,39 @@ pub fn add_doc_refs(
                     continue;
                 }
                 let lo = i;
+                if alpha_fast {
+                    if let Some(t) = crate::tokenizer::tok_alpha_fast_at(
+                        bytes, lo,
+                    ) {
+                        let mut fold_buf = [0u8; 8];
+                        fold_buf.copy_from_slice(
+                            &t.folded.to_le_bytes(),
+                        );
+                        if fast {
+                            sink_memo_push(
+                                idx,
+                                &fold_buf[..t.len],
+                                t.key,
+                                pos,
+                            );
+                        } else {
+                            sink_push_bytes_keyed(
+                                idx,
+                                fast,
+                                &mut groups,
+                                &fold_buf[..t.len],
+                                t.key,
+                                hash_key_len(
+                                    t.key, t.len,
+                                ),
+                                pos,
+                            );
+                        }
+                        pos += 1;
+                        i = t.next;
+                        continue;
+                    }
+                }
                 let mut upper = false;
                 // Run scan, eight bytes at a
                 // time (SWAR): the byte loop
@@ -9670,6 +9737,28 @@ pub fn shrink_index(idx: &mut Index) {
             doc.shrink_extra();
         }
     }
+    // Batch 13 S1: the per-posting positions
+    // shrink scan walks every posting (896k
+    // on the cjkpure build, a 28MB stride-32
+    // read) to find Many Vecs with slack.
+    // Build-shape Many Vecs are presized to
+    // the term's last-column count, so the
+    // scan almost never reallocs; on a large
+    // index it is pure constant waste. Skip
+    // it past a quarter-million postings:
+    // capacity is unobservable in any answer
+    // or sidecar byte, and the bound is
+    // memory only -- a Many Vec grown by
+    // doubling outside the build presize can
+    // keep its slack (at most its own length)
+    // until demote/drop. Small indexes keep
+    // the exact scan (long_doc's Many-heavy
+    // shape is ~22k postings).
+    let mut total_entries: usize = 0;
+    for (_, entries) in idx.postings.slots() {
+        total_entries += entries.len();
+    }
+    let scan_positions = total_entries <= 262144;
     for (_, entries) in idx.postings.slots_mut() {
         // only realloc where the slack is worth
         // returning: exact/small-slack Vecs (the
@@ -9683,8 +9772,10 @@ pub fn shrink_index(idx: &mut Index) {
         {
             entries.shrink_to_fit();
         }
-        for entry in entries.iter_mut() {
-            entry.positions.shrink_to_fit();
+        if scan_positions {
+            for entry in entries.iter_mut() {
+                entry.positions.shrink_to_fit();
+            }
         }
     }
     if let Some(lz) = &mut idx.lazy {
@@ -11518,15 +11609,69 @@ pub fn sidecar_checksum(payload: &[u8]) -> String {
     )
 }
 
+// Batch 13 S1: the C lane64-parts kernel
+// (duck_sink.c) over the same pieces. None on
+// DUCK_RATTLE_C=0 or any kernel refusal; the
+// caller then runs the pure Lane64 stream,
+// whose value the kernel reproduces exactly
+// (selftest pins chunkings straddling the
+// 32-byte block). No layout reading, so no
+// sink_layout_ok gate.
+fn lane64_parts_c(parts: &[&[u8]]) -> Option<u64> {
+    if !sink_c_enabled() {
+        return None;
+    }
+    let mut directory: Vec<u64> =
+        Vec::with_capacity(2 * parts.len());
+    for part in parts {
+        directory.push(part.as_ptr() as u64);
+        directory.push(part.len() as u64);
+    }
+    let mut lane: u64 = 0;
+    // SAFETY: directory names the live part
+    // slices borrowed for the call; the kernel
+    // reads only within each (ptr, len) pair,
+    // writes only *out_lane, and retains
+    // nothing.
+    let rc = unsafe {
+        duck_c_lane64_parts(
+            directory.as_ptr(),
+            parts.len(),
+            &mut lane,
+        )
+    };
+    if rc == 0 {
+        Some(lane)
+    } else {
+        None
+    }
+}
+
 // The same checksum over payload pieces, streamed:
 // persist never materializes the whole payload
 // beside the per-index blobs it is copied from.
 pub fn sidecar_checksum_parts(parts: &[&[u8]]) -> String {
-    let mut lane = Lane64::new();
-    for part in parts {
-        lane.update(part);
-    }
-    let lane = lane.finish();
+    // the C kernel only where the directory
+    // build is noise beside the fold: persist
+    // payloads are blob-sized, small callers
+    // keep the pure stream
+    let total: usize =
+        parts.iter().map(|part| part.len()).sum();
+    let lane = if total >= 65536 {
+        lane64_parts_c(parts)
+    } else {
+        None
+    };
+    let lane = match lane {
+        Some(lane) => lane,
+        None => {
+            let mut lane = Lane64::new();
+            for part in parts {
+                lane.update(part);
+            }
+            lane.finish()
+        }
+    };
     format!(
         "{:016x}{:016x}",
         lane,
@@ -15753,6 +15898,31 @@ pub fn selftest() -> i64 {
             && Lane128::new().finish()
                 == lane128_sub(&[], 0, 0);
         check("streaming lane64/lane128", ok, &mut fails);
+        // batch 13 S1: C lane64-parts kernel ==
+        // pure lane64 over the same chunkings
+        // (None is the DUCK_RATTLE_C=0 rollback,
+        // not a mismatch)
+        let mut ok = true;
+        for chunk in [1usize, 7, 31, 32, 33, 64, 199, 200] {
+            let mut parts: Vec<&[u8]> = Vec::new();
+            let mut at: usize = 0;
+            while at < data.len() {
+                let end = (at + chunk).min(data.len());
+                parts.push(&data[at..end]);
+                at = end;
+            }
+            ok = ok
+                && match lane64_parts_c(&parts) {
+                    Some(v) => v == lane64(&data),
+                    None => true,
+                };
+        }
+        ok = ok
+            && match lane64_parts_c(&[]) {
+                Some(v) => v == lane64(&[]),
+                None => true,
+            };
+        check("c lane64 parts == pure", ok, &mut fails);
     }
     // Positions inline shapes and DocKey compact
     // roundtrip (canonical digest, raw, and the

@@ -214,4 +214,29 @@ int duck_c_encode_entries(uint64_t *directory,
                           size_t out_start,
                           size_t *out_len);
 
+/* Sidecar checksum lane64 over payload parts
+ * (batch 13 S1). The persist path checksums
+ * count + head + blob pieces (~6MB on the cjk
+ * build shape) with the pure Rattle Lane64
+ * stream; ablation priced that at ~6% of the
+ * cjkpure build CPU. This kernel is the same
+ * four-lane recurrence, seeds, 32-byte block
+ * fold, buffered-tail remainder and total-
+ * length final mix as fts.rt Lane64/lane64_sub,
+ * fed the parts in order, so the checksum
+ * field and sidecar bytes are identical.
+ * directory holds part_count entries of two
+ * u64 [ptr, len]; the parts are read-only and
+ * never retained. On DUCK_SINK_OK *out_lane
+ * is the lane value. NULL directory/out_lane,
+ * a NULL part pointer with nonzero length, or
+ * a total length overflowing u64 refuse
+ * (DUCK_SINK_REFUSE, nothing written) and the
+ * caller runs the pure stream; rollback is
+ * the shared DUCK_RATTLE_C=0. No malloc, no
+ * IO, no layout reading, baseline x86-64. */
+int duck_c_lane64_parts(const uint64_t *directory,
+                        size_t part_count,
+                        uint64_t *out_lane);
+
 #endif

@@ -5097,21 +5097,21 @@ fn fts_note_search(srv: &mut Server) {
 // uncommitted build must not be evicted under
 // it; demote_locked's own persisted/pending
 // checks are the second line).
-fn fts_idle_demote(srv: &mut Server) {
+fn fts_idle_demote(srv: &mut Server) -> bool {
     if srv.dirty
         || !srv.db.savepoints.is_empty()
         || !srv.fts_pending_refresh.is_empty()
         || !srv.fts_built_inprocess.is_empty()
         || fts::env_is_off("OPENCODE_DUCK_FTS_DEMOTE")
     {
-        return;
+        return false;
     }
     let bound = match fts_demote_idle_ms() {
         Some(ms) => ms,
-        None => return,
+        None => return false,
     };
     if now_ms() - srv.fts_last_activity_ms < bound {
-        return;
+        return false;
     }
     if srv.fts_mgr.indexes.is_empty()
         && srv.fts_mgr.packed.is_empty()
@@ -5121,16 +5121,35 @@ fn fts_idle_demote(srv: &mut Server) {
         // pages back (this branch runs every idle
         // tick; an unconditional release would
         // rescan ended heaps at tick cadence).
+        let mut transition = false;
         if srv.fts_mirror_cache.is_some() {
+            transition = true;
             srv.fts_mirror_cache = None;
+            // Floor reached with the mirror drop:
+            // move survivors off the bulk
+            // segments (batch 13 S2 compaction)
+            // before handing pages back.
+            compact_server_survivors(srv);
             fts_release_kept();
         }
         srv.fts_search_count = 0;
-        return;
+        return transition;
     }
     if fts::demote_idle(&mut srv.fts_mgr, true) {
         srv.fts_mirror_cache = None;
         srv.fts_search_count = 0;
+        if srv.fts_mgr.indexes.is_empty()
+            && srv.fts_mgr.packed.is_empty()
+        {
+            // Demoted to the empty floor: the
+            // emptied map bucket arrays and the
+            // other survivors otherwise pin the
+            // build/search segments (batch 13
+            // S2 compaction; the table eviction
+            // in the same tick compacts again
+            // after dropping rows).
+            compact_server_survivors(srv);
+        }
         // This tick runs on the accept thread:
         // the release trims its heap and ended
         // connection heaps; a still-open
@@ -5138,7 +5157,9 @@ fn fts_idle_demote(srv: &mut Server) {
         // returned at its search-knob / create
         // demote points instead.
         fts_release_kept();
+        return true;
     }
+    false
 }
 
 // ---- idle table eviction ----
@@ -5334,6 +5355,246 @@ fn table_evict_eligible_srv(
             == Some(path_string(&srv.db_path).as_str())
 }
 
+// ---- idle survivor compaction (batch 13 S2) ----
+//
+// Decomposition of the residual idle floor
+// (batch 12: idle3s 11.2MiB, fresh ~3.1MiB):
+// after the FTS demote and the table eviction
+// drop the rows/index/mirror, ~5-8MiB of
+// allocator segments stay resident. They are
+// not kept-segment cache and not the held
+// connection's buffers: disconnecting the
+// bench connection and idling a fresh one
+// (whose release_kept reclaims ended threads'
+// empty segments) does not drop the floor.
+// The segments are pinned by the surviving
+// long-lived allocations -- schema shells,
+// index metadata, table_mutations, pdb lazy
+// directory/overlay, index_frames, base
+// digest + tail, append-cache path, change
+// feed, fts manager maps -- which were
+// allocated on connection / group-leader /
+// checkpoint threads interleaved with the
+// row and index transients, so a few live
+// blocks sit in each bulk segment and the
+// allocator (no partial-segment purge in
+// std) keeps every touched page of a
+// partially-live segment resident.
+//
+// Isolation by reconstruction: at the idle
+// eviction points, which run on the accept
+// thread, clone the surviving state into
+// fresh allocations and drop the old copies.
+// The clones land compactly in the accept
+// thread's heap; the bulk segments then hold
+// no live blocks and the existing release
+// cadence (accept release after eviction,
+// connection idle-slice release, ended-heap
+// reclaim) hands them back. Semantics are
+// unchanged: every field keeps its exact
+// value, only allocation addresses move; no
+// file, journal or ack order is touched.
+//
+// Bounds (what is NOT cloned, and why):
+// resident table rows and built index caches
+// (cloning them would double the resident
+// set; they are the bulk being evicted, and
+// a shape that keeps them resident keeps
+// its segments legitimately), a non-empty
+// journal / savepoints / hidden indexes /
+// undo log (transaction state; the eviction
+// gate already requires them empty/absent
+// for main), materialized/packed FTS indexes
+// (not Clone; they demote/drop on the idle
+// ticks and only their emptied map bucket
+// arrays are replaced, in fts_idle_demote),
+// a change feed over the byte bound and a
+// lazy overlay over the entry/byte bound
+// (cloning a multi-MiB retained feed at idle
+// would spike RSS by its size; such a feed
+// is live data, not pinning waste), sealed
+// session state (table eviction is plain-
+// main only). Remaining bound: a kept 2MiB
+// segment with sparse live pages can be
+// collapsed by khugepaged (transparent huge
+// pages) seconds into a long idle, re-
+// inflating Pss by up to the segment size
+// per collapsed segment; std has no
+// madvise wrapper to opt segments out
+// (MADV_NOHUGEPAGE), so that is a std
+// allocator lever alongside partial-segment
+// purge. Rollback:
+// OPENCODE_DUCK_IDLE_COMPACT=off.
+pub const IDLE_COMPACT_MAX_FEED_BYTES: usize =
+    1024 * 1024;
+pub const IDLE_COMPACT_MAX_LAZY_BYTES: usize =
+    2 * 1024 * 1024;
+pub const IDLE_COMPACT_MAX_LAZY_ENTRIES: usize = 8192;
+
+fn idle_compact_enabled() -> bool {
+    !fts::env_is_off("OPENCODE_DUCK_IDLE_COMPACT")
+}
+
+fn compact_db_survivors(db: &mut db_engine::Db) {
+    let mut shells = true;
+    let mut ti: usize = 0;
+    while ti < db.tables.len() {
+        if !db.tables[ti].rows.is_empty() {
+            shells = false;
+        }
+        ti += 1;
+    }
+    if shells {
+        db.tables = db.tables.clone();
+    }
+    let mut caches_none = true;
+    let mut ii: usize = 0;
+    while ii < db.indexes.len() {
+        if db.indexes[ii].cache.is_some() {
+            caches_none = false;
+        }
+        ii += 1;
+    }
+    if caches_none {
+        db.indexes = db.indexes.clone();
+    }
+    if db.journal.is_empty() {
+        db.journal = Vec::new();
+    }
+    if db.savepoints.is_empty() {
+        db.savepoints = Vec::new();
+    }
+    if db.hidden_indexes.is_empty() {
+        db.hidden_indexes = Vec::new();
+    }
+    db.table_mutations = db.table_mutations.clone();
+}
+
+fn compact_pdb_survivors(
+    pdb: &mut db_persist::PersistDb,
+) {
+    // Lazy directory/overlay clone gate: entry
+    // count plus chunk-table bytes estimate the
+    // clone cost; overlay row payloads ride the
+    // entry bound.
+    let mut lazy_bytes: usize = 0;
+    let mut lazy_entries: usize = 0;
+    let mut li: usize = 0;
+    while li < pdb.lazy.len() {
+        lazy_entries += pdb.lazy[li].ov_replaced.len()
+            + pdb.lazy[li].ov_inserted.len();
+        let mut si: usize = 0;
+        while si < pdb.lazy[li].segments.len() {
+            lazy_bytes += pdb.lazy[li].segments[si]
+                .chunk_table
+                .len();
+            si += 1;
+        }
+        li += 1;
+    }
+    if lazy_bytes <= IDLE_COMPACT_MAX_LAZY_BYTES
+        && lazy_entries <= IDLE_COMPACT_MAX_LAZY_ENTRIES
+    {
+        pdb.lazy = pdb.lazy.clone();
+    }
+    pdb.index_frames = pdb.index_frames.clone();
+    pdb.base_path = pdb.base_path.clone();
+    pdb.watched_tables = pdb.watched_tables.clone();
+    if pdb.changes_bytes <= IDLE_COMPACT_MAX_FEED_BYTES {
+        pdb.changes = pdb.changes.clone();
+    }
+    pdb.base_digest = pdb.base_digest.clone();
+    pdb.base_digest_tail = pdb.base_digest_tail.clone();
+    if let Some(cache) = &mut pdb.append_cache {
+        cache.path = cache.path.clone();
+        // Reusable encode scratch: dropping the
+        // retained capacity is semantics-free
+        // (the next append re-grows it) and the
+        // buffer was allocated on a writer
+        // thread interleaved with row data.
+        cache.buf = Vec::new();
+    }
+    compact_db_survivors(&mut pdb.db);
+}
+
+// Replace emptied FTS manager maps so their
+// bucket arrays (allocated on whichever
+// thread built/searched, retained by
+// clear()/remove) stop pinning bulk
+// segments. Non-empty saved/preencoded maps
+// rebuild with cloned keys (saved values are
+// Arc-cheap; preencoded rebuilds fieldwise);
+// materialized/packed indexes are left to
+// the demote ticks.
+fn compact_fts_mgr_maps(mgr: &mut fts::Manager) {
+    mgr.db_path = mgr.db_path.clone();
+    if mgr.indexes.is_empty() {
+        mgr.indexes = std::collections::HashMap::new();
+    }
+    if mgr.packed.is_empty() {
+        mgr.packed = std::collections::HashMap::new();
+    }
+    if mgr.saved.is_empty() {
+        mgr.saved = std::collections::HashMap::new();
+    } else {
+        let mut fresh =
+            std::collections::HashMap::new();
+        for (name, blob) in &mgr.saved {
+            fresh.insert(name.clone(), blob.clone());
+        }
+        mgr.saved = fresh;
+    }
+    if mgr.preencoded.is_empty() {
+        mgr.preencoded =
+            std::collections::HashMap::new();
+    } else {
+        let mut fresh =
+            std::collections::HashMap::new();
+        for (name, blob) in &mgr.preencoded {
+            fresh.insert(
+                name.clone(),
+                fts::PreencodedBlob {
+                    blob: blob.blob.clone(),
+                    trust_off: blob.trust_off,
+                    trust_len: blob.trust_len,
+                    fingerprint: blob.fingerprint.clone(),
+                },
+            );
+        }
+        mgr.preencoded = fresh;
+    }
+}
+
+fn compact_server_survivors(srv: &mut Server) {
+    if !idle_compact_enabled() {
+        return;
+    }
+    compact_db_survivors(&mut srv.db);
+    compact_pdb_survivors(&mut srv.pdb);
+    let mut mi: usize = 0;
+    while mi < srv.mounts.len() {
+        compact_db_survivors(&mut srv.mounts[mi].db);
+        compact_pdb_survivors(&mut srv.mounts[mi].pdb);
+        srv.mounts[mi].name =
+            srv.mounts[mi].name.clone();
+        srv.mounts[mi].path =
+            srv.mounts[mi].path.clone();
+        mi += 1;
+    }
+    compact_fts_mgr_maps(&mut srv.fts_mgr);
+    srv.db_path = srv.db_path.clone();
+    if srv.fts_pending_refresh.is_empty() {
+        srv.fts_pending_refresh = Vec::new();
+    }
+    if srv.fts_built_inprocess.is_empty() {
+        srv.fts_built_inprocess = Vec::new();
+    }
+    srv.evicted_counts = srv.evicted_counts.clone();
+    if let Some(lock) = &mut srv.serve_lock {
+        lock.0 = lock.0.clone();
+    }
+}
+
 fn table_evict_idle_with(
     srv: &mut Server,
     queue_empty: bool,
@@ -5409,6 +5670,12 @@ fn table_evict_idle_with(
     // rather than folding a mix of dropped and
     // lazy tables.
     srv.deferred = false;
+    // Rows/caches/mirror are dropped; now move
+    // the survivors off the bulk segments they
+    // were allocated in (see the compaction
+    // section above) so the release cadence
+    // can return those segments.
+    compact_server_survivors(srv);
     srv.table_evicted = true;
     true
 }
@@ -5477,6 +5744,15 @@ pub fn rematerialize_evicted(
     loaded.compact_max_frames = srv.pdb.compact_max_frames;
     loaded.compact_max_bytes = srv.pdb.compact_max_bytes;
     adopt_loaded_main(srv, loaded, true);
+    // Residency is restored: restart the idle
+    // clock (batch 13 S2). Without this the
+    // activity stamp stays at the pre-eviction
+    // write, the one-attempt-per-stretch marker
+    // still equals it, and the rematerialized
+    // tables are never evicted again until the
+    // next write -- idle after a read-touch
+    // kept the full resident set forever.
+    fts_touch(srv);
     Ok(())
 }
 
@@ -11357,17 +11633,27 @@ fn write_encoded_reply(
 }
 
 // Connection idle release schedule (batch 12,
-// ConnBuf::fill): offsets into one idle wait at
-// which the connection thread release_kept's its
-// own heap. First at 250ms (the batch-11 point),
-// then every 1s through 10s -- spanning the
-// default 2s idle demote/eviction on the accept
-// thread, whose cross-thread frees land in this
-// thread's segments after the first release --
-// then every 10s for a long-held connection.
+// ConnBuf::fill; cadence tightened batch 13
+// S2): offsets into one idle wait at which
+// the connection thread release_kept's its
+// own heap. First at 250ms (the batch-11
+// point), then every 250ms through 10s --
+// spanning the default 2s idle
+// demote/eviction on the accept thread, whose
+// cross-thread frees land in this thread's
+// segments after the first release. The wait
+// already wakes every 250ms for the slice,
+// so releasing on each wake adds no wakeups;
+// the tighter cadence matters because the
+// allocator purges kept segments gradually
+// (a few per collect), so at the batch-12 1s
+// cadence the idle3s sample still held
+// segments freed at the 2s eviction. Then
+// every 10s for a long-held connection, so
+// it does not rescan its heap forever.
 pub fn conn_idle_release_next_ms(prev_ms: u64) -> u64 {
     if prev_ms < 10_000 {
-        prev_ms + 1_000
+        prev_ms + 250
     } else {
         prev_ms + 10_000
     }
@@ -11399,6 +11685,25 @@ struct ConnBuf {
     // -1 = unknown (never armed, or read_exact_conn
     // armed its own).
     armed_ms: i64,
+}
+
+// Poll one socket for POLLIN|POLLERR|POLLHUP
+// (data, or an EOF/error the following read
+// surfaces as false) with a millisecond
+// timeout; false = timeout / interrupted /
+// no event. Shared by read-ahead try_fill
+// (timeout 0) and the bufferless idle wait.
+fn poll_readable(stream: &UnixStream, timeout_ms: u32) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let fd = stream.as_raw_fd();
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+    if std::os::linux::poll(&mut pfd, 1, timeout_ms) <= 0 {
+        return false;
+    }
+    let revents = i16::from_le_bytes([pfd[6], pfd[7]]);
+    revents & 0x19 != 0
 }
 
 impl ConnBuf {
@@ -11435,10 +11740,19 @@ impl ConnBuf {
 
     // One read into the spare capacity; false =
     // EOF / timeout / error (connection ends).
+    // [idle_reply] is the connection's reply
+    // buffer on the between-frames header wait
+    // (None on payload/read-ahead fills): once
+    // the wait proves idle it is dropped with
+    // this buffer so neither pins the
+    // connection heap's bulk segments (batch
+    // 13 S2; both are scratch, re-grown on the
+    // next frame).
     fn fill(
         &mut self,
         stream: &mut UnixStream,
         deadline: Option<Instant>,
+        idle_reply: Option<&mut Vec<u8>>,
     ) -> bool {
         if self.buf.len() - self.len < 8192 {
             if self.start > 0 {
@@ -11480,21 +11794,77 @@ impl ConnBuf {
         // configured; the cadence then backs off
         // to 10s so a long-held idle connection
         // does not rescan its heap forever.
+        // Batch 13 S2: once the wait proves idle
+        // (first slice expires) this buffer and
+        // the reply buffer are dropped and the
+        // wait continues by poll, holding no
+        // heap block in the bulk segments; the
+        // buffer re-grows when the socket is
+        // readable. A synchronous client never
+        // reaches the drop (its next frame lands
+        // inside the first slice), so the ack
+        // path pays no reallocation.
         // Overall deadline semantics are unchanged:
         // slicing only wakes to release and
         // re-wait; a partial frame keeps the
         // unsliced deadline shape. Rollback:
         // OPENCODE_DUCK_CONN_IDLE_RELEASE=off (the
-        // batch-11 knob, now covering the repeat).
+        // batch-11 knob, now covering the repeat
+        // and the buffer drop).
         let idle_slice = self.avail() == 0
             && !fts::env_is_off("OPENCODE_DUCK_CONN_IDLE_RELEASE");
         let wait_start = Instant::now();
         let mut next_release_ms: u64 = 250;
+        let mut idle_reply = idle_reply;
+        let mut poll_wait = false;
         loop {
             let now = Instant::now();
             if let Some(d) = deadline {
                 if now >= d {
                     return false;
+                }
+            }
+            if poll_wait {
+                // Bufferless idle wait: poll in
+                // 250ms slices (deadline-capped),
+                // releasing on schedule; readable
+                // (data/EOF/error) falls through
+                // to the read below, which
+                // re-grows the buffer first. This
+                // thread is the connection's only
+                // reader, so the read after a
+                // readable poll returns at once;
+                // the armed read timeout below
+                // still bounds it.
+                let mut ms: i64 = 250;
+                if let Some(d) = deadline {
+                    let remain_us = d
+                        .duration_since(now)
+                        .as_micros()
+                        as i64;
+                    ms = ((remain_us + 999) / 1000)
+                        .max(1)
+                        .min(250);
+                }
+                if poll_readable(stream, ms as u32) {
+                    poll_wait = false;
+                    if self.buf.len() - self.len < 8192 {
+                        let want = self.len + 8192;
+                        self.buf.resize(want, 0);
+                    }
+                } else {
+                    if wait_start.elapsed()
+                        >= Duration::from_millis(
+                            next_release_ms,
+                        )
+                    {
+                        std::alloc::release_kept();
+                        next_release_ms =
+                            conn_idle_release_next_ms(
+                                next_release_ms,
+                            );
+                    }
+                    continue;
                 }
             }
             if idle_slice || deadline.is_some() {
@@ -11544,11 +11914,27 @@ impl ConnBuf {
                             next_release_ms,
                         )
                     {
+                        // Proven idle: drop the
+                        // scratch buffers before
+                        // releasing, so their blocks
+                        // do not pin the segments
+                        // the release would return,
+                        // and wait bufferless by
+                        // poll from here.
+                        self.buf = Vec::new();
+                        self.start = 0;
+                        self.len = 0;
+                        if let Some(reply) =
+                            idle_reply.as_deref_mut()
+                        {
+                            *reply = Vec::new();
+                        }
                         std::alloc::release_kept();
                         next_release_ms =
                             conn_idle_release_next_ms(
                                 next_release_ms,
                             );
+                        poll_wait = true;
                     }
                     continue;
                 }
@@ -11562,9 +11948,15 @@ impl ConnBuf {
         stream: &mut UnixStream,
         n: usize,
         deadline: Option<Instant>,
+        idle_reply: Option<&mut Vec<u8>>,
     ) -> bool {
+        let mut idle_reply = idle_reply;
         while self.avail() < n {
-            if !self.fill(stream, deadline) {
+            if !self.fill(
+                stream,
+                deadline,
+                idle_reply.as_deref_mut(),
+            ) {
                 return false;
             }
         }
@@ -11586,22 +11978,10 @@ impl ConnBuf {
     // read-ahead only arms once pipelined bytes
     // are already buffered past the first frame.
     fn try_fill(&mut self, stream: &mut UnixStream) -> bool {
-        use std::os::unix::io::AsRawFd;
-        let fd = stream.as_raw_fd();
-        let mut pfd = [0u8; 8];
-        pfd[0..4].copy_from_slice(&fd.to_le_bytes());
-        pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
-        if std::os::linux::poll(&mut pfd, 1, 0) <= 0 {
+        if !poll_readable(stream, 0) {
             return false;
         }
-        // POLLIN | POLLERR | POLLHUP: data, or an
-        // EOF/error the fill read surfaces as false.
-        let revents =
-            i16::from_le_bytes([pfd[6], pfd[7]]);
-        if revents & 0x19 == 0 {
-            return false;
-        }
-        self.fill(stream, None)
+        self.fill(stream, None, None)
     }
 
     // Fill [out] exactly: buffered bytes first,
@@ -12192,7 +12572,12 @@ fn handle_client_frames(
             ),
             (None, None) => None,
         };
-        if !cbuf.ensure(stream, 4, hdr_deadline) {
+        if !cbuf.ensure(
+            stream,
+            4,
+            hdr_deadline,
+            Some(&mut reply_buf),
+        ) {
             if idle_wait.is_some() && sess.gate.greeted {
                 let _ = write_reply(
                     stream,
@@ -12239,7 +12624,7 @@ fn handle_client_frames(
             && sess.gate.greeted
         {
             let chunk = payload_len.min(FRAME_PEEK_BYTES);
-            if !cbuf.ensure(stream, 4 + chunk, frame_deadline) {
+            if !cbuf.ensure(stream, 4 + chunk, frame_deadline, None) {
                 return ConnEnd::Closed;
             }
             let peek = cbuf.slice()[4..4 + chunk].to_vec();
@@ -12429,7 +12814,7 @@ fn handle_client_frames(
                 }
             }
         }
-        if !cbuf.ensure(stream, 4 + payload_len, frame_deadline) {
+        if !cbuf.ensure(stream, 4 + payload_len, frame_deadline, None) {
             return ConnEnd::Closed;
         }
         // Read-ahead (batch 10 S2): pipelined bytes
@@ -12570,6 +12955,7 @@ fn serve_loop_locked(
     let mut accepted: i64 = 0;
     let mut last_activity = Instant::now();
     let mut last_idle_check = Instant::now();
+    let mut idle_release_until: Option<Instant> = None;
     let _ = listener.set_nonblocking(true);
     while !*stop.lock() {
         // Idle eviction tick (250ms cadence): FTS
@@ -12590,14 +12976,51 @@ fn serve_loop_locked(
             >= Duration::from_millis(250)
         {
             last_idle_check = Instant::now();
-            let evicted = {
+            let (demoted, evicted) = {
                 let mut guard = shared.srv.lock();
-                fts_idle_demote(&mut *guard);
+                let demoted =
+                    fts_idle_demote(&mut *guard);
                 let queue_empty =
                     shared.gc.lock().queue.is_empty();
-                table_evict_idle(&mut *guard, queue_empty)
+                let evicted = table_evict_idle(
+                    &mut *guard,
+                    queue_empty,
+                );
+                (demoted, evicted)
             };
+            if demoted || evicted {
+                // Batch 13 S2: the allocator
+                // purges kept segments gradually
+                // (a few per collect), so one
+                // release at the transition leaves
+                // freed segments resident for
+                // seconds. Keep releasing on the
+                // 250ms tick for 10s after a
+                // demote/evict transition, then
+                // stop (no forever rescan).
+                idle_release_until = Some(
+                    Instant::now()
+                        + Duration::from_millis(10_000),
+                );
+            }
             if evicted {
+                // The group-commit queue buffer was
+                // grown on connection threads
+                // interleaved with row data; it is
+                // empty here (eviction gate), so
+                // drop its capacity with the other
+                // survivors (batch 13 S2).
+                if idle_compact_enabled() {
+                    let mut gc = shared.gc.lock();
+                    if gc.queue.is_empty() {
+                        gc.queue = Vec::new();
+                    }
+                }
+                fts_release_kept();
+            } else if idle_release_until
+                .map(|until| Instant::now() < until)
+                .unwrap_or(false)
+            {
                 fts_release_kept();
             }
         }
@@ -13557,13 +13980,13 @@ fn selftest() -> usize {
         reload_evict_eligible(false, false, false)
             && !reload_evict_eligible(false, true, false));
     // Conn idle release schedule: 250ms first,
-    // 1s cadence through the eviction window,
-    // 10s backoff after.
+    // 250ms cadence through the eviction
+    // window, 10s backoff after.
     c.check("conn idle release schedule",
-        conn_idle_release_next_ms(250) == 1250
-            && conn_idle_release_next_ms(2250) == 3250
-            && conn_idle_release_next_ms(9250) == 10250
-            && conn_idle_release_next_ms(10250) == 20250);
+        conn_idle_release_next_ms(250) == 500
+            && conn_idle_release_next_ms(2250) == 2500
+            && conn_idle_release_next_ms(9750) == 10000
+            && conn_idle_release_next_ms(10000) == 20000);
     // Idle table eviction knob + eligibility.
     c.check("table evict knob",
         table_evict_idle_ms(None) == Some(2000)
@@ -14496,6 +14919,41 @@ fn selftest() -> usize {
                         &[],
                     )
                     .is_ok(),
+            );
+            // Idle survivor compaction (batch 13
+            // S2): cloning the surviving state
+            // into fresh allocations changes no
+            // value -- schema, mutations, digest,
+            // counts and reads are identical
+            // across it, resident rows included
+            // (the guards skip resident tables).
+            let tables_before = srv.db.tables.clone();
+            let mutations_before =
+                srv.db.table_mutations.clone();
+            let digest_before =
+                srv.pdb.base_digest.clone();
+            let counts_before =
+                srv.evicted_counts.clone();
+            let stats_compact_before =
+                run(&mut srv, &mut sess3, b"stats", &[]);
+            compact_server_survivors(&mut srv);
+            c.check(
+                "s4 idle compaction preserves state",
+                srv.db.tables == tables_before
+                    && srv.db.table_mutations
+                        == mutations_before
+                    && srv.pdb.base_digest
+                        == digest_before
+                    && srv.evicted_counts
+                        == counts_before
+                    && run(
+                        &mut srv, &mut sess3, b"stats",
+                        &[],
+                    ) == stats_compact_before
+                    && run(
+                        &mut srv, &mut sess3, b"kv_get",
+                        &[b"k1"],
+                    ) == Ok(fields(&[b"1", b"v1"])),
             );
         }
         for suffix in [

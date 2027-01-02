@@ -121,8 +121,14 @@ pub struct OpDef {
 // Text cell longer than this before any write.
 pub const MAX_CELL_BYTES: usize = 16 * 1024 * 1024;
 
-pub fn known_schema() -> Vec<TableDef> {
-    vec![
+// Batch 13 S8: declaration tables are static slices;
+// known_schema/domain_ops/fk_registry used to rebuild a
+// Vec (33 / 428 / 21 entries) on every call -- backend
+// init_tables called known_schema once per table, and
+// every *_init rescanned a fresh copy. Callers only
+// read (len/index/iterate), so the borrowed shape is
+// drop-in; contents and order are unchanged.
+pub const KNOWN_SCHEMA: &[TableDef] = &[
         TableDef { name: "kv", columns: &["key", "value", "time_created", "time_updated"] },
         TableDef { name: "machine", columns: &["id", "key", "time_created"] },
         TableDef { name: "account_state", columns: &["id", "active_account_id", "active_org_id"] },
@@ -156,11 +162,13 @@ pub fn known_schema() -> Vec<TableDef> {
         TableDef { name: "session_part", columns: &["message_id", "session_id", "ordinal", "type", "call_id", "time_created", "time_updated", "data"] },
         TableDef { name: "credential", columns: &["id", "integration_id", "label", "value", "connector_id", "method_id", "active", "time_created", "time_updated"] },
         TableDef { name: "env_secret", columns: &["id", "name", "scope", "scope_key", "project_id", "value", "time_created", "time_updated"] },
-    ]
+];
+
+pub fn known_schema() -> &'static [TableDef] {
+    KNOWN_SCHEMA
 }
 
-pub fn domain_ops() -> Vec<OpDef> {
-    vec![
+pub const DOMAIN_OPS: &[OpDef] = &[
         OpDef { name: "machine_init", params: "", arity: 0, table: "machine" },
         OpDef { name: "machine_insert_ignore", params: "~now_ms a2", arity: 2, table: "machine" },
         OpDef { name: "machine_insert_ignore_classified", params: "~now_ms a2", arity: 2, table: "machine" },
@@ -589,7 +597,10 @@ pub fn domain_ops() -> Vec<OpDef> {
         OpDef { name: "fk_blob_v2", params: "a1 a2", arity: 2, table: "blob_v2" },
         OpDef { name: "fk_event_sequence", params: "a1", arity: 1, table: "event_sequence" },
         OpDef { name: "fk_account", params: "a1", arity: 1, table: "account" },
-    ]
+];
+
+pub fn domain_ops() -> &'static [OpDef] {
+    DOMAIN_OPS
 }
 
 pub fn table_def(name: &str) -> Option<TableDef> {
@@ -3085,7 +3096,8 @@ impl MemDb {
                 {
                     return Err(e.message);
                 }
-                let mut out: Vec<Vec<Cell>> = Vec::new();
+                let mut out: Vec<Vec<Cell>> =
+                    Vec::with_capacity(self.tables[ti].rows.len());
                 let mut i: usize = 0;
                 while i < self.tables[ti].rows.len() {
                     out.push(clone_row(&self.tables[ti].rows[i]));
@@ -3841,20 +3853,8 @@ pub const FK_REGISTRY: &[FkDef] = &[
         FkDef { child: "worktree", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
     ];
 
-pub fn fk_registry() -> Vec<FkDef> {
-    let mut out: Vec<FkDef> = Vec::with_capacity(FK_REGISTRY.len());
-    let mut i: usize = 0;
-    while i < FK_REGISTRY.len() {
-        out.push(FkDef {
-            child: FK_REGISTRY[i].child,
-            column: FK_REGISTRY[i].column,
-            parent: FK_REGISTRY[i].parent,
-            parent_column: FK_REGISTRY[i].parent_column,
-            on_delete: FK_REGISTRY[i].on_delete,
-        });
-        i += 1;
-    }
-    out
+pub fn fk_registry() -> &'static [FkDef] {
+    FK_REGISTRY
 }
 
 // Dispatch判定: the registry entry governing
@@ -4351,7 +4351,7 @@ impl MemDb {
 // ---- kv (duck_db.ml kv_*; phase73/49/50 shapes) ----
 
 fn str_vec(items: &[&str]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<String> = Vec::with_capacity(items.len());
     let mut i: usize = 0;
     while i < items.len() {
         out.push(String::from(items[i]));
@@ -4365,16 +4365,29 @@ fn text_cell(s: &str) -> Cell {
 }
 
 impl MemDb {
+    // Batch 13 S8: known-table init fast path. init_table
+    // swallows the create error when the table already
+    // exists, and known names/columns can never trip the
+    // name-length / column-count / duplicate-column
+    // checks that precede the exists check in
+    // create_table -- so an existing table answers Ok
+    // without building the column Strings (271 across
+    // the 33 inits) or rescanning a schema copy. A
+    // missing table takes the identical create path,
+    // errors included.
+    pub fn init_known_table(
+        &mut self,
+        name: &str,
+    ) -> Result<(), String> {
+        if self.table_index(name).is_some() {
+            return Ok(());
+        }
+        let def = table_def(name).unwrap();
+        self.init_table(name, &str_vec(def.columns))
+    }
+
     pub fn kv_init(&mut self) -> Result<(), String> {
-        self.init_table(
-            "kv",
-            &str_vec(&[
-                "key",
-                "value",
-                "time_created",
-                "time_updated",
-            ]),
-        )
+        self.init_known_table("kv")
     }
 
     // kv_get: historical form swallows failures as None.
@@ -4408,7 +4421,7 @@ impl MemDb {
         key: &str,
         value: &str,
     ) -> Result<(), String> {
-        check_cells(&vec![text_cell(key), text_cell(value)])?;
+        check_texts(&[key, value])?;
         let mut existing_created: Option<i64> = None;
         if let Some(ti) = self.table_index("kv") {
             let mut i: usize = 0;
@@ -4470,10 +4483,7 @@ impl MemDb {
         }
         let mut i: usize = 0;
         while i < pairs.len() {
-            check_cells(&vec![
-                text_cell(&pairs[i].0),
-                text_cell(&pairs[i].1),
-            ])?;
+            check_texts(&[&pairs[i].0, &pairs[i].1])?;
             i += 1;
         }
         let rows = self.select_all("kv")?;
@@ -4597,10 +4607,7 @@ impl MemDb {
 
 impl MemDb {
     pub fn event_sequence_init(&mut self) -> Result<(), String> {
-        self.init_table(
-            "event_sequence",
-            &str_vec(&["aggregate_id", "seq", "owner_id"]),
-        )
+        self.init_known_table("event_sequence")
     }
 
     // (seq, owner); owner non-Text reads as None.
@@ -4674,10 +4681,7 @@ impl MemDb {
         aggregate_id: &str,
         owner: &str,
     ) -> Result<bool, String> {
-        check_cells(&vec![
-            text_cell(aggregate_id),
-            text_cell(owner),
-        ])?;
+        check_texts(&[aggregate_id, owner])?;
         match self.event_sequence_get(aggregate_id) {
             None => {
                 self.event_sequence_put(
@@ -6651,6 +6655,34 @@ pub fn check_cells_classified(
     classify_other(check_cells(cells))
 }
 
+// Batch 13 S8: text-only bound check without building a
+// temporary Vec<Cell> of cloned Strings (13 call sites
+// validated argument texts that way). Every caller
+// passes at most 7 texts, so the row bound in
+// check_cells (acc <= 7 * (MAX_CELL_BYTES + 5), well
+// under MAX_ROW_BYTES) cannot fire when each text is
+// within the per-cell bound; the first oversize text
+// answers the identical message/kind, in order.
+pub fn check_texts(texts: &[&str]) -> Result<(), String> {
+    let mut i: usize = 0;
+    while i < texts.len() {
+        if texts[i].len() > MAX_CELL_BYTES {
+            let mut m = String::from("cell over ");
+            m.push_str(&MAX_CELL_BYTES.to_string());
+            m.push_str(" bytes");
+            return Err(m);
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+pub fn check_texts_classified(
+    texts: &[&str],
+) -> Result<(), ClassifiedError> {
+    classify_other(check_texts(texts))
+}
+
 // p15_opt / p15_opti / p15_unopt / p15_unopti (duck_db.ml).
 pub fn p15_opt(v: &Option<String>) -> Cell {
     match v {
@@ -6804,6 +6836,71 @@ impl MemDb {
         }
         self.materialize_classified(name)?;
         classify_other(self.select_all(name))
+    }
+
+    // Batch 13 S8: borrowed-row decode for the record
+    // *_all_classified family. The old shape cloned
+    // every row (deep) via mem_select_all_classified and
+    // then cloned the text again decoding, dropping the
+    // intermediate copy. Error precedence is identical:
+    // no-such-table, then materialize, then rows decode
+    // in order skipping unparseable rows
+    // (materialize_classified is a pure evicted/fault
+    // check, so select_all's second call cannot change
+    // the answer). Output Vec is pre-sized to the row
+    // count instead of growing from empty.
+    pub fn mem_decode_all_classified<
+        T,
+        F: Fn(&Vec<Cell>) -> Option<T> + Drop,
+    >(
+        &self,
+        name: &str,
+        decode: F,
+    ) -> Result<Vec<T>, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        let mut out: Vec<T> = Vec::with_capacity(rows.len());
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if let Some(r) = decode(&rows[i]) {
+                out.push(r);
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    // Borrowed existence scan (machine_insert_ignore):
+    // same no-table/materialize precedence as
+    // mem_select_all_classified, no row clones.
+    pub fn mem_any_cell_text_eq_classified(
+        &self,
+        name: &str,
+        idx: usize,
+        value: &str,
+    ) -> Result<bool, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if cell_text_eq(&rows[i], idx, value) {
+                return Ok(true);
+            }
+            i += 1;
+        }
+        Ok(false)
     }
 
     // insert_classified: no-table, width, capacity,
@@ -7850,173 +7947,164 @@ pub fn env_secret_row_of_cells(cells: &Vec<Cell>) -> Option<EnvSecretRow> {
 impl MemDb {
 
     pub fn machine_init(&mut self) -> Result<(), String> {
-        self.init_table("machine", &str_vec(table_def("machine").unwrap().columns))
+        self.init_known_table("machine")
     }
 
 
     pub fn account_state_init(&mut self) -> Result<(), String> {
-        self.init_table("account_state", &str_vec(table_def("account_state").unwrap().columns))
+        self.init_known_table("account_state")
     }
 
 
     pub fn permission_init(&mut self) -> Result<(), String> {
-        self.init_table("permission", &str_vec(table_def("permission").unwrap().columns))
+        self.init_known_table("permission")
     }
 
 
     pub fn session_message_init(&mut self) -> Result<(), String> {
-        self.init_table("session_message", &str_vec(table_def("session_message").unwrap().columns))
+        self.init_known_table("session_message")
     }
 
 
     pub fn session_v2_init(&mut self) -> Result<(), String> {
-        self.init_table("session_v2", &str_vec(table_def("session_v2").unwrap().columns))
+        self.init_known_table("session_v2")
     }
 
 
     pub fn project_init(&mut self) -> Result<(), String> {
-        self.init_table("project", &str_vec(table_def("project").unwrap().columns))
+        self.init_known_table("project")
     }
 
 
     pub fn workspace_init(&mut self) -> Result<(), String> {
-        self.init_table("workspace", &str_vec(table_def("workspace").unwrap().columns))
+        self.init_known_table("workspace")
     }
 
 
     pub fn project_directory_init(&mut self) -> Result<(), String> {
-        self.init_table("project_directory", &str_vec(table_def("project_directory").unwrap().columns))
+        self.init_known_table("project_directory")
     }
 
 
     pub fn worktree_init(&mut self) -> Result<(), String> {
-        self.init_table("worktree", &str_vec(table_def("worktree").unwrap().columns))
+        self.init_known_table("worktree")
     }
 
 
     pub fn space_init(&mut self) -> Result<(), String> {
-        self.init_table("space", &str_vec(table_def("space").unwrap().columns))
+        self.init_known_table("space")
     }
 
 
     pub fn instruction_entry_init(&mut self) -> Result<(), String> {
-        self.init_table("instruction_entry", &str_vec(table_def("instruction_entry").unwrap().columns))
+        self.init_known_table("instruction_entry")
     }
 
 
     pub fn instruction_state_init(&mut self) -> Result<(), String> {
-        self.init_table("instruction_state", &str_vec(table_def("instruction_state").unwrap().columns))
+        self.init_known_table("instruction_state")
     }
 
 
     pub fn session_inbox_init(&mut self) -> Result<(), String> {
-        self.init_table("session_inbox", &str_vec(table_def("session_inbox").unwrap().columns))
+        self.init_known_table("session_inbox")
     }
 
 
     pub fn instruction_blob_init(&mut self) -> Result<(), String> {
-        self.init_table("instruction_blob", &str_vec(table_def("instruction_blob").unwrap().columns))
+        self.init_known_table("instruction_blob")
     }
 
 
     pub fn job_init(&mut self) -> Result<(), String> {
-        self.init_table("job", &str_vec(table_def("job").unwrap().columns))
+        self.init_known_table("job")
     }
 
 
     pub fn account_init(&mut self) -> Result<(), String> {
-        self.init_table("account", &str_vec(table_def("account").unwrap().columns))
+        self.init_known_table("account")
     }
 
 
     pub fn control_account_init(&mut self) -> Result<(), String> {
-        self.init_table("control_account", &str_vec(table_def("control_account").unwrap().columns))
+        self.init_known_table("control_account")
     }
 
 
     pub fn event_init(&mut self) -> Result<(), String> {
-        self.init_table("event", &str_vec(table_def("event").unwrap().columns))
+        self.init_known_table("event")
     }
 
 
     pub fn session_asset_init(&mut self) -> Result<(), String> {
-        self.init_table("session_asset", &str_vec(table_def("session_asset").unwrap().columns))
+        self.init_known_table("session_asset")
     }
 
 
     pub fn artifact_init(&mut self) -> Result<(), String> {
-        self.init_table("artifact", &str_vec(table_def("artifact").unwrap().columns))
+        self.init_known_table("artifact")
     }
 
 
     pub fn automation_init(&mut self) -> Result<(), String> {
-        self.init_table("automation", &str_vec(table_def("automation").unwrap().columns))
+        self.init_known_table("automation")
     }
 
 
     pub fn blob_init(&mut self) -> Result<(), String> {
-        self.init_table("blob", &str_vec(table_def("blob").unwrap().columns))
+        self.init_known_table("blob")
     }
 
 
     pub fn blob_ref_init(&mut self) -> Result<(), String> {
-        self.init_table("blob_ref", &str_vec(table_def("blob_ref").unwrap().columns))
+        self.init_known_table("blob_ref")
     }
 
 
     pub fn blob_v2_init(&mut self) -> Result<(), String> {
-        self.init_table("blob_v2", &str_vec(table_def("blob_v2").unwrap().columns))
+        self.init_known_table("blob_v2")
     }
 
 
     pub fn blob_ref_v2_init(&mut self) -> Result<(), String> {
-        self.init_table("blob_ref_v2", &str_vec(table_def("blob_ref_v2").unwrap().columns))
+        self.init_known_table("blob_ref_v2")
     }
 
 
     pub fn codemode_repl_blob_init(&mut self) -> Result<(), String> {
-        self.init_table("codemode_repl_blob", &str_vec(table_def("codemode_repl_blob").unwrap().columns))
+        self.init_known_table("codemode_repl_blob")
     }
 
 
     pub fn codemode_repl_blob_ref_init(&mut self) -> Result<(), String> {
-        self.init_table("codemode_repl_blob_ref", &str_vec(table_def("codemode_repl_blob_ref").unwrap().columns))
+        self.init_known_table("codemode_repl_blob_ref")
     }
 
 
     pub fn codemode_repl_session_init(&mut self) -> Result<(), String> {
-        self.init_table("codemode_repl_session", &str_vec(table_def("codemode_repl_session").unwrap().columns))
+        self.init_known_table("codemode_repl_session")
     }
 
 
     pub fn session_part_init(&mut self) -> Result<(), String> {
-        self.init_table("session_part", &str_vec(table_def("session_part").unwrap().columns))
+        self.init_known_table("session_part")
     }
 
 
     pub fn credential_init(&mut self) -> Result<(), String> {
-        self.init_table("credential", &str_vec(table_def("credential").unwrap().columns))
+        self.init_known_table("credential")
     }
 
 
     pub fn env_secret_init(&mut self) -> Result<(), String> {
-        self.init_table("env_secret", &str_vec(table_def("env_secret").unwrap().columns))
+        self.init_known_table("env_secret")
     }
 
 
     pub fn project_all_classified(
         &self,
     ) -> Result<Vec<ProjectRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("project")?;
-        let mut out: Vec<ProjectRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = project_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("project", project_row_of_cells)
     }
 
 
@@ -8031,16 +8119,7 @@ impl MemDb {
     pub fn workspace_all_classified(
         &self,
     ) -> Result<Vec<WorkspaceRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("workspace")?;
-        let mut out: Vec<WorkspaceRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = workspace_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("workspace", workspace_row_of_cells)
     }
 
 
@@ -8055,16 +8134,7 @@ impl MemDb {
     pub fn project_directory_all_classified(
         &self,
     ) -> Result<Vec<ProjectDirectoryRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("project_directory")?;
-        let mut out: Vec<ProjectDirectoryRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = project_directory_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("project_directory", project_directory_row_of_cells)
     }
 
 
@@ -8079,16 +8149,7 @@ impl MemDb {
     pub fn worktree_all_classified(
         &self,
     ) -> Result<Vec<WorktreeRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("worktree")?;
-        let mut out: Vec<WorktreeRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = worktree_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("worktree", worktree_row_of_cells)
     }
 
 
@@ -8103,16 +8164,7 @@ impl MemDb {
     pub fn space_all_classified(
         &self,
     ) -> Result<Vec<SpaceRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("space")?;
-        let mut out: Vec<SpaceRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = space_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("space", space_row_of_cells)
     }
 
 
@@ -8127,16 +8179,7 @@ impl MemDb {
     pub fn instruction_entry_all_classified(
         &self,
     ) -> Result<Vec<InstructionEntryRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("instruction_entry")?;
-        let mut out: Vec<InstructionEntryRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = instruction_entry_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("instruction_entry", instruction_entry_row_of_cells)
     }
 
 
@@ -8151,16 +8194,7 @@ impl MemDb {
     pub fn instruction_state_all_classified(
         &self,
     ) -> Result<Vec<InstructionStateRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("instruction_state")?;
-        let mut out: Vec<InstructionStateRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = instruction_state_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("instruction_state", instruction_state_row_of_cells)
     }
 
 
@@ -8175,16 +8209,7 @@ impl MemDb {
     pub fn session_inbox_all_classified(
         &self,
     ) -> Result<Vec<SessionInboxRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("session_inbox")?;
-        let mut out: Vec<SessionInboxRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = session_inbox_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("session_inbox", session_inbox_row_of_cells)
     }
 
 
@@ -8199,16 +8224,7 @@ impl MemDb {
     pub fn instruction_blob_all_classified(
         &self,
     ) -> Result<Vec<InstructionBlobRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("instruction_blob")?;
-        let mut out: Vec<InstructionBlobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = instruction_blob_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("instruction_blob", instruction_blob_row_of_cells)
     }
 
 
@@ -8223,16 +8239,7 @@ impl MemDb {
     pub fn job_all_classified(
         &self,
     ) -> Result<Vec<JobRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("job")?;
-        let mut out: Vec<JobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = job_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("job", job_row_of_cells)
     }
 
 
@@ -8247,16 +8254,7 @@ impl MemDb {
     pub fn account_all_classified(
         &self,
     ) -> Result<Vec<AccountRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("account")?;
-        let mut out: Vec<AccountRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = account_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("account", account_row_of_cells)
     }
 
 
@@ -8271,16 +8269,7 @@ impl MemDb {
     pub fn control_account_all_classified(
         &self,
     ) -> Result<Vec<ControlAccountRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("control_account")?;
-        let mut out: Vec<ControlAccountRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = control_account_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("control_account", control_account_row_of_cells)
     }
 
 
@@ -8295,16 +8284,7 @@ impl MemDb {
     pub fn event_all_classified(
         &self,
     ) -> Result<Vec<EventRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("event")?;
-        let mut out: Vec<EventRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = event_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("event", event_row_of_cells)
     }
 
 
@@ -8319,16 +8299,7 @@ impl MemDb {
     pub fn session_asset_all_classified(
         &self,
     ) -> Result<Vec<SessionAssetRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("session_asset")?;
-        let mut out: Vec<SessionAssetRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = session_asset_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("session_asset", session_asset_row_of_cells)
     }
 
 
@@ -8343,16 +8314,7 @@ impl MemDb {
     pub fn artifact_all_classified(
         &self,
     ) -> Result<Vec<ArtifactRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("artifact")?;
-        let mut out: Vec<ArtifactRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = artifact_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("artifact", artifact_row_of_cells)
     }
 
 
@@ -8367,16 +8329,7 @@ impl MemDb {
     pub fn automation_all_classified(
         &self,
     ) -> Result<Vec<AutomationRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("automation")?;
-        let mut out: Vec<AutomationRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = automation_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("automation", automation_row_of_cells)
     }
 
 
@@ -8391,16 +8344,7 @@ impl MemDb {
     pub fn blob_all_classified(
         &self,
     ) -> Result<Vec<BlobRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("blob")?;
-        let mut out: Vec<BlobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = blob_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("blob", blob_row_of_cells)
     }
 
 
@@ -8415,16 +8359,7 @@ impl MemDb {
     pub fn blob_ref_all_classified(
         &self,
     ) -> Result<Vec<BlobRefRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("blob_ref")?;
-        let mut out: Vec<BlobRefRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = blob_ref_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("blob_ref", blob_ref_row_of_cells)
     }
 
 
@@ -8439,16 +8374,7 @@ impl MemDb {
     pub fn blob_v2_all_classified(
         &self,
     ) -> Result<Vec<BlobV2Row>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("blob_v2")?;
-        let mut out: Vec<BlobV2Row> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = blob_v2_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("blob_v2", blob_v2_row_of_cells)
     }
 
 
@@ -8463,16 +8389,7 @@ impl MemDb {
     pub fn blob_ref_v2_all_classified(
         &self,
     ) -> Result<Vec<BlobRefV2Row>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("blob_ref_v2")?;
-        let mut out: Vec<BlobRefV2Row> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = blob_ref_v2_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("blob_ref_v2", blob_ref_v2_row_of_cells)
     }
 
 
@@ -8487,16 +8404,7 @@ impl MemDb {
     pub fn codemode_repl_blob_all_classified(
         &self,
     ) -> Result<Vec<CodemodeReplBlobRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("codemode_repl_blob")?;
-        let mut out: Vec<CodemodeReplBlobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = codemode_repl_blob_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("codemode_repl_blob", codemode_repl_blob_row_of_cells)
     }
 
 
@@ -8511,16 +8419,7 @@ impl MemDb {
     pub fn codemode_repl_blob_ref_all_classified(
         &self,
     ) -> Result<Vec<CodemodeReplBlobRefRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("codemode_repl_blob_ref")?;
-        let mut out: Vec<CodemodeReplBlobRefRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = codemode_repl_blob_ref_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("codemode_repl_blob_ref", codemode_repl_blob_ref_row_of_cells)
     }
 
 
@@ -8535,16 +8434,7 @@ impl MemDb {
     pub fn codemode_repl_session_all_classified(
         &self,
     ) -> Result<Vec<CodemodeReplSessionRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("codemode_repl_session")?;
-        let mut out: Vec<CodemodeReplSessionRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = codemode_repl_session_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("codemode_repl_session", codemode_repl_session_row_of_cells)
     }
 
 
@@ -8559,16 +8449,7 @@ impl MemDb {
     pub fn session_part_all_classified(
         &self,
     ) -> Result<Vec<SessionPartRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("session_part")?;
-        let mut out: Vec<SessionPartRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = session_part_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("session_part", session_part_row_of_cells)
     }
 
 
@@ -8583,16 +8464,7 @@ impl MemDb {
     pub fn credential_all_classified(
         &self,
     ) -> Result<Vec<CredentialRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("credential")?;
-        let mut out: Vec<CredentialRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = credential_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("credential", credential_row_of_cells)
     }
 
 
@@ -8607,16 +8479,7 @@ impl MemDb {
     pub fn env_secret_all_classified(
         &self,
     ) -> Result<Vec<EnvSecretRow>, ClassifiedError> {
-        let rows = self.mem_select_all_classified("env_secret")?;
-        let mut out: Vec<EnvSecretRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) = env_secret_row_of_cells(&rows[i]) {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified("env_secret", env_secret_row_of_cells)
     }
 
 
@@ -11052,14 +10915,11 @@ impl MemDb {
         now_ms: i64,
         id: &str,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![text_cell(id)])?;
-        let rows = self.mem_select_all_classified("machine")?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if cell_text_eq(&rows[i], 0, id) {
-                return Ok(());
-            }
-            i += 1;
+        check_texts_classified(&[id])?;
+        if self.mem_any_cell_text_eq_classified(
+            "machine", 0, id,
+        )? {
+            return Ok(());
         }
         self.mem_insert_classified(
             "machine",
@@ -11080,10 +10940,7 @@ impl MemDb {
         id: &str,
         key: &str,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(id),
-            text_cell(key),
-        ])?;
+        check_texts_classified(&[id, key])?;
         self.mem_require_table("machine")?;
         self.mem_map_rows_classified(
             "machine",
@@ -11129,29 +10986,28 @@ impl MemDb {
         &self,
     ) -> Result<Vec<(String, Option<String>)>, ClassifiedError>
     {
-        let rows = self.mem_select_all_classified("machine")?;
-        let mut out: Vec<(String, Option<String>)> =
-            Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            let row = &rows[i];
-            if row.len() == 3 {
-                if let Cell::Text(id) = &row[0] {
-                    match &row[1] {
-                        Cell::Null => {
-                            out.push((id.clone(), None))
-                        }
-                        Cell::Text(k) => out.push((
-                            id.clone(),
-                            Some(k.clone()),
-                        )),
-                        _ => {}
+        self.mem_decode_all_classified(
+            "machine",
+            |row: &Vec<Cell>| {
+                if row.len() != 3 {
+                    None
+                } else {
+                    match &row[0] {
+                        Cell::Text(id) => match &row[1] {
+                            Cell::Null => {
+                                Some((id.clone(), None))
+                            }
+                            Cell::Text(k) => Some((
+                                id.clone(),
+                                Some(k.clone()),
+                            )),
+                            _ => None,
+                        },
+                        _ => None,
                     }
                 }
-            }
-            i += 1;
-        }
-        Ok(out)
+            },
+        )
     }
     pub fn machine_all(
         &self,
@@ -11344,12 +11200,7 @@ impl MemDb {
         &mut self,
         row: &PermissionRow,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(&row.p_id),
-            text_cell(&row.p_project_id),
-            text_cell(&row.p_action),
-            text_cell(&row.p_resource),
-        ])?;
+        check_texts_classified(&[&row.p_id, &row.p_project_id, &row.p_action, &row.p_resource])?;
         let rows =
             self.mem_select_all_classified("permission")?;
         let mut i: usize = 0;
@@ -11379,10 +11230,7 @@ impl MemDb {
         resource: &str,
         now_ms: i64,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(action),
-            text_cell(resource),
-        ])?;
+        check_texts_classified(&[action, resource])?;
         self.mem_require_table("permission")?;
         self.mem_map_rows_classified(
             "permission",
@@ -11695,12 +11543,7 @@ impl MemDb {
         created: i64,
         data: &str,
     ) -> Result<i64, String> {
-        check_cells(&vec![
-            text_cell(id),
-            text_cell(session_id),
-            text_cell(type_),
-            text_cell(data),
-        ])?;
+        check_texts(&[id, session_id, type_, data])?;
         let index = self.session_message_index();
         if index.mem(id) {
             let mut m =
@@ -11733,12 +11576,7 @@ impl MemDb {
         created: i64,
         data: &str,
     ) -> Result<i64, ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(id),
-            text_cell(session_id),
-            text_cell(type_),
-            text_cell(data),
-        ])?;
+        check_texts_classified(&[id, session_id, type_, data])?;
         let index = self.session_message_index_classified()?;
         if index.mem(id) {
             let mut m =
@@ -11767,12 +11605,7 @@ impl MemDb {
         &mut self,
         row: &SessionMessageRow,
     ) -> Result<(), String> {
-        check_cells(&vec![
-            text_cell(&row.sm_id),
-            text_cell(&row.sm_session_id),
-            text_cell(&row.sm_type),
-            text_cell(&row.sm_data),
-        ])?;
+        check_texts(&[&row.sm_id, &row.sm_session_id, &row.sm_type, &row.sm_data])?;
         let index = self.session_message_index();
         if index.mem(&row.sm_id) {
             let mut m =
@@ -11803,12 +11636,7 @@ impl MemDb {
         &mut self,
         row: &SessionMessageRow,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(&row.sm_id),
-            text_cell(&row.sm_session_id),
-            text_cell(&row.sm_type),
-            text_cell(&row.sm_data),
-        ])?;
+        check_texts_classified(&[&row.sm_id, &row.sm_session_id, &row.sm_type, &row.sm_data])?;
         let rows = self.session_message_all_classified()?;
         let mut i: usize = 0;
         while i < rows.len() {
@@ -11843,12 +11671,7 @@ impl MemDb {
         &mut self,
         row: &SessionMessageRow,
     ) -> Result<(), ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(&row.sm_id),
-            text_cell(&row.sm_session_id),
-            text_cell(&row.sm_type),
-            text_cell(&row.sm_data),
-        ])?;
+        check_texts_classified(&[&row.sm_id, &row.sm_session_id, &row.sm_type, &row.sm_data])?;
         self.mem_insert_classified(
             "session_message",
             &session_message_cells(row),
@@ -11874,10 +11697,7 @@ impl MemDb {
         updated: i64,
         data: &str,
     ) -> Result<bool, ClassifiedError> {
-        check_cells_classified(&vec![
-            text_cell(type_),
-            text_cell(data),
-        ])?;
+        check_texts_classified(&[type_, data])?;
         self.mem_require_table("session_message")?;
         let mut found = false;
         {

@@ -1246,3 +1246,91 @@ full-superiority claim.
 All 15 test scripts + diff_harness
 (equal=121 gap=1) + e2e OCaml differential
 green (coordinator run).
+
+## Perf batch 13 (2027-01-02, 8 shards, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~1.0-1.2; shard A/B
+ratios paired under concurrent load.
+
+| item | batch12 | batch13 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 45.3 | **40.6** | 62.3 |
+| ext cjk build | 100.6 | **96.9** | 63.7 (1.53, superset) |
+| ext cjkpure build | 84.2 | **90.1** (noise; shard paired CPU 0.871) | 50.2 (1.72, superset) |
+| ext trigram build | 223.3 | **215.9** | 267.2 (0.82) |
+| ext porter build | 66.3 | **63.9** | 84.6 (0.77) |
+| ext caps build | 54.8 | **48.8** | 56.9 (0.87) |
+| ext large_vocab/long_doc/rare | 73.9/53.1/53.6 | 77.7/**47.2**/**48.9** | 95.6/48.3/57.9 |
+| reload hello / fold est | 0.28 / 5.80 | 0.33 / 5.90 | 0.3 open+point |
+| update steady2 | 8.6 | 8.7 | 2.5 in-proc |
+| delete x200 + restore | 24.1 | 34.7 (noise vals 23.3-37.6) | 1.8 in-proc |
+| concurrent 8x50 kv ack | 32.2 | **31.7** | 84 |
+| seal+unseal 3.65MB | 75.8 | **74.8** | n/a |
+| Pss fts/search/idle3s | 18.6/19.5/11.2MiB | 17.5/18.6/**4.5MiB** | OCaml ~4MiB+helper |
+| compile full one-shot | ~4.2s class | 4.69s wall (load; shard CPU -6.4%) | OCaml 87.1s |
+| product size | 4,635,088B | 4,668,224B static-pie | OCaml duck+reader ~11MB |
+
+What landed: cjk constant cuts (sink/flush
+prefetch deletions, new C kernel
+`duck_c_lane64_parts` sidecar checksum with
+same-batch audit in docs/RATTLE-C-AUDIT.md,
+entry_grow narrow-vocab floor, shrink scan
+skip >262144 postings; shard paired CPU cjk
+0.956 / cjkpure 0.871, sidecar payload
+identical). Idle pinned-segment isolation:
+survivor-state compaction at evict/demote
+floor (clone live fields to accept heap,
+bounded exclusions, env rollback), conn
+buffer drop after first idle slice, release
+cadence 250ms, rematerialize re-arms idle
+clock; idle3s Pss 11.2 -> 4.5MiB coordinator
+(vals 3.5-7.2), probe idle+5s 3.74MiB near
+fresh 3.25; THP collapse bound remains
+(std madvise lever). Reload fold strict
+work cuts (burst row-head writes, memset
+removal; three representation mechanisms
+priced and refused again, paired 0.993
+neutral, floor stands). long_doc alpha fast
+shape shared in tokenizer.rt and wired into
+add_doc_refs non-porter arm by coordinator
+(call form; micro long D/A 0.913, caps
+0.822; long_doc 53.1 -> 47.2 below sqlite
+48.3 this run, ratio 0.987 not a stable-
+superiority claim). Client production bulk:
+pipeline window 64->256 ops (ack-lost bound
+widening disclosed), count-only pipeline
+sink, single-pass backpatch encode, wbuf
+retention 1MiB; frames byte-identical
+three-way, paired pipe_del 0.913->0.839.
+Seal: PBKDF2 SHA-NI always_inline kernel
+(paired CPU 0.911-0.915) + seal-side
+derive/read/MD5 overlap (env rollback,
+envelope bytes unchanged, audit same batch).
+Compile: asymmetric threads (bodies/object),
+/dev/shm temp guard, watch poll builtin,
+cache-hit fork cuts, build_foreign per-kernel
+selection with full-build fallback (foreign
+fts crate CPU -67%); release product bytes
+unchanged on frozen snapshot (sha identical).
+Domain/backend: static schema/ops/fk tables,
+init fast paths, borrowed record decode,
+owned apply entries (store wiring recipe
+recorded, not landed -- owned vs borrowed
+paired flat); init_repeat paired 0.135,
+domain_init_repeat 0.043, project_all 0.688.
+
+Still behind, not softened: cjk/cjkpure
+build 1.53-1.72x sqlite (superset volume);
+update/delete vs sqlite in-process (IPC +
+ack-fsync design cost; bench sequential
+delete median noise-inflated this run);
+reload fold ~5.9ms representation floor;
+idle Pss ~4.5MiB median with THP-collapse
+tail bound; one-shot compile ~4s class
+structural with C pipeline. No
+full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml differential
+green (coordinator run).

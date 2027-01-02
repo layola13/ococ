@@ -200,6 +200,88 @@
 # under sibling-shard load. No step left that
 # is both byte-identical and CPU-negative.
 #
+# Batch 13 S7: composition re-measured on
+# frozen HEAD 8246ebf in a snapshot tree (6 C
+# kernels now; sibling-shard load 0.5-14,
+# interleaved rounds, CPU seconds are the
+# stable currency, wait4 rusage per step):
+# bodies 1.53-1.62, object 1.07 (th1) /
+# 1.39 (th2) / 1.43 (th3), imports 0.10,
+# cc 2.51 total (hot 1.36, deflate 0.46,
+# sink 0.23, inflate 0.21, scan 0.14,
+# fold 0.11 -- cc is now the largest block),
+# image 0.04, link 0.08. Landed, product
+# sha byte-identical (63a4ad42... before and
+# after, snapshot):
+#   * Asymmetric default threads: bodies
+#     keeps (nproc+1)/2, object drops to
+#     (nproc+1)/4 (4 vCPU: bodies 2, object
+#     1). Object threading buys ~6% step wall
+#     for +31% step CPU (spin/sync, measured
+#     alone and with cc running); bodies
+#     threading buys real wall. Full build
+#     paired: CPU median 6.18 -> 5.94,
+#     wall 5.02 -> 5.29 under load (noise
+#     band; ~4.3 both at load ~0.5).
+#     DUCK_RATTLE_THREADS still overrides
+#     both steps exactly; resident keeps the
+#     compiler default unless overridden.
+#   * Temp dirs prefer /dev/shm when TMPDIR
+#     is unset and >=256MiB is free there
+#     (df-guarded, mktemp fallback to the
+#     default). Intermediates peak ~32MB
+#     (bodies 13.4 + rts 17.7 + image 1.0);
+#     on this box /tmp is a 512M tmpfs that
+#     sibling shards filled to 100% during
+#     this batch and one-shot builds failed
+#     ENOSPC rc=1 -- /dev/shm had 741M free.
+#     The image is read, never executed, so
+#     a noexec /dev/shm is fine. Explicit
+#     TMPDIR always wins.
+#   * --watch change poll is bash builtins
+#     (globstar + -nt, 0.34ms) instead of a
+#     find fork (2.06ms), so the poll sleep
+#     drops 0.2 -> 0.05 at similar idle cost:
+#     mean edit-detection latency ~100ms ->
+#     ~25ms. Same mtime bound as before.
+#   * Cache-hit path fork reduction (opt-in
+#     path only): globstar file list instead
+#     of find|sort|xargs, $(<file) instead of
+#     cat, herestring instead of printf|pipe,
+#     chmod only when the copy lost +x. The
+#     hashed file list and order are
+#     unchanged (verified SRC_HASH equal);
+#     the key's threads component now names
+#     both steps, so pre-batch13 entries miss
+#     once. Hit 0.048 -> 0.045s median (hashing
+#     ~30 files is the rest; fork cut is minor).
+# Ruling items re-measured, NOT flipped
+# (each changes product sha; opt-ins below
+# unchanged): clang 23.1.8 is installed
+# (/usr/local/bin/clang) -- cc sum 2.51 ->
+# 2.21 (hot 1.36->1.01, deflate 0.46->0.38,
+# but inflate 0.21->0.39), full build CPU
+# 5.85 -> 5.48, wall 4.45 -> 4.17, product
+# +16064B sha dfee97c8...; gcc -O1 cc sum
+# 2.51 -> 1.59, full CPU 4.74, wall 3.78,
+# product -7792B sha d357d788..., deflate
+# runtime 2.4x slower (batch11, not
+# re-measured); lld installed, image link
+# 0.042 -> 0.029 CPU but full-build CPU
+# neutral, product +2752B sha f7dd3fd4...;
+# cache stays opt-in (hit ~0.04s class).
+# Also priced, not landed: cc launch
+# longest-first and nice 10/19 (wall/CPU
+# gains at load 3-6 vanished at load ~0.5,
+# all ~4.3s/5.7-5.8 CPU), cc concurrency
+# cap, per-file mixed toolchain (ruling),
+# needed-kernel selection for the main
+# crate (src/ references all 12 kernel
+# symbols, selects everything -- the win
+# is in test/build_foreign.sh, landed
+# there), cobj key batching (~30ms,
+# cache-mode only).
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -212,10 +294,13 @@
 # OUT too). When stderr is a pipe, resident
 # diagnostics may arrive after the `failed` line.
 # Parallelism: bodies/object take --threads
-# (default (nproc+1)/2 -- batch11 S7 above;
-# `build` defaults to nproc, bodies/object to
-# 1). Set DUCK_RATTLE_THREADS=N to override
+# (defaults (nproc+1)/2 and (nproc+1)/4 --
+# batch13 S7 above; `build` defaults to
+# nproc, bodies/object to 1). Set
+# DUCK_RATTLE_THREADS=N to override both
 # exactly; product bytes do not depend on it.
+# Temp dirs prefer /dev/shm (batch13 S7)
+# unless TMPDIR is set.
 #
 # Two opt-in levers, both default OFF so plain
 # ./build.sh is a full compile (acceptance /
@@ -278,17 +363,47 @@ if [ -n "${DUCK_RATTLE_LD:-}" ]; then
   LD_FLAG=(-fuse-ld="$DUCK_RATTLE_LD")
 fi
 OUT="${1:-duck-rattle}"
+# Asymmetric defaults (batch13 S7 header):
+# bodies (nproc+1)/2, object (nproc+1)/4 --
+# object threading costs +31% step CPU for
+# ~6% step wall. The override sets both.
 if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
-  THREADS=(--threads "$DUCK_RATTLE_THREADS")
+  BODIES_TH="$DUCK_RATTLE_THREADS"
+  OBJECT_TH="$DUCK_RATTLE_THREADS"
 else
   _np="$(nproc 2>/dev/null || echo 2)"
   case "$_np" in *[!0-9]*|"") _np=2 ;; esac
-  # (nproc+1)/2: batch11 S7 header. The third
-  # thread on a 4-vCPU box cost CPU and wall.
-  _np=$(((_np + 1) / 2))
-  [ "$_np" -ge 1 ] || _np=1
-  THREADS=(--threads "$_np")
+  BODIES_TH=$(((_np + 1) / 2))
+  OBJECT_TH=$(((_np + 1) / 4))
+  [ "$BODIES_TH" -ge 1 ] || BODIES_TH=1
+  [ "$OBJECT_TH" -ge 1 ] || OBJECT_TH=1
 fi
+# Temp base (batch13 S7 header): prefer
+# /dev/shm when TMPDIR is unset and at least
+# 256MiB is free there; explicit TMPDIR and
+# small/absent /dev/shm keep mktemp's default.
+TMP_BASE=""
+if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  _free="$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 {print $4}')"
+  case "$_free" in
+    *[!0-9]*|"") ;;
+    *) [ "$_free" -ge 262144 ] && TMP_BASE=/dev/shm ;;
+  esac
+fi
+make_tmpdir() {
+  local d
+  if [ -n "$TMP_BASE" ]; then
+    d="$(mktemp -d -p "$TMP_BASE" 2>/dev/null)" && { printf '%s\n' "$d"; return; }
+  fi
+  mktemp -d
+}
+make_tmpfile() {
+  local f
+  if [ -n "$TMP_BASE" ]; then
+    f="$(mktemp -p "$TMP_BASE" 2>/dev/null)" && { printf '%s\n' "$f"; return; }
+  fi
+  mktemp
+}
 # cc compiles yield to the serial rattle chain
 # (batch10 S6 header); image link is not niced.
 CC_NICE=()
@@ -360,7 +475,7 @@ cobj_store() { # $1=c src $2=obj
 build_once() {
   local tmp rc=0 crc=0 i s obj
   local srcs=() objs=() pids=() logs=()
-  tmp="$(mktemp -d)"
+  tmp="$(make_tmpdir)"
   shopt -s nullglob; srcs=(c/*.c); shopt -u nullglob
   for s in "${srcs[@]}"; do
     obj="$tmp/$(basename "$s" .c).o"
@@ -373,11 +488,11 @@ build_once() {
       pids+=("$!"); logs+=("$tmp/cc-$(basename "$s" .c).log")
     fi
   done
-  "$RATTLE" bodies --crate-name duck_rattle "${THREADS[@]}" \
+  "$RATTLE" bodies --crate-name duck_rattle --threads "$BODIES_TH" \
       "${LC[@]}" "${IFACE[@]}" \
       --output "$tmp/duck.bodies" src/main.rt || rc=$?
   if [ "$rc" = 0 ]; then
-    "$RATTLE" object --crate-name duck_rattle "${THREADS[@]}" \
+    "$RATTLE" object --crate-name duck_rattle --threads "$OBJECT_TH" \
         "${FUEL[@]}" --output "$tmp/duck.rts" \
         "$tmp/duck.bodies" "${RTG[@]}" || rc=$?
   fi
@@ -518,7 +633,7 @@ resident_cleanup() {
 
 start_resident() {
   local out_abs extra=()
-  SHADOW="$(mktemp -d)"
+  SHADOW="$(make_tmpdir)"
   PRISTINE="$SHADOW/pristine"; WORK="$SHADOW/work"
   mkdir -p "$PRISTINE/src" "$WORK/src"
   if ! sync_shadow; then
@@ -586,14 +701,22 @@ if [ "$MODE" = "--incremental" ] || [ "$MODE" = "--watch" ]; then
       do_trigger
     done
   else
-    STAMP="$(mktemp)"
+    STAMP="$(make_tmpfile)"
     while :; do
       touch "$STAMP"
       do_trigger
-      while [ -z "$(find src c \( -name '*.rt' -o -name '*.c' \
-                      -o -name '*.h' \) -newer "$STAMP" \
-                      -print -quit 2>/dev/null)" ]; do
-        sleep 0.2
+      # Builtin poll (batch13 S7 header): no
+      # find fork, so 0.05s polls cost about
+      # what 0.2s find polls did.
+      while :; do
+        _changed=0
+        shopt -s globstar nullglob
+        for _f in src/**/*.rt c/*.c c/*.h; do
+          if [ "$_f" -nt "$STAMP" ]; then _changed=1; break; fi
+        done
+        shopt -u globstar nullglob
+        [ "$_changed" = 1 ] && break
+        sleep 0.05
       done
     done
   fi
@@ -609,16 +732,18 @@ fi
 # S6 (batch4): the hit path is fork-bound on a loaded box, not hash-bound --
 # one sha256sum per file set, no `cut` forks in the key path, compiler+std
 # in a single memoized toolchain hash, reflink copies where allowed.
+# Batch13 S7: builtin file list and reads (header above); the
+# hashed set/order is unchanged, so SRC_HASH is unchanged.
 memo_hash() {
   local fp memo tmp
   fp="$(stat -c '%n %s %y %i' "$@" | sha256sum)"; fp="${fp%% *}"
   memo="$CACHE_DIR/toolchain2-$fp"
-  if [ -f "$memo" ]; then cat "$memo"; return; fi
+  if [ -f "$memo" ]; then printf '%s\n' "$(<"$memo")"; return; fi
   tmp="$memo.tmp.$$"
   sha256sum "$@" | sha256sum > "$tmp"
   read -r fp _ < "$tmp"; printf '%s\n' "$fp" > "$tmp"
   mv -f "$tmp" "$memo"
-  cat "$memo"
+  printf '%s\n' "$(<"$memo")"
 }
 STD_FILES=()
 for n in core os global access alloc heap std; do
@@ -627,24 +752,30 @@ done
 # Hash this script by basename: we already cd'ed to its directory,
 # and "$0" as given may not resolve from here (rattle/build.sh run
 # from the repo root), which used to drop the script from the key.
-SRC_HASH="$(find src c \( -name '*.rt' -o -name '*.c' -o -name '*.h' \) \
-            -type f -print0 | sort -z \
-            | xargs -0 sha256sum -- "$(basename "$0")" | sha256sum)"
+# Script first, then c/ and src/ in glob order -- the same list
+# the old find|sort|xargs pipeline produced for this tree.
+SRC_FILES=("${0##*/}")
+shopt -s globstar nullglob
+for _f in c/**/* src/**/*; do
+  case "$_f" in
+    *.c|*.h|*.rt) [ -f "$_f" ] && SRC_FILES+=("$_f") ;;
+  esac
+done
+shopt -u globstar nullglob
+SRC_HASH="$(sha256sum "${SRC_FILES[@]}" | sha256sum)"
 SRC_HASH="${SRC_HASH%% *}"
-KEY="$(printf '%s\n%s\nthreads=%s fuel=%s cc=%s %s copt=%s ld=%s\n' "$SRC_HASH" \
-        "$(memo_hash "$RATTLE" "${STD_FILES[@]}")" \
-        "${DUCK_RATTLE_THREADS:-default}" "${DUCK_RATTLE_FUEL:-default}" \
-        "$CC" "$CC_VERSION" "$COPT" "${DUCK_RATTLE_LD:-default}" \
-        | sha256sum)"
+KEY="$(sha256sum <<< "$SRC_HASH
+$(memo_hash "$RATTLE" "${STD_FILES[@]}")
+threads=$BODIES_TH/$OBJECT_TH fuel=${DUCK_RATTLE_FUEL:-default} cc=$CC $CC_VERSION copt=$COPT ld=${DUCK_RATTLE_LD:-default}")"
 KEY="${KEY%% *}"
 BIN="$CACHE_DIR/$KEY.bin"
 SUM="$CACHE_DIR/$KEY.sha"
 if [ -f "$BIN" ] && [ -f "$SUM" ]; then
   STORED="$(sha256sum "$BIN")"; STORED="${STORED%% *}"
-  if [ "$STORED" = "$(cat "$SUM")" ]; then
+  if [ "$STORED" = "$(<"$SUM")" ]; then
     TMP_OUT="$OUT.cachetmp.$$"
     cp --reflink=auto "$BIN" "$TMP_OUT"
-    chmod +x "$TMP_OUT"
+    [ -x "$TMP_OUT" ] || chmod +x "$TMP_OUT"
     mv -f "$TMP_OUT" "$OUT"
     echo "build.sh: cache hit $KEY (no compile ran; DUCK_RATTLE_CACHE=1)" >&2
     exit 0
