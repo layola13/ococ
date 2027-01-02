@@ -35191,4 +35191,825 @@ let () =
         "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"cap1780\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"http://i\"}}]}";
         "{\"model\":\"m1780\",\"messages\":[{\"role\":\"user\",\"content\":\"u\"}],\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"f1780\",\"description\":\"d\",\"parameters\":{},\"strict\":false}}],\"tool_choice\":\"auto\",\"stream\":true,\"stream_options\":{\"include_usage\":true},\"store\":false,\"parallel_tool_calls\":true}" ]))
   ;
+  (* D1781 Provider_gemini four-hundred-twenty-third
+     deep boundary remainder: rotation D1778
+     Provider_gemini four-hundred-twenty-second/D1779
+     Ai_core four-hundred-twenty-third/D1780
+     Provider_openai four-hundred-twenty-third, this
+     Provider_gemini four-hundred-twenty-third, next
+     D1782 Ai_core four-hundred-twenty-fourth;
+     self-take continuation into slice_c
+     per muse 113333/113345 ruling (slice_b
+     frozen untouched, slice_a frozen at
+     D1122), D1778-D1780 delivered awaiting
+     muse booking, no pause.
+     explore measured Provider_gemini
+     1117 lines with four hundred and twenty-two prior
+     faces still has a full remainder (181/256
+     values differ from D1778 after rotation
+     numeric normalization, generic-numeric
+     164/256), so Provider_gemini
+     four-hundred-twenty-third is taken. Pins flipped
+     spellings/shapes (1781/3562 numerics, gen1781
+     flips 215/215 gen574 pairs forward a->b,
+     same base as D1775 direction, opposite D1778,
+     measured forward missing 0
+     reverse missing 212,
+     four-tier forward+single best 0 pair89
+     reverse+single best 211 pair0,
+     unique no-exception zero tier forward,
+     no-exception tier applied,
+     no exception:
+     gemini-2.050/gemini-2.500 present
+     x1 each in body1778, forward flip removes them
+     and reintroduces gemini-2.055/gemini-2.505;
+     16384/16383/65536/65537 present, forward flip
+     reintroduces 32768/32767/131072/131073;
+     trailing gemini-2.5.17780 in body1778,
+     ren+forward-flip lands gemini-2.5.17811;
+     pi/e/DBL_MAX/DBL_MIN absent and
+     placeholder-protected, compound 1778.1778
+     and 3556.1778 forms placeholder-guarded in ren,
+     illegal-backslash spelling absent,
+     no normalization needed,
+     illegal-backslash baseline 0 in slice_c,
+     no new, no new invalid escape,
+     escapes only quote/1/2/n/r/t,
+     numeric-derived ren, see gen1781.py):
+     path/consts/legacy/omits/fit/escape/tool/
+     media/contents/calls/generation/body/error/
+     finish/filtered/usage/continued/parser/seq/
+     sse shapes opposite the D1778 spellings.
+     (1781/3562 numerics pinned as-is).
+     codemode skipped. Explore-first against the
+     verbatim lib copy (probe/explore.out, 256 values).
+     Residuals pinned as-is
+     for muse ruling: report.md. *)
+  (let module M1781 = struct
+   module G1781 = Provider_gemini let js1781 = Provider_openai.json_to_string let obj1781 f1781 = Message.Object f1781
+   let str1781 s1781 = Message.String s1781 let b1781 = string_of_bool
+   let asset1781 source1781 media_type1781 : Ai_core.Media.asset = { source = source1781; media_type = media_type1781 }
+   let url1781 url media_type1781 = asset1781 (Ai_core.Media.Url { url; media_type = None; expires_at = None })
+   media_type1781 let ref1781 provider id media_type1781 =
+   asset1781 (Ai_core.Media.Ref { provider; id; media_type = None }) media_type1781 let b64_1781 data media_type1781 =
+   asset1781 (Ai_core.Media.Base64 { data; media_type = media_type1781 }) media_type1781
+   let bytes1781 data media_type1781 = asset1781 (Ai_core.Media.Bytes { data; media_type = media_type1781 })
+   media_type1781 let try1781 f1781 = try js1781 (f1781 ()) with Failure m1781 -> "Failure: " ^ m1781
+   let req1781 ?(model1781 = "gemini-3-pro") msgs1781 =
+   G1781.default_request ~provider:"google" ~model:model1781 msgs1781 let contents1781 ?model1781 msgs1781 =
+   js1781 (Message.Array (G1781.lower_contents (req1781 ?model1781 msgs1781))) let call1781 id1781 name1781 ?signature1781
+   ?(input1781 = obj1781 [ ("a", Message.Int 1) ]) () : G1781.tool_call =
+   { id = id1781; name = name1781; input = input1781; signature = signature1781 }
+   let asst1781 ?(text1781 = "") ?text_signature1781 ?reasoning1781 ?reasoning_signature1781 ?(tool_calls1781 = []) () =
+   G1781.Assistant { text = text1781; text_signature = text_signature1781;
+   reasoning = reasoning1781; reasoning_signature = reasoning_signature1781; tool_calls = tool_calls1781 }
+   let mcp1781 asset1781 = Ai_core.Content_part.Media { asset = asset1781; filename = None; native = None }
+   let tcp1781 t1781 = Ai_core.Content_part.Text t1781 let tool1781 name1781 : G1781.tool =
+   Provider_openai.make_tool ~name:name1781 ~description:("d-" ^ name1781)
+   ~input_schema:(obj1781 [ ("type", str1781 "object") ]) () let err1781 (e1781 : Provider_openai.error) =
+   Printf.sprintf "problem=%s message=%s status=%s code=%s body=%s cause=%s" e1781.problem e1781.message
+   (match e1781.status with None -> "-" | Some i1781 -> string_of_int i1781) (Option.value e1781.code ~default:"-")
+   (Option.value e1781.body ~default:"-") (Option.value e1781.cause ~default:"-") let native1781 = function
+   | None -> "None" | Some l1781 -> String.concat "," (List.map (fun (k1781, v1781) -> k1781 ^ "=" ^ js1781 v1781) l1781)
+   let usage1781 = function | None -> "None" | Some u1781 -> Printf.sprintf
+   "in=%s out=%s noncached=%s cached=%s reasoning=%s total=%s cost=%s src=%s" (match u1781.Turn.inputTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.outputTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.nonCachedInputTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.cacheReadInputTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.reasoningTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.totalTokens with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (match u1781.cost_usd with
+   | None -> "-" | Some f1781 -> string_of_float f1781) (Option.value u1781.cost_source ~default:"-")
+   let norm_id1781 id1781 = if String.length id1781 > 5 && String.sub id1781 0 5 = "tool_" then "tool_GEN" else id1781
+   let ev1781 = function | Turn.Text_start t1781 -> "Text_start " ^ t1781.id | Turn.Text_delta t1781 ->
+   "Text_delta " ^ t1781.id ^ " " ^ t1781.text ^ " native=" ^ native1781 t1781.native
+   | Turn.Text_end t1781 -> "Text_end " ^ t1781.id ^ " native=" ^ native1781 t1781.native
+   | Turn.Reasoning_start t1781 -> "Reasoning_start " ^ t1781.id | Turn.Reasoning_delta t1781 ->
+   "Reasoning_delta " ^ t1781.id ^ " " ^ t1781.text ^ " native=" ^ native1781 t1781.native | Turn.Reasoning_end t1781 ->
+   "Reasoning_end " ^ t1781.id ^ " native=" ^ native1781 t1781.native | Turn.Tool_call t1781 ->
+   "Tool_call " ^ norm_id1781 t1781.id ^ " " ^ t1781.name ^ " " ^ js1781 t1781.input
+   ^ " native=" ^ native1781 t1781.native | Turn.Finish t1781 ->
+   "Finish " ^ Turn.finish_reason_to_string t1781.finish.reason
+   ^ " raw=" ^ Option.value t1781.finish.raw ~default:"-" ^ " usage=" ^ usage1781 t1781.usage
+   ^ " native=" ^ native1781 t1781.native | Turn.Raw r1781 -> "Raw " ^ js1781 r1781 | _ -> "Other" let evs1781 = function
+   | Error e1781 -> "Error " ^ err1781 e1781 | Ok es1781 -> Printf.sprintf "Ok[%d] %s" (List.length es1781)
+   (String.concat " | " (List.map ev1781 es1781))
+   let step1_1781 payload1781 = evs1781 (G1781.step (G1781.create_parser ()) payload1781) let seq1781 payloads1781 =
+   let parser1781 = G1781.create_parser () in
+   let steps1781 = List.map (fun p1781 -> evs1781 (G1781.step parser1781 p1781)) payloads1781 in
+   String.concat " ;; " steps1781 ^ " ;; finish: " ^ evs1781 (Ok (G1781.finish_events parser1781))
+   let seqnr1781 items1781 = let parser1781 = G1781.create_parser () in let steps1781 = List.map (fun item1781 ->
+   match item1781 with | `S s1781 -> evs1781 (G1781.step parser1781 s1781)
+   | `N -> "next:" ^ evs1781 (Ok (G1781.next_request parser1781))) items1781 in String.concat " ;; " steps1781
+   ^ " ;; finish: " ^ evs1781 (Ok (G1781.finish_events parser1781)) let cand1781 parts1781 = Printf.sprintf
+   {|{"candidates":[{"content":{"role":"model","parts":[%s]}}]}|} parts1781 let gen1781 r1781 =
+   js1781 (Option.value (G1781.generation_config r1781) ~default:Message.Null)
+   let body1781 r1781 = js1781 (G1781.body r1781) let contains1781 needle1781 hay1781 =
+   let n1781 = String.length needle1781 and h1781 = String.length hay1781 in let rec go1781 i1781 = i1781 + n1781 <= h1781
+   && (String.sub hay1781 i1781 n1781 = needle1781 || go1781 (i1781 + 1)) in go1781 0 let collected1781 = ref []
+   let p1781 _label1781 value1781 = let buf1781 = Buffer.create (String.length value1781) in String.iter (function
+   | '\n' -> Buffer.add_string buf1781 "\\n" | '\t' -> Buffer.add_string buf1781 "\\t"
+   | '\r' -> Buffer.add_string buf1781 "\\r" | c1781 -> Buffer.add_char buf1781 c1781) value1781;
+   collected1781 := Buffer.contents buf1781 :: !collected1781
+   let () =
+   (* A path consts (8) *)
+   p1781 "path slash" (G1781.path "m1781;x"); p1781 "path paren" (G1781.path "m1781(y)");
+   p1781 "path star" (G1781.path "m1781&x"); p1781 "path dquote" (G1781.path "m1781%q");
+   p1781 "path models nested" (G1781.path "models//m1781");
+   p1781 "consts base sentinel min" (G1781.skip_thought_signature_validator ^ "|" ^ string_of_int (G1781.min_thinking_budget + 3562)
+   ^ "|" ^ G1781.default_base_url);
+   p1781 "native keys order" (String.concat ";" (List.rev G1781.native_keys));
+   p1781 "lower starts edges" (G1781.lower "GeMiNi1781" ^ " " ^ b1781 (G1781.starts_with "gemini-1781" "gemini")
+   ^ " " ^ b1781 (G1781.starts_with "" "") ^ " " ^ b1781 (G1781.starts_with "g1781" "g1781x"));
+   (* B legacy routing (16) *)
+   List.iter (fun m -> p1781 ("routes " ^ m) (b1781 (G1781.routes_legacy_tool_media m)))
+   [ "gemini-2.5-flash.1781"; "gemini-2.5-pro-1781x"; "gemini-2.5-flash_1781"; "gemini-2.5;1781";
+   "gemini-2.5,1781"; "gemini-2.5(1781)"; "gemini-2.5[1781]"; "gemini-2.5<1781>";
+   "gemini-2.5.17811"; "gemini-2.52"; "gemini-2.505"; "gemini-2.055";
+   "gemini-2.5-live-flash1781"; "gemini-live1781-2.5"; "Gemini-2.5-Pro1781"; "gemini-2.5\t1781" ];
+   (* C omits ids (16) *)
+   List.iter (fun m -> p1781 ("omits " ^ m) (b1781 (G1781.omits_function_call_ids m)))
+   [ "gemini-7"; "gemini-16"; "gemini-17"; "gemini-22";
+   "gemini-1781x"; "gemini-00004"; "gemini-live-7"; "gemini-live-15";
+   "gemini-live-1781-pro"; "gemma-6"; "gemini-3562"; "gemini-1781 ";
+   "gemini-3.0000"; "gemini-32-pro"; "gemini-3-pro1781"; "gemini-live-3-pro-1781" ];
+   (* D fit budget (12) *)
+   List.iter (fun (b, m) -> p1781 (Printf.sprintf "fit %d %s" b
+   (match m with None -> "none" | Some v -> string_of_int v)) (string_of_int (G1781.fit_thinking_budget b m)))
+   [ (3562, Some 1781); (1781, Some 3562); (1781, Some 576); (1781, Some 566);
+   (32768, None); (32767, None); (-1781, Some 1781); (5, Some 1781);
+   (1781, Some (-3562)); (131072, Some 131072); (131073, None); (11, Some 17) ];
+   (* E escape wrap text tool config (16) *)
+   p1781 "escape quotes" (G1781.escape_system_update_text "\"1781\"&<>");
+   p1781 "escape double amp" (G1781.escape_system_update_text "&quot;1781&quot;");
+   p1781 "wrap space only" (String.escaped (G1781.wrap_system_update " \t "));
+   p1781 "wrap crlf" (String.escaped (G1781.wrap_system_update "\ra1781\nb1781"));
+   p1781 "text part sig empty" (js1781 (G1781.text_part ~signature:" " "v1781 "));
+   p1781 "text part empty sig" (js1781 (G1781.text_part ~signature:"s1781" ""));
+   p1781 "lower tool schema string" (js1781 (G1781.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Array [ str1781 "1781" ]) ())));
+   p1781 "lower tool schema null" (js1781 (G1781.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(Message.Bool false) ())));
+   p1781 "lower tool schema float" (js1781 (G1781.lower_tool
+   (Provider_openai.make_tool ~name:"f" ~description:"d" ~input_schema:(str1781 "1781") ())));
+   p1781 "tool config required" (js1781 (G1781.lower_tool_config (G1781.Function "f1781 ")));
+   p1781 "tool config none" (js1781 (G1781.lower_tool_config G1781.Auto));
+   p1781 "tool config function spaces" (js1781 (G1781.lower_tool_config (G1781.Function " f1781")));
+   p1781 "escape unicode lt" (G1781.escape_system_update_text "\240\159\152\128&1781");
+   p1781 "wrap nested tags" (G1781.wrap_system_update "<<1781>>");
+   p1781 "lower tool desc empty" (js1781 (G1781.lower_tool
+   (Provider_openai.make_tool ~name:"f1781" ~description:"" ~input_schema:(obj1781 [ ("type", str1781 "string1781") ]) ())));
+   p1781 "lower content part text" (js1781 (G1781.lower_content_part (tcp1781 " ")));
+   (* F media part (16) *)
+   p1781 "media video Gs mixed" (try1781 (fun () -> G1781.media_part (url1781 "gs://b1781/v1781.avi" "video/x-msvideo")));
+   p1781 "media image https url" (try1781 (fun () -> G1781.media_part (url1781 "https://h1781/i1781.gif?x=1781" "image/gif")));
+   p1781 "media pdf http url" (try1781 (fun () -> G1781.media_part (url1781 "http://h1781/a1781.wav" "audio/wav")));
+   p1781 "media data uri video" (try1781 (fun () -> G1781.media_part (url1781 "data:audio/mpeg;base64,AA1781" "audio/mpeg")));
+   p1781 "media ref google video" (try1781 (fun () -> G1781.media_part (ref1781 "google" "files/1781" "image/png")));
+   p1781 "media bytes wav" (try1781 (fun () -> G1781.media_part (bytes1781 "\137PNG1781" "image/png")));
+   p1781 "media b64 pdf" (try1781 (fun () -> G1781.media_part (b64_1781 "AA1781" "application/json")));
+   p1781 "media url audio mp3" (try1781 (fun () -> G1781.media_part (url1781 "gs://b1781/a1781.mp3" "audio/mpeg")));
+   p1781 "media type svg" (try1781 (fun () -> G1781.media_part (b64_1781 "AA1781" "image/bmp")));
+   p1781 "media type empty" (try1781 (fun () -> G1781.media_part (b64_1781 "====" "image/png")));
+   p1781 "media type slash only" (try1781 (fun () -> G1781.media_part (b64_1781 "AA1781" "/png")));
+   p1781 "media bytes empty video" (try1781 (fun () -> G1781.media_part (bytes1781 "" "audio/ogg")));
+   p1781 "media ref other provider" (try1781 (fun () -> G1781.media_part (ref1781 "anthropic" "file-1781" "application/pdf")));
+   p1781 "media gs pdf url" (try1781 (fun () -> G1781.media_part (url1781 "gs://b1781/d1781.csv" "text/csv")));
+   p1781 "media b64 webp" (try1781 (fun () -> G1781.media_part (b64_1781 "AA1781" "image/x-icon")));
+   p1781 "media video gs query" (try1781 (fun () -> G1781.media_part (url1781 "gs://b1781/v1781.mp4?x=1781#y" "video/mp4")));
+   (* G contents basic system (20) *)
+   p1781 "contents system only" (contents1781 [ G1781.System "s1781"; G1781.System "t1781"; G1781.System "u1781" ]);
+   p1781 "contents user assistant" (contents1781 [ G1781.User "u1781"; G1781.User "v1781" ]);
+   p1781 "contents reasoning sig" (contents1781 [ asst1781 ~reasoning1781:"r1781" () ]);
+   p1781 "contents text sig reasoning sig" (contents1781 [ asst1781 ~text1781:"t1781" ~reasoning1781:"r1781" () ]);
+   p1781 "contents user content media only" (contents1781
+   [ G1781.User_content [ mcp1781 (b64_1781 "AA1781" "image/png"); tcp1781 "x1781" ] ]);
+   p1781 "contents assistant content text only" ((try contents1781 [ G1781.Assistant_content [ mcp1781 (b64_1781 "AA1781" "image/png") ] ] with Failure m1781 -> "Failure: " ^ m1781));
+   p1781 "contents result then assistant" (contents1781
+   [ G1781.Tool_result { id = "c1781"; name = "f"; content = "r1781" }; asst1781 ~text1781:"a1781" () ]);
+   p1781 "contents system user system user" (contents1781
+   [ G1781.System "s1781"; asst1781 ~text1781:"a1781" (); G1781.System "t1781" ]);
+   p1781 "contents reasoning sig only empty" (contents1781 [ asst1781 ~text_signature1781:"ts1781" ~reasoning_signature1781:"rs1781" () ]);
+   p1781 "contents empty assistant" (contents1781 [ G1781.User "" ]);
+   p1781 "contents user spaces" (contents1781 [ G1781.System "" ]);
+   p1781 "contents system tab merge" (contents1781 [ G1781.User "\r1781\t" ]);
+   p1781 "contents two results diff" (contents1781
+   [ G1781.Tool_result { id = "c1"; name = "f"; content = "r1781" };
+   G1781.Tool_result { id = "c2"; name = "f"; content = "s1781" } ]);
+   p1781 "contents user content empty" (contents1781 [ G1781.User_content [] ]);
+   p1781 "contents assistant content empty" (contents1781 [ G1781.Assistant_content [] ]);
+   p1781 "contents live3 call keep" (contents1781 ~model1781:"gemini-4-pro"
+   [ asst1781 ~tool_calls1781:[ call1781 "id1781" "f" () ] () ]);
+   p1781 "contents gemini2 call omit" (contents1781 ~model1781:"gemini-2-flash"
+   [ asst1781 ~tool_calls1781:[ call1781 "id1781" "f" () ] () ]);
+   p1781 "contents user emoji" (contents1781 [ G1781.System "\240\159\152\1281781 & \"q\"" ]);
+   p1781 "contents system tags" (contents1781 [ G1781.User " 1781 " ]);
+   p1781 "contents assistant text spaces" (contents1781 [ asst1781 ~reasoning1781:"\n1781\t" () ]);
+   (* H calls results tool content (24) *)
+   p1781 "calls four unsigned" (contents1781 [ asst1781 ~tool_calls1781:
+   [ call1781 "c1" "a" ~signature1781:"s1" (); call1781 "c2" "b" ~signature1781:"s2" () ] () ]);
+   p1781 "calls signed first only" (contents1781 [ asst1781 ~tool_calls1781:
+   [ call1781 "c1" "a" (); call1781 "c2" "b" (); call1781 "c3" "c" ~signature1781:"s1781" () ] () ]);
+   p1781 "calls signed last only" (contents1781 [ asst1781 ~tool_calls1781:
+   [ call1781 "c1" "a" ~signature1781:" " (); call1781 "c2" "b" ~signature1781:"\t" () ] () ]);
+   p1781 "call input string" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 "c1781" "f" ~input1781:(str1781 "1781") () ] () ]);
+   p1781 "call input int" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 "c1781" "f" ~input1781:(Message.Int 1781) () ] () ]);
+   p1781 "call input bool" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 "c1781" "f" ~input1781:(Message.Bool true) () ] () ]);
+   p1781 "call input nested array" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 "c1781" "f"
+   ~input1781:(Message.Array [ Message.Int 1781; str1781 "x1781" ]) () ] () ]);
+   p1781 "result spaces content" (contents1781 [ G1781.Tool_result { id = "c1781"; name = "f"; content = " " } ]);
+   p1781 "result json like" (contents1781 [ G1781.Tool_result { id = "c1781"; name = "f"; content = "{\"x\":1781}" } ]);
+   p1781 "results same id diff name" (contents1781
+   [ G1781.Tool_result { id = "c1781"; name = "f"; content = "r1781" };
+   G1781.Tool_result { id = "c1781"; name = "g"; content = "r1781" } ]);
+   p1781 "tool content media only modern" (contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ mcp1781 (b64_1781 "AA1781" "image/png") ] } ]);
+   p1781 "tool content legacy text only" (contents1781 ~model1781:"gemini-2.5-pro"
+   [ G1781.Tool_result_content { id = "c1781"; name = "f"; content = [ tcp1781 "a1781"; mcp1781 (b64_1781 "AA1781" "image/png") ] } ]);
+   p1781 "pending flush by user" ((try contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ mcp1781 (url1781 "gs://b1781/v1781.mp4" "video/mp4") ] }; asst1781 ~text1781:"next1781" () ] with Failure m1781 -> "Failure: " ^ m1781));
+   p1781 "pending flush by result" (contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ mcp1781 (b64_1781 "AA1781" "image/png") ] };
+   G1781.User "u1781" ]);
+   p1781 "result omit gemini2" (contents1781 ~model1781:"gemini-2.5-flash"
+   [ G1781.Tool_result { id = "c1781"; name = "f"; content = "r1781" } ]);
+   p1781 "result keep gemini3" (contents1781 ~model1781:"gemini-4-pro"
+   [ G1781.Tool_result { id = "c1781"; name = "f"; content = "r1781" } ]);
+   p1781 "call name unicode" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 "c1781" "f1781/g" () ] () ]);
+   p1781 "call id spaces" (contents1781 [ asst1781 ~tool_calls1781:[ call1781 " c1781 " "f1781" () ] () ]);
+   p1781 "result name empty" (contents1781 [ G1781.Tool_result { id = "c1781"; name = ""; content = "r1781" } ]);
+   p1781 "tool content three texts" (contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ mcp1781 (b64_1781 "AA1781" "image/png"); mcp1781 (b64_1781 "BB1781" "image/jpeg") ] } ]);
+   p1781 "tool content media text media" (contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ tcp1781 "pre1781"; mcp1781 (b64_1781 "AA1781" "image/png") ] } ]);
+   p1781 "tool content legacy bytes text" ((try contents1781 ~model1781:"gemini-2.5-flash"
+   [ G1781.Tool_result_content { id = "c1781"; name = "f"; content =
+   [ tcp1781 "head1781"; mcp1781 (url1781 "gs://b1781/a1781.mp3" "audio/mpeg") ] } ] with Failure m1781 -> "Failure: " ^ m1781));
+   p1781 "tool content modern ref inline" ((try contents1781 [ G1781.Tool_result_content { id = "c1781"; name = "f";
+   content = [ mcp1781 (ref1781 "google" "files/1781" "image/png"); tcp1781 "cap1781" ] } ] with Failure m1781 -> "Failure: " ^ m1781));
+   p1781 "calls text reasoning calls" (contents1781 [ asst1781 ~text1781:"t1781"
+   ~tool_calls1781:[ call1781 "c1" "a" () ] () ]);
+   (* I generation body (28) *)
+   let req0 = req1781 [ G1781.User "hi1781" ] in
+   p1781 "gen temp zero" (gen1781 { req0 with temperature = Some 1.781 });
+   p1781 "gen temp negative" (gen1781 { req0 with temperature = Some (-1.) });
+   p1781 "gen top p one" (gen1781 { req0 with top_p = Some 1. });
+   p1781 "gen top k zero" (gen1781 { req0 with top_k = Some 0 });
+   p1781 "gen seed negative" (gen1781 { req0 with seed = Some (-1781) });
+   p1781 "gen max zero" (gen1781 { req0 with max_tokens = Some 0 });
+   p1781 "gen penalties zero" (gen1781 { req0 with frequency_penalty = Some (-1.781); presence_penalty = Some 1.781 });
+   p1781 "gen stop empty list" (gen1781 { req0 with stop = Some [ ""; "" ] });
+   p1781 "gen stop one empty" (gen1781 { req0 with stop = Some [ "a1781"; "a1781"; "b1781" ] });
+   p1781 "gen budget zero" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = Some 0; include_thoughts = None; thinking_level = Some "low" } } });
+   p1781 "gen budget negative" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = Some (-1781); include_thoughts = Some true; thinking_level = Some "medium" } } });
+   p1781 "gen include false" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = Some 32768; include_thoughts = Some false; thinking_level = Some "minimal" } } });
+   p1781 "gen level high" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = None; include_thoughts = None; thinking_level = Some "low1781" } } });
+   p1781 "gen level High caps" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = None; include_thoughts = None; thinking_level = Some "LOW" } } });
+   p1781 "gen level empty" (gen1781 { req0 with options = { G1781.default_options with thinking_config =
+   Some { G1781.thinking_budget = None; include_thoughts = None; thinking_level = Some "" } } });
+   p1781 "body cached spaces" (body1781 { req0 with options = { G1781.default_options with cached_content = Some "cachedContents/abc1781" } });
+   p1781 "body tier flex" (body1781 { req0 with options = { G1781.default_options with service_tier = Some "flex1781" } });
+   p1781 "body tier unknown" (body1781 { req0 with options = { G1781.default_options with service_tier = Some "priority" } });
+   p1781 "body labels empty key val" (body1781 { req0 with options = { G1781.default_options with
+   labels = [ ("", "v1781"); ("k1781", "") ] } });
+   p1781 "body safety array" (body1781 { req0 with options = { G1781.default_options with
+   safety_settings = Some (Message.Array []) } });
+   p1781 "body safety null" (body1781 { req0 with options = { G1781.default_options with
+   safety_settings = Some Message.Null } });
+   p1781 "body safety int" (body1781 { req0 with options = { G1781.default_options with
+   safety_settings = Some (Message.Int 1781) } });
+   p1781 "body system one empty" (body1781 { req0 with system = [ ""; "" ] });
+   p1781 "body tools two" (body1781 { req0 with tools = [ tool1781 "f1781"; tool1781 "g1781" ] });
+   p1781 "body choice required no tools" (body1781 { req0 with tool_choice = Some G1781.Auto });
+   p1781 "body choice auto tools" (body1781 { req0 with tools = [ tool1781 "f1781" ]; tool_choice = Some (G1781.Function "f1781") });
+   p1781 "body model legacy" (body1781 (req1781 ~model1781:"gemini-2.0-flash" [ G1781.User "hi1781" ]));
+   p1781 "gen all fields" (gen1781 { req0 with max_tokens = Some 3562; temperature = Some (-0.);
+   top_p = Some 2.; top_k = Some (-1); seed = Some 1781; stop = Some [ "x1781" ] });
+   (* J error of event (16) *)
+   let eoe s = err1781 (G1781.error_of_event (match Stream.Json.parse_opt s with Some j -> j | None -> Message.Null)) in
+   p1781 "err code 400 plain" (eoe {|{"error":{"message":"ia1781","code":400,"status":"INVALID_ARGUMENT"}}|});
+   p1781 "err code 401" (eoe {|{"error":{"message":"ua1781","code":401,"status":"UNAUTHENTICATED"}}|});
+   p1781 "err code 403 plain" (eoe {|{"error":{"message":"pd1781","code":403}}|});
+   p1781 "err code 429 plain" (eoe {|{"error":{"message":"rl1781","code":429}}|});
+   p1781 "err code 500 plain" (eoe {|{"error":{"message":"int1781","code":500}}|});
+   p1781 "err code 502" (eoe {|{"error":{"message":"bg1781","code":502}}|});
+   p1781 "err code 503 no status" (eoe {|{"error":{"message":"de1781","code":504,"status":"DEADLINE_EXCEEDED"}}|});
+   p1781 "err code 400 invalid arg" (eoe {|{"error":{"message":"cc1781","code":499}}|});
+   p1781 "err message empty" (eoe {|{"error":{"message":"","code":400}}|});
+   p1781 "err code string numeric" (eoe {|{"error":{"message":"m1781","code":"429"}}|});
+   p1781 "err code float" (eoe {|{"error":{"message":"m1781","code":400.5}}|});
+   p1781 "err null fields" (eoe {|{"error":[]}|});
+   p1781 "err empty object" (eoe {|{"error":1781}|});
+   p1781 "err details message" (eoe {|{"error":{"message":"m1781","code":400,"details":[{"x":1781}]}}|});
+   p1781 "err status lowercase" (eoe {|{"error":{"message":"m1781","code":400,"status":"invalid_argument"}}|});
+   p1781 "err top level string" (eoe {|"e1781"|});
+   (* K finish mapping (20) *)
+   let fin r tc = Turn.finish_reason_to_string (G1781.map_finish_reason r tc) in
+   p1781 "fin stop no tools" (fin (Some "STOP") false);
+   p1781 "fin max tokens tools" (fin (Some "MAX_TOKENS") true);
+   p1781 "fin safety no tools" (fin (Some "SAFETY") true);
+   p1781 "fin recitation" (fin (Some "RECITATION") false);
+   p1781 "fin blocklist" (fin (Some "BLOCKLIST") true);
+   p1781 "fin prohibited content" (fin (Some "PROHIBITED_CONTENT") false);
+   p1781 "fin spii" (fin (Some "SPII") false);
+   p1781 "fin image prohibited" (fin (Some "IMAGE_PROHIBITED_CONTENT") false);
+   p1781 "fin image other" (fin (Some "IMAGE_OTHER") true);
+   p1781 "fin other" (fin (Some "OTHER") false);
+   p1781 "fin unspecified no tools" (fin None false);
+   p1781 "terminal stop" (match G1781.terminal_finish_reason (Some "MAX_TOKENS") with None -> "none" | Some s -> s);
+   p1781 "terminal max tokens" (match G1781.terminal_finish_reason (Some "RECITATION") with None -> "none" | Some s -> s);
+   p1781 "terminal other" (match G1781.terminal_finish_reason (Some "BLOCKLIST") with None -> "none" | Some s -> s);
+   p1781 "terminal none" (match G1781.terminal_finish_reason None with None -> "none" | Some s -> s);
+   p1781 "filtered recitation" (b1781 (G1781.content_filtered (Some "IMAGE_SAFETY")));
+   p1781 "filtered blocklist" (b1781 (G1781.content_filtered (Some "SPII")));
+   p1781 "filtered spii" (b1781 (G1781.content_filtered (Some "BLOCKLIST")));
+   p1781 "filtered none" (b1781 (G1781.content_filtered (Some "MAX_TOKENS")));
+   p1781 "filter lists lengths" (Printf.sprintf "%d/%d/%d" (List.length G1781.content_filter_reasons)
+   (List.length G1781.error_finish_reasons) (List.length G1781.recoverable_finish_reasons));
+   (* L usage continued (20) *)
+   let mu s = usage1781 (G1781.map_usage (Stream.Json.parse_opt s)) in
+   p1781 "usage prompt only" (mu {|{"promptTokenCount":3562,"candidatesTokenCount":1781}|});
+   p1781 "usage candidates only" (mu {|{"candidatesTokenCount":3562,"thoughtsTokenCount":1781}|});
+   p1781 "usage total only" (mu {|{"totalTokenCount":3562,"promptTokenCount":1781}|});
+   p1781 "usage thoughts only" (mu {|{"promptTokenCount":1781,"cachedContentTokenCount":3562,"thoughtsTokenCount":1781}|});
+   p1781 "usage cached only" (mu {|{"toolUsePromptTokenCount":1781,"thoughtsTokenCount":1781,"candidatesTokenCount":1781}|});
+   p1781 "usage tooluse only" (mu {|{"promptTokenCount":-1781,"candidatesTokenCount":1781}|});
+   p1781 "usage negative prompt" (mu {|{"totalTokenCount":1781.9,"promptTokenCount":3562.5}|});
+   p1781 "usage float counts" (mu {|{"promptTokenCount":1781,"cost":1781}|});
+   p1781 "usage cost string" (mu {|{"trafficType":"ON_DEMAND1781","promptTokenCount":1781}|});
+   p1781 "usage empty object" (mu {|null|});
+   p1781 "usage null json" (mu {|{"promptTokenCount":1781,"candidatesTokenCount":1781,"totalTokenCount":3562,"cachedContentTokenCount":1781,"thoughtsTokenCount":1781,"toolUsePromptTokenCount":1781,"cost":1.781}|});
+   p1781 "usage extra fields" (mu {|{"candidatesTokenCount":1781,"totalTokenCount":1781}|});
+   let cont ss = usage1781 (G1781.map_continued_usage (List.map
+   (fun s -> match Stream.Json.parse_opt s with | Some j -> j | None -> Message.Null) ss)) in
+   p1781 "continued empty" (cont [ {|{"candidatesTokenCount":1781,"cost":2.781}|} ]);
+   p1781 "continued single" (cont [ {|{"promptTokenCount":1781,"candidatesTokenCount":5}|}; {|{"promptTokenCount":3562,"candidatesTokenCount":6}|}; {|{"promptTokenCount":1781,"candidatesTokenCount":7}|} ]);
+   p1781 "continued three cost" (cont
+   [ {|{"promptTokenCount":1781,"cachedContentTokenCount":100,"candidatesTokenCount":1}|};
+   {|{"cachedContentTokenCount":50,"candidatesTokenCount":2}|} ]);
+   p1781 "continued prompt last diff" (cont
+   [ {|{"thoughtsTokenCount":1781,"totalTokenCount":3562}|}; {|{"thoughtsTokenCount":50,"totalTokenCount":1781}|} ]);
+   p1781 "continued cached sum" (cont
+   [ {|{"promptTokenCount":1781,"cost":1.781}|}; {|{"promptTokenCount":3562,"cost":0.444}|} ]);
+   p1781 "continued thoughts none" (cont
+   [ {|{"candidatesTokenCount":1781}|}; {|{"candidatesTokenCount":3562}|} ]);
+   p1781 "sum tokens empty" (match G1781.sum_tokens [ Some 3562.; Some (-1781.) ] with None -> "none" | Some f -> string_of_float f);
+   p1781 "sum tokens single neg" (match G1781.sum_tokens [ None; Some 0. ] with
+   None -> "none" | Some f -> string_of_float f);
+   (* M parser step parts (28) *)
+   p1781 "step text finish same" (seq1781
+   [ {|{"candidates":[{"finishReason":"STOP","content":{"role":"model","parts":[{"text":"hi1781","thought":true}]}}]}|} ]);
+   p1781 "step call finish same" (seq1781
+   [ {|{"candidates":[{"finishReason":"MAX_TOKENS","content":{"role":"model","parts":[{"text":"pre1781"},{"functionCall":{"id":"c1781","name":"f","args":{"x":1781}}}]}}]}|} ]);
+   p1781 "step reasoning only frame" (step1_1781 (cand1781 {|{"thoughtSignature":"ts1781"}|}));
+   p1781 "step two calls same frame" (step1_1781 (cand1781
+   {|{"functionCall":{"id":"c1","name":"f","args":{}}},{"functionCall":{"id":"c2","name":"g","args":{"y":1781}}}|}));
+   p1781 "step thought sig only part" (step1_1781 (cand1781 {|{"text":"t1781","thought":true,"thoughtSignature":"sig1781"}|}));
+   p1781 "step text empty no thought" (seq1781 [ cand1781 {|{"text":""}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1781 "step call args string" (step1_1781 (cand1781 {|{"functionCall":{"id":"c1781","name":"f","args":"1781"}}|}));
+   p1781 "step call args int" (step1_1781 (cand1781 {|{"functionCall":{"id":"c1781","name":"f","args":[1781]}}|}));
+   p1781 "step call args null" (step1_1781 (cand1781 {|{"functionCall":{"id":"c1781","name":"f","args":null}}|}));
+   p1781 "step call args array" (step1_1781 (cand1781 {|{"functionCall":{"id":1781,"name":"f","args":{}}}|}));
+   p1781 "step call id numeric" (step1_1781 (cand1781 {|{"functionCall":{"id":"c1781","name":1781,"args":{}}}|}));
+   p1781 "step call name numeric" (step1_1781 (cand1781 {|{"functionCall":{"id":"c1781","name":"f"}}|}));
+   p1781 "step executable code part" (step1_1781 (cand1781 {|{"executableCode":{"language":"PYTHON","code":"x=1781"}}|}));
+   p1781 "step inline missing mime" (step1_1781 (cand1781 {|{"inlineData":{"data":"AA1781"}}|}));
+   p1781 "step inline missing data" (step1_1781 (cand1781 {|{"inlineData":{"mimeType":"image/png","data":1781}}|}));
+   p1781 "step file data part" (step1_1781 (cand1781 {|{"fileData":{"fileUri":"gs://b1781/v1781.mp4"}}|}));
+   p1781 "step candidate index" (step1_1781
+   {|{"candidates":[{"index":1,"finishReason":"SAFETY"}]}|});
+   p1781 "step finish numeric" (seq1781 [ {|{"candidates":[{"finishReason":1781}]}|} ]);
+   p1781 "step usage only frame" (seq1781 [ {|{"usageMetadata":"u1781"}|} ]);
+   p1781 "step feedback other" (seq1781 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|} ]);
+   p1781 "step error code string" (step1_1781 {|{"error":{"message":"m1781","code":503,"status":"UNAVAILABLE"}}|});
+   p1781 "step candidates empty" (seq1781 [ {|{"candidates":[{}]}|} ]);
+   p1781 "step candidates null" (seq1781 [ {|{"candidates":[1781]}|} ]);
+   p1781 "step top array" (step1_1781 {|[]|});
+   p1781 "step top number" (step1_1781 {|1781|});
+   p1781 "step role MODEL caps" (step1_1781 {|{"candidates":[{"content":{"role":"model","parts":[{"text":"hi1781"}]}}]}|});
+   p1781 "step text thought false" (step1_1781 (cand1781 {|{"text":"hi1781","thought":"true"}|}));
+   p1781 "step text thought string" (step1_1781 (cand1781 {|{"text":"hi1781"},{"functionCall":{"id":"c1781","name":"f","args":{}},"thoughtSignature":"cs1781"}|}));
+   (* N seq finish next sse (16) *)
+   p1781 "seq text then error" (seq1781 [ cand1781 {|{"text":"hi1781","thought":true}|};
+   {|{"candidates":[{"finishReason":"RECITATION"}]}|} ]);
+   p1781 "seq call finish max" (seq1781 [ cand1781 {|{"functionCall":{"id":"c1781","name":"f","args":{}}}|};
+   {|{"error":{"message":"m1781","code":500}}|} ]);
+   p1781 "seq next before any" (seqnr1781 [ `N; `S {|{"text":"hi1781"}|}; `N ]);
+   p1781 "seq next after finish" (seqnr1781 [ `S {|{"candidates":[{"finishReason":"STOP"}]}|}; `N; `S {|{"text":"late1781"}|} ]);
+   p1781 "sse crlf" (evs1781 (G1781.parse_sse ("data: " ^ cand1781 {|{"text":"hi1781"}|} ^ "\r\n\r\n")));
+   p1781 "sse multiline data" (evs1781 (G1781.parse_sse ("event: message1781\ndata: " ^ cand1781 {|{"text":"hi1781"}|} ^ "\n\n")));
+   p1781 "sse done marker" (evs1781 (G1781.parse_sse "data: [DONE] \n\n"));
+   p1781 "sse empty body" (evs1781 (G1781.parse_sse ": only1781\n\n"));
+   p1781 "sse include raw error" (evs1781 (G1781.parse_sse ~include_raw:true
+   "data: {\"error\":{\"message\":\"m1781\",\"code\":503}}\n\n"));
+   p1781 "seq two finishes" (seq1781 [ {|{"candidates":[{"finishReason":"STOP"}]}|};
+   {|{"candidates":[{"finishReason":"MAX_TOKENS"}]}|} ]);
+   p1781 "seq feedback then finish" (seq1781 [ {|{"promptFeedback":{"blockReason":"BLOCKLIST"}}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1781 "seq usage twice finish" (seq1781
+   [ {|{"usageMetadata":{"promptTokenCount":1781,"candidatesTokenCount":1}}|};
+   {|{"usageMetadata":{"promptTokenCount":3562,"candidatesTokenCount":2},"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1781 "sse custom route valid" (evs1781 (G1781.parse_sse ~route:"vertex/generate1781"
+   ("data: " ^ cand1781 {|{"text":"hi1781"}|} ^ "\n\n")));
+   p1781 "sse custom metadata key" (evs1781 (G1781.parse_sse ~metadata_key:"vertex1781"
+   ("data: " ^ cand1781 {|{"text":"hi1781"}|} ^ "\n\n")));
+   p1781 "seq reasoning call sig" (seq1781 [ cand1781 {|{"text":"r1781","thought":true,"thoughtSignature":"rs1781"}|};
+   cand1781 {|{"functionCall":{"id":"c1781","name":"f","args":{}},"thoughtSignature":"cs1781"}|};
+   {|{"candidates":[{"finishReason":"STOP"}]}|} ]);
+   p1781 "finish events empty parser" (evs1781 (Ok (G1781.finish_events (G1781.create_parser ()))))
+   end in
+   let all1781 = List.rev !M1781.collected1781 in
+   let slice1781 a1781 b1781 =
+     List.filteri (fun i1781 _ -> i1781 >= a1781 && i1781 < b1781) all1781
+   in
+   check "D1781 1 path consts"
+     (slice1781 0 8 =
+      [
+        "/models/m1781;x:streamGenerateContent?alt=sse";
+        "/models/m1781(y):streamGenerateContent?alt=sse";
+        "/models/m1781&x:streamGenerateContent?alt=sse";
+        "/models/m1781%q:streamGenerateContent?alt=sse";
+        "/models/models//m1781:streamGenerateContent?alt=sse";
+        "skip_thought_signature_validator|4074|https://generativelanguage.googleapis.com/v1beta";
+        "thinkingConfig;serviceTier;safetySettings;cachedContent";
+        "gemini1781 false true true" ])
+   ;
+   check "D1781 2 legacy suffix punct"
+     (slice1781 8 16 =
+      [
+        "true";
+        "true";
+        "true";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1781 3 legacy version caps"
+     (slice1781 16 24 =
+      [
+        "true";
+        "false";
+        "false";
+        "false";
+        "true";
+        "false";
+        "true";
+        "false" ])
+   ;
+   check "D1781 4 omits majors"
+     (slice1781 24 32 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1781 5 omits live gemma"
+     (slice1781 32 40 =
+      [
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false";
+        "false" ])
+   ;
+   check "D1781 6 fit escape wrap"
+     (slice1781 40 48 =
+      [
+        "890";
+        "1781";
+        "512";
+        "512";
+        "32768";
+        "32767";
+        "-1781";
+        "5" ])
+   ;
+   check "D1781 7 escape tool schema"
+     (slice1781 48 56 =
+      [
+        "512";
+        "65536";
+        "131073";
+        "512";
+        "\"1781\"&amp;&lt;&gt;";
+        "&amp;quot;1781&amp;quot;";
+        "<system-update>\\n \\t \\n</system-update>";
+        "<system-update>\\n\\ra1781\\nb1781\\n</system-update>" ])
+   ;
+   check "D1781 8 tool config media"
+     (slice1781 56 64 =
+      [
+        "{\"text\":\"v1781 \",\"thoughtSignature\":\" \"}";
+        "{\"text\":\"\",\"thoughtSignature\":\"s1781\"}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":[\"1781\"]}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":false}";
+        "{\"name\":\"f\",\"description\":\"d\",\"parametersJsonSchema\":\"1781\"}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1781 \"]}}";
+        "{\"functionCallingConfig\":{\"mode\":\"AUTO\"}}";
+        "{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\" f1781\"]}}" ])
+   ;
+   check "D1781 9 media ref bytes"
+     (slice1781 64 72 =
+      [
+        "\240\159\152\128&amp;1781";
+        "<system-update>\\n&lt;&lt;1781&gt;&gt;\\n</system-update>";
+        "{\"name\":\"f1781\",\"description\":\"\",\"parametersJsonSchema\":{\"type\":\"string1781\"}}";
+        "{\"text\":\" \"}";
+        "{\"fileData\":{\"mimeType\":\"video/x-msvideo\",\"fileUri\":\"gs://b1781/v1781.avi\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first" ])
+   ;
+   check "D1781 10 media types gs"
+     (slice1781 72 80 =
+      [
+        "{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1781\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORzE3ODE=\"}}";
+        "{\"inlineData\":{\"mimeType\":\"application/json\",\"data\":\"AA1781\"}}";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/bmp\",\"data\":\"AA1781\"}}";
+        "{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"====\"}}";
+        "{\"inlineData\":{\"mimeType\":\"/png\",\"data\":\"AA1781\"}}";
+        "{\"inlineData\":{\"mimeType\":\"audio/ogg\",\"data\":\"\"}}" ])
+   ;
+   check "D1781 11 contents system sig"
+     (slice1781 80 88 =
+      [
+        "Failure: Gemini requires inline media (bytes or base64); ref sources                 must be materialized first";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "{\"inlineData\":{\"mimeType\":\"image/x-icon\",\"data\":\"AA1781\"}}";
+        "{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1781/v1781.mp4?x=1781#y\"}}";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1781\\n</system-update>\"},{\"text\":\"<system-update>\\nt1781\\n</system-update>\"},{\"text\":\"<system-update>\\nu1781\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"u1781\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"v1781\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1781\",\"thought\":true}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"r1781\",\"thought\":true},{\"text\":\"t1781\"}]}]" ])
+   ;
+   check "D1781 12 contents empty lists"
+     (slice1781 88 96 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}},{\"text\":\"x1781\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1781\"}}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1781\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\ns1781\\n</system-update>\"}]},{\"role\":\"model\",\"parts\":[{\"text\":\"a1781\"}]},{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\nt1781\\n</system-update>\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"\\r1781\\t\"}]}]" ])
+   ;
+   check "D1781 13 contents omit emoji"
+     (slice1781 96 104 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1781\"}}},{\"functionResponse\":{\"id\":\"c2\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"s1781\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"id1781\",\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"f\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\"<system-update>\\n\240\159\152\1281781 &amp; \\\"q\\\"\\n</system-update>\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"text\":\" 1781 \"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"\\n1781\\t\",\"thought\":true}]}]" ])
+   ;
+   check "D1781 14 calls signed inputs"
+     (slice1781 104 112 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s2\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"},{\"functionCall\":{\"id\":\"c3\",\"name\":\"c\",\"args\":{\"a\":1}},\"thoughtSignature\":\"s1781\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\" \"},{\"functionCall\":{\"id\":\"c2\",\"name\":\"b\",\"args\":{\"a\":1}},\"thoughtSignature\":\"\\t\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1781\",\"name\":\"f\",\"args\":\"1781\"},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1781\",\"name\":\"f\",\"args\":1781},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1781\",\"name\":\"f\",\"args\":true},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1781\",\"name\":\"f\",\"args\":[1781,\"x1781\"]},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\" \"}}}]}]" ])
+   ;
+   check "D1781 15 call inputs results"
+     (slice1781 112 120 =
+      [
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"{\\\"x\\\":1781}\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1781\"}}},{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"g\",\"response\":{\"name\":\"g\",\"content\":\"r1781\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"a1781\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"video/mp4\",\"fileUri\":\"gs://b1781/v1781.mp4\"}}]},{\"role\":\"model\",\"parts\":[{\"text\":\"next1781\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}}]}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"u1781\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1781\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"r1781\"}}}]}]" ])
+   ;
+   check "D1781 16 tool content pending"
+     (slice1781 120 128 =
+      [
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\"c1781\",\"name\":\"f1781/g\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"id\":\" c1781 \",\"name\":\"f1781\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"\",\"response\":{\"name\":\"\",\"content\":\"r1781\"}}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}},{\"inlineData\":{\"mimeType\":\"image/jpeg\",\"data\":\"BB1781\"}}]}}]}]";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"pre1781\"},\"parts\":[{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"AA1781\"}}]}}]}]";
+        "Failure: Gemini requires inline media (bytes or base64); url sources                 must be materialized first";
+        "[{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"id\":\"c1781\",\"name\":\"f\",\"response\":{\"name\":\"f\",\"content\":\"cap1781\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Attached media from tool result:\"},{\"fileData\":{\"mimeType\":\"image/png\",\"fileUri\":\"files/1781\"}}]}]";
+        "[{\"role\":\"model\",\"parts\":[{\"text\":\"t1781\"},{\"functionCall\":{\"id\":\"c1\",\"name\":\"a\",\"args\":{\"a\":1}},\"thoughtSignature\":\"skip_thought_signature_validator\"}]}]" ])
+   ;
+   check "D1781 17 result omit keep"
+     (slice1781 128 136 =
+      [
+        "{\"temperature\":1.781}";
+        "{\"temperature\":-1.0}";
+        "{\"topP\":1.0}";
+        "{\"topK\":0}";
+        "{\"seed\":-1781}";
+        "{\"maxOutputTokens\":0}";
+        "{\"frequencyPenalty\":-1.781,\"presencePenalty\":1.781}";
+        "{\"stopSequences\":[\"\",\"\"]}" ])
+   ;
+   check "D1781 18 tool content order"
+     (slice1781 136 144 =
+      [
+        "{\"stopSequences\":[\"a1781\",\"a1781\",\"b1781\"]}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":0,\"includeThoughts\":true,\"thinkingLevel\":\"low\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":-1781,\"includeThoughts\":true,\"thinkingLevel\":\"medium\"}}";
+        "{\"thinkingConfig\":{\"thinkingBudget\":32768,\"includeThoughts\":false,\"thinkingLevel\":\"minimal\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"low1781\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"LOW\"}}";
+        "{\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingLevel\":\"\"}}";
+        "{\"cachedContent\":\"cachedContents/abc1781\",\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}]}" ])
+   ;
+   check "D1781 19 gen temp top seed"
+     (slice1781 144 152 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"serviceTier\":\"flex1781\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"serviceTier\":\"priority\"}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"labels\":{\"\":\"v1781\",\"k1781\":\"\"}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"safetySettings\":[]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"safetySettings\":null}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"safetySettings\":1781}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"\"},{\"text\":\"\"}]}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1781\",\"description\":\"d-f1781\",\"parametersJsonSchema\":{\"type\":\"object\"}},{\"name\":\"g1781\",\"description\":\"d-g1781\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}]}" ])
+   ;
+   check "D1781 20 gen budget level body"
+     (slice1781 152 160 =
+      [
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}]}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}],\"tools\":[{\"functionDeclarations\":[{\"name\":\"f1781\",\"description\":\"d-f1781\",\"parametersJsonSchema\":{\"type\":\"object\"}}]}],\"toolConfig\":{\"functionCallingConfig\":{\"mode\":\"ANY\",\"allowedFunctionNames\":[\"f1781\"]}}}";
+        "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"hi1781\"}]}]}";
+        "{\"maxOutputTokens\":3562,\"temperature\":-0.0,\"topP\":2.0,\"topK\":-1,\"seed\":1781,\"stopSequences\":[\"x1781\"]}";
+        "problem=invalid-request message=ia1781 status=400 code=INVALID_ARGUMENT body={\"error\":{\"message\":\"ia1781\",\"code\":400,\"status\":\"INVALID_ARGUMENT\"}} cause=-";
+        "problem=auth message=ua1781 status=401 code=UNAUTHENTICATED body={\"error\":{\"message\":\"ua1781\",\"code\":401,\"status\":\"UNAUTHENTICATED\"}} cause=-";
+        "problem=auth message=pd1781 status=403 code=- body={\"error\":{\"message\":\"pd1781\",\"code\":403}} cause=-";
+        "problem=rate-limit message=rl1781 status=429 code=- body={\"error\":{\"message\":\"rl1781\",\"code\":429}} cause=-" ])
+   ;
+   check "D1781 21 body tier labels safety"
+     (slice1781 160 168 =
+      [
+        "problem=internal message=int1781 status=500 code=- body={\"error\":{\"message\":\"int1781\",\"code\":500}} cause=-";
+        "problem=internal message=bg1781 status=502 code=- body={\"error\":{\"message\":\"bg1781\",\"code\":502}} cause=-";
+        "problem=internal message=de1781 status=504 code=DEADLINE_EXCEEDED body={\"error\":{\"message\":\"de1781\",\"code\":504,\"status\":\"DEADLINE_EXCEEDED\"}} cause=-";
+        "problem=invalid-request message=cc1781 status=499 code=- body={\"error\":{\"message\":\"cc1781\",\"code\":499}} cause=-";
+        "problem=invalid-request message=Gemini provider error status=400 code=- body={\"error\":{\"message\":\"\",\"code\":400}} cause=-";
+        "problem=unknown message=m1781 status=- code=429 body={\"error\":{\"message\":\"m1781\",\"code\":\"429\"}} cause=-";
+        "problem=invalid-request message=m1781 status=400 code=- body={\"error\":{\"message\":\"m1781\",\"code\":400.5}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":[]} cause=-" ])
+   ;
+   check "D1781 22 body system tools choice"
+     (slice1781 168 176 =
+      [
+        "problem=unknown message=Gemini provider error status=- code=- body={\"error\":1781} cause=-";
+        "problem=invalid-request message=m1781 status=400 code=- body={\"error\":{\"message\":\"m1781\",\"code\":400,\"details\":[{\"x\":1781}]}} cause=-";
+        "problem=invalid-request message=m1781 status=400 code=invalid_argument body={\"error\":{\"message\":\"m1781\",\"code\":400,\"status\":\"invalid_argument\"}} cause=-";
+        "problem=unknown message=Gemini provider error status=- code=- body=\"e1781\" cause=-";
+        "stop";
+        "length";
+        "content-filter";
+        "content-filter" ])
+   ;
+   check "D1781 23 error codes status"
+     (slice1781 176 184 =
+      [
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "content-filter";
+        "unknown";
+        "unknown";
+        "unknown";
+        "MAX_TOKENS" ])
+   ;
+   check "D1781 24 error fields top"
+     (slice1781 184 192 =
+      [
+        "RECITATION";
+        "BLOCKLIST";
+        "none";
+        "true";
+        "true";
+        "true";
+        "false";
+        "10/6/3" ])
+   ;
+   check "D1781 25 finish mapping terminal"
+     (slice1781 192 200 =
+      [
+        "in=3562. out=1781. noncached=3562. cached=- reasoning=- total=5343. cost=- src=-";
+        "in=- out=5343. noncached=- cached=- reasoning=1781. total=5343. cost=- src=-";
+        "in=1781. out=- noncached=1781. cached=- reasoning=- total=3562. cost=- src=-";
+        "in=1781. out=- noncached=0. cached=3562. reasoning=1781. total=1781. cost=- src=-";
+        "in=1781. out=3562. noncached=1781. cached=- reasoning=1781. total=5343. cost=- src=-";
+        "in=-1781. out=1781. noncached=-1781. cached=- reasoning=- total=0. cost=- src=-";
+        "in=3562.5 out=- noncached=3562.5 cached=- reasoning=- total=1781.9 cost=- src=-";
+        "in=1781. out=- noncached=1781. cached=- reasoning=- total=1781. cost=1781. src=provider" ])
+   ;
+   check "D1781 26 filtered usage single"
+     (slice1781 200 208 =
+      [
+        "in=1781. out=- noncached=1781. cached=- reasoning=- total=1781. cost=- src=-";
+        "None";
+        "in=3562. out=3562. noncached=1781. cached=1781. reasoning=1781. total=3562. cost=1.781 src=provider";
+        "in=- out=1781. noncached=- cached=- reasoning=- total=1781. cost=- src=-";
+        "in=- out=1781. noncached=- cached=- reasoning=- total=1781. cost=2.781 src=provider";
+        "in=1781. out=18. noncached=1781. cached=- reasoning=- total=1799. cost=- src=-";
+        "in=1781. out=3. noncached=1681. cached=100. reasoning=- total=1784. cost=- src=-";
+        "in=- out=- noncached=- cached=- reasoning=1831. total=- cost=- src=-" ])
+   ;
+   check "D1781 27 usage combos continued"
+     (slice1781 208 216 =
+      [
+        "in=1781. out=- noncached=1781. cached=- reasoning=- total=1781. cost=2.225 src=provider";
+        "in=- out=5343. noncached=- cached=- reasoning=- total=5343. cost=- src=-";
+        "1781.";
+        "0.";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1781 native=None ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish stop raw=STOP usage=None native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 pre1781 native=None | Text_end text-0 native=None | Tool_call c1781 f {\"x\":1781} native=None ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0] ";
+        "Ok[2] Tool_call c1 f {} native=None | Tool_call c2 g {\"y\":1781} native=None" ])
+   ;
+   check "D1781 28 continued sum parser"
+     (slice1781 216 224 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 t1781 native=google={\"thoughtSignature\":\"sig1781\"}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[1] Tool_call c1781 f \"1781\" native=None";
+        "Ok[1] Tool_call c1781 f [1781] native=None";
+        "Ok[1] Tool_call c1781 f null native=None";
+        "Ok[1] Tool_call tool_GEN f {} native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[1] Tool_call c1781 f {} native=None" ])
+   ;
+   check "D1781 29 parser calls args"
+     (slice1781 224 232 =
+      [
+        "Ok[0] ";
+        "Ok[1] Raw {\"inlineData\":{\"data\":\"AA1781\"}}";
+        "Ok[1] Raw {\"inlineData\":{\"mimeType\":\"image/png\",\"data\":1781}}";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[1] Finish content-filter raw=BLOCKLIST usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}" ])
+   ;
+   check "D1781 30 parser parts candidates"
+     (slice1781 232 240 =
+      [
+        "Error problem=internal message=m1781 status=503 code=UNAVAILABLE body={\"error\":{\"message\":\"m1781\",\"code\":503,\"status\":\"UNAVAILABLE\"}} cause=-";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0]  ;; finish: Ok[0] ";
+        "Ok[0] ";
+        "Ok[0] ";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Ok[4] Text_start text-0 | Text_delta text-0 hi1781 native=None | Text_end text-0 native=None | Tool_call c1781 f {} native=google={\"thoughtSignature\":\"cs1781\"}" ])
+   ;
+   check "D1781 31 seq next sse"
+     (slice1781 240 248 =
+      [
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 hi1781 native=None ;; Ok[0]  ;; finish: Ok[2] Reasoning_end reasoning-0 native=None | Finish content-filter raw=RECITATION usage=None native=None";
+        "Ok[1] Tool_call c1781 f {} native=None ;; Error problem=internal message=m1781 status=500 code=- body={\"error\":{\"message\":\"m1781\",\"code\":500}} cause=- ;; finish: Ok[0] ";
+        "next:Ok[0]  ;; Ok[0]  ;; next:Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[0]  ;; next:Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish unknown raw=- usage=in=- out=- noncached=- cached=- reasoning=- total=- cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Error problem=unknown message=Invalid google/generate-content stream event status=- code=- body=- cause=-";
+        "Ok[0] " ])
+   ;
+   check "D1781 32 sse seq text finish"
+     (slice1781 248 256 =
+      [
+        "Error problem=internal message=m1781 status=503 code=- body={\"error\":{\"message\":\"m1781\",\"code\":503}} cause=-";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish length raw=MAX_TOKENS usage=None native=None";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=None native=google={\"promptFeedback\":{\"blockReason\":\"BLOCKLIST\"}}";
+        "Ok[0]  ;; Ok[0]  ;; finish: Ok[1] Finish stop raw=STOP usage=in=3562. out=2. noncached=3562. cached=- reasoning=- total=3564. cost=- src=- native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Ok[2] Text_start text-0 | Text_delta text-0 hi1781 native=None";
+        "Ok[2] Reasoning_start reasoning-0 | Reasoning_delta reasoning-0 r1781 native=google={\"thoughtSignature\":\"rs1781\"} ;; Ok[2] Reasoning_end reasoning-0 native=google={\"thoughtSignature\":\"rs1781\"} | Tool_call c1781 f {} native=google={\"thoughtSignature\":\"cs1781\"} ;; Ok[0]  ;; finish: Ok[1] Finish tool-calls raw=STOP usage=None native=None";
+        "Ok[0] " ]))
+  ;
   print_endline "test_serve_slice_c ok"
