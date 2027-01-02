@@ -179,6 +179,14 @@
 //     is recover_txn_for_path_classified, already
 //     wired into load/open_file.
 //
+// Fix/improve S4 adds the phase-159/160/161 read
+// surface at the end of this file: integrity_check_file
+// (multi-issue list, no first-error stop outside the
+// journal walk), recover_file segment salvage, and
+// load_no_migrate / load_no_migrate_inner split from
+// the migrating load_classified_inner over one shared
+// dispatch.
+//
 // Remaining recorded gaps: lockf on the base file
 // (S3 owns the daemon lock), covering-metadata probe
 // fast paths, streamed bounded-buffer forms, and
@@ -191,7 +199,8 @@
 
 use crate::db_engine::{
     apply_op, cells_bytes, classified, create_index, create_table, declared_indexes,
-    delete_where, encode_save_frame, find_table, insert, invalidate_indexes, journal,
+    delete_where, encode_save_frame, error_kind_to_string, find_table, insert,
+    invalidate_indexes, journal,
     journal_op_table, lookup_by, map_rows_journal, open_db, replay_journal_tail,
     select_all, table_columns, ClassifiedError, Db, ErrorKind, JournalOp,
 };
@@ -3904,19 +3913,25 @@ fn replay_single_op(
     }
 }
 
-// load_classified_inner judgement: segmented formats
-// deserialize; DUCKDB1/2 are a recorded gap refused
-// classified; other DUCKDB* unsupported; anything
-// else corrupt bad magic. Non-regular files refuse
-// before any read.
-pub fn load_classified_inner(
+// Shared load dispatch (OCaml load_classified_inner /
+// load_no_migrate_inner bodies are the same dispatch;
+// only the migration step after it differs): segmented
+// formats deserialize, DUCKDB1/2 decode whole, other
+// DUCKDB* unsupported, anything else corrupt bad
+// magic. Non-regular files refuse before any read.
+// Returns the db and the exact source bytes so the
+// migrating caller can hand migrate_file the bytes it
+// loaded (its replaced-under-us check compares them).
+fn load_dispatch(
     path: &str,
-) -> Result<PersistDb, ClassifiedError> {
+) -> Result<(PersistDb, Vec<u8>), ClassifiedError> {
     match file_kind_name(path) {
         None => {
             return Err(classified(
                 ErrorKind::IoError,
-                format!("load: {}: No such file or directory", path),
+                // OCaml open_read_regular message: no
+                // path in the string.
+                String::from("load: No such file or directory"),
             ))
         }
         Some(kind) => {
@@ -3937,7 +3952,7 @@ pub fn load_classified_inner(
             ))
         }
     };
-    let mut pdb = if data.len() >= 8
+    let pdb = if data.len() >= 8
         && format_of_magic(&data[0..8]) >= 3
     {
         deserialize_segmented(&data, format_of_magic(&data[0..8]), path)?
@@ -3957,10 +3972,47 @@ pub fn load_classified_inner(
     } else {
         return Err(corrupt(String::from("corrupt db file: bad magic")));
     };
+    Ok((pdb, data))
+}
+
+// load_classified_inner: dispatch, then migrate an
+// older schema version in place (reconcile + .bak-v<old>
+// rollback copy + rewrite at the current version).
+pub fn load_classified_inner(
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
+    let (mut pdb, data) = load_dispatch(path)?;
     if pdb.db.schema_version < CURRENT_SCHEMA_VERSION {
         migrate_file(&mut pdb, path, &data)?;
     }
     Ok(pdb)
+}
+
+// load_no_migrate_inner (phase 161): load_classified
+// minus migration. Dump / integrity / recover must
+// never rewrite their source, so an older schema
+// version is returned as-is (schema_version carries
+// it, no reconcile, no .bak, file byte-identical)
+// instead of being migrated and persisted first. The
+// distinction is only this step: dispatch, corrupt /
+// unsupported judgement and journal replay are the
+// shared load_dispatch above.
+pub fn load_no_migrate_inner(
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
+    let (pdb, _data) = load_dispatch(path)?;
+    Ok(pdb)
+}
+
+// Phase 214: file-entry readers recover a pending
+// cross-file transaction first, exactly as
+// load_classified; that recovery is not migration and
+// still runs on the no-migrate path.
+pub fn load_no_migrate(
+    path: &str,
+) -> Result<PersistDb, ClassifiedError> {
+    recover_txn_for_path_classified(path)?;
+    load_no_migrate_inner(path)
 }
 
 // Phase 214: opening any participant recovers a
@@ -7991,4 +8043,1229 @@ pub fn save_all_classified(
     // Mid-commit failure: intent stays prepared.
     result?;
     txn_commit_classified(&handle)
+}
+
+// ---- integrity check (phase 159) + recover /
+// salvage (phase 160) ----
+//
+// integrity_check_file walks a .duck file without
+// modifying it (never migrated, never truncated) and
+// reports ALL located damage in one pass instead of
+// failing at the first bad frame: every table
+// segment (frame checksum, row decode against the
+// directory row count, DUCKDB6/7 chunk checksum
+// table), every persisted index frame (checksum and
+// record type), then the journal tail frame by frame
+// replayed into a throwaway db. A bad segment or
+// index does not stop the walk; the journal walk
+// stops at its first bad frame (later ops would
+// replay against a state that no longer matches the
+// file). A torn journal tail is not corruption
+// (phase 42): torn_tail_bytes carries it, ok stays
+// true. Only an unreadable path is an Err; a
+// readable file always yields a report, bad magic
+// and future formats included. Legacy DUCKDB1/2
+// files decode whole (no migration) and a failure
+// is a single issue at offset 0. Index frames are
+// checksum-verified whole; their block directory is
+// not re-parsed (a crafted index payload with a
+// recomputed checksum is out of scope, exactly as
+// OCaml phase 159).
+//
+// recover_file salvages what it can into a NEW file
+// at dst (never clobbers; src = dst refused by the
+// same check; src only ever read, never migrated):
+// healthy files (torn tail included) land as a byte
+// copy of the clean prefix; a bad segment drops its
+// directory-counted rows while every other segment
+// and table salvages; a bad index frame drops and
+// is rebuilt from salvaged rows; a bad journal frame
+// drops whole (checkpoint/restore per frame, so a
+// batch never half-applies) and the walk continues
+// at the next frame when the length field locates
+// it, while an implausible length drops the rest of
+// the tail as one reported range; a snapshot
+// truncated past its directory salvages the segments
+// still inside the file. Bad magic, future format,
+// corrupt legacy file, or an unparseable
+// header/directory is a classified Err and dst is
+// not created. The salvaged product is a fresh
+// DUCKDB7 snapshot at the source schema version
+// (load migrates it later if needed; recover itself
+// never migrates). Foreign keys are not
+// revalidated, as sqlite .recover does not.
+//
+// Representation note: OCaml streams segment/index
+// frames and reads the file twice (integrity walk,
+// then salvage walk) under a quiescent-file
+// assumption; here the file is read once into memory
+// (the load_dispatch residency shape) and both walks
+// run over those bytes, so the observable report /
+// product is the same for a quiescent file and a
+// mid-recover mutation cannot split the two walks.
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct IntegrityIssue {
+    pub kind: ErrorKind,
+    // Frame offset; 0 when unlocated.
+    pub offset: usize,
+    pub table: Option<Vec<u8>>,
+    // Segment index in table.
+    pub segment: Option<usize>,
+    pub message: String,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct IntegrityReport {
+    pub ok: bool,
+    // 0 = unknown magic.
+    pub format: u32,
+    pub file_bytes: usize,
+    pub tables: usize,
+    // Logical rows after journal replay, or the
+    // snapshot directory count when the journal walk
+    // stopped on a bad frame.
+    pub rows: usize,
+    pub segments_checked: usize,
+    pub indexes_checked: usize,
+    // Journal frames replayed clean.
+    pub journal_frames: usize,
+    pub torn_tail_bytes: usize,
+    pub issues: Vec<IntegrityIssue>,
+}
+
+// sqlite shape: ["ok"], or one line per issue.
+pub fn integrity_report_to_lines(
+    report: &IntegrityReport,
+) -> Vec<String> {
+    if report.ok {
+        return vec![String::from("ok")];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < report.issues.len() {
+        let issue = &report.issues[i];
+        let mut line = format!(
+            "{} at offset {}",
+            error_kind_to_string(&issue.kind),
+            issue.offset
+        );
+        if let Some(table) = &issue.table {
+            line.push_str(&format!(" table {}", name_string(table)));
+        }
+        if let Some(segment) = issue.segment {
+            line.push_str(&format!(" segment {}", segment));
+        }
+        line.push_str(&format!(": {}", issue.message));
+        lines.push(line);
+        i += 1;
+    }
+    lines
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct RecoverDropped {
+    pub kind: ErrorKind,
+    pub offset: usize,
+    pub table: Option<Vec<u8>>,
+    pub segment: Option<usize>,
+    // Known rows dropped; 0 = unknown.
+    pub rows_dropped: usize,
+    pub message: String,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct RecoverReport {
+    pub format: u32,
+    pub source_bytes: usize,
+    pub tables: usize,
+    pub rows_recovered: usize,
+    // Segment rows only, known.
+    pub rows_dropped: usize,
+    pub segments_recovered: usize,
+    pub segments_dropped: usize,
+    pub indexes_dropped: usize,
+    pub journal_frames_recovered: usize,
+    pub journal_frames_dropped: usize,
+    pub torn_tail_bytes: usize,
+    pub dropped: Vec<RecoverDropped>,
+}
+
+// ["ok"] when nothing was lost, else one line per
+// dropped range plus a torn-tail line when present.
+pub fn recover_report_to_lines(
+    report: &RecoverReport,
+) -> Vec<String> {
+    if report.dropped.is_empty() && report.torn_tail_bytes == 0 {
+        return vec![String::from("ok")];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut i: usize = 0;
+    while i < report.dropped.len() {
+        let d = &report.dropped[i];
+        let mut line = format!(
+            "dropped {} at offset {}",
+            error_kind_to_string(&d.kind),
+            d.offset
+        );
+        if let Some(table) = &d.table {
+            line.push_str(&format!(" table {}", name_string(table)));
+        }
+        if let Some(segment) = d.segment {
+            line.push_str(&format!(" segment {}", segment));
+        }
+        if d.rows_dropped > 0 {
+            line.push_str(&format!(" rows {}", d.rows_dropped));
+        }
+        line.push_str(&format!(": {}", d.message));
+        lines.push(line);
+        i += 1;
+    }
+    if report.torn_tail_bytes > 0 {
+        lines.push(format!(
+            "torn tail: {} bytes dropped",
+            report.torn_tail_bytes
+        ));
+    }
+    lines
+}
+
+fn integrity_issue(
+    kind: ErrorKind,
+    offset: usize,
+    table: Option<Vec<u8>>,
+    segment: Option<usize>,
+    message: String,
+) -> IntegrityIssue {
+    IntegrityIssue {
+        kind,
+        offset,
+        table,
+        segment,
+        message,
+    }
+}
+
+fn empty_integrity_report(
+    format: u32,
+    file_bytes: usize,
+    issues: Vec<IntegrityIssue>,
+) -> IntegrityReport {
+    IntegrityReport {
+        ok: issues.is_empty(),
+        format,
+        file_bytes,
+        tables: 0,
+        rows: 0,
+        segments_checked: 0,
+        indexes_checked: 0,
+        journal_frames: 0,
+        torn_tail_bytes: 0,
+        issues,
+    }
+}
+
+// Header + directory parse shared by the integrity
+// walk and the salvage walk (OCaml
+// parse_header_directory). Errors carry the final
+// message: corrupt details get the "corrupt db
+// file: " prefix, the unsupported schema version
+// message stands alone. Without the directory no
+// segment can be located.
+fn parse_header_directory(
+    data: &[u8],
+    format: u32,
+    tolerate_truncation: bool,
+) -> Result<(u32, u32, Directory), ClassifiedError> {
+    let (header, pos) =
+        parse_frame_seq_any(data, format, MAGIC_V7.len())
+            .map_err(corrupt_db)?;
+    if header.is_empty() || header[0] != b'H' {
+        return Err(corrupt_db("missing header record"));
+    }
+    let (version, user_version) =
+        parse_header_payload(&header).map_err(corrupt_db)?;
+    if version > CURRENT_SCHEMA_VERSION {
+        return Err(classified(
+            ErrorKind::UnsupportedFile,
+            format!(
+                "duck schema version {} is newer than this build supports (up to {}); file left untouched",
+                version, CURRENT_SCHEMA_VERSION
+            ),
+        ));
+    }
+    let (dir_payload, dir_end) =
+        parse_frame_seq_any(data, format, pos).map_err(corrupt_db)?;
+    let directory = parse_directory(
+        &dir_payload,
+        format,
+        dir_end as u64,
+        data.len() as u64,
+        tolerate_truncation,
+    )
+    .map_err(corrupt_db)?;
+    Ok((version, user_version, directory))
+}
+
+// Throwaway lazy db over a parsed directory, the
+// shape deserialize_segmented builds before journal
+// replay: engine shells + lazy segment descriptors +
+// declared indexes, no segment decode.
+fn pdb_from_directory(
+    directory: &Directory,
+    format: u32,
+    path: &str,
+    version: u32,
+    user_version: u32,
+) -> PersistDb {
+    let mut pdb = open_persist_db();
+    pdb.db.schema_version = version;
+    pdb.db.user_version = user_version;
+    pdb.base_path = Some(path.to_string());
+    pdb.base_format = format;
+    pdb.snapshot_len = directory.snapshot_end as usize;
+    let mut ti: usize = 0;
+    while ti < directory.tables.len() {
+        let t = &directory.tables[ti];
+        pdb.db.tables.push(crate::db_engine::Table {
+            name: t.name.clone(),
+            columns: t.columns.clone(),
+            rows: Vec::new(),
+        });
+        let mut segments: Vec<SnapSegment> = Vec::new();
+        let mut s: usize = 0;
+        while s < t.segments.len() {
+            segments.push(SnapSegment {
+                offset: t.segments[s].offset as usize,
+                payload_len: t.segments[s].payload_len as usize,
+                rows: t.segments[s].rows as usize,
+                chunk_table: t.segments[s].chunk_table.clone(),
+            });
+            s += 1;
+        }
+        pdb.lazy.push(LazyTable {
+            name: t.name.clone(),
+            columns: t.columns.clone(),
+            format,
+            segments,
+            row_count: t.row_count as usize,
+            ov_replaced: Vec::new(),
+            ov_inserted: Vec::new(),
+            snap_stale: false,
+        });
+        ti += 1;
+    }
+    let mut ii: usize = 0;
+    while ii < directory.indexes.len() {
+        let ix = &directory.indexes[ii];
+        pdb.index_frames.push((
+            ix.table.clone(),
+            ix.column.clone(),
+            ix.offset as usize,
+            ix.len as usize,
+        ));
+        let mut declared = false;
+        let existing = declared_indexes(&pdb.db);
+        let mut d: usize = 0;
+        while d < existing.len() {
+            if existing[d].0 == ix.table
+                && existing[d].1 == ix.column
+            {
+                declared = true;
+            }
+            d += 1;
+        }
+        if !declared {
+            pdb.db.indexes.push(crate::db_engine::KeyIndex {
+                table: ix.table.clone(),
+                column: ix.column.clone(),
+                cache: None,
+            });
+        }
+        ii += 1;
+    }
+    pdb
+}
+
+// Logical row count of a (possibly partly lazy) db.
+fn logical_row_count(pdb: &PersistDb) -> usize {
+    let mut total: usize = 0;
+    let mut i: usize = 0;
+    while i < pdb.db.tables.len() {
+        total += p_table_row_count(pdb, &pdb.db.tables[i].name);
+        i += 1;
+    }
+    total
+}
+
+// One journal frame at pos, classified for the
+// integrity / salvage walks. The walks differ only
+// in what a bad frame costs (integrity stops,
+// salvage drops and continues) and in the checksum
+// message suffix, so the framing judgement is
+// shared: torn (phase 42, not corruption),
+// implausible length (cannot resync), checksum
+// mismatch, or a verified payload.
+enum JournalFrame {
+    Torn,
+    BadLength,
+    BadChecksum,
+    Payload(Vec<u8>, usize),
+}
+
+fn journal_frame_at(
+    data: &[u8],
+    format: u32,
+    pos: usize,
+) -> JournalFrame {
+    let file_size = data.len();
+    if file_size - pos < 4 {
+        return JournalFrame::Torn;
+    }
+    let len = ((data[pos] as usize) << 24)
+        | ((data[pos + 1] as usize) << 16)
+        | ((data[pos + 2] as usize) << 8)
+        | (data[pos + 3] as usize);
+    if len < 1 || len > MAX_RECORD_BYTES {
+        return JournalFrame::BadLength;
+    }
+    let trailer = if format >= 4 { 8 } else { 16 };
+    if file_size - pos < 4 + len + trailer {
+        return JournalFrame::Torn;
+    }
+    match parse_frame_at_any(data, format, pos, len) {
+        Ok(payload) => {
+            JournalFrame::Payload(payload, pos + 4 + len + trailer)
+        }
+        Err(_) => JournalFrame::BadChecksum,
+    }
+}
+
+// Journal replay failure message as OCaml reports
+// it: a Corrupt detail gets the "corrupt db file: "
+// prefix, an already-classified message stands as
+// is. replay_frame_ops already prefixes engine
+// details and materialize errors, so prefix only
+// what is not prefixed yet.
+fn journal_issue_message(e: &ClassifiedError) -> String {
+    if e.message.starts_with("corrupt db file: ") {
+        e.message.clone()
+    } else if e.kind == ErrorKind::CorruptFile {
+        format!("corrupt db file: {}", e.message)
+    } else {
+        e.message.clone()
+    }
+}
+
+// Read a file for the integrity walk: only an
+// unreadable path is an Err (Io_error, the load
+// message); a readable file always yields a report.
+fn read_for_integrity(
+    path: &str,
+) -> Result<Vec<u8>, ClassifiedError> {
+    match file_kind_name(path) {
+        None => Err(classified(
+            ErrorKind::IoError,
+            String::from("load: No such file or directory"),
+        )),
+        Some(kind) => {
+            if kind != "regular file" {
+                Err(not_regular_error(path, kind))
+            } else {
+                match std::fs::read(path) {
+                    Ok(data) => Ok(data),
+                    Err(e) => Err(classified(
+                        ErrorKind::IoError,
+                        format!("load: {}", e),
+                    )),
+                }
+            }
+        }
+    }
+}
+
+fn integrity_check_data(
+    path: &str,
+    data: &[u8],
+) -> IntegrityReport {
+    let file_size = data.len();
+    let format = if file_size >= 8 {
+        format_of_magic(&data[0..8])
+    } else {
+        0
+    };
+    if format == 0 {
+        // Legacy whole-file formats, bad magic, or a
+        // future DUCKDBn: decode without migrating.
+        let is_v2 = file_size >= 8
+            && &data[0..8] == crate::db_format::MAGIC;
+        let is_v1 = file_size >= 8 && &data[0..8] == MAGIC_V1;
+        if is_v2 || is_v1 {
+            let legacy_format = if is_v2 { 2 } else { 1 };
+            let decoded = if is_v2 {
+                deserialize_v2(data, path)
+            } else {
+                deserialize_v1(data, path)
+            };
+            return match decoded {
+                Ok(pdb) => IntegrityReport {
+                    ok: true,
+                    format: legacy_format,
+                    file_bytes: file_size,
+                    tables: pdb.db.tables.len(),
+                    rows: logical_row_count(&pdb),
+                    segments_checked: 0,
+                    indexes_checked: 0,
+                    journal_frames: pdb.journal_base_real_frames,
+                    torn_tail_bytes: if pdb.base_torn {
+                        pdb.base_torn_bytes
+                    } else {
+                        0
+                    },
+                    issues: Vec::new(),
+                },
+                Err(e) => empty_integrity_report(
+                    legacy_format,
+                    file_size,
+                    vec![integrity_issue(
+                        e.kind,
+                        0,
+                        None,
+                        None,
+                        e.message,
+                    )],
+                ),
+            };
+        }
+        if file_size >= 6 && &data[0..6] == b"DUCKDB" {
+            let shown_len = if file_size < 8 { file_size } else { 8 };
+            return empty_integrity_report(
+                0,
+                file_size,
+                vec![integrity_issue(
+                    ErrorKind::UnsupportedFile,
+                    0,
+                    None,
+                    None,
+                    format!(
+                        "unsupported duck file format {}; file left untouched",
+                        String::from_utf8_lossy(
+                            &data[0..shown_len]
+                        )
+                    ),
+                )],
+            );
+        }
+        return empty_integrity_report(
+            0,
+            file_size,
+            vec![integrity_issue(
+                ErrorKind::CorruptFile,
+                0,
+                None,
+                None,
+                String::from("corrupt db file: bad magic"),
+            )],
+        );
+    }
+    // Segmented DUCKDB3-7. Header + directory first:
+    // without them no segment can be located, so a
+    // failure there is the whole report (a snapshot
+    // truncated past its directory reports here as
+    // "snapshot end out of range"; recover still
+    // salvages it with tolerate_truncation).
+    let (version, user_version, directory) =
+        match parse_header_directory(data, format, false) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                return empty_integrity_report(
+                    format,
+                    file_size,
+                    vec![integrity_issue(
+                        e.kind,
+                        MAGIC_V7.len(),
+                        None,
+                        None,
+                        e.message,
+                    )],
+                );
+            }
+        };
+    let snapshot_end = directory.snapshot_end as usize;
+    let snapshot_rows: usize = {
+        let mut total: usize = 0;
+        let mut i: usize = 0;
+        while i < directory.tables.len() {
+            total += directory.tables[i].row_count as usize;
+            i += 1;
+        }
+        total
+    };
+    let mut issues: Vec<IntegrityIssue> = Vec::new();
+    // Every segment frame: checksum + row decode,
+    // then the chunk table when the directory
+    // carries one. A bad segment is one issue and
+    // the walk continues with the next segment.
+    let mut segments_checked: usize = 0;
+    let mut ti: usize = 0;
+    while ti < directory.tables.len() {
+        let t = &directory.tables[ti];
+        let mut si: usize = 0;
+        while si < t.segments.len() {
+            let seg = &t.segments[si];
+            segments_checked += 1;
+            let offset = seg.offset as usize;
+            let checked = parse_frame_at_any(
+                data,
+                format,
+                offset,
+                seg.payload_len as usize,
+            )
+            .map_err(|msg| msg.to_string())
+            .and_then(|payload| {
+                parse_segment_payload(
+                    &payload,
+                    t.columns.len(),
+                    seg.rows as usize,
+                )
+                .map(|_| payload)
+            })
+            .and_then(|payload| {
+                if seg.chunk_table.is_empty() {
+                    Ok(())
+                } else if segment_chunk_table_sized(
+                    &payload,
+                    chunk_bytes_for_format(format),
+                ) == seg.chunk_table
+                {
+                    Ok(())
+                } else {
+                    Err(String::from(
+                        "segment chunk checksum mismatch",
+                    ))
+                }
+            });
+            if let Err(msg) = checked {
+                issues.push(integrity_issue(
+                    ErrorKind::CorruptFile,
+                    offset,
+                    Some(t.name.clone()),
+                    Some(si),
+                    format!("corrupt db file: {}", msg),
+                ));
+            }
+            si += 1;
+        }
+        ti += 1;
+    }
+    // Every persisted index frame: checksum and
+    // record type, one issue per bad frame.
+    let mut indexes_checked: usize = 0;
+    let mut ii: usize = 0;
+    while ii < directory.indexes.len() {
+        let ix = &directory.indexes[ii];
+        indexes_checked += 1;
+        let offset = ix.offset as usize;
+        let checked = parse_frame_at_any(
+            data,
+            format,
+            offset,
+            ix.len as usize,
+        )
+        .map_err(|msg| msg.to_string())
+        .and_then(|payload| {
+            if payload.is_empty()
+                || !b"XYZWVPU".contains(&payload[0])
+            {
+                Err(String::from("bad index record type"))
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(msg) = checked {
+            issues.push(integrity_issue(
+                ErrorKind::CorruptFile,
+                offset,
+                Some(ix.table.clone()),
+                None,
+                format!(
+                    "corrupt db file: index {}.{}: {}",
+                    name_string(&ix.table),
+                    name_string(&ix.column),
+                    msg
+                ),
+            ));
+        }
+        ii += 1;
+    }
+    // Journal tail, frame by frame into a throwaway
+    // db; stop at the first bad frame, torn tail is
+    // not corruption.
+    let mut pdb = pdb_from_directory(
+        &directory,
+        format,
+        path,
+        version,
+        user_version,
+    );
+    let mut journal_frames: usize = 0;
+    let mut torn_tail_bytes: usize = 0;
+    let mut journal_clean = true;
+    let mut pos = snapshot_end;
+    while journal_clean && pos < file_size {
+        match journal_frame_at(data, format, pos) {
+            JournalFrame::Torn => {
+                torn_tail_bytes = file_size - pos;
+                pos = file_size;
+            }
+            JournalFrame::BadLength => {
+                issues.push(integrity_issue(
+                    ErrorKind::CorruptFile,
+                    pos,
+                    None,
+                    None,
+                    format!(
+                        "corrupt db file: log record length out of range at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                        pos, file_size
+                    ),
+                ));
+                journal_clean = false;
+            }
+            JournalFrame::BadChecksum => {
+                issues.push(integrity_issue(
+                    ErrorKind::CorruptFile,
+                    pos,
+                    None,
+                    None,
+                    format!(
+                        "corrupt db file: frame checksum mismatch at journal offset {} (file size {}); tail garbage is not auto-dropped, file left untouched",
+                        pos, file_size
+                    ),
+                ));
+                journal_clean = false;
+            }
+            JournalFrame::Payload(payload, next) => {
+                match replay_frame_ops(&mut pdb, &payload, pos + 4)
+                {
+                    Ok(_) => {
+                        journal_frames += 1;
+                        pos = next;
+                    }
+                    Err(e) => {
+                        issues.push(integrity_issue(
+                            e.kind.clone(),
+                            pos,
+                            None,
+                            None,
+                            journal_issue_message(&e),
+                        ));
+                        journal_clean = false;
+                    }
+                }
+            }
+        }
+    }
+    IntegrityReport {
+        ok: issues.is_empty(),
+        format,
+        file_bytes: file_size,
+        tables: pdb.db.tables.len(),
+        rows: if journal_clean {
+            logical_row_count(&pdb)
+        } else {
+            snapshot_rows
+        },
+        segments_checked,
+        indexes_checked,
+        journal_frames,
+        torn_tail_bytes,
+        issues,
+    }
+}
+
+pub fn integrity_check_file(
+    path: &str,
+) -> Result<IntegrityReport, ClassifiedError> {
+    let data = read_for_integrity(path)?;
+    Ok(integrity_check_data(path, &data))
+}
+
+// Land a finished temp at dst without clobbering:
+// hard link refuses an existing dst (a destination
+// that appears mid-recover is refused, not
+// overwritten), then the temp name goes away, the
+// directory fsyncs hard, and the product is 0600.
+fn recover_land_tmp(
+    tmp: &str,
+    dst: &str,
+) -> Result<(), ClassifiedError> {
+    let exists_error = || {
+        other(format!(
+            "recover: destination exists: {}; recover never clobbers",
+            dst
+        ))
+    };
+    match std::fs::hard_link(tmp, dst) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(tmp);
+            if let Err(e) = fsync_dir_hard(dst) {
+                return Err(classified(
+                    ErrorKind::IoError,
+                    format!("recover: {}", e),
+                ));
+            }
+            let _ = std::fs::set_permissions(
+                dst,
+                std::fs::Permissions::from_mode(0o600),
+            );
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(tmp);
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                Err(exists_error())
+            } else {
+                Err(classified(
+                    ErrorKind::IoError,
+                    format!("recover: {}", e),
+                ))
+            }
+        }
+    }
+}
+
+// Write bytes to a unique temp beside dst (0600,
+// fsync before it can land).
+fn recover_write_tmp(
+    dst: &str,
+    bytes: &[u8],
+) -> Result<String, ClassifiedError> {
+    let tmp = unique_tmp_path(dst);
+    let written = (|| -> Result<(), ClassifiedError> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| {
+                classified(
+                    ErrorKind::IoError,
+                    format!("recover: {}", e),
+                )
+            })?;
+        file.write_all(bytes).map_err(|e| {
+            classified(ErrorKind::IoError, format!("recover: {}", e))
+        })?;
+        file.sync_all().map_err(|e| {
+            classified(ErrorKind::IoError, format!("recover: {}", e))
+        })?;
+        Ok(())
+    })();
+    match written {
+        Ok(()) => Ok(tmp),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
+}
+
+pub fn recover_file(
+    src: &str,
+    dst: &str,
+) -> Result<RecoverReport, ClassifiedError> {
+    validate_write_path(40, dst)?;
+    // Destination must not exist (lstat: a dangling
+    // symlink counts, the link would refuse it).
+    match std::fs::symlink_metadata(dst) {
+        Ok(_) => {
+            return Err(other(format!(
+                "recover: destination exists: {}; recover never clobbers",
+                dst
+            )));
+        }
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(classified(
+                    ErrorKind::IoError,
+                    format!("recover: {}", e),
+                ));
+            }
+        }
+    }
+    let data = read_for_integrity(src)?;
+    let report = integrity_check_data(src, &data);
+    // Nothing locatable: legacy / bad-magic / future
+    // damage. A segmented file with issues still
+    // goes to the salvage walk (its header/directory
+    // may parse under tolerate_truncation, or fail
+    // there as the classified error).
+    if !report.issues.is_empty() && report.format < 3 {
+        let issue = &report.issues[0];
+        return Err(classified(issue.kind.clone(), issue.message.clone()));
+    }
+    if report.issues.is_empty() {
+        // Healthy (torn tail included): byte copy of
+        // the clean prefix, whatever the format; the
+        // source schema version rides along untouched
+        // (recover never migrates).
+        let clean_len = report.file_bytes - report.torn_tail_bytes;
+        let tmp = recover_write_tmp(dst, &data[0..clean_len])?;
+        recover_land_tmp(&tmp, dst)?;
+        return Ok(RecoverReport {
+            format: report.format,
+            source_bytes: report.file_bytes,
+            tables: report.tables,
+            rows_recovered: report.rows,
+            rows_dropped: 0,
+            segments_recovered: report.segments_checked,
+            segments_dropped: 0,
+            indexes_dropped: 0,
+            journal_frames_recovered: report.journal_frames,
+            journal_frames_dropped: 0,
+            torn_tail_bytes: report.torn_tail_bytes,
+            dropped: Vec::new(),
+        });
+    }
+    // Damaged DUCKDB3+: salvage walk. Tolerate a
+    // snapshot truncated past its directory: segments
+    // and indexes beyond EOF drop below, the journal
+    // is simply gone.
+    let format = report.format;
+    let file_size = report.file_bytes;
+    let trailer = if format >= 4 { 8 } else { 16 };
+    let (version, user_version, directory) =
+        parse_header_directory(&data, format, true)?;
+    let snapshot_end = directory.snapshot_end as usize;
+    let mut dropped: Vec<RecoverDropped> = Vec::new();
+    let mut segments_recovered: usize = 0;
+    let mut segments_dropped: usize = 0;
+    let mut rows_dropped: usize = 0;
+    let mut indexes_dropped: usize = 0;
+    // Salvaged db: materialized rows only (no lazy
+    // segment descriptors, so journal replay applies
+    // against live rows); base_path points at src
+    // only so journal-created tables can fetch their
+    // overlay refs before the detach below.
+    let mut pdb = open_persist_db();
+    pdb.db.schema_version = version;
+    pdb.db.user_version = user_version;
+    pdb.base_path = Some(src.to_string());
+    pdb.base_format = format;
+    let mut ti: usize = 0;
+    while ti < directory.tables.len() {
+        let t = &directory.tables[ti];
+        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        let mut si: usize = 0;
+        while si < t.segments.len() {
+            let seg = &t.segments[si];
+            let offset = seg.offset as usize;
+            // A segment integrity located as bad drops
+            // with that issue; a segment it proved
+            // good is re-read and only drops if it
+            // newly fails.
+            let mut located: Option<&IntegrityIssue> = None;
+            let mut i: usize = 0;
+            while i < report.issues.len() {
+                let issue = &report.issues[i];
+                if issue.segment == Some(si)
+                    && issue.table.as_deref()
+                        == Some(t.name.as_slice())
+                {
+                    located = Some(issue);
+                }
+                i += 1;
+            }
+            let salvaged = match located {
+                Some(issue) => Err((
+                    issue.kind.clone(),
+                    issue.message.clone(),
+                )),
+                None => parse_frame_at_any(
+                    &data,
+                    format,
+                    offset,
+                    seg.payload_len as usize,
+                )
+                .map_err(|msg| {
+                    (
+                        ErrorKind::CorruptFile,
+                        format!("corrupt db file: {}", msg),
+                    )
+                })
+                .and_then(|payload| {
+                    parse_segment_payload(
+                        &payload,
+                        t.columns.len(),
+                        seg.rows as usize,
+                    )
+                    .map(|(seg_rows, _spans)| seg_rows)
+                    .map_err(|msg| {
+                        (
+                            ErrorKind::CorruptFile,
+                            format!("corrupt db file: {}", msg),
+                        )
+                    })
+                }),
+            };
+            match salvaged {
+                Ok(seg_rows) => {
+                    segments_recovered += 1;
+                    let mut r: usize = 0;
+                    while r < seg_rows.len() {
+                        rows.push(seg_rows[r].clone());
+                        r += 1;
+                    }
+                }
+                Err((kind, message)) => {
+                    segments_dropped += 1;
+                    rows_dropped += seg.rows as usize;
+                    dropped.push(RecoverDropped {
+                        kind,
+                        offset,
+                        table: Some(t.name.clone()),
+                        segment: Some(si),
+                        rows_dropped: seg.rows as usize,
+                        message,
+                    });
+                }
+            }
+            si += 1;
+        }
+        pdb.db.tables.push(crate::db_engine::Table {
+            name: t.name.clone(),
+            columns: t.columns.clone(),
+            rows,
+        });
+        ti += 1;
+    }
+    // Indexes: declarations survive, persisted frames
+    // do not -- the snapshot rewrite rebuilds them
+    // from salvaged rows, so index damage loses no
+    // rows. Only located-bad or beyond-EOF frames
+    // are reported dropped.
+    let mut ii: usize = 0;
+    while ii < directory.indexes.len() {
+        let ix = &directory.indexes[ii];
+        let offset = ix.offset as usize;
+        let mut located: Option<&IntegrityIssue> = None;
+        let mut i: usize = 0;
+        while i < report.issues.len() {
+            let issue = &report.issues[i];
+            if issue.offset == offset
+                && issue.table.is_some()
+                && issue.segment.is_none()
+            {
+                located = Some(issue);
+            }
+            i += 1;
+        }
+        match located {
+            Some(issue) => {
+                indexes_dropped += 1;
+                dropped.push(RecoverDropped {
+                    kind: issue.kind.clone(),
+                    offset,
+                    table: Some(ix.table.clone()),
+                    segment: None,
+                    rows_dropped: 0,
+                    message: format!(
+                        "{}; index rebuilt from salvaged rows",
+                        issue.message
+                    ),
+                });
+            }
+            None => {
+                if offset + 4 + (ix.len as usize) + trailer
+                    > file_size
+                {
+                    indexes_dropped += 1;
+                    dropped.push(RecoverDropped {
+                        kind: ErrorKind::CorruptFile,
+                        offset,
+                        table: Some(ix.table.clone()),
+                        segment: None,
+                        rows_dropped: 0,
+                        // Pinned OCaml literal, wide
+                        // spacing included (phase 160
+                        // truncated-index message).
+                        message: String::from(
+                            "corrupt db file:                                        truncated; index rebuilt                                        from salvaged rows",
+                        ),
+                    });
+                }
+            }
+        }
+        let mut declared = false;
+        let existing = declared_indexes(&pdb.db);
+        let mut d: usize = 0;
+        while d < existing.len() {
+            if existing[d].0 == ix.table
+                && existing[d].1 == ix.column
+            {
+                declared = true;
+            }
+            d += 1;
+        }
+        if !declared {
+            pdb.db.indexes.push(crate::db_engine::KeyIndex {
+                table: ix.table.clone(),
+                column: ix.column.clone(),
+                cache: None,
+            });
+        }
+        ii += 1;
+    }
+    // Journal: frame by frame, each frame atomic via
+    // checkpoint/restore, bad frames drop whole and
+    // the walk continues at the next frame.
+    let mut journal_recovered: usize = 0;
+    let mut journal_dropped: usize = 0;
+    let mut torn_tail_bytes: usize = 0;
+    let mut pos = snapshot_end;
+    let mut stop = false;
+    while !stop && pos < file_size {
+        match journal_frame_at(&data, format, pos) {
+            JournalFrame::Torn => {
+                torn_tail_bytes = file_size - pos;
+                pos = file_size;
+            }
+            JournalFrame::BadLength => {
+                // Cannot resync: the whole remaining
+                // tail drops as one range.
+                journal_dropped += 1;
+                dropped.push(RecoverDropped {
+                    kind: ErrorKind::CorruptFile,
+                    offset: pos,
+                    table: None,
+                    segment: None,
+                    rows_dropped: 0,
+                    message: format!(
+                        "corrupt db file: log record length out of range at journal offset {} (file size {}); remaining {} tail bytes dropped, cannot resync",
+                        pos,
+                        file_size,
+                        file_size - pos
+                    ),
+                });
+                stop = true;
+            }
+            JournalFrame::BadChecksum => {
+                journal_dropped += 1;
+                dropped.push(RecoverDropped {
+                    kind: ErrorKind::CorruptFile,
+                    offset: pos,
+                    table: None,
+                    segment: None,
+                    rows_dropped: 0,
+                    message: format!(
+                        "corrupt db file: frame checksum mismatch at journal offset {} (file size {})",
+                        pos, file_size
+                    ),
+                });
+                let len = ((data[pos] as usize) << 24)
+                    | ((data[pos + 1] as usize) << 16)
+                    | ((data[pos + 2] as usize) << 8)
+                    | (data[pos + 3] as usize);
+                pos += 4 + len + trailer;
+            }
+            JournalFrame::Payload(payload, next) => {
+                // Checkpoint: tables / indexes / lazy
+                // overlay state a frame can touch.
+                // Index caches are rebuildable and are
+                // dropped on restore, as OCaml does.
+                let saved_tables = pdb.db.tables.clone();
+                let saved_indexes = pdb.db.indexes.clone();
+                let saved_lazy = pdb.lazy.clone();
+                let saved_index_frames =
+                    pdb.index_frames.clone();
+                let saved_journal = pdb.db.journal.clone();
+                let saved_journal_bytes = pdb.db.journal_bytes;
+                match replay_frame_ops(&mut pdb, &payload, pos + 4)
+                {
+                    Ok(_) => {
+                        journal_recovered += 1;
+                    }
+                    Err(e) => {
+                        pdb.db.tables = saved_tables;
+                        pdb.db.indexes = saved_indexes;
+                        let mut k: usize = 0;
+                        while k < pdb.db.indexes.len() {
+                            pdb.db.indexes[k].cache = None;
+                            k += 1;
+                        }
+                        pdb.lazy = saved_lazy;
+                        pdb.index_frames = saved_index_frames;
+                        pdb.db.journal = saved_journal;
+                        pdb.db.journal_bytes =
+                            saved_journal_bytes;
+                        journal_dropped += 1;
+                        dropped.push(RecoverDropped {
+                            kind: e.kind.clone(),
+                            offset: pos,
+                            table: None,
+                            segment: None,
+                            rows_dropped: 0,
+                            message: journal_issue_message(&e),
+                        });
+                    }
+                }
+                pos = next;
+            }
+        }
+    }
+    // Materialize journal-created lazy tables while
+    // their overlay refs still resolve against src,
+    // then detach from the source before the rewrite:
+    // no frame reuse, no append, indexes rebuilt.
+    let mut lazy_names: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < pdb.lazy.len() {
+        lazy_names.push(pdb.lazy[i].name.clone());
+        i += 1;
+    }
+    let mut i: usize = 0;
+    while i < lazy_names.len() {
+        materialize_table_classified(&mut pdb, &lazy_names[i])?;
+        i += 1;
+    }
+    let tables = pdb.db.tables.len();
+    let rows_recovered = logical_row_count(&pdb);
+    pdb.db.journal = Vec::new();
+    pdb.db.journal_bytes = 0;
+    pdb.db.journal_overflow = false;
+    pdb.journal_base_frames = 0;
+    pdb.journal_base_real_frames = 0;
+    pdb.base_path = None;
+    pdb.base_len = 0;
+    pdb.base_ino = None;
+    pdb.snapshot_len = 0;
+    pdb.base_torn = false;
+    pdb.base_torn_bytes = 0;
+    pdb.base_format = 0;
+    pdb.index_frames = Vec::new();
+    pdb.base_digest = None;
+    pdb.base_stat = None;
+    // Snapshot to a unique temp beside dst, then land
+    // it without clobbering. The source schema
+    // version rides into the product header.
+    let tmp = unique_tmp_path(dst);
+    if let Err(e) = save_snapshot_classified(&mut pdb, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    recover_land_tmp(&tmp, dst)?;
+    Ok(RecoverReport {
+        format,
+        source_bytes: file_size,
+        tables,
+        rows_recovered,
+        rows_dropped,
+        segments_recovered,
+        segments_dropped,
+        indexes_dropped,
+        journal_frames_recovered: journal_recovered,
+        journal_frames_dropped: journal_dropped,
+        torn_tail_bytes,
+        dropped,
+    })
 }

@@ -273,10 +273,7 @@
 //   probes the directory index as of batch 4, so the
 //   remaining shape is materialized-table lookup).
 // - serve: listen backlog is the std default, not OCaml
-//   16; the idle wait is a read timeout on the frame
-//   header, so a partial header held past the idle bound
-//   shuts down where the OCaml wait_readable-then-blocking-
-//   read would wait for the rest; OOM/stack-overflow error
+//   16; OOM/stack-overflow error
 //   frames (phase 312) are not emulated. Cross-file
 //   transaction recovery before load (phase 214) is S1/S3:
 //   a pending commit beside the file is not recovered here.
@@ -293,9 +290,29 @@
 //   for every ASCII/UTF-8 payload. Unsupported-format
 //   message embeds the raw 8-byte prefix in OCaml; here it
 //   is lossy UTF-8, identical for every ASCII magic.
-// - Int64.of_string_opt underscore placement is validated
-//   loosely (underscores stripped after the prefix); OCaml
-//   also rejects some placements this slice accepts.
+// Fix/improve S7/8 (reader-serve full op surface): the
+// serve dispatch covers the reader's ten ops (hello /
+// ping / identify / reload / stats / row_get single-key /
+// row_list / row_list_stream / close / shutdown) with the
+// OCaml arg-shape fallthrough (wrong arity of a known op
+// is the same [unsupported] refusal as an unknown op);
+// every other daemon op (read, write, txn, FTS, qualified,
+// batch/idem, helper-internal) and every unknown op is
+// refused [unsupported] "read-only reader: op not
+// supported: <op> (use the full duck binary)", never
+// approximated and never mutating the file. Synthetic
+// frame differentials against the OCaml reader oracle
+// (test_s8_reader.sh) cover the hello state machine,
+// frame bounds (256 MiB, truncated/oversize drops the
+// connection only), malformed frames, pipelined/split
+// frames, close/shutdown/reload shapes and the journal
+// overlay stream. Fixes from that differential:
+// row_list_stream now streams journal overlay rows after
+// the segment rows (chunking across the boundary);
+// Int64.of_string_opt underscore placement is exact
+// (underscore only after a digit); the idle bound
+// applies to the first header byte only, matching
+// wait_readable-then-blocking-read.
 
 use crate::db_engine;
 use crate::db_persist;
@@ -413,6 +430,13 @@ fn parse_int64_ocaml(s: &str) -> Option<i64> {
         let c = bytes[i];
         i += 1;
         if c == b'_' {
+            // OCaml Int64.of_string_opt: an underscore is
+            // only accepted after at least one digit of
+            // the digit sequence ("7_", "7__7" parse;
+            // "_7", "+_7", "0x_7" do not).
+            if digits == 0 {
+                return None;
+            }
             continue;
         }
         let d = match (c as char).to_digit(radix) {
@@ -4322,6 +4346,11 @@ fn row_list_stream_frames(
         // Materialized table (replay/migration/legacy):
         // stream its rows; segment-backed tables keep the
         // segment-by-segment flush-then-error shape below.
+        // A rows-None directory table with journal inserts
+        // streams its segment rows then the overlay rows
+        // (the fold_rows order; a corrupt segment errors
+        // before the overlay is reached).
+        let mut overlay: Vec<Vec<Cell>> = Vec::new();
         if let Some(mat) = &snap.mat {
             let mut mi: usize = 0;
             let mut hit: Option<usize> = None;
@@ -4365,6 +4394,7 @@ fn row_list_stream_frames(
                 }
                 return Ok(());
             }
+            overlay = mat[mi].overlay.clone();
         }
         let t = match find_table(snap, table) {
             Some(t) => t,
@@ -4397,6 +4427,30 @@ fn row_list_stream_frames(
                 ri += 1;
             }
             si += 1;
+        }
+        // Journal overlay rows follow the segment rows,
+        // chunking across the boundary exactly as the
+        // fold delivers them.
+        let mut oi: usize = 0;
+        while oi < overlay.len() {
+            if ncols == 0 {
+                ncols = overlay[oi].len();
+            }
+            let mut j: usize = 0;
+            while j < overlay[oi].len() {
+                chunk.push(cell_to_field(&overlay[oi][j]));
+                j += 1;
+            }
+            chunk_rows += 1;
+            total += 1;
+            if chunk_rows >= 128 {
+                frames.push(stream_chunk_frame(
+                    id, chunk_rows, ncols, &chunk,
+                ));
+                chunk = Vec::new();
+                chunk_rows = 0;
+            }
+            oi += 1;
         }
         Ok(())
     })();
@@ -4970,13 +5024,18 @@ fn serve_conn(
 ) -> ConnOutcome {
     let mut greeted = false;
     loop {
-        // wait_readable shape: the idle bound applies to the
-        // wait for the next frame header; expiry shuts the
-        // whole worker down, as the OCaml does.
+        // wait_readable shape: the idle bound applies only
+        // to the wait for the next frame to start (first
+        // header byte); expiry shuts the whole worker
+        // down, as the OCaml does. Once a byte has landed
+        // the rest of the header is a blocking read, so a
+        // partial header held past the idle bound does
+        // not kill the worker (the OCaml read_exact after
+        // wait_readable has no timeout).
         let timeout = idle_ms.map(Duration::from_millis);
         let _ = stream.set_read_timeout(timeout);
         let mut hdr = [0u8; 4];
-        match read_exact_n(stream, &mut hdr) {
+        match read_exact_n(stream, &mut hdr[0..1]) {
             Ok(false) => return ConnOutcome::Next,
             Ok(true) => {}
             Err(e) => {
@@ -4987,6 +5046,11 @@ fn serve_conn(
                 }
                 return ConnOutcome::Next;
             }
+        }
+        let _ = stream.set_read_timeout(None);
+        match read_exact_n(stream, &mut hdr[1..4]) {
+            Ok(true) => {}
+            _ => return ConnOutcome::Next,
         }
         let n = u32_at(&hdr, 0);
         if n > MAX_FRAME_BYTES {

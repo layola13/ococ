@@ -17,6 +17,13 @@
 # attach composed twins; oracle differential extended
 # to standalone/reader help byte-compare and real
 # truncate/dump/checkpoint/sealed-info/backup lines.
+# Fix/improve S1 (process/signal std gap): pidfd exit
+# detection, reap_async watcher, putenv overlay,
+# SIGPIPE runtime-ignore probe, HUP/QUIT subscription
+# seam; shell level spawns/kills/waits real child
+# processes (sleep, this binary) -- Rattle itself has
+# no fork/execve/kill syscall, spawn/kill stay gap
+# errors, SIGXCPU default action pinned as the bound.
 # Synthetic data only. Builds against the precompiled
 # std .rti roots, same shape as rattle/build.sh.
 set -eu
@@ -387,6 +394,65 @@ pub fn main() {
     if argv.len() >= 2 && argv[1] == "reader-usage" {
         let out = cli::reader_usage_output();
         std::process::exit(cli::main_exit(&out));
+    }
+    // Fix/improve S1 shell-driven modes: the shell
+    // spawns/kills/waits real processes; these modes
+    // only run the client.rt side under test.
+    if argv.len() >= 3 && argv[1] == "s1-child" {
+        // Print pidfd detection for a real pid.
+        let pid: i64 = argv[2].parse().unwrap_or(-1);
+        println!("s1-child exited={}", client::child_exited_exec(pid));
+        return;
+    }
+    if argv.len() >= 3 && argv[1] == "s1-wait" {
+        // reap_async watcher + bounded wait on a real
+        // pid; cleanup writes $S1_CLEANUP_FILE.
+        fn s1_cleanup() {
+            if let Ok(path) = std::env::var("S1_CLEANUP_FILE") {
+                let _ = std::fs::write(path, "cleaned\n");
+            }
+        }
+        let pid: i64 = argv[2].parse().unwrap_or(-1);
+        let started = client::reap_async_exec(pid, s1_cleanup);
+        let exited = client::wait_exited_exec(pid, Some(10000));
+        // Give the watcher a moment to run cleanup.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        println!("s1-wait started={} exited={}", started, exited);
+        return;
+    }
+    if argv.len() >= 2 && argv[1] == "s1-hupquit" {
+        match client::subscribe_hup_quit() {
+            Ok(sigs) => {
+                println!("s1-hupquit ready");
+                use std::io::Write;
+                let _ = std::io::stdout().flush();
+                match sigs.wait() {
+                    Ok(sig) => println!("s1-hupquit got {}", sig.number()),
+                    Err(e) => println!("s1-hupquit err {}", e),
+                }
+            }
+            Err(e) => println!("s1-hupquit subscribe-err {}", e),
+        }
+        return;
+    }
+    if argv.len() >= 2 && argv[1] == "s1-sleep" {
+        println!("s1-sleep ready");
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        println!("s1-sleep done");
+        return;
+    }
+    if argv.len() >= 2 && argv[1] == "s1-putenv" {
+        // Overlay visibility in the env a spawn hook
+        // would hand a child (spawn_env_exec).
+        let _ = client::putenv_exec("S1_SYNTH_PUTENV", "visible42");
+        for kv in client::spawn_env_exec().iter() {
+            if kv.starts_with("S1_SYNTH_PUTENV=") {
+                println!("s1-putenv {}", kv);
+            }
+        }
+        return;
     }
     // ---- cli: normalize_command ----
     check("normalize dot", cli::normalize_command(".dump") == "dump");
@@ -1562,6 +1628,79 @@ pub fn main() {
     let detached4 = client::detach_all_embedded(&mut attach4).unwrap();
     check("embedded detach all", detached4 == strs(vec!["aux"]) && attach4.mounts.is_empty());
 
+    // ---- fix/improve S1: process/signal std gap ----
+    // putenv overlay: visible to env_var_exec,
+    // environ_exec and the spawn-hook child env;
+    // override + scrub-to-empty; invalid names
+    // refused. Synthetic names only, so later
+    // routing reads are untouched.
+    check("putenv overlay set", client::putenv_exec("S1_SYNTH_A", "one")
+        && client::env_var_exec("S1_SYNTH_A").as_deref() == Some("one")
+        && client::environ_exec().iter().any(|kv| kv == "S1_SYNTH_A=one")
+        && client::spawn_env_exec().iter().any(|kv| kv == "S1_SYNTH_A=one"));
+    check("putenv overlay override scrub", client::putenv_exec("S1_SYNTH_A", "two")
+        && client::env_var_exec("S1_SYNTH_A").as_deref() == Some("two")
+        && client::environ_exec().iter().filter(|kv| kv.starts_with("S1_SYNTH_A=")).count() == 1
+        && client::putenv_exec("S1_SYNTH_A", "")
+        && client::env_var_exec("S1_SYNTH_A").as_deref() == Some(""));
+    check("putenv invalid name", !client::putenv_exec("", "x")
+        && !client::putenv_exec("S1=BAD", "x")
+        && client::env_var_exec("S1_SYNTH_MISSING_XYZ").is_none());
+    // pidfd detection: self alive, bogus/gone dead.
+    let self_pid = std::process::id() as i64;
+    check("child_exited pidfd self bogus", !client::child_exited_exec(self_pid)
+        && client::child_exited_exec(4194303)
+        && client::child_exited_exec(-1)
+        && !client::wait_exited_exec(self_pid, Some(50))
+        && client::wait_exited_exec(4194303, Some(50)));
+    // Native hooks: wait real, spawn/kill gap errors.
+    let mut native = client::NativeProcessHooks;
+    check("native hooks wait detection", matches!(client::ProcessHooks::wait_nohang(&mut native, self_pid), Ok(None))
+        && matches!(client::ProcessHooks::wait_nohang(&mut native, 4194303), Ok(Some(ref st)) if st.exit_code == -1 && st.signal == 0)
+        && client::child_exited_with_hooks(&mut native, 4194303)
+        && !client::child_exited_with_hooks(&mut native, self_pid));
+    check("native hooks spawn kill gap", match client::spawn_reader_with_hooks(&mut native, "/bin/duck-reader", "a.duck", "a.sock") {
+        Err(m) => m.starts_with("cannot spawn daemon /bin/duck-reader: std process spawn unavailable"),
+        Ok(_) => false,
+    } && match client::ProcessHooks::kill(&mut native, self_pid, client::SIGTERM) {
+        Err(m) => m == client::process_kill_gap_message(),
+        Ok(()) => false,
+    });
+    // stop_auto_daemons native: live pid unconfirmed
+    // without stall, gone pid confirmed, bookkeeping
+    // cleared either way.
+    let mut exec_s1 = client::new_exec_session();
+    exec_s1.session.spawned.push(("live.sock".to_string(), self_pid));
+    exec_s1.session.spawned.push(("gone.sock".to_string(), 4194303));
+    check("stop auto native unconfirmed live", client::stop_auto_daemons_with_hooks(&mut exec_s1, &mut native) == 1
+        && exec_s1.session.spawned.is_empty());
+    // reap_async on already-gone pid runs cleanup
+    // inline and reports no watcher.
+    fn s1_noop_cleanup() {}
+    check("reap_async gone inline", !client::reap_async_exec(4194303, s1_noop_cleanup));
+    // Signals: numbers, SIGPIPE runtime-ignore probe,
+    // registry states the XCPU bound.
+    check("signal numbers", client::SIGHUP == 1 && client::SIGQUIT == 3
+        && client::SIGPIPE == 13 && client::SIGXCPU == 24);
+    check("sigpipe ignored probe", client::sigpipe_ignored_probe());
+    // wait_ready fail-fast: hook-spawned pid already
+    // dead -> child-exited error, not the 5s deadline.
+    fn s1_dead_hook(_file: &str, _sock: &str) -> Result<Option<i64>, String> {
+        Ok(Some(4194303))
+    }
+    let mut exec_s1b = client::new_exec_session();
+    exec_s1b.daemon_spawn_hook = Some(s1_dead_hook);
+    let s1_file = format!("{}/s1-dead.duck", tmp);
+    let s1_t0 = std::time::Instant::now();
+    let s1_ready = client::ensure_auto_exec(&mut exec_s1b, Some(&s1_file));
+    check("wait_ready fail-fast dead pid", match s1_ready {
+        Err(e) => e.message.contains("exited during startup"),
+        Ok(_) => false,
+    } && s1_t0.elapsed() < std::time::Duration::from_secs(3)
+        && exec_s1b.session.spawned.is_empty());
+    check("io gap registry s1 bounds", client::io_gap_registry().iter().any(|(n, shape)| *n == "kill_waitpid_reap" && shape.contains("pidfd_open"))
+        && client::io_gap_registry().iter().any(|(n, shape)| *n == "mutex_at_exit_sigpipe" && shape.contains("SIGXCPU")));
+
     println!("s7 harness: all ok");
 }
 EOF
@@ -1580,7 +1719,58 @@ echo "$OUT"
 echo "$OUT" | grep -qx "s7 harness: all ok"
 COUNT="$(echo "$OUT" | grep -c '^ok ')"
 echo "s7 checks: $COUNT"
-[ "$COUNT" = "272" ]
+[ "$COUNT" = "284" ]
+
+# ---- fix/improve S1: real child processes ----
+# Rattle std has no fork/execve/kill, so the shell
+# is the spawner/killer/waiter and client.rt does
+# the detection/disposition under test. Nothing
+# here signals the test script itself.
+# putenv overlay reaches the spawn-hook child env.
+"$TMP/s7-test" s1-putenv > "$TMP/s1-putenv.out"
+grep -qx "s1-putenv S1_SYNTH_PUTENV=visible42" "$TMP/s1-putenv.out"
+echo "s1 putenv child-env: ok"
+# Spawn a real child, probe alive, kill it, wait
+# it, probe exited (pidfd detection both ways).
+sleep 30 & S1_CHILD=$!
+"$TMP/s7-test" s1-child "$S1_CHILD" > "$TMP/s1-alive.out"
+grep -qx "s1-child exited=false" "$TMP/s1-alive.out"
+kill -TERM "$S1_CHILD"
+wait "$S1_CHILD" 2>/dev/null || true
+"$TMP/s7-test" s1-child "$S1_CHILD" > "$TMP/s1-dead.out"
+grep -qx "s1-child exited=true" "$TMP/s1-dead.out"
+echo "s1 spawn/kill/wait detection: ok"
+# reap_async watcher + bounded wait on a real
+# short-lived child; cleanup file proves the
+# watcher ran after exit.
+sleep 0.5 & S1_SHORT=$!
+S1_CLEANUP_FILE="$TMP/s1-cleaned" "$TMP/s7-test" s1-wait "$S1_SHORT" > "$TMP/s1-wait.out"
+wait "$S1_SHORT" 2>/dev/null || true
+grep -qx "s1-wait started=true exited=true" "$TMP/s1-wait.out"
+grep -qx "cleaned" "$TMP/s1-cleaned"
+echo "s1 reap_async watcher: ok"
+# SIGHUP/SIGQUIT subscription: signal queued, wait
+# returns it, process exits 0 (not killed).
+for S1_SIG in HUP QUIT; do
+  "$TMP/s7-test" s1-hupquit > "$TMP/s1-hq-$S1_SIG.out" 2>&1 & S1_HQ=$!
+  for i in $(seq 1 50); do grep -q "s1-hupquit ready" "$TMP/s1-hq-$S1_SIG.out" 2>/dev/null && break; sleep 0.1; done
+  kill -"$S1_SIG" "$S1_HQ"
+  wait "$S1_HQ"; S1_RC=$?
+  [ "$S1_RC" = "0" ]
+done
+grep -qx "s1-hupquit got 1" "$TMP/s1-hq-HUP.out"
+grep -qx "s1-hupquit got 3" "$TMP/s1-hq-QUIT.out"
+echo "s1 sighup/sigquit subscription: ok"
+# SIGXCPU bound pin: no std disposition exists, so
+# the default action kills the child (128+24).
+# If a future std adds a disposition this fails
+# and the registry bound must be re-judged.
+"$TMP/s7-test" s1-sleep > "$TMP/s1-xcpu.out" 2>&1 & S1_X=$!
+for i in $(seq 1 50); do grep -q "s1-sleep ready" "$TMP/s1-xcpu.out" 2>/dev/null && break; sleep 0.1; done
+kill -XCPU "$S1_X"
+set +e; wait "$S1_X"; S1_RC=$?; set -e
+[ "$S1_RC" = "152" ]
+echo "s1 sigxcpu default-action bound: ok"
 
 # ---- OCaml oracle differential ----
 # Rattle client executor against the OCaml daemon

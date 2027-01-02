@@ -54,16 +54,31 @@
 // (lookup/fold twin implemented in lookup.rt over
 // an in-memory store; attach twin is S1/S6).
 //
-// Remaining gaps (io_gap_registry at the end):
-// std has no process spawn/kill/waitpid (no
-// fork/execve/wait/kill syscalls, no Command), so
-// spawn_default / reader spawn / reap / child-exit
-// probe / stop-at-exit go through injected hooks
-// or surface the registered gap error -- no FFI
-// shape is chosen here. lockf is flock (different
-// semantics, noted), validate_write_path/file_of/
+// Remaining gaps (io_gap_registry): std's raw
+// linux syscall set (289 wrappers, checked
+// 2027-01-02 fix/improve S1) has no fork/clone/
+// execve/posix_spawn, no kill/tgkill/
+// pidfd_send_signal, no wait4/waitid, no
+// rt_sigaction, and user code cannot declare
+// #[system_call] (compiler: only core/alloc/os/
+// std), so spawn and kill stay injected-hook /
+// registered-gap-error -- no FFI shape chosen.
+// What raw syscalls do give, now real: pidfd_open
+// + poll exit detection (child_exited fail-fast,
+// wait_nohang/wait_blocking detection, reap_async
+// watcher thread; no reaping, no exit status),
+// putenv as a process-local overlay visible to
+// environ_exec/spawn_env_exec and client env
+// reads (std env is the read-only initial stack,
+// no set_var), SIGPIPE already ignored by the
+// runtime (EPIPE surfaces, probe-pinned),
+// SIGHUP/SIGQUIT via std signalfd subscription.
+// SIGXCPU has no disposition (not in std Signal,
+// no sigaction): default action stands, bound
+// stated. lockf is flock (different semantics,
+// noted), validate_write_path/file_of/
 // open_read_regular are S1, the process-global
-// mutex/at_exit/SIGPIPE registration is the
+// mutex/at_exit registration is the
 // coordinator's, OOM/stack cannot be caught.
 // - bounded_echo in bad-cell messages (S3): here the
 //   field is echoed whole; S3's bound must be applied
@@ -183,9 +198,9 @@ pub fn resolve_socket(env_value: Option<&str>) -> Option<String> {
 }
 
 pub fn socket_from_env() -> Option<String> {
-    match std::env::var("OPENCODE_DUCK_DAEMON") {
-        Ok(v) => resolve_socket(Some(&v)),
-        Err(_) => resolve_socket(None),
+    match env_var_exec("OPENCODE_DUCK_DAEMON") {
+        Some(v) => resolve_socket(Some(&v)),
+        None => resolve_socket(None),
     }
 }
 
@@ -2406,15 +2421,15 @@ pub fn io_gap_registry() -> Vec<(&'static str, &'static str)> {
     vec![
         (
             "spawn_process_env",
-            "std has no fork/execve/posix_spawn/Command: spawn_default writes the log note then surfaces the gap error; ensure_auto/reader take injected spawn hooks (OCaml auto_spawn_hook shape)",
+            "std has no fork/clone/execve/posix_spawn/Command and user code cannot declare #[system_call]: spawn_default writes the log note then surfaces the gap error; ensure_auto/reader take injected spawn hooks (OCaml auto_spawn_hook shape); putenv overlay feeds spawn_env_exec so a hook-spawned child sees it",
         ),
         (
             "kill_waitpid_reap",
-            "std has no kill/waitpid: child_exited probe assumes alive (wait_ready polls to deadline instead of fail-fast), reap/stop_auto_daemons cannot SIGTERM/SIGKILL; bookkeeping still cleared",
+            "std has no kill/tgkill/pidfd_send_signal and no wait4/waitid: SIGTERM/SIGKILL cannot be sent (stop_auto_daemons clears bookkeeping, unconfirmed count visible, no stall); exit detection is real via pidfd_open+poll (child_exited fail-fast, wait detection), but nothing reaps the zombie or yields an exit status -- that stays the spawn hook owner's",
         ),
         (
             "reap_async_thread",
-            "thread spawn exists but waitpid does not: no reaper thread; zombie bound is the spawn hook owner's",
+            "reap_async_exec pins a pidfd at spawn and a watcher thread polls it to exit then runs cleanup (phase 311/313 shape, thread-create failure degrades); it detects, it does not reap, and ExecSession bookkeeping removal stays the caller's (no process-global session)",
         ),
         (
             "spawn_lock_lockf",
@@ -2426,7 +2441,7 @@ pub fn io_gap_registry() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "mutex_at_exit_sigpipe",
-            "process-global client mutex, at_exit stop, SIGPIPE ignore: coordinator registers; executors here take &mut ExecSession (serialised by caller)",
+            "process-global client mutex and at_exit stop: coordinator registers; executors here take &mut ExecSession (serialised by caller). SIGPIPE needs no registration: the Rattle runtime already ignores it (write to a closed socketpair returns EPIPE, probe-pinned), matching OCaml Signal_ignore. SIGHUP/SIGQUIT: subscribe_hup_quit (std signalfd, before any thread spawn). SIGXCPU: no std Signal variant and no rt_sigaction, default terminate stands -- stated bound, not hidden",
         ),
         (
             "validate_write_path_file_of",
@@ -3113,10 +3128,83 @@ pub fn append_log_line(path: &str, line: &str) {
     let _ = f.write_all(line.as_bytes());
 }
 
+// ---- putenv overlay (fix/improve S1) ----
+// std env is the read-only initial stack: no
+// set_var/remove_var, no raw putenv syscall, and
+// nothing mutates environ. OCaml Unix.putenv
+// sites that matter here are the ones whose value
+// a spawned daemon/reader must inherit
+// (create_process_env env) or the client itself
+// re-reads (routing switches, scrub-to-empty).
+// The overlay is exactly that observable shape:
+// putenv_exec records name=value process-locally;
+// environ_exec/spawn_env_exec merge it over the
+// initial env (replace in place, append new), so
+// the spawn hook's child env carries it, and
+// env_var_exec (socket_from_env, exe resolution,
+// auto timeout, env_is_off_exec) reads it first.
+// Bound, stated: code reading std::env::var
+// directly in other modules, and any FFI getenv,
+// does not see the overlay; there is no unset
+// (OCaml scrub shape is putenv name "").
+static PUTENV_OVERLAY: std::sync::OnceLock<
+    std::sync::Mutex<Vec<(String, String)>>,
+> = std::sync::OnceLock::new();
+
+fn putenv_overlay(
+) -> &'static std::sync::Mutex<Vec<(String, String)>> {
+    PUTENV_OVERLAY
+        .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+// Unix.putenv: name must be non-empty and contain
+// no '=' (OCaml raises Invalid_argument there);
+// false here instead of a raise, nothing recorded.
+pub fn putenv_exec(name: &str, value: &str) -> bool {
+    if name.is_empty() || name.contains('=') {
+        return false;
+    }
+    let mut overlay = putenv_overlay().lock();
+    for entry in overlay.iter_mut() {
+        if entry.0 == name {
+            entry.1 = value.to_string();
+            return true;
+        }
+    }
+    overlay.push((name.to_string(), value.to_string()));
+    true
+}
+
+pub fn env_var_exec(name: &str) -> Option<String> {
+    {
+        let overlay = putenv_overlay().lock();
+        for (k, v) in overlay.iter() {
+            if k == name {
+                return Some(v.clone());
+            }
+        }
+    }
+    std::env::var(name).ok()
+}
+
 pub fn environ_exec() -> Vec<String> {
-    std::env::vars()
-        .map(|(k, v)| format!("{}={}", k, v))
-        .collect()
+    let overlay: Vec<(String, String)> =
+        putenv_overlay().lock().clone();
+    let mut out: Vec<String> = Vec::new();
+    for (k, v) in std::env::vars() {
+        match overlay.iter().find(|(ok, _)| *ok == k) {
+            Some((_, ov)) => {
+                out.push(format!("{}={}", k, ov))
+            }
+            None => out.push(format!("{}={}", k, v)),
+        }
+    }
+    for (k, v) in overlay.iter() {
+        if !out.iter().any(|kv| env_key_is(kv, k)) {
+            out.push(format!("{}={}", k, v));
+        }
+    }
+    out
 }
 
 pub fn spawn_env_exec() -> Vec<String> {
@@ -3142,7 +3230,7 @@ fn self_exe() -> String {
 pub fn resolve_daemon_exe_exec(
 ) -> (String, Vec<String>, DaemonExeSource) {
     let self_path = self_exe();
-    let env_exe = std::env::var("OPENCODE_DUCK_DAEMON_EXE").ok();
+    let env_exe = env_var_exec("OPENCODE_DUCK_DAEMON_EXE");
     let sibling = join_path(
         &dirname(&self_path),
         standalone_duck_name(false),
@@ -3157,7 +3245,7 @@ pub fn resolve_daemon_exe_exec(
 
 pub fn resolve_reader_exe_exec() -> Option<String> {
     let self_path = self_exe();
-    let env_exe = std::env::var("OPENCODE_DUCK_READER_EXE").ok();
+    let env_exe = env_var_exec("OPENCODE_DUCK_READER_EXE");
     let sibling = join_path(
         &dirname(&self_path),
         standalone_reader_name(false),
@@ -3172,15 +3260,15 @@ pub fn resolve_reader_exe_exec() -> Option<String> {
 
 pub fn auto_timeout_ms_exec() -> i64 {
     auto_timeout_ms(
-        std::env::var("OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS")
-            .ok()
+        env_var_exec("OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS")
             .as_deref(),
     )
 }
 
 // spawn_default: the log note is written before
 // exec, exactly as OCaml; the exec itself is the
-// registered std gap (no fork/execve/Command), so
+// registered std gap (no fork/execve/Command;
+// NativeProcessHooks spawn is the same gap), so
 // the failure keeps the OCaml error shape.
 pub fn spawn_default(
     duck_file: &str,
@@ -3193,7 +3281,7 @@ pub fn spawn_default(
     );
     Err(spawn_error_message(
         &exe,
-        "std process spawn unavailable (no fork/execve in std; FFI shape undecided)",
+        process_gap_message(),
     ))
 }
 
@@ -3273,16 +3361,207 @@ pub fn unlink_stale_socket_exec(path: &str) -> bool {
     }
 }
 
-// child_exited: no waitpid in std (gap); assume
-// alive so wait_ready polls to its deadline.
-pub fn child_exited_exec(_pid: i64) -> bool {
-    false
+// ---- pidfd exit detection (fix/improve S1) ----
+// std has no wait4/waitid, but pidfd_open + poll
+// is in the raw linux set: a pidfd turns readable
+// when the task exits. That is the detection half
+// of OCaml waitpid [WNOHANG] / blocking waitpid,
+// real here: child_exited fail-fast in wait_ready
+// and reader_worker_dead, reap_async watcher,
+// NativeProcessHooks wait shapes. Bounds, stated:
+// detection only -- nothing reaps the zombie and
+// no exit status is available (WaitStatus unknown
+// shape), so a spawned child's zombie still
+// belongs to whoever owns the real wait (spawn
+// hook owner / parent exit). Opening the pidfd
+// pins the task; opening late, after pid reuse,
+// can pin the wrong task -- the same race class
+// OCaml phase 311 notes for kill, narrowed by
+// reap_async_exec pinning at spawn time. Any
+// pidfd_open error (ESRCH gone/reaped, EINVAL)
+// counts as dead, mirroring OCaml child_exited
+// treating every Unix_error (ECHILD) as dead.
+fn pidfd_open_exec(pid: i64) -> Option<i32> {
+    if pid <= 0 || pid > i32::MAX as i64 {
+        return None;
+    }
+    let fd = std::os::linux::pidfd_open(pid as u32, 0);
+    if fd < 0 {
+        None
+    } else {
+        Some(fd as i32)
+    }
 }
 
-// reap / stop_auto_daemons: no kill/waitpid (gap);
-// bookkeeping is cleared exactly as OCaml.
+fn pidfd_poll_exec(fd: i32, timeout_ms: u32) -> bool {
+    // POLLIN; timeout wraps: u32::MAX is poll(-1).
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+    loop {
+        let r = std::os::linux::poll(&mut pfd, 1, timeout_ms);
+        if r > 0 {
+            return true;
+        }
+        if r == 0 {
+            return false;
+        }
+        if r != -4 {
+            // Not EINTR: treat as exited (dead rule).
+            return true;
+        }
+    }
+}
+
+fn pidfd_close_exec(fd: i32) {
+    // No raw close wrapper in std; OwnedFd drop is
+    // the close. fd came from pidfd_open just above
+    // and is owned by this call alone.
+    use std::os::fd::FromRawFd;
+    let _owned =
+        unsafe { std::os::fd::OwnedFd::from_raw_fd(fd) };
+}
+
+// child_exited (OCaml waitpid [WNOHANG]): true
+// when the pid has exited or is already gone.
+pub fn child_exited_exec(pid: i64) -> bool {
+    match pidfd_open_exec(pid) {
+        None => true,
+        Some(fd) => {
+            let exited = pidfd_poll_exec(fd, 0);
+            pidfd_close_exec(fd);
+            exited
+        }
+    }
+}
+
+// Bounded/blocking exit wait (OCaml reap wait
+// half, reap_async blocking wait): None timeout
+// blocks until exit. True = exited/gone, false =
+// still running at the bound. Detects, not reaps.
+pub fn wait_exited_exec(
+    pid: i64,
+    timeout_ms: Option<u32>,
+) -> bool {
+    match pidfd_open_exec(pid) {
+        None => true,
+        Some(fd) => {
+            let exited = pidfd_poll_exec(
+                fd,
+                timeout_ms.unwrap_or(u32::MAX),
+            );
+            pidfd_close_exec(fd);
+            exited
+        }
+    }
+}
+
+// reap_async (OCaml phase 311/313): pin the pidfd
+// now, a watcher thread blocks on it and runs
+// cleanup once the child exits (idle exit
+// included). Already-gone pid: cleanup runs
+// inline (OCaml ECHILD-in-thread shape). Thread
+// creation failure degrades silently to no
+// watcher (phase 313 bound, never a raw error
+// into the spawn path); returns whether the
+// watcher started. Cleanup is a plain fn: it
+// cannot mutate an ExecSession, so spawned /
+// reader bookkeeping removal stays the caller's
+// next dead-check (child_exited_exec) -- stated
+// bound vs OCaml's mutex-guarded module state.
+pub fn reap_async_exec(pid: i64, cleanup: fn()) -> bool {
+    let fd = match pidfd_open_exec(pid) {
+        None => {
+            cleanup();
+            return false;
+        }
+        Some(fd) => fd,
+    };
+    let spawned = std::thread::Builder::new().spawn(
+        move || {
+            let _ = pidfd_poll_exec(fd, u32::MAX);
+            pidfd_close_exec(fd);
+            cleanup();
+        },
+    );
+    match spawned {
+        Ok(_handle) => true,
+        Err(_) => {
+            pidfd_close_exec(fd);
+            false
+        }
+    }
+}
+
+// ---- signal disposition (fix/improve S1) ----
+// Linux x86-64 numbers (OCaml Sys.sig* shapes).
+pub const SIGHUP: i64 = 1;
+pub const SIGQUIT: i64 = 3;
+pub const SIGPIPE: i64 = 13;
+pub const SIGXCPU: i64 = 24;
+
+// SIGPIPE: OCaml duck_client sets Signal_ignore
+// at module init so socket writes surface EPIPE.
+// The Rattle runtime already ignores SIGPIPE
+// (verified: write to a closed socketpair peer
+// returns -EPIPE and the process lives), so no
+// registration exists or is needed; this probe
+// pins that disposition instead of assuming it.
+// True = write returned EPIPE and we survived.
+pub fn sigpipe_ignored_probe() -> bool {
+    let mut sv = [0u8; 8];
+    if std::os::linux::socketpair(1, 1, 0, &mut sv) != 0 {
+        return false;
+    }
+    let a = i32::from_le_bytes([sv[0], sv[1], sv[2], sv[3]]);
+    let b = i32::from_le_bytes([sv[4], sv[5], sv[6], sv[7]]);
+    pidfd_close_exec(b);
+    let buf = [65u8; 4096];
+    let mut epipe = false;
+    for _ in 0..64 {
+        let w = std::os::linux::write(a as u32, &buf);
+        if w == -32 {
+            epipe = true;
+            break;
+        }
+        if w < 0 {
+            break;
+        }
+    }
+    pidfd_close_exec(a);
+    epipe
+}
+
+// SIGHUP/SIGQUIT clean-exit subscription (OCaml
+// duck_cli on_signal shape; reader serve already
+// subscribes the same pair): std signalfd blocks
+// both and queues them for Signals::wait, no
+// handler runs. Must be called before any thread
+// is spawned (std refuses after); the signals
+// stay blocked for the process life, including
+// in children a spawn hook creates after this.
+// SIGXCPU has no such path: not a std Signal
+// variant, no rt_sigaction wrapper, and
+// rt_sigprocmask is pub(crate) -- its default
+// terminate action stands (registry bound).
+pub fn subscribe_hup_quit(
+) -> Result<std::signal::Signals, String> {
+    std::signal::Signals::new(&[
+        std::signal::Signal::Hangup,
+        std::signal::Signal::Quit,
+    ])
+    .map_err(|e| format!("{}", e))
+}
+
+// stop_auto_daemons: SIGTERM cannot be sent (kill
+// gap), so this clears bookkeeping exactly as
+// OCaml and confirms exits that already happened
+// via pidfd, without stalling on live daemons it
+// cannot signal. Unconfirmed pids are the stated
+// bound (idle exit / hook owner reaps them).
 pub fn stop_auto_daemons_exec(exec: &mut ExecSession) {
-    exec.session.spawned.clear();
+    let mut hooks = NativeProcessHooks;
+    let _ = stop_auto_daemons_with_hooks(exec, &mut hooks);
 }
 
 fn sleep_ms(ms: u64) {
@@ -3600,7 +3879,7 @@ pub fn file_is_sealed_exec(file: &str) -> bool {
 }
 
 pub fn env_is_off_exec(name: &str) -> bool {
-    env_value_is_off(std::env::var(name).ok().as_deref())
+    env_value_is_off(env_var_exec(name).as_deref())
 }
 
 // record_reader_route: in-memory record + log
@@ -3764,10 +4043,7 @@ fn ensure_reader_spawn_exec(
     // fallback with the same route-record shape.
     let spawned = match exec.reader_spawn_hook {
         Some(hook) => hook(&exe, file, sock),
-        None => Err(
-            "std process spawn unavailable (no fork/execve in std; FFI shape undecided)"
-                .to_string(),
-        ),
+        None => Err(process_gap_message().to_string()),
     };
     let pid = match spawned {
         Err(msg) => {
@@ -5152,12 +5428,17 @@ pub fn row_delete_qualified_embedded<E: EmbeddedAttachTwin>(
 // Batch 4: unified process spawn/kill/wait hook
 // seam + embedded attach twin completion.
 //
-// Std gap (recorded, unchanged): Rattle std has
-// no fork/execve/Command, no kill, no waitpid.
-// Every OCaml process site therefore goes through
-// ProcessHooks, injected by the coordinator once
-// an FFI shape is decided; NoProcessHooks is the
-// honest default and keeps the OCaml error shapes
+// Std gap (checked against the raw linux set,
+// fix/improve S1): no fork/clone/execve/Command,
+// no kill, no wait4/waitid, and user code cannot
+// declare #[system_call]. Spawn and kill
+// therefore go through ProcessHooks, injected by
+// the coordinator once an FFI shape is decided;
+// wait detection is real without FFI
+// (NativeProcessHooks: pidfd_open + poll, no
+// reaping, no exit status). NoProcessHooks keeps
+// the all-gap shape for tests/coordinator
+// injection; both keep the OCaml error shapes
 // (spawn_error_message / classified messages),
 // never a silent success or an embedded fallback.
 //
@@ -5202,15 +5483,26 @@ pub fn wait_signaled(signal: i64) -> WaitStatus {
 }
 
 pub fn process_gap_message() -> &'static str {
-    "std process spawn unavailable (no fork/execve in std; FFI shape undecided)"
+    "std process spawn unavailable (no fork/clone/execve/posix_spawn in std raw linux set; FFI shape undecided)"
 }
 
 pub fn process_kill_gap_message() -> &'static str {
-    "std process kill unavailable (no kill in std; FFI shape undecided)"
+    "std process kill unavailable (no kill/tgkill/pidfd_send_signal in std raw linux set; FFI shape undecided)"
 }
 
 pub fn process_wait_gap_message() -> &'static str {
-    "std process wait unavailable (no waitpid in std; FFI shape undecided)"
+    "std process wait unavailable (no wait4/waitid in std raw linux set; FFI shape undecided)"
+}
+
+// Exited, status unavailable: pidfd detection
+// cannot yield WEXITED/WSIGNALED. exit_code -1
+// with signal 0 is that unknown shape; callers
+// here only distinguish Some/None.
+pub fn wait_unknown_status() -> WaitStatus {
+    WaitStatus {
+        exit_code: -1,
+        signal: 0,
+    }
 }
 
 // One seam for every process operation. spawn
@@ -5274,6 +5566,51 @@ impl ProcessHooks for NoProcessHooks {
     }
 }
 
+// Native hooks: the honest default now. Spawn
+// and kill surface the registered gap errors
+// (no raw syscall exists for either); wait is
+// real exit detection via pidfd (wait_nohang =
+// poll 0, wait_blocking = poll -1), with the
+// unknown-status bound above and no reaping.
+#[derive(Drop)]
+pub struct NativeProcessHooks;
+
+impl ProcessHooks for NativeProcessHooks {
+    fn spawn(
+        &mut self,
+        argv: &[String],
+        _env: &[String],
+        _log_path: &str,
+    ) -> Result<i64, String> {
+        let exe = if argv.is_empty() {
+            ""
+        } else {
+            argv[0].as_str()
+        };
+        Err(spawn_error_message(exe, process_gap_message()))
+    }
+    fn kill(&mut self, _pid: i64, _signal: i64) -> Result<(), String> {
+        Err(process_kill_gap_message().to_string())
+    }
+    fn wait_nohang(
+        &mut self,
+        pid: i64,
+    ) -> Result<Option<WaitStatus>, String> {
+        if child_exited_exec(pid) {
+            Ok(Some(wait_unknown_status()))
+        } else {
+            Ok(None)
+        }
+    }
+    fn wait_blocking(
+        &mut self,
+        pid: i64,
+    ) -> Result<WaitStatus, String> {
+        let _ = wait_exited_exec(pid, None);
+        Ok(wait_unknown_status())
+    }
+}
+
 // Daemon spawn through the seam: log note before
 // exec exactly as spawn_default/OCaml, argv from
 // resolve_daemon_exe_exec + spawn_argv, env from
@@ -5312,9 +5649,9 @@ pub fn spawn_reader_with_hooks<H: ProcessHooks>(
 
 // child_exited through the seam: WNOHANG reaped
 // or ECHILD (Err) both mean dead; still-running
-// and the no-hooks gap mean assume alive (the
-// batch-3 child_exited_exec bound, kept honest:
-// with NoProcessHooks this is exactly that).
+// and the no-hooks gap mean assume alive. With
+// NativeProcessHooks this is pidfd detection,
+// the same answer child_exited_exec gives.
 pub fn child_exited_with_hooks<H: ProcessHooks>(
     hooks: &mut H,
     pid: i64,
@@ -5381,7 +5718,22 @@ pub fn stop_auto_daemons_with_hooks<H: ProcessHooks>(
         exec.session.spawned.drain(..).collect();
     let mut unconfirmed: i64 = 0;
     for (_sock, pid) in pids.iter() {
-        let _ = hooks.kill(*pid, SIGTERM);
+        let killed = hooks.kill(*pid, SIGTERM);
+        // Kill-gap hooks cannot signal the daemon,
+        // so a live pid will not exit from anything
+        // we did: confirm only an exit that already
+        // happened instead of stalling the full
+        // reap bound per pid. A real kill (or a
+        // non-gap kill error, ESRCH shape) keeps
+        // the OCaml reap wait exactly.
+        if let Err(m) = &killed {
+            if m == process_kill_gap_message()
+                && !child_exited_with_hooks(hooks, *pid)
+            {
+                unconfirmed += 1;
+                continue;
+            }
+        }
         if !reap_with_hooks(hooks, *pid) {
             unconfirmed += 1;
         }

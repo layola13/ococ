@@ -409,3 +409,81 @@ WAL nonempty, schema-from normalization), load_no_migrate
 distinction, reader-serve full op surface, deflate bytes
 not libz-identical. Next: fix/improve, then three-way
 comparison (OCaml compile speed, generated vs sqlite).
+
+## Fix/improve batch (2027-01-02, 8 threads + integration)
+
+Copy remaining list attacked shard by shard; all 15 test
+scripts green (13 prior + test_s5_convert + test_s8_helper;
+diff_harness equal=121 gap=1). Integrated build (.rti only)
+1.33-1.47s over 3 trials, peak child RSS ~223MiB,
+2,693,200B static-pie.
+
+Cleared:
+- Group-commit concurrency + deferred/background checkpoint
+  true execution in serve.rt (leader election, gather pause,
+  ack after one fsync in arrival order, single-flight
+  checkpoint thread, poisoned/vanished guards wired, txn
+  cross-frame exclusion + disconnect rollback). 8x50 writes:
+  Rattle 400/53-90 commits/wall 116-126ms vs OCaml
+  400/53-56/122-127ms (fluctuating, no superiority claim);
+  kill -9 ack writes all survive; checkpoint ack_max 0.5ms.
+  Also fixed lazy-shell materialize-before-adopt data loss.
+- Integrity multi-problem listing + segment salvage +
+  load_no_migrate in db_persist.rt, wired into main.rt
+  (integrity-check/pragma/recover); 8 corrupt fixtures
+  byte-identical vs OCaml oracle, salvage dump identical.
+- Sqlite convert tails in convert.rt, wired into main.rt:
+  WAL replay (effective image, torn/bad tail to last commit,
+  -journal refusal), external/contentless FTS5 rebuild,
+  schema-from normalization (UNIQUE to named index, DESC
+  index b-trees); e2e byte-exact vs OCaml differential.
+- Reader-serve full op surface: 10 supported / 54 explicitly
+  refused ops, frame bounds byte-identical transcript;
+  fixed overlay stream rows, Int64 underscore grammar,
+  idle partial-header worker death.
+- Deflate now libz level-1 byte-identical (pure Rattle
+  deflate_fast + trees block choice; 628+300 fuzz + 72
+  script cases vs python zlib/libz 1.3); sealed four-mode
+  bidirectional compatibility unbroken.
+- putenv overlay + pidfd wait detection + reap_async +
+  SIGPIPE-ignored probe + HUP/QUIT signalfd in client.rt;
+  FTS helper env-scrub delivery, dead-connection probe/
+  respawn, exe guard, helper signal clean exit in cli.rt;
+  main.rt prewarm wiring (no spawn hook = in-process
+  fallback).
+- Packed FTS residency trim: multi-index sidecar resident
+  274B for a 156281B file; truncation guard re-proves stat
+  and drops resident form, never faults.
+
+Remaining bounds (recorded, no FFI taken):
+- True spawn/kill/reap and file-backed mmap: Rattle std
+  linux has 289 syscall wrappers, no fork/execve/clone/
+  kill/wait/mmap/munmap/madvise, and user crates cannot
+  declare #[system_call] (compiler rejects, probed).
+  Needs std wrappers or a user FFI ruling. SIGXCPU has no
+  std Signal variant (default terminate, pinned rc=152).
+  Wait is detection-only (no exit status, zombie owned by
+  spawn hook); putenv overlay invisible to direct std::env
+  readers in other modules.
+- FTS helper per-op delegation inside serve dispatch needs
+  a serve.rt hook field (main.rt prewarm wired only);
+  helper ops still run in-process with identical results.
+- Convert writer tails: affinity conversion, expression/
+  partial index write-out, autoindex/sqlite_sequence
+  synthesis, WITHOUT ROWID / fts5 export shapes, rtree/
+  geopoly named skip, normalize render fine diffs.
+- Non-UTF-8 frame fields lossy in reader; snapshot-gen
+  parallel apply not done (apply serial under srv mutex);
+  deflate byte-identity verified vs libz 1.3, max input
+  262144B verified.
+
+Hotspot profile for the final comparison (synthetic 20k
+rows, medians): import-sqlite 27.8ms, export-sqlite
+27.3ms, dump 37.8ms (sqlite3 .dump 85.3ms), integrity
+5.7ms (sqlite 7.2ms), vacuum 7.8ms; duck file 2354958B
+vs sqlite 2498560B (0.94x). Known hot areas to measure
+head-to-head next: daemon point ops + mixed-read IPC,
+churn reload, FTS build/search, checkpoint tail, hot
+tree Pss (heap-copy packed backing vs OCaml mmap),
+sealed seal/unseal throughput, compile speed full and
+incremental vs OCaml dune.

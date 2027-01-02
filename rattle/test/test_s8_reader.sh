@@ -859,6 +859,363 @@ cmp -s "$TMP/s0.duck" "$TMP/twin-s0.duck.bak-v0" || fail "twin s0 bak-v0"
 CHECKS=$((CHECKS + 1)); COUNT=$CHECKS
 echo "ok $COUNT - embedded reader twin snapshot_* surface + s0 persist"
 
+# ---- fix/improve S7/8: reader-serve full op surface ----
+# Synthetic frame differential vs the OCaml reader oracle:
+# hello state machine, the ten reader ops with arg-shape
+# fallthrough, every other daemon op (19 read-ish + 31
+# write/txn/session + 4 helper-internal) refused
+# [unsupported] in two arg shapes, unknown ops, row_get
+# cell/nkeys grammar (incl. underscore placement), frame
+# bounds (256 MiB / truncated / oversize drop only the
+# connection), malformed/pipelined/split frames, journal
+# overlay stream chunking, reload/close/shutdown/missing
+# shapes, one-connection queueing, mid-stream disconnect,
+# idle bound on the first header byte only. Write ops
+# must leave the db file byte-identical (sha in transcript).
+python3 - "$TMP" <<'PYEOF'
+import struct, sys
+tmp = sys.argv[1]
+def lane64(data):
+    P = 0x100000001b3; M = (1 << 64) - 1
+    h = [0xcbf29ce484222325, 0x9e3779b97f4a7c15,
+         0xc2b2ae3d27d4eb4f, 0x165667b19e3779f9]
+    i, n = 0, len(data)
+    while i + 32 <= n:
+        for lane in range(4):
+            w = int.from_bytes(data[i+8*lane:i+8*lane+8], 'little')
+            h[lane] = ((h[lane] ^ w) * P) & M
+        i += 32
+    while i + 8 <= n:
+        w = int.from_bytes(data[i:i+8], 'little')
+        h[0] = ((h[0] ^ w) * P) & M; i += 8
+    while i < n:
+        h[0] = ((h[0] ^ data[i]) * P) & M; i += 1
+    x = ((h[0] ^ h[1]) * P) & M; x = ((x ^ h[2]) * P) & M
+    return ((x ^ h[3]) * P & M) ^ n
+def jframe(p):
+    return struct.pack('>I', len(p)) + p + struct.pack('>Q', lane64(p))
+def _s(x):
+    x = x.encode(); return struct.pack('>I', len(x)) + x
+def _cell(c):
+    if c is None: return b'\x00'
+    if isinstance(c, int): return b'\x01' + struct.pack('>q', c)
+    return b'\x02' + _s(c)
+def _opI(t, r):
+    return b'I' + _s(t) + struct.pack('>I', len(r)) + b''.join(_cell(c) for c in r)
+def _opC(t, cols):
+    return b'C' + _s(t) + struct.pack('>I', len(cols)) + b''.join(_s(c) for c in cols)
+d = open(tmp + "/big.duck", 'rb').read()
+ov = d
+for i in range(300, 430):
+    ov += jframe(_opI('big', [i, 'ov%d' % i]))
+ov += jframe(_opI('alpha', [100, 'ovA', 'x']))
+ov += jframe(_opI('alpha', [101, 'dup', 'third']))
+ov += jframe(_opC('gamma', ['g'])) + jframe(_opI('gamma', ['g0']))
+ov += jframe(_opI('empty_t', ['e0', 1]))
+open(tmp + "/overlay.duck", 'wb').write(ov)
+PYEOF
+cat > "$TMP/ops_probe.py" <<'PYEOF'
+import socket, struct, subprocess, sys, time, os, shutil, hashlib
+exe, fixture, scenario, tmp = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+db, sock = tmp + '/ops.duck', tmp + '/ops.sock'
+if fixture != '-': shutil.copyfile(fixture, db)
+elif os.path.exists(db): os.remove(db)
+if os.path.exists(sock): os.remove(sock)
+idle = '800' if scenario == 'idle-partial' else '0'
+env = dict(os.environ, OPENCODE_DUCK_READER_IDLE_MS=idle)
+p = subprocess.Popen([exe, 'serve', db, sock], env=env,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+log = []
+def sha():
+    return hashlib.sha256(open(db, 'rb').read()).hexdigest()[:16] \
+        if os.path.exists(db) else 'missing'
+def enc(fields):
+    payload = b''.join(struct.pack('>I', len(f.encode())) + f.encode()
+                       for f in fields)
+    return struct.pack('>I', len(payload)) + payload
+class Conn:
+    def __init__(self):
+        for _ in range(300):
+            if os.path.exists(sock) or p.poll() is not None: break
+            time.sleep(0.01)
+        self.s = socket.socket(socket.AF_UNIX)
+        self.s.settimeout(10); self.s.connect(sock)
+    def send_raw(self, b): self.s.sendall(b)
+    def send(self, fields): self.send_raw(enc(fields))
+    def recv(self):
+        hdr = b''
+        while len(hdr) < 4:
+            c = self.s.recv(4 - len(hdr))
+            if not c: raise EOFError
+            hdr += c
+        n = struct.unpack('>I', hdr)[0]; data = b''
+        while len(data) < n:
+            c = self.s.recv(n - len(data))
+            if not c: raise EOFError
+            data += c
+        out, i = [], 0
+        while i < n:
+            ln = struct.unpack('>I', data[i:i+4])[0]
+            out.append(data[i+4:i+4+ln].decode()); i += 4 + ln
+        return out
+    def req(self, fields):
+        self.send(fields)
+        while True:
+            f = self.recv()
+            if len(f) > 1 and f[1] == 'chunk':
+                log.append("%s chunk rows=%s ncols=%s cells=%d first=%s last=%s"
+                           % (fields[1], f[2], f[3], len(f) - 4,
+                              f[4] if len(f) > 4 else '-',
+                              f[-1] if len(f) > 4 else '-'))
+                continue
+            log.append("%r -> %r" % (fields, f)); return f
+    def expect_eof(self, label):
+        try:
+            log.append("%s -> UNEXPECTED %r" % (label, self.recv()))
+        except (EOFError, ConnectionResetError):
+            log.append("%s -> EOF" % label)
+    def close(self):
+        try: self.s.close()
+        except Exception: pass
+READ_OPS = ['commit_stats','kv_get','kv_scan','row_get_many',
+  'row_exists_many','lookup_many','list_key_hashes','lease_get',
+  'claim_get','fts_list','fts_search','fts_bm25','fts_snippet',
+  'fts_highlight','fts_stats','row_list_qualified',
+  'row_list_qualified_stream','attached','row_get_qualified']
+WRITE_OPS = ['kv_set','kv_delete','create_table','row_put',
+  'row_replace','row_delete_keys','row_delete','lease_acquire',
+  'lease_renew','lease_release','claim','claim_release',
+  'claim_append','fts_create','fts_drop','create_table_qualified',
+  'row_put_qualified','save_schema','row_replace_qualified',
+  'row_delete_keys_qualified','row_delete_qualified','attach',
+  'detach','begin','commit','rollback','savepoint','rollback_to',
+  'release','batch','idem','fts_build_begin','fts_build_wait',
+  'fts_prewarm','fts_refresh']
+try:
+    if scenario == 'main':
+        log.append('db sha before ' + sha())
+        c = Conn()
+        for f in [['1','ping'],['2','row_put','alpha','I1'],['3','hello'],
+                  ['4','hello','2'],['5','hello','1','extra'],
+                  ['6','hello','01'],['7','hello',''],['8','hello',' 1'],
+                  ['9','stats'],['10','close'],['11','shutdown'],
+                  ['12','bogus'],['13'],[],['14','hello','1'],
+                  ['15','hello','1'],['16','hello'],['17','hello','2','x']]:
+            c.req(f)
+        for f in [['20','ping','x'],['21','identify','x'],['22','stats','x'],
+                  ['23','reload','x'],['24','close','x'],
+                  ['25','shutdown','x'],['26','ping'],['27','row_list'],
+                  ['28','row_list','alpha','x'],['29','row_list','nope'],
+                  ['30','row_list','empty_t'],['31','row_list','main.alpha'],
+                  ['32','row_list','alpha.x'],['33','row_list',''],
+                  ['34','row_list_stream'],
+                  ['35','row_list_stream','alpha','x'],
+                  ['36','row_list_stream','nope'],
+                  ['37','row_list_stream','empty_t'],
+                  ['38','row_list_stream','main.alpha'],
+                  ['39','row_list','alpha']]:
+            c.req(f)
+        for f in [['40','row_get'],['41','row_get','alpha'],
+                  ['42','row_get','alpha','1'],
+                  ['43','row_get','alpha','1','name'],
+                  ['44','row_get','alpha','1','name','Tdup','x'],
+                  ['45','row_get','alpha','0','name','Tdup'],
+                  ['46','row_get','alpha','2','name','Tdup','note','Tfirst'],
+                  ['47','row_get','alpha','-1'],['48','row_get','alpha','x'],
+                  ['49','row_get','alpha',''],
+                  ['50','row_get','alpha','01','name','Tdup'],
+                  ['51','row_get','alpha','+1','name','Tdup'],
+                  ['52','row_get','alpha','0x1','name','Tdup'],
+                  ['53','row_get','alpha','1_0'],
+                  ['54','row_get','alpha','_1','name','Tdup'],
+                  ['55','row_get','alpha','1_','name','Tdup'],
+                  ['56','row_get','alpha','0x_1','name','Tdup'],
+                  ['57','row_get','nope','1','name','Tdup'],
+                  ['58','row_get','alpha','1','nope','Tdup'],
+                  ['59','row_get','empty_t','1','a','Tx'],
+                  ['60','row_get','alpha','1','name','T'],
+                  ['61','row_get','alpha','1','note','N'],
+                  ['62','row_get','alpha','1','id','I9223372036854775807'],
+                  ['63','row_get','alpha','1','id','I-9223372036854775808'],
+                  ['64','row_get','alpha','1','id','I9223372036854775808'],
+                  ['65','row_get','alpha','1','id','I+7'],
+                  ['66','row_get','alpha','1','id','I0x7'],
+                  ['67','row_get','alpha','1','id','I007'],
+                  ['68','row_get','alpha','1','id','I_7'],
+                  ['69','row_get','alpha','1','id','I7_'],
+                  ['70','row_get','alpha','1','id','I0x_7'],
+                  ['71','row_get','alpha','1','id','I+_7'],
+                  ['72','row_get','alpha','1','id','I'],
+                  ['73','row_get','alpha','1','id',''],
+                  ['74','row_get','alpha','1','id','X7'],
+                  ['75','row_get','alpha','1','id','NN'],
+                  ['76','row_get','alpha','1','id','T7'],
+                  ['77','row_get','main.alpha','1','name','Tdup']]:
+            c.req(f)
+        i = 100
+        for op in READ_OPS + WRITE_OPS:
+            c.req([str(i), op, 'alpha', '1', 'name', 'Tdup']); i += 1
+            c.req([str(i), op]); i += 1
+        for op in ['', 'PING', ' ping', 'ping ', 'row-get', 'hello1']:
+            c.req(['u', op])
+        c.req(['', 'ping']); c.req(['id with spaces', 'ping'])
+        c.req(['m1']); c.req([]); c.req(['m2', 'ping'])
+        c.send_raw(enc(['p1', 'ping']) + enc(['p2', 'stats']))
+        log.append("pipelined -> %r %r" % (c.recv(), c.recv()))
+        raw = enc(['s1', 'ping'])
+        for b in raw:
+            c.send_raw(bytes([b])); time.sleep(0.001)
+        log.append("split -> %r" % (c.recv(),))
+        c.req(['c1', 'close']); c.expect_eof('after close same conn')
+        c.close()
+        c = Conn(); c.req(['n1', 'ping']); c.req(['n2', 'hello', '1'])
+        c.req(['n3', 'stats']); c.close()
+        log.append('db sha after ' + sha())
+    elif scenario == 'overlay':
+        c = Conn(); c.req(['1', 'hello', '1'])
+        for f in [['2','stats'],['3','row_list','alpha'],
+                  ['4','row_list_stream','alpha'],
+                  ['5','row_list_stream','big'],
+                  ['7','row_list_stream','empty_t'],
+                  ['8','row_list','empty_t'],
+                  ['9','row_list_stream','gamma'],
+                  ['10','row_get','alpha','1','name','TovA'],
+                  ['11','row_get','alpha','1','name','Tdup'],
+                  ['12','row_get','big','1','id','I429']]:
+            c.req(f)
+        c.send(['6', 'row_list', 'big']); r = c.recv()
+        log.append("row_list big n=%s ncols=%s cells=%d last=%s"
+                   % (r[2], r[3], len(r) - 4, r[-1]))
+        c.close()
+    elif scenario == 'reload':
+        c = Conn(); c.req(['1', 'hello', '1']); c.req(['2', 'stats'])
+        shutil.copyfile(tmp + '/v2.duck', db)
+        c.req(['3', 'reload']); c.req(['4', 'stats'])
+        c.req(['5', 'row_list', 'alpha'])
+        open(db, 'wb').write(b'DUCKDB8\nxyz')
+        c.req(['6', 'reload']); c.req(['7', 'stats'])
+        open(db, 'wb').write(b'NOPE....')
+        c.req(['8', 'reload']); c.req(['9', 'stats'])
+        os.remove(db)
+        c.req(['10', 'reload']); c.req(['11', 'stats'])
+        c.req(['12', 'row_list', 'alpha'])
+        c.req(['13', 'row_list_stream', 'alpha'])
+        c.req(['14', 'row_get', 'alpha', '1', 'name', 'Tv2'])
+        c.req(['15', 'identify'])
+        shutil.copyfile(tmp + '/big.duck', db)
+        c.req(['16', 'reload']); c.req(['17', 'stats'])
+        os.remove(db); os.mkdir(db)
+        c.req(['18', 'reload']); c.req(['19', 'stats'])
+        os.rmdir(db); shutil.copyfile(tmp + '/big.duck', db)
+        c.req(['20', 'reload']); c.close()
+    elif scenario == 'missing':
+        c = Conn(); c.req(['1', 'hello', '1'])
+        for f in [['2','stats'],['3','row_list','alpha'],
+                  ['4','row_list_stream','alpha'],
+                  ['5','row_get','alpha','1','name','Tx'],
+                  ['6','identify'],['7','reload'],['8','stats']]:
+            c.req(f)
+        shutil.copyfile(tmp + '/v2.duck', db)
+        c.req(['9', 'reload']); c.req(['10', 'stats']); c.close()
+    elif scenario == 'frames':
+        payload = struct.pack('>I', 1) + b'1' + b'ab'
+        cases = [
+          ('oversize 256MiB+1', struct.pack('>I', 256*1024*1024+1)),
+          ('oversize max u32', struct.pack('>I', 0xffffffff)),
+          ('exact bound header then close',
+           struct.pack('>I', 256*1024*1024)),
+          ('truncated payload', struct.pack('>I', 100) + b'abc'),
+          ('truncated field hdr', struct.pack('>I', 2) + b'ab'),
+          ('field len overrun',
+           struct.pack('>I', 8) + struct.pack('>I', 100) + b'abcd'),
+          ('trailing bytes after field',
+           struct.pack('>I', len(payload)) + payload),
+          ('zero payload', struct.pack('>I', 0)),
+          ('partial header', b'\x00\x00')]
+        for label, raw in cases:
+            c = Conn(); c.req(['h', 'hello', '1']); c.send_raw(raw)
+            if label == 'zero payload':
+                log.append("%s -> %r" % (label, c.recv()))
+                c.req(['a', 'ping'])
+            else:
+                c.s.shutdown(socket.SHUT_WR); c.expect_eof(label)
+            c.close()
+            c = Conn(); c.req(['h', 'hello', '1']); c.req(['a', 'ping'])
+            c.close(); log.append('-- alive after ' + label)
+        c = Conn(); c.req(['h', 'hello', '1']); c.req(['a', 'ping'])
+        c.send_raw(struct.pack('>I', 256*1024*1024+1))
+        c.expect_eof('oversize after ping'); c.close()
+    elif scenario == 'queue':
+        c1 = Conn(); c1.req(['1', 'hello', '1'])
+        c2 = Conn(); c2.send_raw(enc(['2', 'hello', '1']))
+        c2.s.settimeout(0.5)
+        try:
+            log.append("c2 early reply %r" % (c2.recv(),))
+        except socket.timeout:
+            log.append('c2 queued')
+        c1.req(['3', 'close']); c1.close(); c2.s.settimeout(10)
+        log.append("c2 after c1 close %r" % (c2.recv(),))
+        c2.send_raw(enc(['4', 'row_list_stream', 'big'])); c2.close()
+        time.sleep(0.3)
+        log.append('alive after mid-stream disconnect %s'
+                   % (p.poll() is None))
+        c3 = Conn(); c3.req(['5', 'hello', '1']); c3.req(['6', 'ping'])
+        c3.close()
+    elif scenario == 'idle-partial':
+        c = Conn(); raw = enc(['1', 'hello', '1'])
+        c.send_raw(raw[:2]); time.sleep(1.4)
+        log.append('alive after partial header past idle %s sock %s'
+                   % (p.poll() is None, os.path.exists(sock)))
+        c.send_raw(raw[2:])
+        log.append("hello after partial idle %r" % (c.recv(),))
+        c.req(['2', 'ping']); c.close()
+except Exception as e:
+    log.append("EXC %s %s" % (type(e).__name__, e))
+finally:
+    if p.poll() is None:
+        try:
+            c = Conn(); c.req(['z', 'hello', '1'])
+            c.req(['z', 'shutdown']); c.close()
+        except Exception as e:
+            log.append("cleanup exc %s" % e)
+    try: rc = p.wait(timeout=10)
+    except Exception: p.kill(); rc = 'timeout'
+    log.append("proc rc=%s sock_exists=%s" % (rc, os.path.exists(sock)))
+print("\n".join(log))
+PYEOF
+ops_both() {
+  desc="$1"; fixture="$2"; scenario="$3"
+  timeout 60 python3 "$TMP/ops_probe.py" "$READER_OCAML" "$fixture" \
+    "$scenario" "$TMP" > "$TMP/o.ops" 2>&1 \
+    || fail "$desc: oracle probe"
+  timeout 60 python3 "$TMP/ops_probe.py" "$R" "$fixture" \
+    "$scenario" "$TMP" > "$TMP/r.ops" 2>&1 \
+    || fail "$desc: rattle probe"
+  cmp -s "$TMP/o.ops" "$TMP/r.ops" \
+    || { diff "$TMP/o.ops" "$TMP/r.ops" >&2; fail "$desc: transcript differs"; }
+  CHECKS=$((CHECKS + 1))
+  echo "ok $CHECKS - $desc ($(wc -l < "$TMP/r.ops") transcript lines)"
+}
+ops_both "serve op surface main (10 reader ops, 54 refused daemon ops x2 shapes, hello/row_get grammar)" "$TMP/big.duck" main
+grep -q "db sha before" "$TMP/r.ops" || fail "ops main sha line"
+[ "$(grep 'db sha before' "$TMP/r.ops" | awk '{print $4}')" = \
+  "$(grep 'db sha after' "$TMP/r.ops" | awk '{print $4}')" ] \
+  || fail "write ops mutated db file"
+[ "$(grep -c 'read-only reader: op not supported' "$TMP/r.ops")" -ge 108 ] \
+  || fail "refused op count"
+CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - write/txn ops refused unsupported, db sha unchanged"
+ops_both "serve overlay stream (segment+overlay chunking)" "$TMP/overlay.duck" overlay
+grep -q "row_list_stream chunk rows=46 ncols=2" "$TMP/r.ops" \
+  || fail "overlay stream tail chunk"
+grep -q "'5', 'row_list_stream', 'big'\] -> \['5', 'ok', '430', '2'\]" \
+  "$TMP/r.ops" || fail "overlay stream total 430"
+CHECKS=$((CHECKS + 1)); echo "ok $CHECKS - overlay stream total/chunks exact"
+ops_both "serve reload shapes (v2/sealed/corrupt/missing/dir)" "$TMP/big.duck" reload
+ops_both "serve missing db empty snapshot" - missing
+ops_both "serve frame bounds (oversize/truncated drop conn only)" "$TMP/big.duck" frames
+ops_both "serve one-connection queue + mid-stream disconnect" "$TMP/big.duck" queue
+ops_both "serve idle bound first header byte only" "$TMP/big.duck" idle-partial
+
 # ---- documented gap (side effect, not reads) ----
 # SIGXCPU: std Signal has no XCPU; oracle exits clean,
 # rattle dies by the signal and leaves the socket.

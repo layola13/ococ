@@ -146,13 +146,38 @@
 //     sealed_open_session_with mount factors;
 //     save_schema flushes main/mount for real.
 //
+// Fix/improve S3 (group-commit concurrency +
+// deferred checkpoint, phases 252/253/255/266/312/
+// 313 shapes): SharedServer carries a writer-
+// preference rw admission lock (txn sessions hold
+// the write admission across frames, ping/identify
+// stay lock-free), the gc queue + leader election
+// over std Condvar (gather pause, tenure 2, yield
+// to waiters bounded 25ms, one commit_gen
+// defer_checkpoint fsync per batch, acks delivered
+// in arrival order only after that fsync), and the
+// single-flight deferred checkpoint thread (poll
+// matrix, reload-evict at 4x/idle, background
+// snapshot at tail-mult with tail copy + prefix
+// digest swap guards, locked snapshot fallback;
+// spawn failure resets the flag). Poisoned state
+// (phase 312) is set when a group commit fails and
+// the resync reload also fails, and refuses every
+// op except ping/identify until a resync succeeds;
+// vanished/shrunk/lock pre-checks (301/302) run
+// before write-ish frames apply. Bounds, stated:
+// apply still serializes on the server mutex (no
+// snapshot-generation reads, no parallel apply --
+// separate remaining item), reload-evict
+// materializes (residency eviction is the S1 lazy
+// seam), and a panic/OOM aborts the process where
+// OCaml catches the exception and poisons (std
+// panic is abort, no unwind to catch).
+//
 // Gaps (later batches, not redesigned here):
-//   - group-commit concurrency + deferred
-//     checkpoint thread, snapshot generation
-//     reads, poisoned recovery, helper delegation,
+//   - snapshot generation reads, helper delegation,
 //     signal handlers, SO_SNDTIMEO readback,
-//     parallel readers (server mutex serializes
-//     dispatch in this slice); snippet/highlight
+//     parallel readers; snippet/highlight
 //     marks cover the ascii single-column shape.
 //     std缺口: no high-level select/poll or lockf
 //     (raw linux syscalls used, noted above), no
@@ -170,7 +195,11 @@
 //     connect/pair, Read/Write (read_exact/write_all),
 //     set_read_timeout/set_write_timeout, shutdown,
 //     set_nonblocking, try_clone, pathname + abstract
-//     addresses; std::thread::spawn; fs::set_permissions.
+//     addresses; std::thread::spawn + Builder::spawn
+//     (fallible, phase-313 shape); std::sync::{Mutex,
+//     Condvar (wait(guard)->guard, notify_all), RwLock,
+//     Arc}; fs::set_permissions. No set_var/remove_var
+//     (putenv gap), so env knobs are read-only here.
 //   - GAP: no high-level select/poll (only raw
 //     std::os::linux::{poll,select} syscalls) -- the
 //     hello/idle deadline shape needs one of those or
@@ -200,7 +229,7 @@ pub const BOUNDED_WIRE_MESSAGE_BYTES: usize = 8192;
 
 // ---- classified errors (duck_db.ml error_kind) ----
 
-#[derive(Drop, PartialEq, Eq, Debug)]
+#[derive(Drop, PartialEq, Eq, Debug, Clone, Copy)]
 pub enum ErrorKind {
     Corrupt,
     IncompleteTail,
@@ -223,7 +252,7 @@ pub fn error_kind_label(kind: &ErrorKind) -> &'static str {
     }
 }
 
-#[derive(Drop, PartialEq, Eq, Debug)]
+#[derive(Drop, PartialEq, Eq, Debug, Clone)]
 pub struct Classified {
     pub kind: ErrorKind,
     pub message: Vec<u8>,
@@ -1491,10 +1520,10 @@ pub fn qualified_main_table(qualified: &[u8]) -> Option<Vec<u8>> {
 
 // ---- group commit合批决策 (:3812-4688) ----
 //
-// Pure form of the leader/queue decisions. The IO
-// body (mutex/condition, guard savepoints, one
-// commit_gen fsync, deliver+broadcast) is a later
-// batch; what is pinned here: who leads, when the
+// Pure form of the leader/queue decisions; the IO
+// body (SharedServer queue/leader, guard
+// savepoints, one commit_gen fsync, deliver+
+// broadcast) is below. Pinned here: who leads, when the
 // gather pause arms, batch-size gate, tenure,
 // yield, and that no ack is delivered before the
 // commit covering it, in batch (arrival) order.
@@ -2539,6 +2568,12 @@ pub struct Server {
     pub fts_mgr: fts::Manager,
     pub fts_db_id: u64,
     pub sealed_evict_mark: usize,
+    // Phase 312 poisoned resync error message.
+    pub poisoned: Option<Vec<u8>>,
+    // Held serve-lock identity (db_path, ino, dev)
+    // for the phase-302 intact check; None for
+    // in-memory / embedded servers (no lock taken).
+    pub serve_lock: Option<(Vec<u8>, u64, u64)>,
 }
 
 impl Server {
@@ -2575,6 +2610,8 @@ impl Server {
             ),
             fts_db_id: 1,
             sealed_evict_mark: 0,
+            poisoned: None,
+            serve_lock: None,
         }
     }
 }
@@ -2670,12 +2707,25 @@ fn checkpoint_threshold_now() -> i64 {
 // file then commit_work (sealed journal frame +
 // fsync, reseal at its own limits). Checkpoint
 // failure is best-effort (write already durable).
+// With [defer_checkpoint] on a plain participant
+// (commit_gen group form, phase 252) the ack path
+// is the append + fsync alone and a tail at/over
+// the threshold reports checkpoint_due past the
+// ack instead of snapshotting inside it; sealed
+// participants never defer.
+#[derive(Drop)]
+pub struct FlushOutcome {
+    pub checkpointed: bool,
+    pub checkpoint_due: bool,
+}
+
 fn flush_participant(
     pdb: &mut db_persist::PersistDb,
     live: &mut db_engine::Db,
     sealed_session: &mut Option<sealed::SealedSession>,
     path: &[u8],
-) -> Result<bool, Classified> {
+    defer_checkpoint: bool,
+) -> Result<FlushOutcome, Classified> {
     std::mem::swap(live, &mut pdb.db);
     let target = match sealed_session {
         Some(session) => session.work_path.clone(),
@@ -2684,23 +2734,33 @@ fn flush_participant(
     let saved = db_persist::save_classified(pdb, &target)
         .map_err(eng_err);
     let mut checkpointed = false;
+    let mut checkpoint_due = false;
     if saved.is_ok() && sealed_session.is_none() {
         let (_, tail_bytes) = db_persist::journal_stats(pdb);
         if tail_bytes as i64 >= checkpoint_threshold_now() {
-            // Checkpoint snapshot via a fresh load:
-            // compacting the never-loaded pdb loses
-            // base tables its snapshot plan does not
-            // carry (S1 seam, probed in self-test);
-            // the loaded pdb compacts the acked
-            // state exactly, and adopting it is the
-            // checkpoint reload/evict shape.
-            if let Ok(mut loaded) = load_materialized(&target)
+            if defer_checkpoint {
+                checkpoint_due = true;
+            } else if let Ok(mut loaded) =
+                load_materialized(&target)
             {
+                // Checkpoint snapshot via a fresh load:
+                // compacting the never-loaded pdb loses
+                // base tables its snapshot plan does not
+                // carry (S1 seam, probed in self-test);
+                // the loaded pdb compacts the acked
+                // state exactly, and adopting it is the
+                // checkpoint reload/evict shape.
                 if db_persist::compact_classified(
                     &mut loaded, &target,
                 )
                 .is_ok()
+                    && materialize_all(&mut loaded).is_ok()
                 {
+                    // Snapshot settles tables lazy over
+                    // the new segments; the serve engine
+                    // is materialized, so adopt only
+                    // after materializing (else segment
+                    // rows vanish from the live engine).
                     *pdb = loaded;
                     checkpointed = true;
                 }
@@ -2718,7 +2778,37 @@ fn flush_participant(
             checkpointed = true;
         }
     }
-    Ok(checkpointed)
+    Ok(FlushOutcome {
+        checkpointed,
+        checkpoint_due,
+    })
+}
+
+// Journal tail bytes of the acked main file
+// (base past snapshot; uncommitted journal in the
+// live engine is not file tail yet).
+pub fn main_tail_bytes(srv: &Server) -> i64 {
+    let (_, tail) = db_persist::journal_stats(&srv.pdb);
+    tail as i64
+}
+
+// Phase-302 commit lock refusal: a frame applied
+// before the serve lock was deleted/replaced
+// refuses at commit, journal retained, no reload.
+pub fn serve_lock_intact_srv(srv: &Server) -> bool {
+    match &srv.serve_lock {
+        None => true,
+        Some((db_path, ino, dev)) => {
+            let mut lock_path = db_path.clone();
+            lock_path.extend_from_slice(b".serve.lock");
+            let lock_s =
+                String::from_utf8_lossy(&lock_path).into_owned();
+            match std::fs::metadata(&lock_s) {
+                Ok(st) => st.ino() == *ino && st.dev() == *dev,
+                Err(_) => false,
+            }
+        }
+    }
 }
 
 // commit_gen_body shape (duck_serve.ml:1109):
@@ -2727,13 +2817,22 @@ fn flush_participant(
 // dirty cleared + stat_commits on success, then
 // the post-commit FTS trust re-persist / deferred
 // refresh flush. Callers ack only after Ok.
-pub fn commit(srv: &mut Server) -> Result<(), Classified> {
+// Returns checkpoint_due (deferred form only).
+pub fn commit_gen(
+    srv: &mut Server,
+    defer_checkpoint: bool,
+) -> Result<bool, Classified> {
+    if let Some(e) =
+        commit_lock_refusal(serve_lock_intact_srv(srv))
+    {
+        return Err(e);
+    }
     if !srv.persist {
         srv.dirty = false;
         srv.stat_commits += 1;
         srv.fts_pending_refresh = Vec::new();
         srv.fts_built_inprocess = Vec::new();
-        return Ok(());
+        return Ok(false);
     }
     let mut i: usize = 0;
     while i < srv.mounts.len() {
@@ -2745,6 +2844,7 @@ pub fn commit(srv: &mut Server) -> Result<(), Classified> {
                 &mut mount.db,
                 &mut mount.sealed,
                 &path,
+                false,
             )?;
         }
         i += 1;
@@ -2752,22 +2852,59 @@ pub fn commit(srv: &mut Server) -> Result<(), Classified> {
     let db_path = srv.db_path.clone();
     // Split borrows: pdb/db/sealed are disjoint
     // fields, taken via raw field access in order.
-    let checkpointed = {
+    let outcome = {
         let Server {
             pdb,
             db,
             sealed: sealed_session,
             ..
         } = srv;
-        flush_participant(pdb, db, sealed_session, &db_path)?
+        flush_participant(
+            pdb,
+            db,
+            sealed_session,
+            &db_path,
+            defer_checkpoint,
+        )?
     };
-    if checkpointed {
+    if outcome.checkpointed {
         srv.stat_checkpoints += 1;
     }
     srv.dirty = false;
     srv.stat_commits += 1;
     flush_fts_after_commit(srv);
-    Ok(())
+    Ok(outcome.checkpoint_due)
+}
+
+pub fn commit(srv: &mut Server) -> Result<(), Classified> {
+    commit_gen(srv, false).map(|_| ())
+}
+
+// Locked snapshot checkpoint (checkpoint thread
+// act fallback): fresh load + compact + adopt,
+// the flush_participant checkpoint shape. Plain
+// main only; best effort, acked state untouched
+// on failure.
+pub fn checkpoint_snapshot_locked(srv: &mut Server) -> bool {
+    if !srv.persist || srv.sealed.is_some() {
+        return false;
+    }
+    let target = path_string(&srv.db_path);
+    let mut loaded = match load_materialized(&target) {
+        Ok(l) => l,
+        Err(_) => return false,
+    };
+    if db_persist::compact_classified(&mut loaded, &target)
+        .is_err()
+        || materialize_all(&mut loaded).is_err()
+    {
+        return false;
+    }
+    srv.pdb = loaded;
+    swap_main_db(srv);
+    srv.dirty = false;
+    srv.stat_checkpoints += 1;
+    true
 }
 
 // write_op shape: a failed apply that dirtied
@@ -2869,6 +3006,7 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
         reload_mount(&mut srv.mounts[i])?;
         i += 1;
     }
+    srv.poisoned = None;
     Ok(())
 }
 
@@ -4705,6 +4843,7 @@ fn detach_op(srv: &mut Server, name: &[u8]) -> Payload {
                     &mut mount.db,
                     &mut mount.sealed,
                     &path,
+                    false,
                 )?;
             }
             let mount = srv.mounts.remove(i);
@@ -5491,7 +5630,7 @@ fn save_schema_op(srv: &mut Server, name: &[u8]) -> Payload {
             sealed: sealed_session,
             ..
         } = srv;
-        flush_participant(pdb, db, sealed_session, &db_path)?;
+        flush_participant(pdb, db, sealed_session, &db_path, false)?;
         return Ok(Vec::new());
     }
     let lower = lower_ascii_bytes(name);
@@ -5511,6 +5650,7 @@ fn save_schema_op(srv: &mut Server, name: &[u8]) -> Payload {
                     &mut mount.db,
                     &mut mount.sealed,
                     &path,
+                    false,
                 )?;
             }
             return Ok(Vec::new());
@@ -5848,6 +5988,11 @@ pub struct ConnSession {
     pub gate: Session,
     pub txn: Option<Vec<u8>>,
     pub counter: i64,
+    // Socket path only: this session holds the rw
+    // write admission across its transaction frames
+    // (phase 181). Direct dispatch_frame callers
+    // never set it.
+    pub txn_lock_held: bool,
 }
 
 impl ConnSession {
@@ -5856,6 +6001,7 @@ impl ConnSession {
             gate: Session::new(allow_shutdown),
             txn: None,
             counter: 0,
+            txn_lock_held: false,
         }
     }
     fn fresh_name(&mut self, tag: &[u8]) -> Vec<u8> {
@@ -6470,6 +6616,45 @@ fn apply_idem(
     Ok(payload)
 }
 
+// Live vanished/shrunk/lock kind (phases 301/302)
+// from the held lock identity + S1 base state.
+pub fn vanished_kind_srv(srv: &Server) -> VanishedKind {
+    let path = path_string(&srv.db_path);
+    vanished_kind(
+        serve_lock_intact_srv(srv),
+        srv.sealed.is_some(),
+        srv.persist
+            && db_persist::base_vanished(&srv.pdb, &path),
+        srv.persist
+            && db_persist::base_shrunk(&srv.pdb, &path),
+    )
+}
+
+// Poisoned resync attempt (phase 312 recover):
+// clean memory recovers at once, dirty memory
+// reloads the acked state; failure (re)poisons.
+// Caller holds the write admission (or is the
+// single-threaded dispatch_frame backstop).
+pub fn recover_poisoned(srv: &mut Server) -> Option<Classified> {
+    if srv.poisoned.is_none() {
+        return None;
+    }
+    if !srv.dirty {
+        srv.poisoned = None;
+        return None;
+    }
+    match reload(srv) {
+        Ok(()) => None,
+        Err(e) => {
+            srv.poisoned = Some(e.message.clone());
+            Some(classified(
+                ErrorKind::OutOfMemory,
+                &poisoned_refusal_message(&e.message),
+            ))
+        }
+    }
+}
+
 // One gate-passed frame -> payload or classified
 // error. Write ops outside a txn run under a guard
 // savepoint (with_guard) and count one commit
@@ -6482,6 +6667,34 @@ pub fn dispatch_frame(
     args: &[Vec<u8>],
 ) -> Payload {
     let in_txn = sess.txn.is_some();
+    // Pre-dispatch guards (dispatch :6181): poisoned
+    // refuses all but ping/identify (resync retried
+    // here for direct callers; the socket path
+    // recovers under the write admission first, and
+    // a txn holder never recovers inline -- its
+    // dirty state is the transaction), vanished
+    // refuses write-ish frames before apply.
+    if op != b"ping" && op != b"identify" {
+        if srv.poisoned.is_some() {
+            if in_txn {
+                let msg = srv.poisoned.clone().unwrap_or_default();
+                return Err(classified(
+                    ErrorKind::OutOfMemory,
+                    &poisoned_refusal_message(&msg),
+                ));
+            }
+            if let Some(e) = recover_poisoned(srv) {
+                return Err(e);
+            }
+        }
+    }
+    if let Some(e) = dispatch_guard_error(
+        op,
+        None,
+        &vanished_kind_srv(srv),
+    ) {
+        return Err(e);
+    }
     if let Some(e) = dispatch_shape_error(op, args, in_txn) {
         // savepoint-family shape errors still need
         // the live-stack check below for known names.
@@ -6833,6 +7046,8 @@ fn file_kind_name(is_socket: bool, is_fifo: bool, is_dir: bool) -> &'static [u8]
 pub struct ServeLock {
     pub file: std::fs::File,
     pub db_path: Vec<u8>,
+    pub ino: u64,
+    pub dev: u64,
 }
 
 static LOCK_REGISTRY: std::sync::OnceLock<
@@ -6919,6 +7134,8 @@ fn try_acquire(db_path: &[u8]) -> TryAcquire {
         return TryAcquire::Busy;
     }
     TryAcquire::Acquired(ServeLock {
+        ino: meta.ino(),
+        dev: meta.dev(),
         file,
         db_path: db_path.to_vec(),
     })
@@ -6964,6 +7181,712 @@ pub fn serve_lock_intact(lock: &ServeLock) -> bool {
             st.ino() == held.ino() && st.dev() == held.dev()
         }
         _ => false,
+    }
+}
+
+// ---- group commit + deferred checkpoint execution ----
+//
+// SharedServer is the socket path's concurrency
+// state (duck_serve.ml rwlock + gc_m/gc_c + server):
+// writer-preference rw admission, the group-commit
+// queue/leader over std Condvar, and the deferred
+// checkpoint single-flight flag. Lock order:
+// rw admission, then srv, then gc; gc is never
+// held while acquiring rw/srv (Condvar wait
+// releases it), so no cycle. Apply serializes on
+// the srv mutex inside the admission (bound in
+// the header: no snapshot-generation reads yet).
+
+#[derive(Drop)]
+pub struct RwState {
+    pub readers: i64,
+    pub writer: bool,
+    pub writers_waiting: i64,
+    pub readers_waiting: i64,
+}
+
+#[derive(Drop)]
+pub struct GcRequest {
+    pub seq: u64,
+    pub op: Vec<u8>,
+    pub args: Vec<Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct GcState {
+    pub queue: Vec<GcRequest>,
+    pub results: Vec<(u64, Payload)>,
+    pub leader: bool,
+    pub last_batch: usize,
+    pub contended_until_ms: i64,
+    pub checkpoint_running: bool,
+    pub evict_mark: i64,
+    pub next_seq: u64,
+    pub ckpt_counter: u64,
+    // Set when serve_loop exits: the checkpoint
+    // thread must not act (or swap) after the serve
+    // lock is released to a successor daemon.
+    pub stop: bool,
+}
+
+#[derive(Drop)]
+pub struct SharedServer {
+    pub srv: std::sync::Mutex<Server>,
+    pub rw: std::sync::Mutex<RwState>,
+    pub rw_c: std::sync::Condvar,
+    pub gc: std::sync::Mutex<GcState>,
+    pub gc_c: std::sync::Condvar,
+}
+
+impl SharedServer {
+    pub fn new(srv: Server) -> SharedServer {
+        SharedServer {
+            srv: std::sync::Mutex::new(srv),
+            rw: std::sync::Mutex::new(RwState {
+                readers: 0,
+                writer: false,
+                writers_waiting: 0,
+                readers_waiting: 0,
+            }),
+            rw_c: std::sync::Condvar::new(),
+            gc: std::sync::Mutex::new(GcState {
+                queue: Vec::new(),
+                results: Vec::new(),
+                leader: false,
+                last_batch: 0,
+                contended_until_ms: 0,
+                checkpoint_running: false,
+                evict_mark: 0,
+                next_seq: 1,
+                ckpt_counter: 0,
+                stop: false,
+            }),
+            gc_c: std::sync::Condvar::new(),
+        }
+    }
+
+    // Writer-preference read admission (rw_lock_read):
+    // new readers queue behind a waiting writer.
+    pub fn rw_lock_read(&self) {
+        let mut g = self.rw.lock();
+        g.readers_waiting += 1;
+        while g.writer || g.writers_waiting > 0 {
+            g = self.rw_c.wait(g);
+        }
+        g.readers_waiting -= 1;
+        g.readers += 1;
+    }
+
+    pub fn rw_unlock_read(&self) {
+        let mut g = self.rw.lock();
+        g.readers -= 1;
+        if g.readers == 0 {
+            self.rw_c.notify_all();
+        }
+    }
+
+    pub fn rw_lock_write(&self) {
+        let mut g = self.rw.lock();
+        g.writers_waiting += 1;
+        while g.writer || g.readers > 0 {
+            g = self.rw_c.wait(g);
+        }
+        g.writers_waiting -= 1;
+        g.writer = true;
+    }
+
+    pub fn rw_unlock_write(&self) {
+        let mut g = self.rw.lock();
+        g.writer = false;
+        self.rw_c.notify_all();
+    }
+
+    // Queued readers + non-group writers (yield /
+    // checkpoint poll waiters; writer counts too
+    // in the poll form).
+    pub fn rw_waiters(&self, count_writer: bool) -> i64 {
+        let g = self.rw.lock();
+        g.readers_waiting + g.writers_waiting
+            + if count_writer && g.writer { 1 } else { 0 }
+    }
+}
+
+fn env_raw(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+// One batch under the write admission: apply each
+// op under its own guard (a refused op rolls back
+// alone; concurrent valid writes still land), one
+// commit_gen(defer) fsync, then deliver every ack
+// in arrival order. Commit failure reloads the
+// acked state; applied-ok writes take the commit
+// error, refused ops keep their own; a failed
+// reload poisons (phase 312).
+fn gc_run_batch(
+    shared: &std::sync::Arc<SharedServer>,
+    batch: Vec<GcRequest>,
+) {
+    shared.rw_lock_write();
+    let mut checkpoint_due = false;
+    {
+        let mut srv = shared.srv.lock();
+        // Guards rechecked at apply time: state may
+        // have poisoned / vanished while queued.
+        let refusal = if srv.poisoned.is_some() {
+            recover_poisoned(&mut srv)
+        } else {
+            vanished_refusal(&vanished_kind_srv(&srv))
+        };
+        let apply_t0 = Instant::now();
+        let mut applied: Vec<Payload> = Vec::new();
+        if let Some(e) = refusal {
+            let mut i: usize = 0;
+            while i < batch.len() {
+                applied.push(Err(e.clone()));
+                i += 1;
+            }
+        } else {
+            let mut i: usize = 0;
+            while i < batch.len() {
+                let snapshot =
+                    db_engine::capture_savepoint(&srv.db);
+                let mut mount_snaps: Vec<
+                    db_engine::SavepointState,
+                > = Vec::new();
+                let mut m: usize = 0;
+                while m < srv.mounts.len() {
+                    mount_snaps.push(
+                        db_engine::capture_savepoint(
+                            &srv.mounts[m].db,
+                        ),
+                    );
+                    m += 1;
+                }
+                let dirty_before = srv.dirty;
+                let pending_before =
+                    srv.fts_pending_refresh.clone();
+                let result = apply_op(
+                    &mut srv,
+                    &batch[i].op,
+                    &batch[i].args,
+                );
+                match result {
+                    Ok(payload) => applied.push(Ok(payload)),
+                    Err(e) => {
+                        db_engine::restore_savepoint(
+                            &mut srv.db,
+                            &snapshot,
+                        );
+                        let mut m: usize = 0;
+                        while m < srv.mounts.len()
+                            && m < mount_snaps.len()
+                        {
+                            db_engine::restore_savepoint(
+                                &mut srv.mounts[m].db,
+                                &mount_snaps[m],
+                            );
+                            m += 1;
+                        }
+                        srv.dirty = dirty_before;
+                        srv.fts_pending_refresh = pending_before;
+                        applied.push(Err(e));
+                    }
+                }
+                i += 1;
+            }
+        }
+        srv.stat_gc_apply_ms +=
+            apply_t0.elapsed().as_millis() as i64;
+        let commit_t0 = Instant::now();
+        let results: Vec<Payload> = if srv.dirty {
+            match commit_gen(&mut srv, true) {
+                Ok(due) => {
+                    checkpoint_due = due;
+                    applied
+                }
+                Err(e) => {
+                    if let Err(re) = reload(&mut srv) {
+                        srv.poisoned = Some(re.message.clone());
+                    }
+                    let mut out: Vec<Payload> = Vec::new();
+                    let mut i: usize = 0;
+                    while i < applied.len() {
+                        match &applied[i] {
+                            Ok(_) => out.push(Err(e.clone())),
+                            Err(own) => out.push(Err(own.clone())),
+                        }
+                        i += 1;
+                    }
+                    out
+                }
+            }
+        } else {
+            applied
+        };
+        srv.stat_gc_commit_ms +=
+            commit_t0.elapsed().as_millis() as i64;
+        srv.stat_gc_writes += batch.len() as i64;
+        if batch.len() as i64 > srv.stat_gc_max_batch {
+            srv.stat_gc_max_batch = batch.len() as i64;
+        }
+        // Deliver in arrival order, after the fsync
+        // that covers the batch (or the refusal /
+        // not-dirty decision): no ack precedes it.
+        {
+            let mut gc = shared.gc.lock();
+            gc.last_batch = batch.len();
+            let mut i: usize = 0;
+            while i < batch.len() {
+                let result = match &results[i] {
+                    Ok(payload) => Ok(payload.clone()),
+                    Err(e) => Err(e.clone()),
+                };
+                gc.results.push((batch[i].seq, result));
+                i += 1;
+            }
+            shared.gc_c.notify_all();
+        }
+    }
+    shared.rw_unlock_write();
+    if checkpoint_due {
+        maybe_spawn_checkpoint(shared);
+    }
+}
+
+// Between batches, yield until queued readers /
+// non-group writers drain, bounded 25ms (phase
+// 253); only paid when more batches are queued.
+fn gc_yield_to_waiters(shared: &SharedServer) {
+    if shared.rw_waiters(false) > 0 {
+        let deadline = Instant::now()
+            + Duration::from_millis(GC_YIELD_BOUND_MS as u64);
+        while shared.rw_waiters(false) > 0
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_micros(
+                GC_YIELD_POLL_US as u64,
+            ));
+        }
+    }
+}
+
+fn gc_drain(shared: &SharedServer) -> Vec<GcRequest> {
+    let mut gc = shared.gc.lock();
+    let mut batch: Vec<GcRequest> = Vec::new();
+    while !gc.queue.is_empty() {
+        batch.push(gc.queue.remove(0));
+    }
+    batch
+}
+
+// Lead for at most 2 batches, then hand off so
+// the leader's own handler can write its ack.
+fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
+    let mut batches_done: usize = 0;
+    loop {
+        let (empty, last_batch, contended_until) = {
+            let mut gc = shared.gc.lock();
+            let empty = gc.queue.is_empty();
+            if empty
+                || !gc_leader_continues(empty, batches_done)
+            {
+                gc.leader = false;
+                shared.gc_c.notify_all();
+            }
+            (empty, gc.last_batch, gc.contended_until_ms)
+        };
+        if empty || !gc_leader_continues(empty, batches_done) {
+            return;
+        }
+        let mut batch = gc_drain(shared);
+        let gather_us = gc_gather_pause_us(
+            batch.len(),
+            last_batch,
+            now_ms(),
+            contended_until,
+            gc_gather_us(
+                env_raw("OPENCODE_DUCK_GC_GATHER_MS")
+                    .as_deref()
+                    .map(|s| s.as_bytes()),
+            ),
+        );
+        if gather_us > 0 {
+            std::thread::sleep(Duration::from_micros(
+                gather_us as u64,
+            ));
+            batch.extend(gc_drain(shared));
+        }
+        gc_run_batch(shared, batch);
+        batches_done += 1;
+        let more_queued = {
+            let gc = shared.gc.lock();
+            !gc.queue.is_empty()
+        };
+        if gc_yield_after_batch(more_queued) {
+            gc_yield_to_waiters(shared);
+        }
+    }
+}
+
+// group_write (duck_serve.ml:3821): enqueue, lead
+// or wait; the result is delivered only after the
+// batch commit fsync covering it.
+pub fn group_write(
+    shared: &std::sync::Arc<SharedServer>,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> Payload {
+    let seq = {
+        let mut gc = shared.gc.lock();
+        let seq = gc.next_seq;
+        gc.next_seq += 1;
+        gc.contended_until_ms = gc_contended_until(
+            gc.leader,
+            now_ms(),
+            gc.contended_until_ms,
+        );
+        gc.queue.push(GcRequest {
+            seq,
+            op: op.to_vec(),
+            args: args.to_vec(),
+        });
+        seq
+    };
+    loop {
+        let mut gc = shared.gc.lock();
+        let mut found: Option<usize> = None;
+        let mut i: usize = 0;
+        while i < gc.results.len() {
+            if gc.results[i].0 == seq {
+                found = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        if let Some(idx) = found {
+            let (_, result) = gc.results.remove(idx);
+            return result;
+        }
+        if gc.leader {
+            drop(shared.gc_c.wait(gc));
+        } else {
+            gc.leader = true;
+            drop(gc);
+            gc_lead(shared);
+        }
+    }
+}
+
+// ---- deferred checkpoint thread (phases 252/253/255) ----
+
+fn checkpoint_act_locked(
+    shared: &SharedServer,
+    snapshot: bool,
+) {
+    // Background snapshot first at the snapshot
+    // bound (serialize outside the admission, swap
+    // under it); any doubt falls back locked.
+    if snapshot && background_snapshot(shared) {
+        return;
+    }
+    if shared.gc.lock().stop {
+        return;
+    }
+    shared.rw_lock_write();
+    if shared.gc.lock().stop {
+        shared.rw_unlock_write();
+        return;
+    }
+    let t0 = Instant::now();
+    {
+        let mut srv = shared.srv.lock();
+        let acted = if snapshot {
+            checkpoint_snapshot_locked(&mut srv)
+        } else if reload_evict_eligible(
+            srv.sealed.is_some(),
+            srv.dirty,
+            !srv.mounts.is_empty(),
+        ) && srv.persist
+        {
+            match reload(&mut srv) {
+                Ok(()) => {
+                    srv.stat_checkpoints += 1;
+                    true
+                }
+                Err(_) => checkpoint_snapshot_locked(&mut srv),
+            }
+        } else {
+            checkpoint_snapshot_locked(&mut srv)
+        };
+        if acted {
+            let tail = main_tail_bytes(&srv);
+            let mut gc = shared.gc.lock();
+            gc.evict_mark = tail;
+        }
+        srv.stat_checkpoint_ms +=
+            t0.elapsed().as_millis() as i64;
+    }
+    shared.rw_unlock_write();
+}
+
+// Phase-255 background snapshot: capture the acked
+// prefix generation, serialize to a temp beside
+// the resolved target outside the admission while
+// writers append past base_len, then under the
+// write admission copy the appended tail, fsync,
+// rename, fsync the directory, reload. Guards:
+// plain, unattached, knob on, write path known,
+// memory clean, inode unchanged, size at least
+// base, retained prefix digest matches. Any doubt
+// unlinks the temp and returns false (locked
+// fallback). Swap-section time only is charged
+// to stat_checkpoint_ms, as in OCaml.
+fn background_snapshot(shared: &SharedServer) -> bool {
+    if db_persist::env_is_off("OPENCODE_DUCK_BG_CHECKPOINT") {
+        return false;
+    }
+    let (db_path, counter) = {
+        let srv = shared.srv.lock();
+        if !background_snapshot_eligible(
+            false,
+            srv.sealed.is_some(),
+            !srv.mounts.is_empty(),
+        ) || !srv.persist
+        {
+            return false;
+        }
+        let mut gc = shared.gc.lock();
+        gc.ckpt_counter += 1;
+        (path_string(&srv.db_path), gc.ckpt_counter)
+    };
+    let mut generation = match load_materialized(&db_path) {
+        Ok(g) => g,
+        Err(_) => return false,
+    };
+    let (ino, base_len) = match generation.base_ino {
+        Some(ino) => (ino, generation.base_len),
+        None => return false,
+    };
+    let write_path =
+        match db_persist::resolve_symlink_path(&db_path) {
+            Ok(p) => p,
+            Err(_) => return false,
+        };
+    let tmp = format!(
+        "{}.ckpt.{}.{}",
+        write_path,
+        std::process::id(),
+        counter
+    );
+    if db_persist::save_snapshot_classified(&mut generation, &tmp)
+        .is_err()
+    {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    shared.rw_lock_write();
+    let swap_t0 = Instant::now();
+    let swapped = {
+        let mut srv = shared.srv.lock();
+        let ok = !shared.gc.lock().stop
+            && background_snapshot_swap_ok(
+            true,
+            srv.dirty,
+            srv.sealed.is_some(),
+            !srv.mounts.is_empty(),
+            match std::fs::metadata(&db_path) {
+                Ok(st) => st.ino() == ino,
+                Err(_) => false,
+            },
+            match std::fs::metadata(&db_path) {
+                Ok(st) => st.len() as usize >= base_len,
+                Err(_) => false,
+            },
+            db_persist::base_prefix_matches(&generation, &db_path),
+            );
+        let mut done = false;
+        if ok {
+            if let Ok(st) = std::fs::metadata(&db_path) {
+                let size = st.len() as usize;
+                done = copy_tail_and_swap(
+                    &db_path, &tmp, &write_path, base_len, size,
+                );
+                if done {
+                    // Reload the swapped file; a load
+                    // failure keeps serving retained
+                    // state (OCaml shape) and the swap
+                    // still counts as done.
+                    if let Ok(loaded) =
+                        load_materialized(&db_path)
+                    {
+                        srv.pdb = loaded;
+                        swap_main_db(&mut srv);
+                        srv.dirty = false;
+                    }
+                    srv.stat_checkpoints += 1;
+                    let tail = main_tail_bytes(&srv);
+                    let mut gc = shared.gc.lock();
+                    gc.evict_mark = tail;
+                }
+            }
+        }
+        srv.stat_checkpoint_ms +=
+            swap_t0.elapsed().as_millis() as i64;
+        done
+    };
+    shared.rw_unlock_write();
+    if !swapped {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    swapped
+}
+
+fn copy_tail_and_swap(
+    db_path: &str,
+    tmp: &str,
+    write_path: &str,
+    base_len: usize,
+    size: usize,
+) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut src = match std::fs::File::open(db_path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let mut dst = match std::fs::OpenOptions::new()
+        .write(true)
+        .append(true)
+        .open(tmp)
+    {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    if src.seek(SeekFrom::Start(base_len as u64)).is_err() {
+        return false;
+    }
+    let mut remaining = size - base_len;
+    let mut buf = vec![0u8; 65536];
+    while remaining > 0 {
+        let want = remaining.min(buf.len());
+        match src.read(&mut buf[..want]) {
+            Ok(0) => return false,
+            Ok(n) => {
+                if dst.write_all(&buf[..n]).is_err() {
+                    return false;
+                }
+                remaining -= n;
+            }
+            Err(_) => return false,
+        }
+    }
+    if dst.sync_all().is_err() {
+        return false;
+    }
+    drop(dst);
+    drop(src);
+    if db_persist::check_rename_target(write_path).is_err()
+        || db_persist::check_rename_writable(write_path)
+            .is_err()
+    {
+        return false;
+    }
+    if let Ok(tfd) = std::fs::File::open(tmp) {
+        db_persist::apply_preserved_perm(&tfd, write_path);
+    }
+    if std::fs::rename(tmp, write_path).is_err() {
+        return false;
+    }
+    // Directory fsync, best effort (OCaml shape).
+    let dir = match write_path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => write_path[..i].to_string(),
+        None => ".".to_string(),
+    };
+    if let Ok(dfd) = std::fs::File::open(&dir) {
+        let _ = dfd.sync_all();
+    }
+    true
+}
+
+fn checkpoint_poll_loop(shared: &std::sync::Arc<SharedServer>) {
+    let mut idle_polls: i64 = 0;
+    loop {
+        if shared.gc.lock().stop {
+            return;
+        }
+        let threshold = checkpoint_threshold_now();
+        let tail_mult = checkpoint_tail_mult(
+            env_raw("OPENCODE_DUCK_CKPT_TAIL_MULT")
+                .as_deref()
+                .map(|s| s.as_bytes()),
+        );
+        let (tail, queue_empty, evict_mark) = {
+            let srv = shared.srv.lock();
+            let tail = main_tail_bytes(&srv);
+            let gc = shared.gc.lock();
+            (tail, gc.queue.is_empty(), gc.evict_mark)
+        };
+        let waiters = shared.rw_waiters(true);
+        let poll = checkpoint_poll(
+            tail,
+            evict_mark,
+            threshold,
+            tail_mult,
+            queue_empty,
+            waiters,
+            idle_polls,
+        );
+        {
+            let mut gc = shared.gc.lock();
+            gc.evict_mark = poll.evict_mark;
+        }
+        match poll.action {
+            CheckpointAction::AlreadyCheckpointed => return,
+            CheckpointAction::Snapshot => {
+                checkpoint_act_locked(shared, true);
+                return;
+            }
+            CheckpointAction::ReloadEvict
+            | CheckpointAction::IdleEvict => {
+                checkpoint_act_locked(shared, false);
+                return;
+            }
+            CheckpointAction::IdleNoGrowth => return,
+            CheckpointAction::Wait => {
+                idle_polls = poll.next_idle_polls;
+                std::thread::sleep(Duration::from_millis(
+                    CKPT_POLL_MS as u64,
+                ));
+            }
+        }
+    }
+}
+
+// Single-flight spawn (phase 313): a spawn failure
+// resets the flag so the next due commit retries;
+// acked writes are already durable either way.
+pub fn maybe_spawn_checkpoint(
+    shared: &std::sync::Arc<SharedServer>,
+) {
+    {
+        let mut gc = shared.gc.lock();
+        if gc.stop
+            || !checkpoint_spawn_decision(gc.checkpoint_running)
+        {
+            return;
+        }
+        gc.checkpoint_running = true;
+    }
+    let shared2 = shared.clone();
+    let spawned = std::thread::Builder::new().spawn(move || {
+        checkpoint_poll_loop(&shared2);
+        let mut gc = shared2.gc.lock();
+        gc.checkpoint_running = false;
+    });
+    if spawned.is_err() {
+        let mut gc = shared.gc.lock();
+        gc.checkpoint_running = false;
     }
 }
 
@@ -7055,11 +7978,40 @@ enum FrameOutcome {
     Shutdown,
 }
 
+// Poisoned pre-check (dispatch :6181): ping and
+// identify stay up; a txn holder's frame refuses
+// in dispatch_frame without inline recovery (its
+// dirty state is the transaction); otherwise the
+// resync retries under the write admission.
+fn poisoned_precheck(
+    shared: &std::sync::Arc<SharedServer>,
+    sess: &ConnSession,
+    op: &[u8],
+) -> Option<Classified> {
+    if op == b"ping" || op == b"identify" || sess.txn.is_some()
+    {
+        return None;
+    }
+    {
+        let srv = shared.srv.lock();
+        if srv.poisoned.is_none() {
+            return None;
+        }
+    }
+    shared.rw_lock_write();
+    let refusal = {
+        let mut srv = shared.srv.lock();
+        recover_poisoned(&mut srv)
+    };
+    shared.rw_unlock_write();
+    refusal
+}
+
 // Greeted batch frame over in-memory bytes:
 // validate, then cursor execution. Returns false
 // when the connection ends.
 fn run_batch_bytes(
-    srv: &std::sync::Mutex<Server>,
+    shared: &std::sync::Arc<SharedServer>,
     sess: &mut ConnSession,
     stream: &mut UnixStream,
     payload: &[u8],
@@ -7077,27 +8029,47 @@ fn run_batch_bytes(
     }
     let id_len = u32_at(payload, 0);
     let id = payload[4..4 + id_len].to_vec();
+    if let Some(e) = poisoned_precheck(shared, sess, b"batch") {
+        return write_reply(stream, &err_reply(&id, &e));
+    }
+    let in_txn = sess.txn.is_some();
+    if !in_txn {
+        shared.rw_lock_write();
+    }
     let reply = {
-        let mut guard = srv.lock();
-        let in_txn = sess.txn.is_some();
-        match apply_batch_raw(
-            &mut guard,
-            sess,
-            in_txn,
-            &mut src,
-            args_pos,
+        let mut guard = shared.srv.lock();
+        match dispatch_guard_error(
+            b"batch",
+            None,
+            &vanished_kind_srv(&guard),
         ) {
-            Ok(payload) => ok_reply(&id, &payload),
-            Err(e) => err_reply(&id, &e),
+            Some(e) => err_reply(&id, &e),
+            None => match apply_batch_raw(
+                &mut guard,
+                sess,
+                in_txn,
+                &mut src,
+                args_pos,
+            ) {
+                Ok(payload) => ok_reply(&id, &payload),
+                Err(e) => err_reply(&id, &e),
+            },
         }
     };
+    if !in_txn {
+        shared.rw_unlock_write();
+    }
     write_reply(stream, &reply)
 }
 
-// Common frame tail: decode, hello gate, stream
-// list branch, dispatch, reply.
+// Common frame tail: decode, hello gate, poisoned
+// guard, admission discipline (dispatch_body lock
+// shapes), group-commit routing, dispatch, reply.
+// The reply frame is written after admission and
+// the srv mutex release, so a slow reader never
+// holds either (stream frames likewise).
 fn process_frame(
-    srv: &std::sync::Mutex<Server>,
+    shared: &std::sync::Arc<SharedServer>,
     sess: &mut ConnSession,
     stream: &mut UnixStream,
     payload: &[u8],
@@ -7127,17 +8099,33 @@ fn process_frame(
     let id = fields[0].clone();
     let op = fields[1].clone();
     let args = fields[2..].to_vec();
+    if let Some(e) = poisoned_precheck(shared, sess, &op) {
+        if !write_reply(stream, &err_reply(&id, &e)) {
+            return FrameOutcome::Closed;
+        }
+        return FrameOutcome::Continue;
+    }
+    let in_txn = sess.txn.is_some();
     if let Some((stream_op, qualified)) =
         list_op_shape(&op, args.len())
     {
         if stream_op {
-            let mut guard = srv.lock();
-            match stream_list_frames(
-                &mut guard,
-                &id,
-                qualified,
-                &args[0],
-            ) {
+            if !in_txn {
+                shared.rw_lock_read();
+            }
+            let frames = {
+                let mut guard = shared.srv.lock();
+                stream_list_frames(
+                    &mut guard,
+                    &id,
+                    qualified,
+                    &args[0],
+                )
+            };
+            if !in_txn {
+                shared.rw_unlock_read();
+            }
+            match frames {
                 Ok(frames) => {
                     let mut i: usize = 0;
                     while i < frames.len() {
@@ -7156,10 +8144,93 @@ fn process_frame(
             return FrameOutcome::Continue;
         }
     }
+    // Group writes outside a transaction enqueue;
+    // the leader batch fsyncs once before any ack.
+    // The vanished guard runs at arrival, as in
+    // dispatch, and again in the leader.
+    if !in_txn && is_group_write_op(&op) {
+        let refusal = {
+            let guard = shared.srv.lock();
+            dispatch_guard_error(
+                &op,
+                None,
+                &vanished_kind_srv(&guard),
+            )
+        };
+        let result = match refusal {
+            Some(e) => Err(e),
+            None => group_write(shared, &op, &args),
+        };
+        let reply = match result {
+            Ok(payload) => ok_reply(&id, &payload),
+            Err(e) => err_reply(&id, &e),
+        };
+        if !write_reply(stream, &reply) {
+            return FrameOutcome::Closed;
+        }
+        return FrameOutcome::Continue;
+    }
+    // Admission class (dispatch_body): begin and
+    // savepoint-outside acquire the write admission
+    // and keep it across the transaction; batch /
+    // idem / fts_create / write / attach / detach
+    // take it per frame; reads take the read
+    // admission; ping and identify[] are lock-free
+    // (they flow behind a transaction holder).
+    let begins_txn = !in_txn
+        && ((op == b"begin"
+            && (args.is_empty()
+                || (args.len() == 1
+                    && matches!(
+                        args[0].as_slice(),
+                        b"deferred"
+                            | b"immediate"
+                            | b"exclusive"
+                    ))))
+            || (op == b"savepoint"
+                && args.len() == 1
+                && !args[0].is_empty()));
+    let write_admission = begins_txn
+        || (!in_txn
+            && (op == b"batch"
+                || op == b"idem"
+                || op == b"fts_create"
+                || op == b"attach"
+                || op == b"detach"
+                || is_write_op(&op)));
+    let read_admission = !in_txn
+        && !write_admission
+        && (is_read_op(&op)
+            || is_fts_helper_op(&op)
+            || is_snapshot_read_op(&op));
+    if write_admission {
+        shared.rw_lock_write();
+    } else if read_admission {
+        shared.rw_lock_read();
+    }
     let result = {
-        let mut guard = srv.lock();
+        let mut guard = shared.srv.lock();
         dispatch_frame(&mut guard, sess, &op, &args)
     };
+    if begins_txn {
+        if sess.txn.is_some() {
+            // Held across frames until the txn ends.
+            sess.txn_lock_held = true;
+        } else {
+            shared.rw_unlock_write();
+        }
+    } else if write_admission {
+        shared.rw_unlock_write();
+    } else if read_admission {
+        shared.rw_unlock_read();
+    }
+    // Transaction ended this frame (commit /
+    // rollback / outermost release): release the
+    // held write admission (txn_end shape).
+    if sess.txn_lock_held && sess.txn.is_none() {
+        sess.txn_lock_held = false;
+        shared.rw_unlock_write();
+    }
     let reply = match result {
         Ok(payload) => ok_reply(&id, &payload),
         Err(e) => err_reply(&id, &e),
@@ -7172,19 +8243,50 @@ fn process_frame(
 
 // One connection: hello gate, frame deadline
 // (conn timeout; hello bound min(conn, idle)),
-// dispatch under the server mutex (the rwlock /
-// group-commit concurrency shape is batch-2
-// decision + this serialization; parallel readers
-// are a later batch), idle-close proof frame
-// between frames when idle bound set and no txn.
+// admission + group-commit dispatch, idle-close
+// proof frame between frames when idle bound set
+// and no txn. Disconnect (clean close or abrupt)
+// with a transaction open rolls it back and
+// releases the held write admission
+// (session_cleanup shape).
 pub fn handle_client(
-    srv: &std::sync::Mutex<Server>,
+    shared: &std::sync::Arc<SharedServer>,
     stream: &mut UnixStream,
     allow_shutdown: bool,
     conn_ms: i64,
     idle_ms: Option<i64>,
 ) -> ConnEnd {
     let mut sess = ConnSession::new(allow_shutdown);
+    let end = handle_client_frames(
+        shared,
+        &mut sess,
+        stream,
+        conn_ms,
+        idle_ms,
+    );
+    if sess.txn.is_some() {
+        let mut guard = shared.srv.lock();
+        let _ = dispatch_frame(
+            &mut guard,
+            &mut sess,
+            b"rollback",
+            &[],
+        );
+    }
+    if sess.txn_lock_held {
+        sess.txn_lock_held = false;
+        shared.rw_unlock_write();
+    }
+    end
+}
+
+fn handle_client_frames(
+    shared: &std::sync::Arc<SharedServer>,
+    sess: &mut ConnSession,
+    stream: &mut UnixStream,
+    conn_ms: i64,
+    idle_ms: Option<i64>,
+) -> ConnEnd {
     if conn_ms > 0 {
         let _ = stream.set_write_timeout(Some(
             Duration::from_millis(conn_ms as u64),
@@ -7326,21 +8428,58 @@ pub fn handle_client(
                                 return ConnEnd::Closed;
                             }
                             Ok(()) => {
-                                let mut guard = srv.lock();
-                                let in_txn = sess.txn.is_some();
-                                match apply_batch_raw(
-                                    &mut guard,
-                                    &mut sess,
-                                    in_txn,
-                                    &mut src,
-                                    args_pos,
-                                ) {
-                                    Ok(payload) => {
-                                        ok_reply(&id, &payload)
+                                if let Some(e) =
+                                    poisoned_precheck(
+                                        shared, sess, b"batch",
+                                    )
+                                {
+                                    err_reply(&id, &e)
+                                } else {
+                                    let in_txn =
+                                        sess.txn.is_some();
+                                    if !in_txn {
+                                        shared.rw_lock_write();
                                     }
-                                    Err(e) => {
-                                        err_reply(&id, &e)
+                                    let reply = {
+                                        let mut guard =
+                                            shared.srv.lock();
+                                        match dispatch_guard_error(
+                                            b"batch",
+                                            None,
+                                            &vanished_kind_srv(
+                                                &guard,
+                                            ),
+                                        ) {
+                                            Some(e) => {
+                                                err_reply(&id, &e)
+                                            }
+                                            None => {
+                                                match apply_batch_raw(
+                                                    &mut guard,
+                                                    sess,
+                                                    in_txn,
+                                                    &mut src,
+                                                    args_pos,
+                                                ) {
+                                                    Ok(payload) => {
+                                                        ok_reply(
+                                                            &id,
+                                                            &payload,
+                                                        )
+                                                    }
+                                                    Err(e) => {
+                                                        err_reply(
+                                                            &id, &e,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    };
+                                    if !in_txn {
+                                        shared.rw_unlock_write();
                                     }
+                                    reply
                                 }
                             }
                         };
@@ -7366,7 +8505,7 @@ pub fn handle_client(
                     return ConnEnd::Closed;
                 }
                 if !run_batch_bytes(
-                    srv, &mut sess, stream, &payload,
+                    shared, sess, stream, &payload,
                 ) {
                     return ConnEnd::Closed;
                 }
@@ -7386,7 +8525,7 @@ pub fn handle_client(
             // is shared, so stash and jump by handling
             // here through the common tail function.
             match process_frame(
-                srv, &mut sess, stream, &payload,
+                shared, sess, stream, &payload,
             ) {
                 FrameOutcome::Continue => continue,
                 FrameOutcome::Closed => {
@@ -7406,13 +8545,13 @@ pub fn handle_client(
         // raw by cursor over the payload bytes.
         if sess.gate.greeted && batch_args_pos(&payload).is_some()
         {
-            if !run_batch_bytes(srv, &mut sess, stream, &payload)
+            if !run_batch_bytes(shared, sess, stream, &payload)
             {
                 return ConnEnd::Closed;
             }
             continue;
         }
-        match process_frame(srv, &mut sess, stream, &payload) {
+        match process_frame(shared, sess, stream, &payload) {
             FrameOutcome::Continue => continue,
             FrameOutcome::Closed => return ConnEnd::Closed,
             FrameOutcome::Shutdown => return ConnEnd::Shutdown,
@@ -7450,6 +8589,9 @@ pub fn serve_loop(
     }
     let lock =
         acquire_serve_lock(&cfg.db_path, cfg.busy_timeout_ms)?;
+    let mut srv = srv;
+    srv.serve_lock =
+        Some((lock.db_path.clone(), lock.ino, lock.dev));
     let result = serve_loop_locked(srv, cfg);
     release_serve_lock(lock);
     result
@@ -7469,7 +8611,8 @@ fn serve_loop_locked(
         &socket_s,
         std::fs::Permissions::from_mode(0o600),
     );
-    let shared = std::sync::Arc::new(std::sync::Mutex::new(srv));
+    let shared =
+        std::sync::Arc::new(SharedServer::new(srv));
     let cap = cfg.max_concurrent.max(1);
     let active = std::sync::Arc::new(std::sync::Mutex::new(0i64));
     let stop = std::sync::Arc::new(std::sync::Mutex::new(false));
@@ -7547,6 +8690,10 @@ fn serve_loop_locked(
         } else {
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+    {
+        let mut gc = shared.gc.lock();
+        gc.stop = true;
     }
     let _ = unlink_stale_socket(&cfg.socket_path);
     Ok(())
@@ -9057,6 +10204,332 @@ fn selftest() -> usize {
             let _ = std::fs::remove_file(format!(
                 "{}{}",
                 sealp, suffix
+            ));
+        }
+    }
+    // Group commit + deferred checkpoint execution
+    // (S3 fix/improve): concurrent writers合批,
+    // refused op rolls back alone inside a batch,
+    // checkpoint deferred past the ack then acts at
+    // idle / tail-mult snapshot, poisoned guard,
+    // rw writer exclusion.
+    {
+        let dbp = format!(
+            "/tmp/s3-gc-{}.duck",
+            std::process::id()
+        );
+        let _ = std::fs::remove_file(&dbp);
+        // Default threshold 256KiB (std has no
+        // set_var; the env-knob form is covered by
+        // the shell test's daemon processes).
+        let srv = open_server(dbp.as_bytes());
+        c.check("gc open persist server", srv.is_ok());
+        if let Ok(srv) = srv {
+            let shared = std::sync::Arc::new(
+                SharedServer::new(srv),
+            );
+            // 8 writers x 25 kv_set, distinct keys.
+            let mut handles: Vec<
+                std::thread::JoinHandle<usize>,
+            > = Vec::new();
+            let mut t: usize = 0;
+            while t < 8 {
+                let sh = shared.clone();
+                handles.push(std::thread::spawn(move || {
+                    let mut ok: usize = 0;
+                    let mut i: usize = 0;
+                    while i < 25 {
+                        let key =
+                            format!("k{}-{}", t, i).into_bytes();
+                        let val =
+                            format!("v{}-{}", t, i).into_bytes();
+                        if group_write(
+                            &sh,
+                            b"kv_set",
+                            &[key, val],
+                        )
+                        .is_ok()
+                        {
+                            ok += 1;
+                        }
+                        i += 1;
+                    }
+                    ok
+                }));
+                t += 1;
+            }
+            let mut acked: usize = 0;
+            while !handles.is_empty() {
+                let handle = handles.remove(0);
+                acked += handle.join();
+            }
+            let (commits, gc_writes, max_batch) = {
+                let guard = shared.srv.lock();
+                (
+                    guard.stat_commits,
+                    guard.stat_gc_writes,
+                    guard.stat_gc_max_batch,
+                )
+            };
+            eprintln!(
+                "gc concurrent: acked={} commits={} gc_writes={} max_batch={}",
+                acked, commits, gc_writes, max_batch
+            );
+            c.check(
+                "gc concurrent all acked",
+                acked == 200 && gc_writes == 200,
+            );
+            c.check(
+                "gc合批 commits<writes max_batch>=2",
+                commits < gc_writes && max_batch >= 2,
+            );
+            // Refused op inside one batch rolls back
+            // alone; valid neighbours land.
+            gc_run_batch(
+                &shared,
+                vec![
+                    GcRequest {
+                        seq: 9001,
+                        op: b"kv_set".to_vec(),
+                        args: fields(&[b"good1", b"1"]),
+                    },
+                    GcRequest {
+                        seq: 9002,
+                        op: b"row_put".to_vec(),
+                        args: fields(&[b"nope_table", b"Tx"]),
+                    },
+                    GcRequest {
+                        seq: 9003,
+                        op: b"kv_set".to_vec(),
+                        args: fields(&[b"good2", b"2"]),
+                    },
+                ],
+            );
+            let batch_results = {
+                let mut gc = shared.gc.lock();
+                let mut out: Vec<bool> = Vec::new();
+                let mut i: usize = 0;
+                while i < gc.results.len() {
+                    if gc.results[i].0 >= 9001 {
+                        out.push(gc.results[i].1.is_ok());
+                    }
+                    i += 1;
+                }
+                gc.results.retain(|(seq, _)| *seq < 9001);
+                out
+            };
+            let neighbours = {
+                let mut guard = shared.srv.lock();
+                let mut sess = ConnSession::new(false);
+                dispatch_frame(
+                    &mut guard,
+                    &mut sess,
+                    b"kv_get",
+                    &fields(&[b"good1"]),
+                ) == Ok(fields(&[b"1", b"1"]))
+                    && dispatch_frame(
+                        &mut guard,
+                        &mut sess,
+                        b"kv_get",
+                        &fields(&[b"good2"]),
+                    ) == Ok(fields(&[b"1", b"2"]))
+            };
+            c.check(
+                "gc batch refused alone, neighbours land",
+                batch_results == vec![true, false, true]
+                    && neighbours,
+            );
+            // Deferred checkpoint: cross the 256KiB
+            // threshold with 64KiB values (tail in
+            // [1x,4x): idle-evict after ~500ms, so
+            // the crossing ack returns with no
+            // checkpoint yet run).
+            let big = vec![b'x'; 65536];
+            let mut ack_max_ms: i64 = 0;
+            let mut i: usize = 0;
+            while i < 6 {
+                let t0 = Instant::now();
+                let _ = group_write(
+                    &shared,
+                    b"kv_set",
+                    &[
+                        format!("big{}", i).into_bytes(),
+                        big.clone(),
+                    ],
+                );
+                ack_max_ms = ack_max_ms
+                    .max(t0.elapsed().as_millis() as i64);
+                i += 1;
+            }
+            let ckpt_at_ack = {
+                let guard = shared.srv.lock();
+                guard.stat_checkpoints
+            };
+            let mut waited_ms: i64 = 0;
+            let mut ckpt_after: i64 = ckpt_at_ack;
+            while waited_ms < 5000 && ckpt_after == ckpt_at_ack
+            {
+                std::thread::sleep(Duration::from_millis(25));
+                waited_ms += 25;
+                let guard = shared.srv.lock();
+                ckpt_after = guard.stat_checkpoints;
+            }
+            eprintln!(
+                "gc deferred ckpt: ack_max_ms={} ckpt_at_ack={} ckpt_after={} waited_ms={}",
+                ack_max_ms, ckpt_at_ack, ckpt_after, waited_ms
+            );
+            c.check(
+                "gc checkpoint deferred past ack, acts at idle",
+                ckpt_after > ckpt_at_ack && ack_max_ms < 500,
+            );
+            // Tail-mult snapshot: default mult 16 x
+            // 256KiB, one concurrent burst of 600KiB
+            // values crosses the 4MiB tail bound;
+            // background snapshot
+            // (or locked fallback) checkpoints and
+            // data survives.
+            let ckpt_before = {
+                let guard = shared.srv.lock();
+                guard.stat_checkpoints
+            };
+            let huge = vec![b'y'; 614400];
+            let mut handles2: Vec<
+                std::thread::JoinHandle<bool>,
+            > = Vec::new();
+            let mut t: usize = 0;
+            while t < 8 {
+                let sh = shared.clone();
+                let val = huge.clone();
+                handles2.push(std::thread::spawn(move || {
+                    group_write(
+                        &sh,
+                        b"kv_set",
+                        &[
+                            format!("huge{}", t).into_bytes(),
+                            val,
+                        ],
+                    )
+                    .is_ok()
+                }));
+                t += 1;
+            }
+            let mut burst_ok = true;
+            while !handles2.is_empty() {
+                let handle = handles2.remove(0);
+                burst_ok = handle.join() && burst_ok;
+            }
+            let mut waited2_ms: i64 = 0;
+            let mut ckpt_snap: i64 = ckpt_before;
+            while waited2_ms < 10000 && ckpt_snap == ckpt_before
+            {
+                std::thread::sleep(Duration::from_millis(25));
+                waited2_ms += 25;
+                let guard = shared.srv.lock();
+                ckpt_snap = guard.stat_checkpoints;
+            }
+            let huge_intact = {
+                let mut guard = shared.srv.lock();
+                let mut sess = ConnSession::new(false);
+                match dispatch_frame(
+                    &mut guard,
+                    &mut sess,
+                    b"kv_get",
+                    &fields(&[b"huge3"]),
+                ) {
+                    Ok(p) => {
+                        p.len() == 2 && p[1].len() == 614400
+                    }
+                    Err(_) => false,
+                }
+            };
+            eprintln!(
+                "gc tail-mult snapshot: ckpt {}->{} waited_ms={} burst_ok={} huge_intact={}",
+                ckpt_before, ckpt_snap, waited2_ms, burst_ok,
+                huge_intact
+            );
+            c.check(
+                "gc tail-mult checkpoint acts, data intact",
+                burst_ok && ckpt_snap > ckpt_before && huge_intact,
+            );
+            // Poisoned guard: clean memory recovers,
+            // dirty + vanished file refuses oom while
+            // ping stays up.
+            {
+                let mut guard = shared.srv.lock();
+                guard.poisoned = Some(b"synthetic resync".to_vec());
+                guard.dirty = false;
+            }
+            let recovered = group_write(
+                &shared,
+                b"kv_set",
+                &fields(&[b"after-poison", b"1"]),
+            );
+            c.check(
+                "gc poisoned clean recovers",
+                recovered.is_ok(),
+            );
+            let _ = std::fs::remove_file(&dbp);
+            {
+                let mut guard = shared.srv.lock();
+                guard.poisoned = Some(b"synthetic resync".to_vec());
+                guard.dirty = true;
+            }
+            let refused = group_write(
+                &shared,
+                b"kv_set",
+                &fields(&[b"never", b"1"]),
+            );
+            let ping_ok = {
+                let mut guard = shared.srv.lock();
+                let mut sess = ConnSession::new(false);
+                dispatch_frame(
+                    &mut guard,
+                    &mut sess,
+                    b"ping",
+                    &[],
+                ) == Ok(fields(&[b"pong"]))
+            };
+            c.check(
+                "gc poisoned dirty+vanished refuses oom, ping up",
+                matches!(
+                    refused,
+                    Err(e) if e.kind == ErrorKind::OutOfMemory
+                ) && ping_ok,
+            );
+            // Rw writer exclusion: a reader queues
+            // behind the held write admission.
+            {
+                let mut guard = shared.srv.lock();
+                guard.poisoned = None;
+                guard.dirty = false;
+            }
+            shared.rw_lock_write();
+            let flag = std::sync::Arc::new(
+                std::sync::Mutex::new(false),
+            );
+            let flag2 = flag.clone();
+            let sh = shared.clone();
+            let reader = std::thread::spawn(move || {
+                sh.rw_lock_read();
+                {
+                    let mut f = flag2.lock();
+                    *f = true;
+                }
+                sh.rw_unlock_read();
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            let blocked = !*flag.lock();
+            shared.rw_unlock_write();
+            reader.join();
+            c.check(
+                "rw reader queues behind writer, then drains",
+                blocked && *flag.lock(),
+            );
+        }
+        for suffix in ["", ".ftsidx", ".serve.lock"] {
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                dbp, suffix
             ));
         }
     }

@@ -134,12 +134,30 @@
 //   manager search/snippet/highlight consume
 //   touched tokens (evaluate_index_mut); the
 //   &Index read path decodes without consuming
-// - packed mmap shape (phase 271/304): std has
-//   no mmap/madvise/SIGBUS guard, so packed is
-//   the equivalent heap read with stat-before/
-//   after + length + checksum re-proof;
-//   PackedBacking::HeapCopy records the shape
-//   (packed_backing_name / packed_is_mmap_backed)
+// - packed mmap shape (phase 271/304): true
+//   file mmap is not expressible in pure Rattle
+//   today (bound re-verified 2027-01-02, S2/8):
+//   std::os::linux wraps 289 syscalls but none
+//   of mmap/munmap/madvise/mincore/msync (the
+//   generator skips pointer-kind parameters);
+//   a user crate declaring #[system_call] is
+//   rejected by the compiler (only core/alloc/
+//   os/std may declare one; probed); heap::
+//   mapping is anonymous zero pages only and
+//   heap is not a direct dep of this crate. No
+//   FFI taken. Packed is therefore the heap
+//   read with stat-before/after + length +
+//   checksum re-proof (the SIGBUS-guard
+//   equivalent: a truncated/replaced sidecar
+//   fails re-proof and the caller falls back,
+//   never a fault), trimmed to this index's
+//   blob so other indexes' bytes are not
+//   resident. PackedBacking::HeapCopy records
+//   the shape (packed_backing_name /
+//   packed_is_mmap_backed / packed_resident_
+//   bytes). Residency bound: blob pages are
+//   dirty heap, not clean evictable file pages;
+//   no madvise-drop equivalent exists.
 // - tokenizer table dedup: fold/category/token
 //   tables + Porter deleted here, fts_* names
 //   delegate to crate::tokenizer (S6); the
@@ -4520,22 +4538,31 @@ pub fn decode_sidecar(
 // ---- packed sidecar form (phase 271) ----
 // OCaml mmaps the sidecar (Unix.map_file) under
 // a SIGBUS guard (phase 304) and madvise-drops
-// faulted pages; the Rattle std surface has no
-// mmap/madvise/signal-guard (verified against
-// the std source tree: no mmap), so the packed
-// form here is the equivalent heap read: the
-// same validation, directory, on-demand entry
-// decode and search gates over an owned copy,
-// with stat-before/stat-after + length +
-// lane64 checksum re-proof standing in for the
-// truncation guard (a file replaced/truncated
-// under the read fails the re-proof and the
-// caller falls back; resident forms re-prove
-// sidecar stat before and after search in
-// packed_search_mgr). Residency differs (heap
-// copy vs clean file pages) -- recorded bound,
-// never a second semantics. backing records
-// which shape served, so integration can tell.
+// faulted pages. True mmap is not expressible
+// in pure Rattle today (see the header bound:
+// no std mmap/munmap/madvise wrapper, user
+// crates may not declare #[system_call], heap
+// mapping is anonymous-only; no FFI taken), so
+// the packed form here is the equivalent heap
+// read: the same validation, directory,
+// on-demand entry decode and search gates over
+// an owned copy, with stat-before/stat-after +
+// length + lane64 checksum re-proof standing
+// in for the truncation/SIGBUS guard (a file
+// replaced/truncated under the read fails the
+// re-proof and the caller falls back; resident
+// forms re-prove sidecar stat before and
+// after search in packed_search_mgr, dropping
+// the form on mismatch -- the munmap-lifetime
+// equivalent is plain Drop of the heap copy).
+// The copy is trimmed to this index's blob
+// (offsets rebased), so a multi-index sidecar
+// does not keep other indexes resident.
+// Residency differs (dirty heap vs clean
+// evictable file pages, no madvise-drop) --
+// recorded bound, never a second semantics.
+// backing records which shape served, so
+// integration can tell.
 
 #[derive(Drop, Clone, Copy, PartialEq)]
 pub enum PackedBacking {
@@ -4581,6 +4608,21 @@ pub fn packed_is_mmap_backed(pk: &PackedIndex) -> bool {
     match pk.backing {
         PackedBacking::HeapCopy => false,
     }
+}
+
+// Resident bytes of the packed form: the trimmed
+// blob plus the directory/doc arrays (8B slots).
+// The mmap form would report clean file pages
+// instead; this is the heap-copy accounting.
+pub fn packed_resident_bytes(pk: &PackedIndex) -> usize {
+    pk.raw.len()
+        + (pk.tok_off.len()
+            + pk.tok_len.len()
+            + pk.ent_off.len()
+            + pk.ent_len.len()
+            + pk.doc_len.len()
+            + pk.doc_ord.len())
+            * 8
 }
 
 pub fn packed_token_count(pk: &PackedIndex) -> usize {
@@ -4746,6 +4788,19 @@ pub fn packed_create(
     if cur.pos != blob_end {
         return None;
     }
+    // trim to this index's blob: header, directory
+    // and other indexes' bytes leave residency;
+    // directory offsets rebase to the blob start
+    let mut raw = raw;
+    for off in tok_off.iter_mut() {
+        *off -= blob_off;
+    }
+    for off in ent_off.iter_mut() {
+        *off -= blob_off;
+    }
+    raw.drain(..blob_off);
+    raw.truncate(blob_len);
+    raw.shrink_to_fit();
     Some(PackedIndex {
         name: name.to_string(),
         table,
@@ -4761,7 +4816,7 @@ pub fn packed_create(
         tok_len,
         ent_off,
         ent_len,
-        blob_off,
+        blob_off: 0,
         blob_len,
         raw,
         sidecar_stat: None,
@@ -6587,8 +6642,9 @@ pub fn ensure_index(
 
 // packed_create from the sidecar file: stat,
 // regular-file read (heap copy instead of mmap
-// + SIGBUS guard, recorded std gap), validation
-// in packed_create, sidecar_stat recorded.
+// + SIGBUS guard, recorded std bound in the
+// header), stat re-proof, validation in
+// packed_create, sidecar_stat recorded.
 pub fn packed_create_file(
     mgr: &Manager,
     name: &str,
@@ -6604,8 +6660,9 @@ pub fn packed_create_file(
     {
         return None;
     }
-    // mmap seam: no std mmap, always the
-    // equivalent heap read (see PackedBacking)
+    // mmap seam: no std mmap (header bound),
+    // always the equivalent heap read, trimmed
+    // to the blob in packed_create
     let raw = read_regular_exact(&path)?;
     if raw.len() as u64 != sidecar_stat.1
         || stat_of_path(&path) != Some(sidecar_stat)
@@ -10206,6 +10263,174 @@ pub fn selftest4() -> i64 {
         &mut checks,
         &mut fails,
     );
+
+    // packed residency + truncation guard (S2/8):
+    // multi-index sidecar, small target index; the
+    // heap copy must trim to the target blob, and
+    // a truncated sidecar must refuse / drop the
+    // resident form (SIGBUS-guard equivalent)
+    {
+        let u61 = tokenizer_of_string("unicode61").unwrap();
+        let pcols = vec!["body".to_string()];
+        let db2 = format!("{}/packed.duck", dir);
+        std::fs::write(&db2, b"synthetic db placeholder")
+            .unwrap();
+        let trust = stat_of_path(&db2).unwrap();
+        // register the def through a throwaway
+        // manager (its persist is overwritten below)
+        let mut db2v = new_fts_db(41);
+        db_create_table(
+            &mut db2v,
+            "docs",
+            vec!["id".to_string(), "body".to_string()],
+        )
+        .unwrap();
+        db_insert(
+            &mut db2v,
+            "docs",
+            vec![
+                Cell::Text("k0".to_string()),
+                Cell::Text("alpha beta gamma".to_string()),
+            ],
+        )
+        .unwrap();
+        db_insert(
+            &mut db2v,
+            "docs",
+            vec![
+                Cell::Text("k1".to_string()),
+                Cell::Text("alpha delta".to_string()),
+            ],
+        )
+        .unwrap();
+        db_mark_file(&mut db2v, &db2);
+        let mut mgr3 = create_manager(&db2);
+        fts_create_mgr(
+            &mut mgr3,
+            &mut db2v,
+            "docs_fts",
+            "docs",
+            "body",
+            None,
+        )
+        .unwrap();
+        let mut big = empty_index(
+            "big_fts", "docs", pcols.clone(), u61.clone(),
+        );
+        let mut i = 0;
+        while i < 3000 {
+            add_doc(
+                &mut big,
+                &format!("b{}", i),
+                i,
+                &vec![format!(
+                    "filler token{} common words here",
+                    i
+                )],
+            );
+            i += 1;
+        }
+        big.trust_stat = Some(trust);
+        let mut small = empty_index(
+            "docs_fts", "docs", pcols.clone(), u61.clone(),
+        );
+        add_doc(
+            &mut small,
+            "k0",
+            0,
+            &vec!["alpha beta gamma".to_string()],
+        );
+        add_doc(
+            &mut small,
+            "k1",
+            1,
+            &vec!["alpha delta".to_string()],
+        );
+        small.trust_stat = Some(trust);
+        let sidecar = encode_sidecar(&vec![
+            ("big_fts", &big),
+            ("docs_fts", &small),
+        ]);
+        std::fs::write(sidecar_path(&db2), &sidecar).unwrap();
+        let mut mgr2 = create_manager(&db2);
+        let pk = packed_create_file(&mgr2, "docs_fts", None)
+            .unwrap();
+        let rss_kb = std::fs::read_to_string("/proc/self/status")
+            .map(|t| {
+                t.lines()
+                    .find(|l| l.starts_with("VmRSS:"))
+                    .and_then(|l| {
+                        l.split_whitespace().nth(1)
+                    })
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .unwrap_or(-1)
+            })
+            .unwrap_or(-1);
+        println!(
+            "packed-residency file {} resident {} blob {} backing {} rss-kb {}",
+            sidecar.len(),
+            packed_resident_bytes(&pk),
+            pk.blob_len,
+            packed_backing_name(&pk),
+            rss_kb
+        );
+        check4(
+            "packed trim residency",
+            !packed_is_mmap_backed(&pk)
+                && pk.raw.len() == pk.blob_len
+                && pk.blob_off == 0
+                && pk.raw.len() * 4 < sidecar.len()
+                && packed_resident_bytes(&pk)
+                    < sidecar.len()
+                && packed_token_index(&pk, "alpha").is_some()
+                && packed_token_index(&pk, "filler").is_none(),
+            &mut checks,
+            &mut fails,
+        );
+        // resident form serves, then the sidecar is
+        // truncated under it: the gate must drop
+        // the form and fall back, never serve stale
+        // bytes or fault (SIGBUS-guard equivalent)
+        mgr2.packed.insert("docs_fts".to_string(), pk);
+        let served = packed_search_mgr(
+            &mut mgr2,
+            &db2v,
+            "docs_fts",
+            "alpha",
+            10,
+            &Vec::new(),
+        );
+        check4(
+            "packed resident serves",
+            matches!(&served, Some(Ok((_, hits))) if hits.len() == 2),
+            &mut checks,
+            &mut fails,
+        );
+        let trunc = &sidecar[..sidecar.len() / 2];
+        std::fs::write(sidecar_path(&db2), trunc).unwrap();
+        check4(
+            "packed truncated sidecar refused",
+            packed_create_file(&mgr2, "docs_fts", None)
+                .is_none(),
+            &mut checks,
+            &mut fails,
+        );
+        let gate = packed_search_mgr(
+            &mut mgr2,
+            &db2v,
+            "docs_fts",
+            "alpha",
+            10,
+            &Vec::new(),
+        );
+        check4(
+            "packed resident dropped on truncation",
+            gate.is_none()
+                && !mgr2.packed.contains_key("docs_fts"),
+            &mut checks,
+            &mut fails,
+        );
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
     println!("fts batch4 checks {} fails {}", checks, fails);

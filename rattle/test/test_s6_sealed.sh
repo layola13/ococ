@@ -5,7 +5,10 @@
 # only, same shape as ../build.sh; never std sources).
 # Synthetic data only; no real key material anywhere:
 # batch-3 crypto runs on fixed synthetic vectors and
-# synthetic passphrases/machine ids only. The OCaml
+# synthetic passphrases/machine ids only. Deflate is
+# pinned byte-identical to libz compress2 level 1
+# (in-Rattle sha256 pins + a python zlib differential
+# over synthetic corpora below). The OCaml
 # differential at the end cross-seals/unseals with
 # the built duck binary when present (skipped, and
 # said so, when absent).
@@ -24,6 +27,12 @@ fn check(cond: bool, name: &str) {
         std::process::exit(1);
     }
     println!("ok {}", name);
+}
+
+fn check_zlib_libz(data: &[u8], want_len: usize, want_sha: &str, name: &str) {
+    let got = sealed_zlib_compress(data);
+    check(got.len() == want_len && hex(&sealed_sha256(&got)) == want_sha, name);
+    check(sealed_zlib_uncompress(&got, data.len()) == Some(data.to_vec()), name);
 }
 
 fn join(tokens: &Vec<String>) -> String {
@@ -68,6 +77,11 @@ pub fn main() {
     // Differential modes: seal/unseal files with the
     // env config, mirroring duck_cli seal/unseal.
     let args: Vec<String> = std::env::args().collect();
+    if args.len() > 3 && args[1] == "zlib-comp" {
+        let data = std::fs::read(&args[2]).expect("read");
+        std::fs::write(&args[3], &sealed_zlib_compress(&data)).expect("write");
+        return;
+    }
     if args.len() > 3 && (args[1] == "seal" || args[1] == "unseal") {
         let cfg = sealed_config_of_env().expect("config");
         if args[1] == "seal" {
@@ -662,6 +676,78 @@ pub fn main() {
     let stored = unhex("7801010500faff68656c6c6f062c0215");
     check(sealed_zlib_uncompress(&stored, 5) == Some(b"hello".to_vec()), "zlib stored block inflate");
 
+    // deflate byte identity vs libz compress2 level 1
+    // (python zlib, libz 1.3): exact bytes for small
+    // shapes, length+sha256 pins for larger synthetic
+    // corpora (random / low-entropy / skewed / text /
+    // sparse / periodic / runs, up to 150000 bytes,
+    // crossing the 64KiB window slide and the 16383-
+    // tally block flush).
+    check(sealed_zlib_compress(b"") == unhex("7801030000000001"), "zlib deflate libz empty bytes");
+    check(sealed_zlib_compress(b"a") == unhex("78014b040000620062"), "zlib deflate libz one byte bytes");
+    check(sealed_zlib_compress(&seg_plain) == libz_bytes, "zlib deflate libz seg bytes");
+    let mut alpha8: Vec<u8> = Vec::new();
+    let mut ai: usize = 0;
+    while ai < 65536 {
+        alpha8.push(97 + (((ai * 1103515245 + 12345) >> 16) % 8) as u8);
+        ai += 1;
+    }
+    check_zlib_libz(&alpha8[..20000], 573, "c411d385532bb171411b5b307a31b96893b0a2eff91bdf79fe5cde90f31d60b2", "zlib deflate libz alpha8 20000");
+    check_zlib_libz(&alpha8, 1521, "db5c672ddd29d7702cec6eb6379fe9355a32339da1582e940ec44d1d06338833", "zlib deflate libz alpha8 65536");
+    let mut skew: Vec<u8> = Vec::new();
+    let mut si: usize = 0;
+    while si < 65536 {
+        let v = ((si * 1103515245 + 12345) >> 16) % 256;
+        skew.push((v * v / 256) as u8);
+        si += 1;
+    }
+    check_zlib_libz(&skew[..32767], 3073, "4b599efe53243f5f7d7dd54c640b40779a8fafacc7cbd20ed1db7885510c1f4d", "zlib deflate libz skew 32767");
+    check_zlib_libz(&skew, 4720, "a9885034b712da4d32aa68583aa0a03a107f9c55015161b4a5917c04efd395f2", "zlib deflate libz skew 65536");
+    let words: [&[u8]; 8] = [b"the ", b"quick ", b"brown ", b"fox ", b"duck ", b"database ", b"session ", b"message "];
+    let mut text: Vec<u8> = Vec::new();
+    let mut wi: usize = 0;
+    while text.len() < 50000 {
+        text.extend_from_slice(words[wi % 8]);
+        wi += 1;
+    }
+    text.truncate(50000);
+    check_zlib_libz(&text, 392, "47958bbbfe33735f4e66f7e8b6acfe50a5e367cc9cf6f2589f12b6efd4008160", "zlib deflate libz text 50000");
+    check_zlib_libz(&randish, 6227, "12c683ff06f673d3695a6c11c41408fe827d34ea221c0b1b2ee54488cab1df87", "zlib deflate libz randish 70000");
+    let mut periodic: Vec<u8> = Vec::new();
+    while periodic.len() < 150000 {
+        periodic.extend_from_slice(&randish[..1000]);
+    }
+    periodic.truncate(150000);
+    check_zlib_libz(&periodic, 2694, "8acd483e1470cee38498521457eb62d61749b365513490ce4fe8ef7b16b90014", "zlib deflate libz periodic 150000");
+    let mut sparse: Vec<u8> = vec![0; 65536];
+    let mut spi: usize = 0;
+    while spi < 65536 {
+        sparse[spi] = ((spi * 7) & 0xff) as u8;
+        spi += 97;
+    }
+    check_zlib_libz(&sparse, 1731, "fded5e3f4671968b40081881fd770c86f9da5ad659fca269d20860819be0561f", "zlib deflate libz sparse 65536");
+    let mut runs: Vec<u8> = Vec::new();
+    let mut rui: usize = 0;
+    while runs.len() < 40000 {
+        let byte = ((rui * 1103515245 + 12345) >> 16) as u8;
+        let mut rj: usize = 0;
+        while rj < (rui * 37) % 300 + 1 {
+            runs.push(byte);
+            rj += 1;
+        }
+        rui += 1;
+    }
+    runs.truncate(40000);
+    check_zlib_libz(&runs, 898, "8725dbffaa89156d4106d52186ed2154db413e98765b92f2631a34b5719dbcdc", "zlib deflate libz runs 40000");
+    check_zlib_libz(&vec![0; 65536], 307, "1dbc168f9ab0df944051b8a1402dd3955add4fc997e7fc2f71a64b2c872a67f0", "zlib deflate libz zero 65536");
+    let mut alpha2: Vec<u8> = Vec::new();
+    let mut a2i: usize = 0;
+    while a2i < 100000 {
+        alpha2.push(97 + (((a2i * 1103515245 + 12345) >> 16) % 2) as u8);
+        a2i += 1;
+    }
+    check_zlib_libz(&alpha2, 2116, "17690d7c7f3534bd8295bfe1d6146b3c93fded61a9d1a744798832bf91d08b53", "zlib deflate libz alpha2 100000");
+
     // CSPRNG shape (values never asserted)
     let r1 = sealed_random_bytes(16).expect("urandom 16");
     let r2 = sealed_random_bytes(16).expect("urandom 16 again");
@@ -1164,6 +1250,50 @@ EOF
 OUT="$(S6_SESS_DIR="$TMP" "$TMP/s6-test")"
 echo "$OUT"
 echo "test_s6_sealed: $(echo "$OUT" | grep -c '^ok ') checks ok"
+
+# ---- deflate vs libz differential (synthetic) ----
+# Rattle sealed_zlib_compress must equal python zlib
+# (libz) compress level 1 byte-for-byte on every
+# corpus: sizes crossing block-flush (16383 tallies)
+# and window-slide boundaries, entropy shapes incl.
+# per-byte skewed choices (the final code-length run
+# shape) and far-distance matches.
+python3 - "$TMP" <<'PYEOF'
+import os, random, subprocess, sys, zlib
+tmp = sys.argv[1]
+rng = random.Random(20270102)
+cases = []
+for size in [0, 1, 3, 100, 4096, 16383, 16384, 20000, 32767, 65536, 70000, 150000]:
+    cases.append(bytes(rng.randrange(256) for _ in range(size)))
+    cases.append(bytes(rng.choice(b"abcdefgh") for _ in range(size)))
+    cases.append(bytes(rng.choice(b"ab") for _ in range(size)))
+    cases.append(bytes(rng.choices(range(256), weights=[256 - i for i in range(256)], k=size)))
+    words = [b"the ", b"duck ", b"database ", b"session ", b"message "]
+    t = b""
+    while len(t) < size:
+        t += rng.choice(words)
+    cases.append(t[:size])
+for seed in range(8):
+    r2 = random.Random(seed)
+    cases.append(bytes(r2.choices(range(256), weights=[256 - i for i in range(256)])[0] for _ in range(32767)))
+for dist in [4097, 32506, 32768, 40000]:
+    base = bytearray(rng.randrange(256) for _ in range(dist + 100))
+    base[dist:dist + 50] = base[0:50]
+    cases.append(bytes(base))
+ok = 0
+for i, data in enumerate(cases):
+    src = os.path.join(tmp, "z-in.bin")
+    dst = os.path.join(tmp, "z-out.bin")
+    open(src, "wb").write(data)
+    subprocess.run([os.path.join(tmp, "s6-test"), "zlib-comp", src, dst], check=True)
+    got = open(dst, "rb").read()
+    exp = zlib.compress(data, 1)
+    if got != exp:
+        print(f"FAIL zlib libz differential case {i} len={len(data)} exp={len(exp)} got={len(got)}")
+        sys.exit(1)
+    ok += 1
+print(f"ok zlib deflate libz differential {ok}/{len(cases)} byte-identical")
+PYEOF
 
 # ---- OCaml oracle differential (synthetic only) ----
 # Cross seal/unseal with the built OCaml duck binary:

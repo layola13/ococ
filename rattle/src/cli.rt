@@ -22,9 +22,17 @@
 // client.rt frames (apply closure is S2/S3).
 //
 // Gaps: backend bodies themselves; helper/daemon
-// spawn is the std process gap (injected hook);
-// fts-serve demote/compact (S2) and signal handlers
-// are not executed here; run's exception mapping
+// spawn is the std process gap (injected hook --
+// see the spawn bound at the delegation executor:
+// std::os::linux has no fork/execve/clone/wait/kill
+// and #[system_call] declarations are restricted
+// to the library crates, so pure Rattle cannot
+// start the helper; everything around the spawn
+// -- connect, frames, env scrub, idle exit,
+// fallback -- executes here); fts-serve demote/
+// compact is the apply closure's (S2), SIGXCPU has
+// no std Signal variant (HUP/QUIT clean exit does
+// execute, via signalfd); run's exception mapping
 // (Sys_error/Unix_error/OOM/stack -> "Error: ..."
 // exit 1) keeps its strings in run_error_message,
 // catching is the coordinator's (no catch in
@@ -1072,9 +1080,10 @@ pub fn fts_list_payload(
 // codes are the OCaml ones. Output is returned
 // (CliOutput), run_stdio prints it. The fts helper
 // delegation + helper serve loop execute here over
-// client.rt frames; helper spawn is the registered
-// std process gap (injected hook), apply is S2/S3
-// behind a closure.
+// client.rt frames; helper spawn is the std
+// process bound documented at the executor
+// (injected hook, scrubbed env + argv supplied),
+// apply is S2/S3 behind a closure.
 // ============================================================
 
 use crate::client::{
@@ -1558,6 +1567,62 @@ pub fn cli_print_output(output: &CliOutput) {
 // the mutex itself is S3's (build_begin keeps it
 // held across the commit: lock_held records that
 // obligation for the caller).
+//
+// Spawn bound (fix/improve S8, verified against
+// the precompiled std at 3237c1496): pure Rattle
+// cannot start the helper process. std::os::linux
+// exposes no fork/execve/clone/vfork/wait/kill
+// (pidfd_open and signalfd4 are the nearest), and
+// a user crate cannot declare its own raw syscall:
+// #[system_call = "fork"] is rejected with "only
+// `core`, `alloc`, `os` and `std` can declare
+// this". The remaining route, unsafe extern "C"
+// fork/execve, needs a foreign --image (libc) at
+// link time, which breaks the single static-pie
+// binary shape; not taken. So the spawn itself
+// stays an injected hook (the OCaml
+// create_process_env shape), and everything else
+// executes here for real: exe resolution, the
+// scrubbed environment and argv handed to the
+// hook, connect/poll for the bind, the frame
+// round trip, build_begin/build_wait overlap,
+// prewarm, dead-connection detection after an
+// idle exit, and the in-process fallback whenever
+// no helper is reachable. A helper started by
+// anyone else (the coordinator's spawn, a
+// supervisor, the test harness) on
+// <db>.fts.sock is used transparently: connect is
+// tried before spawn, exactly as in OCaml.
+//
+// Hook contract (OCaml phases 266/269/278/313):
+// start argv = fts_helper_spawn_argv(exe, db,
+// sock) with environment exactly env (already
+// scrubbed by fts_helper_spawn_env), inheriting
+// stdin/stdout/stderr, and return the pid. The
+// hook owner reaps the child whenever it exits
+// (OCaml: a waitpid reaper thread); if the reaper
+// cannot be started it must kill and reap the
+// child synchronously and return Err, so this op
+// falls back in-process instead of leaking a
+// zombie or losing the client. Err (exec failure
+// included) likewise means fallback, never a
+// propagated error. The connected stream is
+// SOCK_CLOEXEC by std construction, so a respawned
+// helper never inherits the previous connection
+// (phase 278).
+
+// The env-carrying hook is the spawn contract
+// above. The older three-argument hook stays for
+// existing callers/tests, but it cannot receive
+// the scrubbed environment, so a spawn through it
+// does not get the phase-269 guarantee; the
+// coordinator wiring must use the env hook.
+pub type FtsHelperSpawnEnvHook = fn(
+    &str,
+    &str,
+    &str,
+    &[String],
+) -> Result<i64, String>;
 
 pub type FtsHelperSpawnHook =
     fn(&str, &str, &str) -> Result<i64, String>;
@@ -1570,6 +1635,12 @@ pub struct FtsHelperState {
     pub prewarm_until: Option<Instant>,
     pub lock_held: bool,
     pub spawn_hook: Option<FtsHelperSpawnHook>,
+    pub spawn_env_hook: Option<FtsHelperSpawnEnvHook>,
+    // Pid of the last hook-spawned helper, for the
+    // coordinator's bookkeeping; cleared when the
+    // connection is dropped as dead. None when the
+    // helper was connected to, not spawned here.
+    pub spawned_pid: Option<i64>,
 }
 
 pub fn new_fts_helper_state() -> FtsHelperState {
@@ -1580,7 +1651,24 @@ pub fn new_fts_helper_state() -> FtsHelperState {
         prewarm_until: None,
         lock_held: false,
         spawn_hook: None,
+        spawn_env_hook: None,
+        spawned_pid: None,
     }
+}
+
+// The exact argv the hook must exec (OCaml:
+// [| exe; "fts-serve"; helper_db_path; sock |]).
+pub fn fts_helper_spawn_argv(
+    exe: &str,
+    helper_db_path: &str,
+    sock: &str,
+) -> Vec<String> {
+    vec![
+        exe.to_string(),
+        "fts-serve".to_string(),
+        helper_db_path.to_string(),
+        sock.to_string(),
+    ]
 }
 
 pub fn fts_helper_enabled_exec() -> bool {
@@ -1605,6 +1693,22 @@ pub fn fts_helper_exe_exec() -> Option<String> {
         .unwrap_or_default();
     let env_exe =
         std::env::var("OPENCODE_DUCK_FTS_HELPER_EXE").ok();
+    if self_exe.is_empty() {
+        // No self path (current_exe failed): the
+        // dirname-relative candidates would resolve
+        // against the cwd ("./duck"), which must
+        // never be exec'd as the helper. Only an
+        // explicit env override that exists counts.
+        return match env_exe {
+            Some(exe)
+                if !exe.is_empty()
+                    && std::path::Path::new(&exe).exists() =>
+            {
+                Some(exe)
+            }
+            _ => None,
+        };
+    }
     let candidates =
         fts_helper_exe_candidates(&self_exe, env_exe.as_deref());
     let exists: Vec<bool> = candidates
@@ -1615,18 +1719,40 @@ pub fn fts_helper_exe_exec() -> Option<String> {
 }
 
 // Helper spawn env: seal factors scrubbed, helper
-// recursion pinned off (phase 269).
+// recursion pinned off (phase 269). The prefix
+// shapes are OCaml's (17/25-char prefixes, so
+// OPENCODE_DUCK_KEY* and OPENCODE_DUCK_SEALED_MODE*
+// all go). One deliberate fix over the OCaml: an
+// inherited OPENCODE_DUCK_FTS_HELPER entry is
+// dropped before the =off pin is appended --
+// with duplicate keys getenv reads the first, so
+// the OCaml append alone left recursion unpinned
+// whenever the daemon itself ran with the helper
+// explicitly on.
 pub fn fts_helper_spawn_env(environ: &[String]) -> Vec<String> {
     let mut out: Vec<String> = environ
         .iter()
         .filter(|kv| {
             !kv.starts_with("OPENCODE_DUCK_KEY")
                 && !kv.starts_with("OPENCODE_DUCK_SEALED_MODE")
+                && !kv.starts_with("OPENCODE_DUCK_FTS_HELPER=")
         })
         .cloned()
         .collect();
     out.push("OPENCODE_DUCK_FTS_HELPER=off".to_string());
     out
+}
+
+// The current environment as "K=V" strings, for
+// fts_helper_spawn_env: client.rt's environ_exec
+// (initial env merged with the putenv overlay, so
+// a value the daemon putenv'd for its children
+// reaches the helper too). Non-UTF-8 entries are
+// dropped there (Rattle String cannot carry them;
+// OCaml passes the raw bytes -- a recorded bound,
+// the helper's own knobs are all ASCII).
+pub fn fts_helper_current_environ() -> Vec<String> {
+    crate::client::environ_exec()
 }
 
 fn fts_helper_connect(sock: &str) -> Option<UnixStream> {
@@ -1640,15 +1766,22 @@ fn fts_helper_spawn(
     wait: bool,
 ) -> Option<UnixStream> {
     let exe = fts_helper_exe_exec()?;
-    // create_process_env is the std process gap;
-    // the hook spawns (exe, db, sock).
-    match state.spawn_hook {
-        Some(hook) => {
-            if hook(&exe, helper_db_path, sock).is_err() {
-                return None;
-            }
-        }
-        None => return None,
+    // create_process_env is the std process gap
+    // (see the spawn bound above); the hook execs
+    // fts_helper_spawn_argv(exe, db, sock) with
+    // this scrubbed environment.
+    let env =
+        fts_helper_spawn_env(&fts_helper_current_environ());
+    let spawned = match state.spawn_env_hook {
+        Some(hook) => hook(&exe, helper_db_path, sock, &env),
+        None => match state.spawn_hook {
+            Some(hook) => hook(&exe, helper_db_path, sock),
+            None => return None,
+        },
+    };
+    match spawned {
+        Ok(pid) => state.spawned_pid = Some(pid),
+        Err(_) => return None,
     }
     if !wait {
         state.prewarm_until =
@@ -1675,6 +1808,31 @@ fn fts_helper_drop(state: &mut FtsHelperState) {
         let _ = stream.shutdown(std::net::Shutdown::Both);
     }
     state.build_pending = None;
+    state.spawned_pid = None;
+}
+
+// A held connection the helper has already closed
+// (idle exit, crash) is readable before we send
+// anything: the helper never sends unsolicited
+// frames, so POLLIN/POLLHUP/POLLERR/POLLNVAL with
+// no reply outstanding can only be EOF or a stray
+// frame. OCaml discovers this on write/read and
+// falls back in-process for that one op; probing
+// first lets the same op reconnect/respawn and
+// still delegate. Never probed for build_wait,
+// whose build reply may legitimately be queued.
+fn fts_helper_stream_dead(stream: &UnixStream) -> bool {
+    let fd = stream.as_raw_fd();
+    let mut pfd = [0u8; 8];
+    pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+    // POLLIN; HUP/ERR/NVAL are reported regardless.
+    pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+    if std::os::linux::poll(&mut pfd, 1, 0) <= 0 {
+        return false;
+    }
+    let revents =
+        i16::from_le_bytes([pfd[6], pfd[7]]);
+    revents != 0
 }
 
 fn fts_helper_read_reply(
@@ -1759,6 +1917,15 @@ fn fts_helper_call_locked(
     args: &[String],
 ) -> Option<Result<Vec<String>, ClassifiedError>> {
     let sock = fts_helper_socket(helper_db_path);
+    if !build_wait && state.build_pending.is_none() {
+        let dead = match state.stream.as_ref() {
+            Some(stream) => fts_helper_stream_dead(stream),
+            None => false,
+        };
+        if dead {
+            fts_helper_drop(state);
+        }
+    }
     if state.stream.is_none() {
         let connected = match fts_helper_connect(&sock) {
             Some(fd) => Some(fd),
@@ -1870,8 +2037,15 @@ fn fts_helper_call_locked(
 // One connection at a time, daemon-protocol frames,
 // idle exit. Apply (current_db reload + fts_apply_
 // mgr, S2/S3) is the closure; demote/compact is
-// S2 (env shapes below, execution gap registered
-// in the header note).
+// the closure's (S2 manager state lives there;
+// the env shapes below are the shared parse).
+// Bounds, OCaml parity unless noted: a partial
+// frame blocks the read (no per-frame timeout in
+// either implementation, so the idle bound does
+// not fire mid-frame); SIGXCPU clean exit has no
+// std Signal variant (HUP/QUIT below do execute);
+// apply OOM/stack classification is the closure's
+// (no catch in Rattle).
 
 pub fn fts_demote_lazy_idle_s(env_value: Option<&str>) -> Option<f64> {
     match env_value {
@@ -1911,6 +2085,64 @@ fn listener_readable_cli(listener: &UnixListener) -> bool {
     std::os::linux::poll(&mut pfd, 1, 250) > 0
 }
 
+// unlink_stale_socket: remove only a socket (or
+// nothing); a regular file/dir/symlink at the
+// path is refused, never deleted. Used at bind,
+// at idle exit and by the signal watcher, so a
+// path rebound by someone else meanwhile is not
+// unlinked under them if it stopped being ours
+// in kind (same-kind rebinding is the OCaml race
+// too, unchanged).
+fn unlink_stale_socket_cli(
+    socket_path: &str,
+) -> Result<(), ClassifiedError> {
+    match std::fs::symlink_metadata(socket_path) {
+        Ok(md) if md.file_type().is_socket() => {
+            std::fs::remove_file(socket_path).map_err(|e| {
+                crate::client::classified(
+                    ErrorKind::IoError,
+                    format!("{}", e),
+                )
+            })
+        }
+        Ok(_) => Err(crate::client::classified(
+            ErrorKind::IoError,
+            format!(
+                "socket path is not a socket: {}; refusing to unlink",
+                socket_path
+            ),
+        )),
+        Err(_) => Ok(()),
+    }
+}
+
+// Phase 313 clean exit: the helper holds a
+// plaintext index in memory, so SIGHUP/SIGQUIT
+// unlink the socket and exit 0 (no SIGQUIT core
+// dump); TERM/INT keep the default disposition.
+// std has no handler API: signalfd subscription
+// + a watcher thread running the handler body,
+// the reader.rt shape. Subscription failure
+// (threads already spawned) leaves the default
+// disposition, never fatal. SIGXCPU is not in
+// std's Signal enum -- recorded bound.
+fn install_fts_signal_watcher(socket_path: &str) {
+    let signals = match std::signal::Signals::new(&[
+        std::signal::Signal::Hangup,
+        std::signal::Signal::Quit,
+    ]) {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let path = socket_path.to_string();
+    std::thread::spawn(move || {
+        if signals.wait().is_ok() {
+            let _ = unlink_stale_socket_cli(&path);
+            std::process::exit(0);
+        }
+    });
+}
+
 // Returns Ok(()) on idle exit; classified error
 // when the stale socket cannot be unlinked or the
 // bind fails (OCaml: unlink error is classified,
@@ -1923,27 +2155,7 @@ pub fn fts_serve_exec<F: FnMut(&str, &[String]) -> Result<Vec<String>, Classifie
     apply: &mut F,
 ) -> Result<(), ClassifiedError> {
     let _ = db_path;
-    // unlink_stale_socket: socket or absent only.
-    match std::fs::symlink_metadata(socket_path) {
-        Ok(md) if md.file_type().is_socket() => {
-            std::fs::remove_file(socket_path).map_err(|e| {
-                crate::client::classified(
-                    ErrorKind::IoError,
-                    format!("{}", e),
-                )
-            })?;
-        }
-        Ok(_) => {
-            return Err(crate::client::classified(
-                ErrorKind::IoError,
-                format!(
-                    "socket path is not a socket: {}; refusing to unlink",
-                    socket_path
-                ),
-            ));
-        }
-        Err(_) => {}
-    }
+    unlink_stale_socket_cli(socket_path)?;
     let listener = UnixListener::bind(socket_path).map_err(|e| {
         crate::client::classified(
             ErrorKind::IoError,
@@ -1955,6 +2167,7 @@ pub fn fts_serve_exec<F: FnMut(&str, &[String]) -> Result<Vec<String>, Classifie
         socket_path,
         std::fs::Permissions::from_mode(0o600),
     );
+    install_fts_signal_watcher(socket_path);
     let mut last_activity = Instant::now();
     let idle_due = |last: Instant| -> bool {
         match idle_s {
@@ -2039,7 +2252,7 @@ pub fn fts_serve_exec<F: FnMut(&str, &[String]) -> Result<Vec<String>, Classifie
             break;
         }
     }
-    let _ = std::fs::remove_file(socket_path);
+    let _ = unlink_stale_socket_cli(socket_path);
     Ok(())
 }
 

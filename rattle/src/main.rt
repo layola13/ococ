@@ -32,17 +32,32 @@
 // b-trees, overflow pages, record serial types,
 // CREATE TABLE column extraction, sqlite_ internal
 // skip, WITHOUT ROWID index-btree scan (PK-first
-// record reorder), fts5 contentful logical import
-// from the _content shadow (external/contentless
-// fts5 and rtree/geopoly stay named skips with the
-// OCaml reason shape), export as a fresh
-// rowid-btree file with CREATE TABLE IF NOT EXISTS
-// schema (declared indexes exported as CREATE
-// INDEX), reserved sqlite_ names refused.
-// --schema-from reads the schema file's CREATE
-// TABLE sql for matching tables (types/defaults
-// ride in that sql; affinity conversion of cells
-// is the recorded bound).
+// record reorder, VIRTUAL generated columns scan
+// as NULL), WAL replay + rollback-journal refusal
+// and fts5 contentful/external/contentless logical
+// import over convert.rt's cores (only a rebuilt
+// table consumes its shadows; skipped tables'
+// shadows import as ordinary tables; rtree/geopoly
+// stay named skips), export as a fresh rowid-btree
+// file with CREATE TABLE IF NOT EXISTS schema,
+// reserved sqlite_ names refused. --schema-from
+// derives write options through convert::
+// normalize_schema: normalized CREATE TABLE sql
+// plus declared/converted indexes written as real
+// index b-trees. Recorded writer bounds: affinity
+// conversion of cells, expression/partial indexes,
+// autoindex/sqlite_sequence synthesis (PK-clause /
+// AUTOINCREMENT tables), WITHOUT ROWID and fts5
+// virtual-table export shapes. Integrity/recover
+// run S1's full located walk + salvage
+// (db_persist::integrity_check_file/recover_file).
+// The daemon serve path prewarms the FTS helper
+// through cli::fts_helper_call_exec with the env
+// spawn hook unset (no true spawn in pure Rattle:
+// connect to an already-running helper or fall
+// back in-process); per-op helper delegation
+// inside serve dispatch is not wired (serve.rt
+// exposes no hook to this file, see serve()).
 //
 // Error/exit shapes are duck_main's: cli owns
 // dispatch, output lines and exit codes; backend
@@ -354,141 +369,16 @@ fn dst_exists(path: &str) -> bool {
 
 // ---- integrity ----
 
-#[derive(Drop)]
-struct IntegrityOutcome {
-    lines: Vec<String>,
-    ok: bool,
-    tables: i64,
-    rows: i64,
-    torn_bytes: i64,
-    file_bytes: i64,
-    format: i64,
-}
-
-// Bounded form of Duck_db.integrity_check_file: the
-// load + full materialize walk (header, directory,
-// every segment decode, journal replay) decides ok;
-// located segment/index issue lists and the salvage
-// walk are the recorded seam -- a damaged segmented
-// file reports the load issue at offset 0 (or the
-// journal offset the message carries), exactly the
-// line shape, one issue.
-fn integrity_outcome(
+// Duck_db.integrity_check_file / recover_file over
+// S1's full located walk (segment/index/journal
+// issue list, salvage recover): report lines are
+// db_persist's integrity_report_to_lines /
+// recover_report_to_lines, the OCaml shapes.
+fn integrity_report(
     path: &str,
-) -> Result<IntegrityOutcome, String> {
-    let data = match db_persist::read_file_regular(path) {
-        Ok(d) => d,
-        Err(e) => {
-            if std::fs::metadata(path).is_err()
-                && std::fs::symlink_metadata(path).is_err()
-            {
-                return Err(
-                    "load: No such file or directory".to_string()
-                );
-            }
-            return Err(e.message);
-        }
-    };
-    let file_bytes = data.len() as i64;
-    let prefix: Vec<u8> = data.iter().take(8).cloned().collect();
-    let format = if prefix == b"DUCKDB7\n".to_vec() {
-        7
-    } else if prefix == b"DUCKDB6\n".to_vec() {
-        6
-    } else if prefix == b"DUCKDB5\n".to_vec() {
-        5
-    } else if prefix == b"DUCKDB4\n".to_vec() {
-        4
-    } else if prefix == b"DUCKDB3\n".to_vec() {
-        3
-    } else if prefix == b"DUCKDB2\n".to_vec() {
-        2
-    } else if prefix == b"DUCKDB1\n".to_vec() {
-        1
-    } else {
-        0
-    };
-    if format == 0 {
-        if data.len() >= 6 && &data[0..6] == b"DUCKDB" {
-            let shown = name_string(&prefix);
-            return Ok(IntegrityOutcome {
-                lines: vec![format!(
-                    "unsupported at offset 0: unsupported duck file format {}; file left untouched",
-                    shown
-                )],
-                ok: false,
-                tables: 0,
-                rows: 0,
-                torn_bytes: 0,
-                file_bytes,
-                format: 0,
-            });
-        }
-        return Ok(IntegrityOutcome {
-            lines: vec![
-                "corrupt at offset 0: corrupt db file: bad magic"
-                    .to_string(),
-            ],
-            ok: false,
-            tables: 0,
-            rows: 0,
-            torn_bytes: 0,
-            file_bytes,
-            format: 0,
-        });
-    }
-    match load_pdb(path) {
-        Err(message) => Ok(IntegrityOutcome {
-            lines: vec![format!(
-                "corrupt at offset {}: {}",
-                journal_offset_of(&message),
-                message
-            )],
-            ok: false,
-            tables: 0,
-            rows: 0,
-            torn_bytes: 0,
-            file_bytes,
-            format,
-        }),
-        Ok(mut pdb) => match materialize_all(&mut pdb) {
-            Err(message) => Ok(IntegrityOutcome {
-                lines: vec![format!(
-                    "corrupt at offset 0: {}",
-                    message
-                )],
-                ok: false,
-                tables: table_count(&pdb),
-                rows: 0,
-                torn_bytes: pdb.base_torn_bytes as i64,
-                file_bytes,
-                format,
-            }),
-            Ok(()) => Ok(IntegrityOutcome {
-                lines: vec!["ok".to_string()],
-                ok: true,
-                tables: table_count(&pdb),
-                rows: row_count(&pdb),
-                torn_bytes: pdb.base_torn_bytes as i64,
-                file_bytes,
-                format,
-            }),
-        },
-    }
-}
-
-fn journal_offset_of(message: &str) -> i64 {
-    let marker = "at journal offset ";
-    match message.find(marker) {
-        Some(i) => {
-            let digits: String = message[i + marker.len()..]
-                .chars()
-                .take_while(|c| c.is_ascii_digit())
-                .collect();
-            digits.parse().unwrap_or(0)
-        }
-        None => 0,
-    }
+) -> Result<db_persist::IntegrityReport, String> {
+    db_persist::integrity_check_file(path)
+        .map_err(|e| e.message)
 }
 
 // ---- dump text ----
@@ -1621,11 +1511,11 @@ fn pragma_eval(
                 None => i64::MAX,
                 Some(value) => pragma_parse_int(&name, value)?,
             };
-            let outcome = integrity_outcome(path)?;
-            let mut lines: Vec<String> = if outcome.ok {
+            let report = integrity_report(path)?;
+            let mut lines: Vec<String> = if report.ok {
                 Vec::new()
             } else {
-                outcome.lines
+                db_persist::integrity_report_to_lines(&report)
             };
             lines.extend(fk_violations(pdb, None)?);
             if lines.is_empty() {
@@ -1679,10 +1569,11 @@ fn pragma_file_impl(
     let normalized = pragma_normalize(name);
     match normalized.as_str() {
         "integrity_check" => {
-            let outcome = integrity_outcome(path)?;
-            if !outcome.ok {
+            let report = integrity_report(path)?;
+            if !report.ok {
                 // Limit arg still caps the lines.
-                let mut lines = outcome.lines;
+                let mut lines =
+                    db_persist::integrity_report_to_lines(&report);
                 if let Some(value) = arg {
                     let limit =
                         pragma_parse_int(&normalized, value)?;
@@ -1969,10 +1860,12 @@ impl cli::CliBackend for RealBackend {
         &mut self,
         path: &str,
     ) -> Result<cli::IntegrityReport, String> {
-        let outcome = integrity_outcome(path)?;
+        let report = integrity_report(path)?;
         Ok(cli::IntegrityReport {
-            lines: outcome.lines,
-            ok: outcome.ok,
+            lines: db_persist::integrity_report_to_lines(
+                &report,
+            ),
+            ok: report.ok,
         })
     }
 
@@ -1981,52 +1874,18 @@ impl cli::CliBackend for RealBackend {
         src: &str,
         dst: &str,
     ) -> Result<cli::RecoverReport, String> {
-        db_persist::validate_write_path(40, dst)
+        // S1 salvage walk: healthy files byte-copy
+        // the clean prefix, damaged segmented files
+        // salvage segment/index/journal ranges, and
+        // unlocatable damage refuses classified
+        // without creating dst. Never clobbers.
+        let report = db_persist::recover_file(src, dst)
             .map_err(|e| e.message)?;
-        if dst_exists(dst) {
-            return Err(format!(
-                "recover: destination exists: {}; recover never clobbers",
-                dst
-            ));
-        }
-        let outcome = integrity_outcome(src)?;
-        if !outcome.ok {
-            // Unlocatable damage (bad magic / future
-            // format / legacy) and the bounded
-            // segmented case both refuse with the
-            // located message; segment salvage is
-            // the recorded seam in integrity_outcome.
-            let line = outcome
-                .lines
-                .first()
-                .cloned()
-                .unwrap_or_default();
-            let message = match line.find(": ") {
-                Some(i) => line[i + 2..].to_string(),
-                None => line,
-            };
-            return Err(message);
-        }
-        // Healthy (torn tail included): byte copy of
-        // the clean prefix, landed without clobber.
-        let data = db_persist::read_file_regular(src)
-            .map_err(|e| e.message)?;
-        let clean_len =
-            (outcome.file_bytes - outcome.torn_bytes) as usize;
-        let clean = data[..clean_len.min(data.len())].to_vec();
-        db_persist::write_atomic(dst, &clean)
-            .map_err(|e| e.message)?;
-        let lines = if outcome.torn_bytes > 0 {
-            vec![format!(
-                "torn tail: {} bytes dropped",
-                outcome.torn_bytes
-            )]
-        } else {
-            vec!["ok".to_string()]
-        };
         Ok(cli::RecoverReport {
-            lines,
-            rows_recovered: outcome.rows,
+            lines: db_persist::recover_report_to_lines(
+                &report,
+            ),
+            rows_recovered: report.rows_recovered as i64,
         })
     }
 
@@ -2358,6 +2217,51 @@ impl cli::CliBackend for RealBackend {
                     .map(|s| s.as_bytes()),
             ),
         };
+        // FTS helper delegation wiring (main side):
+        // prewarm through cli::fts_helper_call_exec
+        // before the serve loop. The spawn hook is
+        // the env hook and it is None here -- pure
+        // Rattle has no process spawn (cli.rt spawn
+        // bound), so no helper is started from this
+        // binary; a helper already running on
+        // <db>.fts.sock (supervisor/coordinator
+        // spawn, argv fts_helper_spawn_argv with the
+        // scrubbed fts_helper_spawn_env environment)
+        // is connected to, and every other outcome
+        // (disabled by OPENCODE_DUCK_FTS_HELPER=off,
+        // unreachable, stale socket) falls back to
+        // the in-process FTS apply in serve.rt,
+        // exactly the None arm of the OCaml hook.
+        // Not wired, because serve_loop/apply_op/
+        // ServeConfig expose no helper hook to this
+        // file: the per-op delegation points inside
+        // dispatch (fts_create build_begin/build_wait
+        // overlap, pending-refresh flush, and the
+        // helper read ops fts_search/fts_bm25/
+        // fts_snippet/fts_highlight/fts_stats) still
+        // run in-process; wiring them needs a hook
+        // field in serve.rt. Sealed files skip the
+        // prewarm: the helper path would be the
+        // sealed session work path, which main does
+        // not own.
+        let sealed_file = std::fs::File::open(db)
+            .and_then(|mut file| {
+                let mut magic = [0u8; 8];
+                file.read_exact(&mut magic)
+                    .map(|_| magic == *b"DUCKDB8\n")
+            })
+            .unwrap_or(false);
+        if !sealed_file {
+            let mut helper = cli::new_fts_helper_state();
+            helper.spawn_env_hook = None;
+            let _ = cli::fts_helper_call_exec(
+                &mut helper,
+                db,
+                false,
+                "fts_prewarm",
+                &[],
+            );
+        }
         serve::serve_loop(srv, &cfg)
             .map_err(|e| name_string(&e.message))
     }
@@ -2491,7 +2395,22 @@ fn sql_u32be(data: &[u8], pos: usize) -> u32 {
 }
 
 fn sqlite_open(path: &str) -> Result<SqliteImage, String> {
-    let data = match db_persist::read_file_regular(path) {
+    // OCaml load_image order: a rollback journal
+    // refuses before the base file is even read
+    // (mid-transaction state is never guessed);
+    // then the effective image is base + WAL
+    // overlay replayed to the last commit frame
+    // (convert::sqlite_effective_image, torn tail
+    // stops replay). An existing -wal is read even
+    // when empty (too short, as OCaml); existence
+    // follows symlinks, as Sys.file_exists does.
+    let journal = format!("{}-journal", path);
+    if std::fs::metadata(&journal).is_ok() {
+        return Err(
+            convert::ROLLBACK_JOURNAL_REFUSAL.to_string()
+        );
+    }
+    let base = match db_persist::read_file_regular(path) {
         Ok(d) => d,
         Err(e) => {
             if std::fs::metadata(path).is_err()
@@ -2504,31 +2423,26 @@ fn sqlite_open(path: &str) -> Result<SqliteImage, String> {
             return Err(e.message);
         }
     };
-    if data.len() < 100 || &data[0..16] != b"SQLite format 3\0" {
-        return Err(format!(
-            "sqlite import: {} is not a sqlite database file",
-            path
-        ));
-    }
+    let wal_path = format!("{}-wal", path);
+    let wal = if std::fs::metadata(&wal_path).is_ok() {
+        Some(
+            db_persist::read_file_regular(&wal_path)
+                .map_err(|e| e.message)?,
+        )
+    } else {
+        None
+    };
+    let data =
+        convert::sqlite_effective_image(&base, wal.as_deref())?;
+    // Header fields come from the effective page 1
+    // (in WAL mode the base first page may predate
+    // the first checkpoint).
     let page_size_raw = sql_u16be(&data, 16);
     let page_size = if page_size_raw == 1 {
         65536
     } else {
         page_size_raw
     };
-    if page_size < 512 || page_size > 65536 {
-        return Err("sqlite import: bad page size".to_string());
-    }
-    // A live WAL beside the file holds newer pages;
-    // reading the main file alone would silently
-    // import stale state, so refuse named.
-    let wal = format!("{}-wal", path);
-    if file_size(&wal) > 0 {
-        return Err(format!(
-            "sqlite import: {} has a non-empty WAL ({}); checkpoint it first",
-            path, wal
-        ));
-    }
     Ok(SqliteImage {
         reserved: data[20] as usize,
         encoding: sql_u32be(&data, 56),
@@ -2840,6 +2754,7 @@ fn sql_scan_table(
 struct SchemaEntry {
     kind: String,
     name: String,
+    tbl_name: String,
     root: usize,
     sql: Option<String>,
 }
@@ -2865,6 +2780,7 @@ fn sql_schema(img: &SqliteImage) -> Result<Vec<SchemaEntry>, String> {
         entries.push(SchemaEntry {
             kind: text(0),
             name: text(1),
+            tbl_name: text(2),
             root,
             sql,
         });
@@ -3000,6 +2916,9 @@ struct TableShape {
     rowid_alias: Option<usize>,
     without_rowid: bool,
     virtual_module: Option<String>,
+    // VIRTUAL generated columns (not stored in the
+    // record; scan as NULL, OCaml cd_virtual_generated)
+    virtual_generated: Vec<String>,
 }
 
 fn sql_table_shape(sql: &str) -> TableShape {
@@ -3018,10 +2937,12 @@ fn sql_table_shape(sql: &str) -> TableShape {
             rowid_alias: None,
             without_rowid: false,
             virtual_module: module,
+            virtual_generated: Vec::new(),
         };
     }
     let mut columns: Vec<String> = Vec::new();
     let mut rowid_alias: Option<usize> = None;
+    let mut virtual_generated: Vec<String> = Vec::new();
     if let Some(open) = sql.find('(') {
         // Matching close paren.
         let bytes = sql.as_bytes();
@@ -3066,8 +2987,14 @@ fn sql_table_shape(sql: &str) -> TableShape {
                 && def_upper.contains("INTEGER")
                 && def_upper.contains("PRIMARY KEY")
                 && !def_upper.contains("DESC")
+                && rowid_alias.is_none()
             {
                 rowid_alias = Some(columns.len());
+            }
+            if def_upper.contains("GENERATED ALWAYS")
+                && def_upper.contains("VIRTUAL")
+            {
+                virtual_generated.push(name.clone());
             }
             columns.push(name);
         }
@@ -3077,6 +3004,7 @@ fn sql_table_shape(sql: &str) -> TableShape {
         rowid_alias,
         without_rowid,
         virtual_module: None,
+        virtual_generated,
     }
 }
 
@@ -3395,12 +3323,1002 @@ fn sql_quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+// ---- aligned table scan (scan_table_image shape) ----
+
+// Rows aligned to declared columns: VIRTUAL
+// generated columns are not stored and scan as
+// NULL, the rowid alias takes the rowid, WITHOUT
+// ROWID records reorder from PK-first record order
+// (rowid reported 0). Trailing fields missing from
+// older records scan as NULL (the literal-DEFAULT
+// fill is a recorded bound).
+fn sql_scan_aligned(
+    img: &SqliteImage,
+    entry: &SchemaEntry,
+    shape: &TableShape,
+) -> Result<Vec<(i64, Vec<SqlValue>)>, String> {
+    let generated = |col: &String| -> bool {
+        shape
+            .virtual_generated
+            .iter()
+            .any(|g| g.to_lowercase() == col.to_lowercase())
+    };
+    if shape.without_rowid {
+        let sql = entry.sql.clone().unwrap_or_default();
+        let pk = sql_pk_columns(&sql, &shape.columns);
+        if pk.is_empty() {
+            return Err(format!(
+                "WITHOUT ROWID table not read: {} (cannot determine primary key order)",
+                entry.name
+            ));
+        }
+        // Record order: PK columns first (key order),
+        // then the other stored columns in declared
+        // order, as column indices.
+        let mut record_order: Vec<usize> = Vec::new();
+        for col in pk.iter() {
+            match shape
+                .columns
+                .iter()
+                .position(|c| c.to_lowercase() == col.to_lowercase())
+            {
+                Some(idx) if !generated(&shape.columns[idx]) => {
+                    if record_order.contains(&idx) {
+                        return Err(format!(
+                            "WITHOUT ROWID table not read: {} (duplicate primary key column)",
+                            entry.name
+                        ));
+                    }
+                    record_order.push(idx);
+                }
+                _ => {
+                    return Err(format!(
+                        "WITHOUT ROWID table not read: {} (primary key column {} is not a stored column)",
+                        entry.name, col
+                    ));
+                }
+            }
+        }
+        for (idx, col) in shape.columns.iter().enumerate() {
+            if !generated(col) && !record_order.contains(&idx) {
+                record_order.push(idx);
+            }
+        }
+        let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
+        for values in sql_scan_index_table(img, entry.root, 0)? {
+            if values.len() > record_order.len() {
+                return Err(format!(
+                    "WITHOUT ROWID table not read: {} (record has more fields than stored columns)",
+                    entry.name
+                ));
+            }
+            if values.len() < pk.len() {
+                return Err(format!(
+                    "WITHOUT ROWID table not read: {} (record too short to hold the primary key)",
+                    entry.name
+                ));
+            }
+            let mut aligned =
+                vec![SqlValue::Null; shape.columns.len()];
+            for (rec_idx, col_idx) in
+                record_order.iter().enumerate()
+            {
+                if let Some(v) = values.get(rec_idx) {
+                    aligned[*col_idx] = v.clone();
+                }
+            }
+            rows.push((0, aligned));
+        }
+        Ok(rows)
+    } else {
+        let stored: Vec<usize> = shape
+            .columns
+            .iter()
+            .enumerate()
+            .filter(|(_, col)| !generated(col))
+            .map(|(idx, _)| idx)
+            .collect();
+        let mut rows: Vec<(i64, Vec<SqlValue>)> = Vec::new();
+        for (rowid, values) in
+            sql_scan_table(img, entry.root, 0)?
+        {
+            let mut aligned =
+                vec![SqlValue::Null; shape.columns.len()];
+            for (rec_idx, col_idx) in stored.iter().enumerate() {
+                if let Some(v) = values.get(rec_idx) {
+                    aligned[*col_idx] = v.clone();
+                }
+            }
+            if let Some(alias) = shape.rowid_alias {
+                if alias < aligned.len() {
+                    aligned[alias] = SqlValue::Int(rowid);
+                }
+            }
+            rows.push((rowid, aligned));
+        }
+        Ok(rows)
+    }
+}
+
+fn sql_value_to_sqlcell(value: &SqlValue) -> convert::SqlCell {
+    match value {
+        SqlValue::Null => convert::SqlCell::Null,
+        SqlValue::Int(n) => convert::SqlCell::Int(*n),
+        SqlValue::Float(f) => convert::SqlCell::Float(*f),
+        SqlValue::Text(t) => convert::SqlCell::Text(t.clone()),
+        SqlValue::Blob(b) => convert::SqlCell::Blob(b.clone()),
+    }
+}
+
+fn sqlcell_to_sql_value(cell: &convert::SqlCell) -> SqlValue {
+    match cell {
+        convert::SqlCell::Null => SqlValue::Null,
+        convert::SqlCell::Int(n) => SqlValue::Int(*n),
+        convert::SqlCell::Float(f) => SqlValue::Float(*f),
+        convert::SqlCell::Text(t) => SqlValue::Text(t.clone()),
+        convert::SqlCell::Blob(b) => SqlValue::Blob(b.clone()),
+    }
+}
+
+// duck_cell_of_value: FLOAT lands as "%.17g" Text,
+// counted; Blob bytes land as Text bytes.
+fn duck_cell_of_sql_value(
+    value: &SqlValue,
+    float_cells: &mut i64,
+) -> Cell {
+    match value {
+        SqlValue::Null => Cell::Null,
+        SqlValue::Int(n) => Cell::Int(*n),
+        SqlValue::Float(f) => {
+            *float_cells += 1;
+            Cell::Text(store::format_g17(*f).into_bytes())
+        }
+        SqlValue::Text(t) => Cell::Text(t.clone()),
+        SqlValue::Blob(b) => Cell::Text(b.clone()),
+    }
+}
+
+fn import_logical_rows(
+    pdb: &mut PersistDb,
+    name: &str,
+    columns: &[String],
+    rows: &[Vec<SqlValue>],
+    float_cells: &mut i64,
+) -> Result<i64, String> {
+    db_engine::create_table_classified(
+        &mut pdb.db,
+        name.as_bytes(),
+        columns
+            .iter()
+            .map(|c| c.as_bytes().to_vec())
+            .collect(),
+    )
+    .map_err(|err| err.message)?;
+    let mut n_rows: i64 = 0;
+    for values in rows.iter() {
+        let mut cells: Vec<Cell> = Vec::new();
+        for col in 0..columns.len() {
+            let value =
+                values.get(col).cloned().unwrap_or(SqlValue::Null);
+            cells.push(duck_cell_of_sql_value(
+                &value,
+                float_cells,
+            ));
+        }
+        db_engine::insert_classified(
+            &mut pdb.db,
+            name.as_bytes(),
+            cells,
+        )
+        .map_err(|err| err.message)?;
+        n_rows += 1;
+    }
+    Ok(n_rows)
+}
+
+// ---- virtual-table import planning ----
+// (plan_virtual_tables shape: rebuild or named
+// skip; only a rebuild consumes its shadow set,
+// shadows of a skipped table import as ordinary
+// tables. rtree/geopoly rebuild is not in
+// convert.rt and stays a named skip here.)
+
+#[derive(Drop)]
+enum VirtualPlan {
+    Rebuild(Vec<String>, Vec<Vec<SqlValue>>),
+    Skip(String),
+}
+
+fn find_table_entry<'a>(
+    entries: &'a [SchemaEntry],
+    name: &str,
+) -> Option<&'a SchemaEntry> {
+    entries.iter().find(|e| {
+        e.kind == "table"
+            && e.name.to_lowercase() == name.to_lowercase()
+    })
+}
+
+fn strip_import_prefix(message: &str) -> String {
+    match message.strip_prefix("sqlite import: ") {
+        Some(rest) => rest.to_string(),
+        None => message.to_string(),
+    }
+}
+
+fn contentless_skip(detail: &str) -> VirtualPlan {
+    VirtualPlan::Skip(format!(
+        "virtual table (module fts5): contentless (content='') {}; shadow tables imported as ordinary tables",
+        detail
+    ))
+}
+
+// Feed convert::contentless_reconstruct from the
+// shadow tables scanned with sql_scan_table: the
+// OCaml shadow-shape gate first (_data/_idx/_config
+// present with their column shapes, _docsize shape
+// matching columnsize; a _docsize beside
+// columnsize=0 is an ordinary table, neither read
+// nor consumed), then _data (id, block) and
+// _docsize (id, sz[, origin]) rows.
+fn contentless_plan(
+    img: &SqliteImage,
+    entries: &[SchemaEntry],
+    entry: &SchemaEntry,
+    decl: &convert::Fts5Decl,
+) -> (VirtualPlan, Vec<&'static str>) {
+    let columnsize = convert::fts5_columnsize(decl);
+    // _idx/_config are WITHOUT ROWID by
+    // construction; only _data/_docsize (the ones
+    // scanned) must be rowid tables, as OCaml.
+    let shape_ok = |suffix: &str,
+                    want: &[&str],
+                    rowid_only: bool|
+     -> Option<&SchemaEntry> {
+        let shadow = find_table_entry(
+            entries,
+            &format!("{}{}", entry.name, suffix),
+        )?;
+        let shape =
+            sql_table_shape(shadow.sql.as_deref().unwrap_or(""));
+        if shape.virtual_module.is_some()
+            || (rowid_only && shape.without_rowid)
+        {
+            return None;
+        }
+        let columns: Vec<String> = shape
+            .columns
+            .iter()
+            .map(|c| c.to_lowercase())
+            .collect();
+        if columns
+            == want
+                .iter()
+                .map(|c| c.to_string())
+                .collect::<Vec<String>>()
+        {
+            Some(shadow)
+        } else {
+            None
+        }
+    };
+    let data_entry = shape_ok("_data", &["id", "block"], true);
+    let idx_ok = shape_ok("_idx", &["segid", "term", "pgno"], false);
+    let config_ok = shape_ok("_config", &["k", "v"], false);
+    let docsize_entry = if columnsize {
+        match shape_ok("_docsize", &["id", "sz"], true) {
+            Some(e) => Some(e),
+            None => shape_ok("_docsize", &["id", "sz", "origin"], true),
+        }
+    } else {
+        None
+    };
+    if data_entry.is_none()
+        || idx_ok.is_none()
+        || config_ok.is_none()
+        || (columnsize && docsize_entry.is_none())
+    {
+        return (
+            contentless_skip(
+                "shadow tables missing or misshapen, not rebuilt",
+            ),
+            Vec::new(),
+        );
+    }
+    let blob_of = |value: Option<&SqlValue>| -> Option<Vec<u8>> {
+        match value {
+            Some(SqlValue::Blob(b)) => Some(b.clone()),
+            Some(SqlValue::Text(t)) => Some(t.clone()),
+            _ => None,
+        }
+    };
+    let data_rows = match sql_scan_table(
+        img,
+        data_entry.unwrap().root,
+        0,
+    ) {
+        Ok(rows) => rows,
+        Err(message) => {
+            return (
+                contentless_skip(&format!(
+                    "index not rebuilt ({})",
+                    strip_import_prefix(&message)
+                )),
+                Vec::new(),
+            );
+        }
+    };
+    let mut data: Vec<(i64, Vec<u8>)> = Vec::new();
+    for (rowid, values) in data_rows.iter() {
+        match blob_of(values.get(1)) {
+            Some(block) => data.push((*rowid, block)),
+            None => {
+                return (
+                    contentless_skip(
+                        "index not rebuilt (shadow cell is not a blob)",
+                    ),
+                    Vec::new(),
+                );
+            }
+        }
+    }
+    let docsize: Option<Vec<(i64, Vec<u8>, Option<i64>)>> =
+        if columnsize {
+            let rows = match sql_scan_table(
+                img,
+                docsize_entry.unwrap().root,
+                0,
+            ) {
+                Ok(rows) => rows,
+                Err(message) => {
+                    return (
+                        contentless_skip(&format!(
+                            "index not rebuilt ({})",
+                            strip_import_prefix(&message)
+                        )),
+                        Vec::new(),
+                    );
+                }
+            };
+            let mut out: Vec<(i64, Vec<u8>, Option<i64>)> =
+                Vec::new();
+            for (rowid, values) in rows.iter() {
+                match blob_of(values.get(1)) {
+                    Some(sz) => {
+                        let origin = match values.get(2) {
+                            Some(SqlValue::Int(n)) => Some(*n),
+                            _ => None,
+                        };
+                        out.push((*rowid, sz, origin));
+                    }
+                    None => {
+                        return (
+                            contentless_skip(
+                                "index not rebuilt (shadow cell is not a blob)",
+                            ),
+                            Vec::new(),
+                        );
+                    }
+                }
+            }
+            Some(out)
+        } else {
+            None
+        };
+    match convert::contentless_reconstruct(
+        decl,
+        &data,
+        docsize.as_deref(),
+    ) {
+        Ok(out) => {
+            let columns: Vec<String> = decl
+                .columns
+                .iter()
+                .map(|(c, _)| c.clone())
+                .collect();
+            let rows: Vec<Vec<SqlValue>> = out
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(sqlcell_to_sql_value)
+                        .collect()
+                })
+                .collect();
+            (
+                VirtualPlan::Rebuild(columns, rows),
+                out.shadow_suffixes,
+            )
+        }
+        Err(reason) => (VirtualPlan::Skip(reason), Vec::new()),
+    }
+}
+
+// One virtual table's plan plus the shadow
+// suffixes a rebuild would consume. A contentful
+// _content scan failure propagates (OCaml scans it
+// in the import walk, unguarded); external and
+// contentless failures demote to named skips.
+fn plan_virtual_table(
+    img: &SqliteImage,
+    entries: &[SchemaEntry],
+    entry: &SchemaEntry,
+    schema_tables: &[convert::SchemaTableIn],
+    view_names: &[String],
+) -> Result<(VirtualPlan, Vec<&'static str>, String), String> {
+    let sql = entry.sql.clone().unwrap_or_default();
+    let shape = sql_table_shape(&sql);
+    let module = shape
+        .virtual_module
+        .clone()
+        .unwrap_or_else(|| "unknown".to_string());
+    if module != "fts5" {
+        return Ok((
+            VirtualPlan::Skip(format!(
+                "virtual table (module {})",
+                module
+            )),
+            Vec::new(),
+            module,
+        ));
+    }
+    let decl = match convert::parse_fts5_decl(&sql) {
+        Ok(decl) => decl,
+        Err(detail) => {
+            return Ok((
+                VirtualPlan::Skip(format!(
+                    "virtual table (module fts5): unparseable declaration ({}); shadow tables imported as ordinary tables",
+                    detail
+                )),
+                Vec::new(),
+                module,
+            ));
+        }
+    };
+    let columns: Vec<String> =
+        decl.columns.iter().map(|(c, _)| c.clone()).collect();
+    let kind = convert::fts5_kind(&decl);
+    let suffixes = convert::fts5_shadow_suffixes(
+        &kind,
+        convert::fts5_columnsize(&decl),
+    );
+    match &kind {
+        convert::Fts5Kind::Contentful => {
+            let content_name = format!("{}_content", entry.name);
+            let content =
+                match find_table_entry(entries, &content_name) {
+                    Some(content) => content,
+                    None => {
+                        return Ok((
+                            VirtualPlan::Skip(format!(
+                                "virtual table (module fts5): no {} shadow table (not contentful); shadow tables imported as ordinary tables",
+                                content_name
+                            )),
+                            Vec::new(),
+                            module,
+                        ));
+                    }
+                };
+            let cshape = sql_table_shape(
+                content.sql.as_deref().unwrap_or(""),
+            );
+            let mut expected: Vec<String> =
+                vec!["id".to_string()];
+            for i in 0..columns.len() {
+                expected.push(format!("c{}", i));
+            }
+            let actual: Vec<String> = cshape
+                .columns
+                .iter()
+                .map(|c| c.to_lowercase())
+                .collect();
+            if cshape.virtual_module.is_some()
+                || cshape.without_rowid
+                || actual != expected
+                || cshape.rowid_alias != Some(0)
+            {
+                return Ok((
+                    VirtualPlan::Skip(format!(
+                        "virtual table (module fts5): {} shape does not match {} declared columns; shadow tables imported as ordinary tables",
+                        content_name,
+                        columns.len()
+                    )),
+                    Vec::new(),
+                    module,
+                ));
+            }
+            let mut rows: Vec<Vec<SqlValue>> = Vec::new();
+            for (_, values) in
+                sql_scan_table(img, content.root, 0)?
+            {
+                let mut row: Vec<SqlValue> = Vec::new();
+                for col in 0..columns.len() {
+                    row.push(
+                        values
+                            .get(col + 1)
+                            .cloned()
+                            .unwrap_or(SqlValue::Null),
+                    );
+                }
+                rows.push(row);
+            }
+            Ok((
+                VirtualPlan::Rebuild(columns, rows),
+                suffixes,
+                module,
+            ))
+        }
+        convert::Fts5Kind::External(ext_name) => {
+            let plan = match convert::fts5_external_plan(
+                &entry.name,
+                &decl,
+                ext_name,
+                schema_tables,
+                view_names,
+            ) {
+                Ok(plan) => plan,
+                Err(reason) => {
+                    return Ok((
+                        VirtualPlan::Skip(reason),
+                        Vec::new(),
+                        module,
+                    ));
+                }
+            };
+            let content = match find_table_entry(
+                entries,
+                &plan.content_table,
+            ) {
+                Some(content) => content,
+                None => {
+                    return Ok((
+                        VirtualPlan::Skip(format!(
+                            "virtual table (module fts5): external content (content='{}') content table not found, not rebuilt; shadow tables imported as ordinary tables",
+                            ext_name
+                        )),
+                        Vec::new(),
+                        module,
+                    ));
+                }
+            };
+            let cshape = sql_table_shape(
+                content.sql.as_deref().unwrap_or(""),
+            );
+            match sql_scan_aligned(img, content, &cshape) {
+                Err(message) => Ok((
+                    VirtualPlan::Skip(format!(
+                        "virtual table (module fts5): external content (content='{}') content table not readable ({}), not rebuilt; shadow tables imported as ordinary tables",
+                        content.name,
+                        strip_import_prefix(&message)
+                    )),
+                    Vec::new(),
+                    module,
+                )),
+                Ok(rows) => {
+                    let cell_rows: Vec<(
+                        i64,
+                        Vec<convert::SqlCell>,
+                    )> = rows
+                        .iter()
+                        .map(|(rowid, values)| {
+                            (
+                                *rowid,
+                                values
+                                    .iter()
+                                    .map(sql_value_to_sqlcell)
+                                    .collect(),
+                            )
+                        })
+                        .collect();
+                    let logical =
+                        convert::external_logical_rows(
+                            &cell_rows,
+                            &plan.indices,
+                            plan.rowid_index,
+                        );
+                    let rows: Vec<Vec<SqlValue>> = logical
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(sqlcell_to_sql_value)
+                                .collect()
+                        })
+                        .collect();
+                    Ok((
+                        VirtualPlan::Rebuild(columns, rows),
+                        suffixes,
+                        module,
+                    ))
+                }
+            }
+        }
+        convert::Fts5Kind::Contentless => {
+            let (plan, suffixes) =
+                contentless_plan(img, entries, entry, &decl);
+            Ok((plan, suffixes, module))
+        }
+    }
+}
+
+// ---- sqlite index b-tree writer (schema-from) ----
+// Normalized declared/converted indexes are written
+// as real index b-trees (leaf 0x0a / interior 0x02,
+// divider records are real entries, overflow chains
+// past the index local-payload limit) so the
+// exported file passes sqlite integrity_check with
+// the normalized CREATE INDEX sql in the schema.
+// Bounds: plain-column indexes only (expression
+// parts and partial WHERE indexes are not written),
+// no autoindex/sqlite_sequence synthesis for
+// PK-clause/AUTOINCREMENT tables, no affinity
+// conversion of cells (convert.rt recorded bounds).
+
+fn sql_varint_len(value: i64) -> usize {
+    let mut tmp: Vec<u8> = Vec::new();
+    sql_put_varint(&mut tmp, value);
+    tmp.len()
+}
+
+fn sql_index_cell_size(payload_len: usize, interior: bool) -> usize {
+    let local = sql_local_payload_index(
+        &SqliteImage {
+            data: Vec::new(),
+            page_size: EXPORT_PAGE_SIZE,
+            reserved: 0,
+            encoding: 1,
+        },
+        payload_len,
+    );
+    (if interior { 4 } else { 0 })
+        + sql_varint_len(payload_len as i64)
+        + local
+        + if local < payload_len { 4 } else { 0 }
+        + 2
+}
+
+// One index cell (optional child pointer, payload
+// length, local payload, overflow chain).
+fn sql_index_cell(
+    writer: &mut PageWriter,
+    child: Option<usize>,
+    payload: &[u8],
+) -> Vec<u8> {
+    let usable = EXPORT_PAGE_SIZE;
+    let x = ((usable - 12) * 64 / 255) - 23;
+    let local = if payload.len() <= x {
+        payload.len()
+    } else {
+        let m = ((usable - 12) * 32 / 255) - 23;
+        let k = m + ((payload.len() - m) % (usable - 4));
+        if k <= x {
+            k
+        } else {
+            m
+        }
+    };
+    let mut cell: Vec<u8> = Vec::new();
+    if let Some(child) = child {
+        cell.extend_from_slice(&(child as u32).to_be_bytes());
+    }
+    sql_put_varint(&mut cell, payload.len() as i64);
+    cell.extend_from_slice(&payload[..local]);
+    if local < payload.len() {
+        let rest = &payload[local..];
+        let per = usable - 4;
+        let n_pages = (rest.len() + per - 1) / per;
+        let mut next: u32 = 0;
+        let mut first: u32 = 0;
+        for i in (0..n_pages).rev() {
+            let page_no = writer.alloc();
+            let start = i * per;
+            let end = (start + per).min(rest.len());
+            let page = writer.page_mut(page_no);
+            page[0..4].copy_from_slice(&next.to_be_bytes());
+            page[4..4 + (end - start)]
+                .copy_from_slice(&rest[start..end]);
+            next = page_no as u32;
+            first = page_no as u32;
+        }
+        cell.extend_from_slice(&first.to_be_bytes());
+    }
+    cell
+}
+
+fn sql_build_index_page(
+    writer: &mut PageWriter,
+    cells: &[Vec<u8>],
+    rightmost: Option<usize>,
+) -> usize {
+    let page_no = writer.alloc();
+    let interior = rightmost.is_some();
+    let header = if interior { 12 } else { 8 };
+    let page = writer.page_mut(page_no);
+    page[0] = if interior { 0x02 } else { 0x0a };
+    page[3..5]
+        .copy_from_slice(&(cells.len() as u16).to_be_bytes());
+    if let Some(rightmost) = rightmost {
+        page[8..12]
+            .copy_from_slice(&(rightmost as u32).to_be_bytes());
+    }
+    let mut content_start = EXPORT_PAGE_SIZE;
+    for (i, cell) in cells.iter().enumerate() {
+        content_start -= cell.len();
+        page[header + i * 2..header + i * 2 + 2]
+            .copy_from_slice(&(content_start as u16).to_be_bytes());
+        page[content_start..content_start + cell.len()]
+            .copy_from_slice(cell);
+    }
+    let start_field = if content_start == EXPORT_PAGE_SIZE {
+        0
+    } else {
+        content_start as u16
+    };
+    page[5..7].copy_from_slice(&start_field.to_be_bytes());
+    page[7] = 0;
+    page_no
+}
+
+// Build an index b-tree from sorted record payloads;
+// returns the root page. Entries partition evenly
+// into leaves with one divider entry between
+// leaves; interior levels group (child, divider)
+// items the same way until one root remains.
+fn sql_build_index(
+    writer: &mut PageWriter,
+    payloads: &[Vec<u8>],
+) -> usize {
+    if payloads.is_empty() {
+        return sql_build_index_page(writer, &[], None);
+    }
+    let leaf_capacity = EXPORT_PAGE_SIZE - 8;
+    let total: usize = payloads
+        .iter()
+        .map(|p| sql_index_cell_size(p.len(), false))
+        .sum();
+    if total <= leaf_capacity {
+        let cells: Vec<Vec<u8>> = payloads
+            .iter()
+            .map(|p| sql_index_cell(writer, None, p))
+            .collect();
+        return sql_build_index_page(writer, &cells, None);
+    }
+    // Leaves + dividers: k leaves hold n-(k-1)
+    // entries; raise k until every leaf fits.
+    let n = payloads.len();
+    let mut k = (total / leaf_capacity) + 1;
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    loop {
+        let leaf_entries = n + 1 - k;
+        let base = leaf_entries / k;
+        let extra = leaf_entries % k;
+        groups.clear();
+        let mut pos: usize = 0;
+        let mut fits = true;
+        for g in 0..k {
+            let count = base + if g < extra { 1 } else { 0 };
+            let size: usize = payloads[pos..pos + count]
+                .iter()
+                .map(|p| sql_index_cell_size(p.len(), false))
+                .sum();
+            if size > leaf_capacity {
+                fits = false;
+            }
+            groups.push((pos, count));
+            pos += count + 1;
+        }
+        if fits || k >= n {
+            break;
+        }
+        k += 1;
+    }
+    // Level items: (child page, divider payload
+    // after it; None only for the last child).
+    let mut level: Vec<(usize, Option<Vec<u8>>)> = Vec::new();
+    for (g, (pos, count)) in groups.iter().enumerate() {
+        let cells: Vec<Vec<u8>> = payloads[*pos..pos + count]
+            .iter()
+            .map(|p| sql_index_cell(writer, None, p))
+            .collect();
+        let page_no = sql_build_index_page(writer, &cells, None);
+        let divider = if g + 1 < groups.len() {
+            Some(payloads[pos + count].clone())
+        } else {
+            None
+        };
+        level.push((page_no, divider));
+    }
+    let interior_capacity = EXPORT_PAGE_SIZE - 12;
+    while level.len() > 1 {
+        let cell_size = |item: &(usize, Option<Vec<u8>>)| -> usize {
+            match &item.1 {
+                Some(payload) => {
+                    sql_index_cell_size(payload.len(), true)
+                }
+                None => 0,
+            }
+        };
+        let total: usize = level.iter().map(cell_size).sum();
+        if total <= interior_capacity {
+            let mut cells: Vec<Vec<u8>> = Vec::new();
+            for (child, divider) in
+                level[..level.len() - 1].iter()
+            {
+                if let Some(payload) = divider {
+                    cells.push(sql_index_cell(
+                        writer,
+                        Some(*child),
+                        payload,
+                    ));
+                }
+            }
+            let rightmost = level[level.len() - 1].0;
+            return sql_build_index_page(
+                writer,
+                &cells,
+                Some(rightmost),
+            );
+        }
+        let m = level.len();
+        let mut k = (total / interior_capacity) + 1;
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        loop {
+            let base = m / k;
+            let extra = m % k;
+            spans.clear();
+            let mut pos: usize = 0;
+            let mut fits = true;
+            for g in 0..k {
+                let count = base + if g < extra { 1 } else { 0 };
+                // Cells are the group's items except
+                // its last (the rightmost child).
+                let size: usize = level[pos..pos + count - 1]
+                    .iter()
+                    .map(cell_size)
+                    .sum();
+                if size > interior_capacity {
+                    fits = false;
+                }
+                spans.push((pos, count));
+                pos += count;
+            }
+            if fits || k >= m {
+                break;
+            }
+            k += 1;
+        }
+        let mut next: Vec<(usize, Option<Vec<u8>>)> = Vec::new();
+        for (pos, count) in spans.iter() {
+            let group = &level[*pos..pos + count];
+            let mut cells: Vec<Vec<u8>> = Vec::new();
+            for (child, divider) in
+                group[..group.len() - 1].iter()
+            {
+                if let Some(payload) = divider {
+                    cells.push(sql_index_cell(
+                        writer,
+                        Some(*child),
+                        payload,
+                    ));
+                }
+            }
+            let rightmost = group[group.len() - 1].0;
+            let page_no = sql_build_index_page(
+                writer,
+                &cells,
+                Some(rightmost),
+            );
+            next.push((
+                page_no,
+                group[group.len() - 1].1.clone(),
+            ));
+        }
+        level = next;
+    }
+    level[0].0
+}
+
+// sqlite value ordering for index entries:
+// NULL < numeric < text < blob; text bytewise
+// (BINARY), ASCII-folded for COLLATE NOCASE,
+// trailing-space-insensitive for COLLATE RTRIM.
+fn sql_value_cmp(
+    a: &SqlValue,
+    b: &SqlValue,
+    collate: &str,
+) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let rank = |v: &SqlValue| -> u8 {
+        match v {
+            SqlValue::Null => 0,
+            SqlValue::Int(_) | SqlValue::Float(_) => 1,
+            SqlValue::Text(_) => 2,
+            SqlValue::Blob(_) => 3,
+        }
+    };
+    let (ra, rb) = (rank(a), rank(b));
+    if ra != rb {
+        return ra.cmp(&rb);
+    }
+    match (a, b) {
+        (SqlValue::Null, SqlValue::Null) => Ordering::Equal,
+        (SqlValue::Int(x), SqlValue::Int(y)) => x.cmp(y),
+        (SqlValue::Float(x), SqlValue::Float(y)) => {
+            x.partial_cmp(y).unwrap_or(Ordering::Equal)
+        }
+        (SqlValue::Int(x), SqlValue::Float(y)) => {
+            (*x as f64).partial_cmp(y).unwrap_or(Ordering::Equal)
+        }
+        (SqlValue::Float(x), SqlValue::Int(y)) => {
+            x.partial_cmp(&(*y as f64))
+                .unwrap_or(Ordering::Equal)
+        }
+        (SqlValue::Text(x), SqlValue::Text(y)) => {
+            if collate == "nocase" {
+                let fold = |v: &[u8]| -> Vec<u8> {
+                    v.iter()
+                        .map(|c| c.to_ascii_lowercase())
+                        .collect()
+                };
+                fold(x).cmp(&fold(y))
+            } else if collate == "rtrim" {
+                let trim = |v: &[u8]| -> Vec<u8> {
+                    let mut end = v.len();
+                    while end > 0 && v[end - 1] == b' ' {
+                        end -= 1;
+                    }
+                    v[..end].to_vec()
+                };
+                trim(x).cmp(&trim(y))
+            } else {
+                x.cmp(y)
+            }
+        }
+        (SqlValue::Blob(x), SqlValue::Blob(y)) => x.cmp(y),
+        _ => Ordering::Equal,
+    }
+}
+
+// Key parts of a normalized CREATE INDEX sql:
+// (desc, collate) per part, in order.
+fn sql_index_key_parts(create_sql: &str) -> Vec<(bool, String)> {
+    let mut parts: Vec<(bool, String)> = Vec::new();
+    if let Some(open) = create_sql.find('(') {
+        if let Some(close) = create_sql.rfind(')') {
+            if close > open {
+                for part in convert::split_top_level_args(
+                    &create_sql[open + 1..close],
+                )
+                .iter()
+                {
+                    let low = part.trim().to_lowercase();
+                    let desc = low.ends_with(" desc")
+                        || low.contains(" desc ");
+                    let collate = if low.contains("collate nocase")
+                    {
+                        "nocase".to_string()
+                    } else if low.contains("collate rtrim") {
+                        "rtrim".to_string()
+                    } else {
+                        "binary".to_string()
+                    };
+                    parts.push((desc, collate));
+                }
+            }
+        }
+    }
+    parts
+}
+
 // ---- ConvertBackend ----
 
 #[derive(Drop)]
 struct ConvertState {
     pdb: Option<PersistDb>,
-    schema_sql: Vec<(String, String)>,
+    // --schema-from derivation (convert::
+    // normalize_schema over the schema file's
+    // sqlite_master entries, WAL/journal rules
+    // included via sqlite_open)
+    normalized: Option<convert::NormalizedSchema>,
 }
 
 impl convert::ConvertBackend for ConvertState {
@@ -3410,19 +4328,104 @@ impl convert::ConvertBackend for ConvertState {
     ) -> Result<convert::ImportReport, String> {
         let img = sqlite_open(src)?;
         let entries = sql_schema(&img)?;
-        // Virtual tables first: their shadow tables
-        // are consumed (counted, not imported as
-        // ordinary tables).
-        let mut virtual_names: Vec<String> = Vec::new();
+        // Plan virtual tables first (contentful /
+        // external / contentless fts5 rebuilds via
+        // convert.rt); only a rebuild consumes its
+        // shadow set, and a shadow set already
+        // consumed by an earlier rebuild demotes the
+        // later table to a named skip.
+        let schema_tables: Vec<convert::SchemaTableIn> =
+            entries
+                .iter()
+                .filter(|e| e.kind == "table")
+                .map(|e| {
+                    let shape = sql_table_shape(
+                        e.sql.as_deref().unwrap_or(""),
+                    );
+                    convert::SchemaTableIn {
+                        name: e.name.clone(),
+                        columns: shape.columns.clone(),
+                        virtual_table: shape
+                            .virtual_module
+                            .is_some(),
+                        without_rowid: shape.without_rowid,
+                        virtual_generated: shape
+                            .virtual_generated
+                            .clone(),
+                        rowid_alias: shape.rowid_alias.map(
+                            |idx| {
+                                shape.columns[idx].clone()
+                            },
+                        ),
+                    }
+                })
+                .collect();
+        let view_names: Vec<String> = entries
+            .iter()
+            .filter(|e| e.kind == "view")
+            .map(|e| e.name.clone())
+            .collect();
+        let mut plans: Vec<(String, VirtualPlan)> = Vec::new();
+        let mut consumed: Vec<String> = Vec::new();
         for e in entries.iter() {
-            if e.kind == "table" {
-                if let Some(sql) = &e.sql {
-                    if sql_table_shape(sql).virtual_module.is_some()
+            if e.kind != "table" {
+                continue;
+            }
+            let shape =
+                sql_table_shape(e.sql.as_deref().unwrap_or(""));
+            if shape.virtual_module.is_none() {
+                continue;
+            }
+            let (plan, suffixes, module) = plan_virtual_table(
+                &img,
+                &entries,
+                e,
+                &schema_tables,
+                &view_names,
+            )?;
+            let plan = match plan {
+                VirtualPlan::Rebuild(columns, rows) => {
+                    let lower = e.name.to_lowercase();
+                    let shadows: Vec<String> = entries
+                        .iter()
+                        .filter(|other| {
+                            other.kind == "table"
+                                && sql_table_shape(
+                                    other
+                                        .sql
+                                        .as_deref()
+                                        .unwrap_or(""),
+                                )
+                                .virtual_module
+                                .is_none()
+                                && suffixes.iter().any(|sfx| {
+                                    other.name.to_lowercase()
+                                        == format!(
+                                            "{}{}",
+                                            lower, sfx
+                                        )
+                                })
+                        })
+                        .map(|other| {
+                            other.name.to_lowercase()
+                        })
+                        .collect();
+                    if shadows
+                        .iter()
+                        .any(|name| consumed.contains(name))
                     {
-                        virtual_names.push(e.name.to_lowercase());
+                        VirtualPlan::Skip(format!(
+                            "virtual table (module {}): shadow tables already consumed by another rebuilt table; shadow tables imported as ordinary tables",
+                            module
+                        ))
+                    } else {
+                        consumed.extend(shadows);
+                        VirtualPlan::Rebuild(columns, rows)
                     }
                 }
-            }
+                skip => skip,
+            };
+            plans.push((e.name.to_lowercase(), plan));
         }
         let mut pdb = db_persist::open_persist_db();
         let mut imported: Vec<(String, i64)> = Vec::new();
@@ -3441,196 +4444,75 @@ impl convert::ConvertBackend for ConvertState {
                 continue;
             }
             let lower = e.name.to_lowercase();
-            let is_shadow = virtual_names.iter().any(|v| {
-                lower.len() > v.len()
-                    && lower.starts_with(v.as_str())
-                    && lower.as_bytes()[v.len()] == b'_'
-            });
-            if is_shadow && !virtual_names.contains(&lower) {
+            if consumed.contains(&lower) {
                 shadow_tables.push(e.name.clone());
                 continue;
             }
-            let sql = e.sql.clone().unwrap_or_default();
-            let shape = sql_table_shape(&sql);
-            if let Some(module) = &shape.virtual_module {
-                // fts5 contentful: logical rows live
-                // in the <name>_content shadow (id +
-                // one column per declared column).
-                // External/contentless fts5 and other
-                // modules stay named skips.
-                let fts_columns = if module == "fts5" {
-                    sql_fts5_columns(&sql)
-                } else {
-                    None
-                };
-                let content_entry = entries.iter().find(|c| {
-                    c.name.to_lowercase()
-                        == format!("{}_content", lower)
-                });
-                match (fts_columns, content_entry) {
-                    (Some(columns), Some(content)) => {
-                        let content_rows =
-                            sql_scan_table(&img, content.root, 0)?;
-                        db_engine::create_table_classified(
-                            &mut pdb.db,
-                            e.name.as_bytes(),
-                            columns
-                                .iter()
-                                .map(|c| c.as_bytes().to_vec())
-                                .collect(),
-                        )
-                        .map_err(|err| err.message)?;
-                        let mut n_rows: i64 = 0;
-                        for (_, values) in content_rows.iter() {
-                            let mut cells: Vec<Cell> = Vec::new();
-                            for col in 0..columns.len() {
-                                let cell = match values.get(col + 1)
-                                {
-                                    None
-                                    | Some(SqlValue::Null) => {
-                                        Cell::Null
-                                    }
-                                    Some(SqlValue::Int(n)) => {
-                                        Cell::Int(*n)
-                                    }
-                                    Some(SqlValue::Float(f)) => {
-                                        float_cells += 1;
-                                        Cell::Text(
-                                            store::format_g17(*f)
-                                                .into_bytes(),
-                                        )
-                                    }
-                                    Some(SqlValue::Text(t)) => {
-                                        Cell::Text(t.clone())
-                                    }
-                                    Some(SqlValue::Blob(b)) => {
-                                        Cell::Text(b.clone())
-                                    }
-                                };
-                                cells.push(cell);
-                            }
-                            db_engine::insert_classified(
-                                &mut pdb.db,
-                                e.name.as_bytes(),
-                                cells,
-                            )
-                            .map_err(|err| err.message)?;
-                            n_rows += 1;
-                        }
+            let shape =
+                sql_table_shape(e.sql.as_deref().unwrap_or(""));
+            if shape.virtual_module.is_some() {
+                match plans
+                    .iter()
+                    .find(|(name, _)| *name == lower)
+                {
+                    Some((_, VirtualPlan::Rebuild(
+                        columns,
+                        rows,
+                    ))) => {
+                        let n_rows = import_logical_rows(
+                            &mut pdb,
+                            &e.name,
+                            columns,
+                            rows,
+                            &mut float_cells,
+                        )?;
                         imported.push((e.name.clone(), n_rows));
                     }
-                    _ => {
+                    Some((_, VirtualPlan::Skip(reason))) => {
+                        skipped.push((
+                            e.name.clone(),
+                            reason.clone(),
+                        ));
+                    }
+                    None => {
                         skipped.push((
                             e.name.clone(),
                             format!(
                                 "virtual table (module {})",
-                                module
+                                shape
+                                    .virtual_module
+                                    .clone()
+                                    .unwrap_or_else(|| {
+                                        "unknown".to_string()
+                                    })
                             ),
                         ));
                     }
                 }
                 continue;
             }
-            let rows: Vec<(i64, Vec<SqlValue>)> =
-                if shape.without_rowid {
-                    let pk = sql_pk_columns(&sql, &shape.columns);
-                    if pk.is_empty() {
-                        skipped.push((
-                            e.name.clone(),
-                            "without rowid table (key order not determined)"
-                                .to_string(),
-                        ));
+            // A WITHOUT ROWID table this reader cannot
+            // scan skips by name; rowid-table
+            // corruption fails the import whole.
+            let rows = match sql_scan_aligned(&img, e, &shape) {
+                Ok(rows) => rows,
+                Err(message) => {
+                    if shape.without_rowid {
+                        skipped.push((e.name.clone(), message));
                         continue;
                     }
-                    // Record order: PK columns first,
-                    // then the rest in declared order;
-                    // reorder back to declared order.
-                    let mut record_order: Vec<usize> = Vec::new();
-                    for col in pk.iter() {
-                        if let Some(idx) = shape
-                            .columns
-                            .iter()
-                            .position(|c| c == col)
-                        {
-                            record_order.push(idx);
-                        }
-                    }
-                    for (idx, col) in shape.columns.iter().enumerate()
-                    {
-                        if !pk.contains(col) {
-                            record_order.push(idx);
-                        }
-                    }
-                    sql_scan_index_table(&img, e.root, 0)?
-                        .into_iter()
-                        .map(|values| {
-                            let mut reordered: Vec<SqlValue> =
-                                vec![
-                                    SqlValue::Null;
-                                    shape.columns.len()
-                                ];
-                            for (rec_idx, col_idx) in
-                                record_order.iter().enumerate()
-                            {
-                                if let Some(v) =
-                                    values.get(rec_idx)
-                                {
-                                    reordered[*col_idx] = v.clone();
-                                }
-                            }
-                            (0, reordered)
-                        })
-                        .collect()
-                } else {
-                    sql_scan_table(&img, e.root, 0)?
-                };
-            db_engine::create_table_classified(
-                &mut pdb.db,
-                e.name.as_bytes(),
-                shape
-                    .columns
-                    .iter()
-                    .map(|c| c.as_bytes().to_vec())
-                    .collect(),
-            )
-            .map_err(|err| err.message)?;
-            let mut n_rows: i64 = 0;
-            for (rowid, values) in rows.iter() {
-                let mut cells: Vec<Cell> = Vec::new();
-                for col in 0..shape.columns.len() {
-                    let value = values.get(col);
-                    let cell = match value {
-                        None | Some(SqlValue::Null) => {
-                            if shape.rowid_alias == Some(col) {
-                                Cell::Int(*rowid)
-                            } else {
-                                Cell::Null
-                            }
-                        }
-                        Some(SqlValue::Int(n)) => Cell::Int(*n),
-                        Some(SqlValue::Float(f)) => {
-                            float_cells += 1;
-                            Cell::Text(
-                                store::format_g17(*f).into_bytes(),
-                            )
-                        }
-                        Some(SqlValue::Text(t)) => {
-                            Cell::Text(t.clone())
-                        }
-                        Some(SqlValue::Blob(b)) => {
-                            Cell::Text(b.clone())
-                        }
-                    };
-                    cells.push(cell);
+                    return Err(message);
                 }
-                db_engine::insert_classified(
-                    &mut pdb.db,
-                    e.name.as_bytes(),
-                    cells,
-                )
-                .map_err(|err| err.message)?;
-                n_rows += 1;
-            }
+            };
+            let logical: Vec<Vec<SqlValue>> =
+                rows.into_iter().map(|(_, values)| values).collect();
+            let n_rows = import_logical_rows(
+                &mut pdb,
+                &e.name,
+                &shape.columns,
+                &logical,
+                &mut float_cells,
+            )?;
             imported.push((e.name.clone(), n_rows));
         }
         self.pdb = Some(pdb);
@@ -3659,17 +4541,21 @@ impl convert::ConvertBackend for ConvertState {
         &mut self,
         schema_from: Option<&str>,
     ) -> Result<(), String> {
-        self.schema_sql = Vec::new();
+        self.normalized = None;
         if let Some(path) = schema_from {
             let img = sqlite_open(path)?;
-            for e in sql_schema(&img)?.iter() {
-                if e.kind == "table" {
-                    if let Some(sql) = &e.sql {
-                        self.schema_sql
-                            .push((e.name.clone(), sql.clone()));
-                    }
-                }
-            }
+            let entries: Vec<convert::SchemaEntryIn> =
+                sql_schema(&img)?
+                    .iter()
+                    .map(|e| convert::SchemaEntryIn {
+                        kind: e.kind.clone(),
+                        name: e.name.clone(),
+                        tbl_name: e.tbl_name.clone(),
+                        sql: e.sql.clone(),
+                    })
+                    .collect();
+            self.normalized =
+                Some(convert::normalize_schema(&entries));
         }
         Ok(())
     }
@@ -3696,6 +4582,7 @@ impl convert::ConvertBackend for ConvertState {
         let mut schema_rows: Vec<(i64, Vec<u8>)> = Vec::new();
         let mut total_rows: i64 = 0;
         let mut blob_cells: i64 = 0;
+        let mut index_count: i64 = 0;
         let mut schema_rowid: i64 = 0;
         // Clone table shapes first: writer borrows
         // nothing from pdb, but the loop mutates
@@ -3713,8 +4600,10 @@ impl convert::ConvertBackend for ConvertState {
             })
             .collect();
         for (name, columns, rows) in tables.iter() {
-            let mut payloads: Vec<(i64, Vec<u8>)> = Vec::new();
-            for (i, row) in rows.iter().enumerate() {
+            // Cell values in export shape, shared by
+            // the table records and any index entries.
+            let mut row_values: Vec<Vec<SqlValue>> = Vec::new();
+            for row in rows.iter() {
                 let mut values: Vec<SqlValue> = Vec::new();
                 for col in 0..columns.len() {
                     let value = match row.get(col) {
@@ -3731,32 +4620,88 @@ impl convert::ConvertBackend for ConvertState {
                     };
                     values.push(value);
                 }
-                payloads.push((
-                    i as i64 + 1,
-                    sql_encode_record(&values),
-                ));
+                row_values.push(values);
             }
-            total_rows += rows.len() as i64;
-            let root = sql_build_table(&mut writer, &payloads, false);
-            let sql = match self
-                .schema_sql
-                .iter()
-                .find(|(n, _)| n == name)
-            {
-                Some((_, sql)) => {
-                    // Keep the schema file's column
-                    // definitions/types; normalize the
-                    // head to the export shape.
-                    match sql.find('(') {
-                        Some(open) => format!(
-                            "CREATE TABLE IF NOT EXISTS {} {}",
-                            sql_quote_ident(name),
-                            &sql[open..]
-                        ),
-                        None => sql.clone(),
+            // Rowids: a normalized INTEGER PRIMARY KEY
+            // alias column's Int values are the rowids
+            // (sqlite reads the alias from the rowid);
+            // anything else keeps 1..n in duck order.
+            let norm_table = self.normalized.as_ref().and_then(
+                |norm| {
+                    norm.tables.iter().find(|t| {
+                        t.name.to_lowercase()
+                            == name.to_lowercase()
+                    })
+                },
+            );
+            let alias_col: Option<usize> =
+                norm_table.and_then(|table| {
+                    if table.without_rowid {
+                        return None;
+                    }
+                    let shape =
+                        sql_table_shape(&table.create_sql);
+                    let alias = shape.rowid_alias?;
+                    let alias_name = &shape.columns[alias];
+                    columns.iter().position(|c| {
+                        c.to_lowercase()
+                            == alias_name.to_lowercase()
+                    })
+                });
+            let mut rowids: Vec<i64> = (0..rows.len())
+                .map(|i| i as i64 + 1)
+                .collect();
+            if let Some(alias) = alias_col {
+                let mut candidate: Vec<i64> = Vec::new();
+                let mut usable = true;
+                for values in row_values.iter() {
+                    match values.get(alias) {
+                        Some(SqlValue::Int(n)) => {
+                            if candidate.contains(n) {
+                                usable = false;
+                            }
+                            candidate.push(*n);
+                        }
+                        _ => usable = false,
                     }
                 }
-                None => format!(
+                if usable {
+                    rowids = candidate;
+                }
+            }
+            let mut payloads: Vec<(i64, Vec<u8>)> = row_values
+                .iter()
+                .enumerate()
+                .map(|(i, values)| {
+                    (rowids[i], sql_encode_record(values))
+                })
+                .collect();
+            payloads.sort_by(|a, b| a.0.cmp(&b.0));
+            total_rows += rows.len() as i64;
+            let root = sql_build_table(&mut writer, &payloads, false);
+            // Schema-from: the normalized CREATE TABLE
+            // (types/PK/NOT NULL/DEFAULT/COLLATE/CHECK/
+            // FK carried, UNIQUE converted to a named
+            // index below) with the export head shape.
+            // A normalized fts5 table exports as an
+            // ordinary logical table here (virtual
+            // table + shadow synthesis is a recorded
+            // bound of this writer), as does a table
+            // the schema file does not derive.
+            let sql = match norm_table {
+                Some(table) if !table.without_rowid => {
+                    match table
+                        .create_sql
+                        .strip_prefix("CREATE TABLE ")
+                    {
+                        Some(rest) => format!(
+                            "CREATE TABLE IF NOT EXISTS {}",
+                            rest
+                        ),
+                        None => table.create_sql.clone(),
+                    }
+                }
+                _ => format!(
                     "CREATE TABLE IF NOT EXISTS {} ({})",
                     sql_quote_ident(name),
                     columns
@@ -3777,6 +4722,114 @@ impl convert::ConvertBackend for ConvertState {
                     SqlValue::Text(sql.into_bytes()),
                 ]),
             ));
+            // Normalized indexes on this table, in
+            // derivation order, as real index b-trees.
+            // Expression-part and partial indexes are
+            // not written (recorded bound above).
+            if let Some(norm) = self.normalized.as_ref() {
+                for index in norm.indexes.iter() {
+                    if index.table.to_lowercase()
+                        != name.to_lowercase()
+                    {
+                        continue;
+                    }
+                    let parts =
+                        sql_index_key_parts(&index.create_sql);
+                    if parts.len() != index.columns.len()
+                        || index.columns.is_empty()
+                        || index
+                            .create_sql
+                            .to_lowercase()
+                            .contains(" where ")
+                    {
+                        continue;
+                    }
+                    let mut col_idx: Vec<usize> = Vec::new();
+                    let mut known = true;
+                    for col in index.columns.iter() {
+                        match columns.iter().position(|c| {
+                            c.to_lowercase()
+                                == col.to_lowercase()
+                        }) {
+                            Some(idx) => col_idx.push(idx),
+                            None => known = false,
+                        }
+                    }
+                    if !known {
+                        continue;
+                    }
+                    let mut entries: Vec<(
+                        Vec<SqlValue>,
+                        i64,
+                    )> = row_values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, values)| {
+                            (
+                                col_idx
+                                    .iter()
+                                    .map(|idx| {
+                                        values[*idx].clone()
+                                    })
+                                    .collect(),
+                                rowids[i],
+                            )
+                        })
+                        .collect();
+                    entries.sort_by(|a, b| {
+                        let mut ord =
+                            std::cmp::Ordering::Equal;
+                        for (j, (desc, collate)) in
+                            parts.iter().enumerate()
+                        {
+                            ord = sql_value_cmp(
+                                &a.0[j], &b.0[j], collate,
+                            );
+                            if *desc {
+                                ord = ord.reverse();
+                            }
+                            if ord != std::cmp::Ordering::Equal
+                            {
+                                break;
+                            }
+                        }
+                        ord.then(a.1.cmp(&b.1))
+                    });
+                    let payloads: Vec<Vec<u8>> = entries
+                        .iter()
+                        .map(|(keys, rowid)| {
+                            let mut record = keys.clone();
+                            record.push(SqlValue::Int(*rowid));
+                            sql_encode_record(&record)
+                        })
+                        .collect();
+                    let root =
+                        sql_build_index(&mut writer, &payloads);
+                    schema_rowid += 1;
+                    schema_rows.push((
+                        schema_rowid,
+                        sql_encode_record(&[
+                            SqlValue::Text(
+                                b"index".to_vec(),
+                            ),
+                            SqlValue::Text(
+                                index.name.as_bytes().to_vec(),
+                            ),
+                            SqlValue::Text(
+                                name.as_bytes().to_vec(),
+                            ),
+                            SqlValue::Int(root as i64),
+                            SqlValue::Text(
+                                index
+                                    .create_sql
+                                    .clone()
+                                    .into_bytes(),
+                            ),
+                        ]),
+                    ));
+                    index_count += 1;
+                }
+            }
         }
         let table_count = tables.len() as i64;
         let _ = sql_build_table(&mut writer, &schema_rows, true);
@@ -3812,7 +4865,7 @@ impl convert::ConvertBackend for ConvertState {
         Ok(convert::ExportReport {
             tables: table_count,
             rows: total_rows,
-            indexes: 0,
+            indexes: index_count,
             blob_cells,
         })
     }
@@ -4313,7 +5366,7 @@ pub fn main() {
     let mut backend = RealBackend::new();
     let mut convert_state = ConvertState {
         pdb: None,
-        schema_sql: Vec::new(),
+        normalized: None,
     };
     let mut hook = |command: &str,
                     hook_args: &[String]|
@@ -4509,44 +5562,3 @@ fn sql_pk_columns(sql: &str, columns: &[String]) -> Vec<String> {
     pk
 }
 
-// fts5 declared columns from the virtual-table
-// argument list; None when the table is external
-// or contentless (content= option present), which
-// stays a named skip here.
-fn sql_fts5_columns(sql: &str) -> Option<Vec<String>> {
-    let upper = sql.to_uppercase();
-    let using = upper.find("USING")?;
-    let rest = &sql[using + 5..];
-    let open = rest.find('(')?;
-    let close = rest.rfind(')')?;
-    if close <= open {
-        return None;
-    }
-    let mut columns: Vec<String> = Vec::new();
-    for arg in sql_split_defs(&rest[open + 1..close]).iter() {
-        let trimmed = arg.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed.contains('=') {
-            let key = trimmed
-                .split('=')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_lowercase();
-            if key == "content" {
-                return None;
-            }
-            continue;
-        }
-        if let Some((name, _)) = sql_first_ident(trimmed) {
-            columns.push(name);
-        }
-    }
-    if columns.is_empty() {
-        None
-    } else {
-        Some(columns)
-    }
-}

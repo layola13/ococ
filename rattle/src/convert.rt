@@ -462,3 +462,3037 @@ pub fn convert_output_tuple(
 ) -> (i32, String, String) {
     (output.exit_code, output.stdout, output.stderr)
 }
+
+// ============================================================
+// Fix/improve S5: sqlite convert tails (Batch 4 recorded
+// gaps: external/contentless FTS5 import/export, WAL
+// non-empty conversion, schema-from normalization).
+// Pure cores over bytes/rows/schema entries, translated
+// from lib/sqlite_file.ml read-only semantics (WAL
+// replay, parse_fts5_decl, plan_virtual_tables,
+// reconstruct_contentless, dderive_* / fts_create_sql);
+// main.rt's ConvertBackend wiring calls these instead
+// of refusing WAL / skipping external+contentless /
+// splicing schema sql at the first '('.  Error and skip
+// strings are the OCaml ones verbatim where the OCaml
+// plan produces them.
+// ============================================================
+
+#[derive(Drop, Clone, PartialEq)]
+pub enum SqlCell {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(Vec<u8>),
+    Blob(Vec<u8>),
+}
+
+fn cv_u16be(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 8) | data[pos + 1] as u32
+}
+
+fn cv_u32be(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | data[pos + 3] as u32
+}
+
+fn cv_lower(s: &str) -> String {
+    s.to_lowercase()
+}
+
+// ---- WAL replay (sqlite_file.ml load_wal/load_image) ----
+
+pub const ROLLBACK_JOURNAL_REFUSAL: &str =
+    "rollback journal present: main file may be mid-transaction, refusing to guess";
+
+// WAL checksum over 8-byte chunks; word order selected
+// by the magic low bit.
+fn wal_checksum(
+    big_endian: bool,
+    data: &[u8],
+    mut s1: u32,
+    mut s2: u32,
+) -> (u32, u32) {
+    let get32 = |pos: usize| -> u32 {
+        if big_endian {
+            cv_u32be(data, pos)
+        } else {
+            (data[pos] as u32)
+                | ((data[pos + 1] as u32) << 8)
+                | ((data[pos + 2] as u32) << 16)
+                | ((data[pos + 3] as u32) << 24)
+        }
+    };
+    let mut i: usize = 0;
+    while i + 8 <= data.len() {
+        s1 = s1.wrapping_add(get32(i).wrapping_add(s2));
+        s2 = s2.wrapping_add(get32(i + 4).wrapping_add(s1));
+        i += 8;
+    }
+    (s1, s2)
+}
+
+// Replay a -wal sidecar: frames with matching salt and
+// valid cumulative checksum, applied only up to the
+// last commit frame; a torn/invalid tail stops replay
+// there (the state sqlite itself would recover).
+// Returns (pgno, page) in apply order, pgno >= 1 only.
+// An existing but <32-byte WAL (including empty) is
+// corrupt, as in OCaml -- sqlite3 tolerates a 0-byte
+// -wal; recorded deviation, OCaml oracle wins.
+pub fn wal_replay(
+    page_size: usize,
+    wal: &[u8],
+) -> Result<Vec<(u32, Vec<u8>)>, String> {
+    if wal.len() < 32 {
+        return Err("wal file too short".to_string());
+    }
+    let magic = cv_u32be(wal, 0);
+    let big_endian = if magic == 0x377f_0683 {
+        true
+    } else if magic == 0x377f_0682 {
+        false
+    } else {
+        return Err("bad wal magic".to_string());
+    };
+    if cv_u32be(wal, 8) as usize != page_size {
+        return Err("wal page size mismatch".to_string());
+    }
+    let salt1 = cv_u32be(wal, 16);
+    let salt2 = cv_u32be(wal, 20);
+    let (hdr_s1, hdr_s2) =
+        wal_checksum(big_endian, &wal[0..24], 0, 0);
+    if hdr_s1 != cv_u32be(wal, 24)
+        || hdr_s2 != cv_u32be(wal, 28)
+    {
+        return Err("wal header checksum mismatch".to_string());
+    }
+    let frame_size = 24 + page_size;
+    let n_frames = (wal.len() - 32) / frame_size;
+    let mut s1 = hdr_s1;
+    let mut s2 = hdr_s2;
+    let mut last_commit: i64 = -1;
+    let mut i: usize = 0;
+    while i < n_frames {
+        let off = 32 + i * frame_size;
+        if cv_u32be(wal, off + 8) != salt1
+            || cv_u32be(wal, off + 12) != salt2
+        {
+            break;
+        }
+        let (c1, c2) =
+            wal_checksum(big_endian, &wal[off..off + 8], s1, s2);
+        let (c1, c2) = wal_checksum(
+            big_endian,
+            &wal[off + 24..off + 24 + page_size],
+            c1,
+            c2,
+        );
+        if c1 != cv_u32be(wal, off + 16)
+            || c2 != cv_u32be(wal, off + 20)
+        {
+            break;
+        }
+        s1 = c1;
+        s2 = c2;
+        if cv_u32be(wal, off + 4) != 0 {
+            last_commit = i as i64;
+        }
+        i += 1;
+    }
+    let mut pages: Vec<(u32, Vec<u8>)> = Vec::new();
+    let mut i: i64 = 0;
+    while i <= last_commit {
+        let off = 32 + (i as usize) * frame_size;
+        let pgno = cv_u32be(wal, off);
+        if pgno >= 1 {
+            pages.push((
+                pgno,
+                wal[off + 24..off + 24 + page_size].to_vec(),
+            ));
+        }
+        i += 1;
+    }
+    Ok(pages)
+}
+
+// Effective database image: base file with the WAL
+// overlay spliced in (later frames win; the image
+// grows with zero pages when the WAL names pages past
+// the base end, matching OCaml page()).
+pub fn sqlite_effective_image(
+    base: &[u8],
+    wal: Option<&[u8]>,
+) -> Result<Vec<u8>, String> {
+    if base.len() < 100 {
+        return Err("file too short".to_string());
+    }
+    if &base[0..16] != b"SQLite format 3\0" {
+        return Err(
+            "not a sqlite database file (bad magic)".to_string()
+        );
+    }
+    let raw = cv_u16be(base, 16) as usize;
+    let page_size = if raw == 1 { 65536 } else { raw };
+    if page_size < 512
+        || page_size > 65536
+        || (page_size & (page_size - 1)) != 0
+    {
+        return Err("bad page size".to_string());
+    }
+    if base.len() % page_size != 0 {
+        return Err(
+            "truncated file (not a whole number of pages)"
+                .to_string(),
+        );
+    }
+    let mut image = base.to_vec();
+    if let Some(wal) = wal {
+        for (pgno, page) in wal_replay(page_size, wal)? {
+            let start = (pgno as usize - 1) * page_size;
+            if start + page_size > image.len() {
+                image.resize(start + page_size, 0);
+            }
+            image[start..start + page_size]
+                .copy_from_slice(&page);
+        }
+    }
+    // Encoding comes from the effective page 1 (in WAL
+    // mode the base first page may predate checkpoint).
+    let encoding = cv_u32be(&image, 56);
+    if encoding < 1 || encoding > 3 {
+        return Err(format!(
+            "unsupported text encoding {} (only UTF-8 / UTF-16le / UTF-16be read)",
+            encoding
+        ));
+    }
+    Ok(image)
+}
+
+// ---- FTS5 declaration parsing (parse_fts5_decl) ----
+
+#[derive(Drop, Clone)]
+pub struct Fts5Decl {
+    // (name, unindexed) in declaration order
+    pub columns: Vec<(String, bool)>,
+    // (lowercased name, unquoted value)
+    pub options: Vec<(String, String)>,
+}
+
+fn cv_is_ws(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
+}
+
+fn cv_is_ident(c: u8) -> bool {
+    (c >= b'a' && c <= b'z')
+        || (c >= b'A' && c <= b'Z')
+        || (c >= b'0' && c <= b'9')
+        || c == b'_'
+        || c == b'$'
+        || c >= 0x80
+}
+
+// Quoted identifier at byte i: "..." / `...` / '...'
+// (quote doubled to escape) or [...].  Returns the
+// name and offset just past it.  Byte-wise: names are
+// carried as lossy UTF-8 like main.rt's name_string.
+fn cv_parse_quoted(s: &[u8], i: usize) -> Option<(String, usize)> {
+    if i >= s.len() {
+        return None;
+    }
+    match s[i] {
+        b'"' | b'`' | b'\'' => {
+            let q = s[i];
+            let mut out: Vec<u8> = Vec::new();
+            let mut j = i + 1;
+            while j < s.len() {
+                if s[j] == q {
+                    if j + 1 < s.len() && s[j + 1] == q {
+                        out.push(q);
+                        j += 2;
+                    } else {
+                        return Some((
+                            String::from_utf8_lossy(&out)
+                                .into_owned(),
+                            j + 1,
+                        ));
+                    }
+                } else {
+                    out.push(s[j]);
+                    j += 1;
+                }
+            }
+            None
+        }
+        b'[' => {
+            let mut j = i + 1;
+            while j < s.len() && s[j] != b']' {
+                j += 1;
+            }
+            if j >= s.len() {
+                None
+            } else {
+                Some((
+                    String::from_utf8_lossy(&s[i + 1..j])
+                        .into_owned(),
+                    j + 1,
+                ))
+            }
+        }
+        _ => None,
+    }
+}
+
+fn cv_trim(s: &str) -> &str {
+    s.trim_matches(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r')
+}
+
+// Split an argument body at top-level commas,
+// respecting quoted identifiers/strings and parens.
+pub fn split_top_level_args(body: &str) -> Vec<String> {
+    let b = body.as_bytes();
+    let mut parts: Vec<String> = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start: usize = 0;
+    let mut i: usize = 0;
+    while i < b.len() {
+        match b[i] {
+            b'(' => depth += 1,
+            b')' => depth -= 1,
+            b'"' | b'`' | b'\'' => {
+                let q = b[i];
+                i += 1;
+                let mut closed = false;
+                while i < b.len() && !closed {
+                    if b[i] == q {
+                        if i + 1 < b.len() && b[i + 1] == q {
+                            i += 2;
+                        } else {
+                            closed = true;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            b'[' => {
+                while i < b.len() && b[i] != b']' {
+                    i += 1;
+                }
+            }
+            b',' if depth == 0 => {
+                parts.push(body[start..i].to_string());
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(body[start..].to_string());
+    parts
+}
+
+fn cv_unquote_option(v: &str) -> Option<String> {
+    let v = cv_trim(v);
+    if v.is_empty() {
+        return Some(String::new());
+    }
+    match cv_parse_quoted(v.as_bytes(), 0) {
+        Some((name, past)) => {
+            if cv_trim(&v[past..]).is_empty() {
+                Some(name)
+            } else {
+                None
+            }
+        }
+        None => {
+            if v.bytes()
+                .all(|c| cv_is_ident(c) || c == b'.' || c == b'-')
+            {
+                Some(v.to_string())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// Parse CREATE VIRTUAL TABLE ... USING fts5(...) into
+// declared columns (UNINDEXED included) and options.
+// A bare column named e.g. [content] with no [=] is a
+// column.  Errors are the OCaml detail strings.
+pub fn parse_fts5_decl(sql: &str) -> Result<Fts5Decl, String> {
+    let b = sql.as_bytes();
+    let low = cv_lower(sql);
+    let lb = low.as_bytes();
+    let mut after_using: Option<usize> = None;
+    let mut i: usize = 0;
+    while i + 5 <= b.len() {
+        if &lb[i..i + 5] == b"using"
+            && (i == 0 || !cv_is_ident(lb[i - 1]))
+            && (i + 5 >= b.len() || !cv_is_ident(lb[i + 5]))
+        {
+            after_using = Some(i + 5);
+            break;
+        }
+        i += 1;
+    }
+    let after_using = match after_using {
+        Some(v) => v,
+        None => return Err("no USING clause".to_string()),
+    };
+    let mut i = after_using;
+    while i < b.len() && cv_is_ws(b[i]) {
+        i += 1;
+    }
+    let module_end = match cv_parse_quoted(b, i) {
+        Some((_, j)) => Some(j),
+        None => {
+            let mut j = i;
+            while j < b.len() && cv_is_ident(b[j]) {
+                j += 1;
+            }
+            if j > i { Some(j) } else { None }
+        }
+    };
+    let j = match module_end {
+        Some(j) => j,
+        None => return Err("no module name".to_string()),
+    };
+    let mut open = j;
+    while open < b.len() && cv_is_ws(b[open]) {
+        open += 1;
+    }
+    if open >= b.len() || b[open] != b'(' {
+        return Err("no module argument list".to_string());
+    }
+    // Matching close paren, quote-aware.
+    let mut depth: i32 = 0;
+    let mut k = open;
+    let mut close: Option<usize> = None;
+    while k < b.len() && close.is_none() {
+        match b[k] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    close = Some(k);
+                }
+            }
+            b'"' | b'`' | b'\'' => match cv_parse_quoted(b, k) {
+                Some((_, past)) => k = past - 1,
+                None => k = b.len(),
+            },
+            b'[' => {
+                let mut p = k;
+                while p < b.len() && b[p] != b']' {
+                    p += 1;
+                }
+                k = p;
+            }
+            _ => {}
+        }
+        k += 1;
+    }
+    let close = match close {
+        Some(c) => c,
+        None => return Err("unbalanced parentheses".to_string()),
+    };
+    let body = &sql[open + 1..close];
+    let mut columns: Vec<(String, bool)> = Vec::new();
+    let mut options: Vec<(String, String)> = Vec::new();
+    let mut error: Option<String> = None;
+    for arg in split_top_level_args(body).iter() {
+        if error.is_some() {
+            break;
+        }
+        let arg = cv_trim(arg);
+        if arg.is_empty() {
+            error = Some("empty argument".to_string());
+            break;
+        }
+        match cv_parse_quoted(arg.as_bytes(), 0) {
+            Some((name, past)) => {
+                let rest = cv_trim(&arg[past..]);
+                if rest.is_empty()
+                    || cv_lower(rest) == "unindexed"
+                {
+                    columns.push((
+                        name,
+                        cv_lower(rest) == "unindexed",
+                    ));
+                } else {
+                    error = Some(format!(
+                        "unrecognized column option: {}",
+                        rest
+                    ));
+                }
+            }
+            None => {
+                let ab = arg.as_bytes();
+                let mut j: usize = 0;
+                while j < ab.len() && cv_is_ident(ab[j]) {
+                    j += 1;
+                }
+                if j == 0
+                    || (ab[0] >= b'0' && ab[0] <= b'9')
+                {
+                    error = Some(format!(
+                        "unparseable argument: {}",
+                        arg
+                    ));
+                } else {
+                    let name = &arg[..j];
+                    let mut rest_at = j;
+                    while rest_at < ab.len()
+                        && cv_is_ws(ab[rest_at])
+                    {
+                        rest_at += 1;
+                    }
+                    if rest_at < ab.len()
+                        && ab[rest_at] == b'='
+                    {
+                        match cv_unquote_option(
+                            &arg[rest_at + 1..],
+                        ) {
+                            Some(value) => options.push((
+                                cv_lower(name),
+                                value,
+                            )),
+                            None => {
+                                error = Some(format!(
+                                    "unparseable option value: {}",
+                                    arg
+                                ))
+                            }
+                        }
+                    } else {
+                        let rest = cv_trim(&arg[j..]);
+                        if rest.is_empty()
+                            || cv_lower(rest) == "unindexed"
+                        {
+                            columns.push((
+                                name.to_string(),
+                                cv_lower(rest)
+                                    == "unindexed",
+                            ));
+                        } else {
+                            error = Some(format!(
+                                "unrecognized column option: {}",
+                                rest
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Some(msg) = error {
+        return Err(msg);
+    }
+    if columns.is_empty() {
+        return Err("no declared columns".to_string());
+    }
+    let lowered: Vec<String> =
+        columns.iter().map(|(c, _)| cv_lower(c)).collect();
+    let mut sorted = lowered.clone();
+    sorted.sort();
+    sorted.dedup();
+    if sorted.len() != lowered.len() {
+        return Err("duplicate column name".to_string());
+    }
+    if lowered
+        .iter()
+        .any(|c| c == "rowid" || c == "docid")
+    {
+        return Err("reserved fts5 column name".to_string());
+    }
+    let n_content =
+        options.iter().filter(|(k, _)| k == "content").count();
+    let n_rowid = options
+        .iter()
+        .filter(|(k, _)| k == "content_rowid")
+        .count();
+    if n_content > 1 {
+        return Err("duplicate content option".to_string());
+    }
+    if n_rowid > 1 {
+        return Err(
+            "duplicate content_rowid option".to_string()
+        );
+    }
+    Ok(Fts5Decl { columns, options })
+}
+
+pub fn fts5_option<'a>(
+    decl: &'a Fts5Decl,
+    name: &str,
+) -> Option<&'a str> {
+    decl.options
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub enum Fts5Kind {
+    Contentful,
+    External(String),
+    Contentless,
+}
+
+pub fn fts5_kind(decl: &Fts5Decl) -> Fts5Kind {
+    match fts5_option(decl, "content") {
+        None => Fts5Kind::Contentful,
+        Some("") => Fts5Kind::Contentless,
+        Some(name) => Fts5Kind::External(name.to_string()),
+    }
+}
+
+// Shadow suffixes a rebuilt table consumes (contentful
+// _data/_idx/_content/_docsize/_config; external the
+// same minus _content; contentless with columnsize=0
+// has no _docsize to consume).
+pub fn fts5_shadow_suffixes(
+    kind: &Fts5Kind,
+    columnsize: bool,
+) -> Vec<&'static str> {
+    match kind {
+        Fts5Kind::Contentful => {
+            vec!["_data", "_idx", "_content", "_docsize", "_config"]
+        }
+        Fts5Kind::External(_) => {
+            vec!["_data", "_idx", "_docsize", "_config"]
+        }
+        Fts5Kind::Contentless => {
+            if columnsize {
+                vec!["_data", "_idx", "_docsize", "_config"]
+            } else {
+                vec!["_data", "_idx", "_config"]
+            }
+        }
+    }
+}
+
+pub fn fts5_columnsize(decl: &Fts5Decl) -> bool {
+    fts5_option(decl, "columnsize") != Some("0")
+}
+
+// ---- external-content rowid coercion (phase 80) ----
+
+// sqlite3_value_int64 semantics: leading whitespace,
+// optional sign, digits only, stop at first non-digit,
+// overflow clamps.
+pub fn fts_rowid_of_text(s: &[u8]) -> i64 {
+    let mut i: usize = 0;
+    while i < s.len()
+        && matches!(s[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+    {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < s.len() && (s[i] == b'+' || s[i] == b'-') {
+        neg = s[i] == b'-';
+        i += 1;
+    }
+    let mut acc: i128 = 0;
+    let mut any = false;
+    while i < s.len() && s[i] >= b'0' && s[i] <= b'9' {
+        any = true;
+        acc = acc * 10 + (s[i] - b'0') as i128;
+        if acc > (i64::MAX as i128) + 1 {
+            acc = (i64::MAX as i128) + 1;
+        }
+        i += 1;
+    }
+    if !any {
+        return 0;
+    }
+    let v = if neg { -acc } else { acc };
+    if v > i64::MAX as i128 {
+        i64::MAX
+    } else if v < i64::MIN as i128 {
+        i64::MIN
+    } else {
+        v as i64
+    }
+}
+
+pub fn fts_rowid_of_cell(cell: &SqlCell) -> i64 {
+    match cell {
+        SqlCell::Null => 0,
+        SqlCell::Int(n) => *n,
+        SqlCell::Float(f) => {
+            if f.is_nan() {
+                0
+            } else if *f >= 9.223372036854776e18 {
+                i64::MAX
+            } else if *f <= -9.223372036854776e18 {
+                i64::MIN
+            } else {
+                *f as i64
+            }
+        }
+        SqlCell::Text(s) | SqlCell::Blob(s) => {
+            fts_rowid_of_text(s)
+        }
+    }
+}
+
+// External logical rows: declared columns read from the
+// content rows at [indices], ordered by coerced
+// content_rowid key (stable for duplicate keys, which
+// sqlite keeps), or by content rowid when no
+// content_rowid column.  Rowid values are not stored.
+pub fn external_logical_rows(
+    content_rows: &[(i64, Vec<SqlCell>)],
+    indices: &[usize],
+    rowid_index: Option<usize>,
+) -> Vec<Vec<SqlCell>> {
+    let mut keyed: Vec<(i64, usize, Vec<SqlCell>)> = Vec::new();
+    for (ord, (rowid, values)) in content_rows.iter().enumerate() {
+        let key = match rowid_index {
+            None => *rowid,
+            Some(i) => fts_rowid_of_cell(
+                values.get(i).unwrap_or(&SqlCell::Null),
+            ),
+        };
+        let row: Vec<SqlCell> = indices
+            .iter()
+            .map(|i| {
+                values.get(*i).cloned().unwrap_or(SqlCell::Null)
+            })
+            .collect();
+        keyed.push((key, ord, row));
+    }
+    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    keyed.into_iter().map(|(_, _, row)| row).collect()
+}
+
+// ---- external plan validation (plan_virtual_tables) ----
+
+#[derive(Drop, Clone)]
+pub struct SchemaTableIn {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub virtual_table: bool,
+    pub without_rowid: bool,
+    pub virtual_generated: Vec<String>,
+    pub rowid_alias: Option<String>,
+}
+
+#[derive(Drop, Clone)]
+pub struct ExternalPlan {
+    pub content_table: String,
+    pub indices: Vec<usize>,
+    pub rowid_index: Option<usize>,
+}
+
+// Validate an external-content plan against the schema
+// table list; Err is the verbatim OCaml skip reason.
+pub fn fts5_external_plan(
+    table_name: &str,
+    decl: &Fts5Decl,
+    ext_name: &str,
+    tables: &[SchemaTableIn],
+    view_names: &[String],
+) -> Result<ExternalPlan, String> {
+    let skip = |detail: String| -> String {
+        format!(
+            "virtual table (module fts5): external content (content='{}') {}; shadow tables imported as ordinary tables",
+            ext_name, detail
+        )
+    };
+    if cv_lower(ext_name) == cv_lower(table_name) {
+        return Err(skip(
+            "names the virtual table itself, not rebuilt"
+                .to_string(),
+        ));
+    }
+    if ["_data", "_idx", "_content", "_docsize", "_config"]
+        .iter()
+        .any(|sfx| {
+            cv_lower(ext_name)
+                == cv_lower(&format!("{}{}", table_name, sfx))
+        })
+    {
+        return Err(skip(
+            "names its own shadow table, not rebuilt"
+                .to_string(),
+        ));
+    }
+    if ext_name.len() >= 7
+        && cv_lower(&ext_name[..7]) == "sqlite_"
+    {
+        return Err(skip(
+            "names a sqlite internal table, not rebuilt"
+                .to_string(),
+        ));
+    }
+    let content = match tables
+        .iter()
+        .find(|t| cv_lower(&t.name) == cv_lower(ext_name))
+    {
+        Some(t) => t,
+        None => {
+            if view_names
+                .iter()
+                .any(|v| cv_lower(v) == cv_lower(ext_name))
+            {
+                return Err(skip(
+                    "content is a view, not rebuilt".to_string()
+                ));
+            }
+            return Err(skip(
+                "content table not found, not rebuilt"
+                    .to_string(),
+            ));
+        }
+    };
+    if content.virtual_table {
+        return Err(skip(
+            "content is a virtual table, not rebuilt"
+                .to_string(),
+        ));
+    }
+    let col_index = |name: &str| -> Option<usize> {
+        content
+            .columns
+            .iter()
+            .position(|c| cv_lower(c) == cv_lower(name))
+    };
+    let generated = |name: &str| -> bool {
+        content
+            .virtual_generated
+            .iter()
+            .any(|g| cv_lower(g) == cv_lower(name))
+    };
+    let mut indices: Vec<usize> = Vec::new();
+    for (col, _) in decl.columns.iter() {
+        match col_index(col) {
+            Some(i) => indices.push(i),
+            None => {
+                return Err(skip(format!(
+                    "declared column {} not in content table, not rebuilt",
+                    col
+                )))
+            }
+        }
+    }
+    if decl.columns.iter().any(|(c, _)| generated(c)) {
+        return Err(skip(
+            "declared column is VIRTUAL generated in content table, not rebuilt"
+                .to_string(),
+        ));
+    }
+    let rowid_index = match fts5_option(decl, "content_rowid") {
+        None => {
+            if content.without_rowid {
+                return Err(skip(
+                    "content table is WITHOUT ROWID and no content_rowid given, not rebuilt"
+                        .to_string(),
+                ));
+            }
+            None
+        }
+        Some(rowid_col) => {
+            if generated(rowid_col) {
+                return Err(skip(
+                    "content_rowid column is VIRTUAL generated in content table, not rebuilt"
+                        .to_string(),
+                ));
+            }
+            match col_index(rowid_col) {
+                Some(i) => Some(i),
+                None => {
+                    if cv_lower(rowid_col) == "rowid"
+                        && !content.without_rowid
+                    {
+                        None
+                    } else {
+                        return Err(skip(format!(
+                            "content_rowid column {} not in content table, not rebuilt",
+                            rowid_col
+                        )));
+                    }
+                }
+            }
+        }
+    };
+    Ok(ExternalPlan {
+        content_table: content.name.clone(),
+        indices,
+        rowid_index,
+    })
+}
+
+// ---- contentless reconstruction (phase 67/81) ----
+
+#[derive(Drop, Clone)]
+pub struct ContentlessOut {
+    pub delete_flag: bool,
+    // pseudo-text rows in rowid order (Null = no terms)
+    pub rows: Vec<Vec<SqlCell>>,
+    // source averages blob, carried for the export spec
+    pub averages: Vec<u8>,
+    pub shadow_suffixes: Vec<&'static str>,
+}
+
+fn cv_varint(data: &[u8], pos: usize) -> Option<(i64, usize)> {
+    let mut value: i64 = 0;
+    let mut i: usize = 0;
+    while i < 9 {
+        if pos + i >= data.len() {
+            return None;
+        }
+        let byte = data[pos + i];
+        if i == 8 {
+            value = (value << 8) | byte as i64;
+            return Some((value, pos + 9));
+        }
+        value = (value << 7) | (byte & 0x7f) as i64;
+        i += 1;
+        if byte & 0x80 == 0 {
+            return Some((value, pos + i));
+        }
+    }
+    None
+}
+
+#[derive(Drop, Clone)]
+enum ClEvent {
+    Post(i64, Vec<u8>, i64, Vec<(usize, i64)>),
+    Delete(i64, Vec<u8>, i64),
+}
+
+fn cl_event_doc(e: &ClEvent) -> i64 {
+    match e {
+        ClEvent::Post(_, _, d, _) => *d,
+        ClEvent::Delete(_, _, d) => *d,
+    }
+}
+
+// Rebuild a contentless FTS5 table's logical rows from
+// its index segment leaves.  [data_rows] are the _data
+// shadow rows (id, block); [docsize_rows] the _docsize
+// rows (rowid, sz blob, origin) when columnsize is on
+// (None with columnsize on, or Some with it off, is
+// the caller's misshapen-shadow skip).  Err is the
+// verbatim OCaml skip reason; validation failure
+// demotes to a named skip, never a guessed row.
+pub fn contentless_reconstruct(
+    decl: &Fts5Decl,
+    data_rows: &[(i64, Vec<u8>)],
+    docsize_rows: Option<&[(i64, Vec<u8>, Option<i64>)]>,
+) -> Result<ContentlessOut, String> {
+    let n_columns = decl.columns.len();
+    let skip = |detail: &str| -> String {
+        format!(
+            "virtual table (module fts5): contentless (content='') {}; shadow tables imported as ordinary tables",
+            detail
+        )
+    };
+    let known = [
+        "content",
+        "tokenize",
+        "prefix",
+        "detail",
+        "columnsize",
+        "contentless_delete",
+    ];
+    for (k, _) in decl.options.iter() {
+        if !known.contains(&k.as_str()) {
+            return Err(skip(&format!(
+                "option {} not rebuilt",
+                k
+            )));
+        }
+    }
+    let single = |name: &str| -> Result<Option<String>, String> {
+        let values: Vec<&String> = decl
+            .options
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v)
+            .collect();
+        match values.len() {
+            0 => Ok(None),
+            1 => Ok(Some(cv_lower(values[0]))),
+            _ => Err(skip(&format!(
+                "duplicate option {}",
+                name
+            ))),
+        }
+    };
+    let detail = single("detail")?;
+    let columnsize_opt = single("columnsize")?;
+    let delete_opt = single("contentless_delete")?;
+    let prefix = single("prefix")?;
+    if let Some(other) = &detail {
+        if other != "full" && other != "column" && other != "none"
+        {
+            return Err(skip(&format!(
+                "detail={} not rebuilt",
+                other
+            )));
+        }
+    }
+    if let Some(other) = &columnsize_opt {
+        if other != "0" && other != "1" {
+            return Err(skip(&format!(
+                "columnsize={} not rebuilt",
+                other
+            )));
+        }
+    }
+    if let Some(other) = &delete_opt {
+        if other != "0" && other != "1" {
+            return Err(skip(&format!(
+                "contentless_delete={} not rebuilt",
+                other
+            )));
+        }
+    }
+    if columnsize_opt.as_deref() == Some("0")
+        && delete_opt.as_deref() == Some("1")
+    {
+        return Err(skip(
+            "contentless_delete=1 with columnsize=0 not rebuilt",
+        ));
+    }
+    let detail_mode = match detail.as_deref() {
+        Some("column") => 1,
+        Some("none") => 2,
+        _ => 0,
+    };
+    let columnsize = columnsize_opt.as_deref() != Some("0");
+    let delete_flag = delete_opt.as_deref() == Some("1");
+    if let Some(value) = &prefix {
+        for part in value.split(' ').filter(|s| !s.is_empty()) {
+            let ok = part
+                .parse::<i64>()
+                .map(|len| len >= 1 && len <= 64)
+                .unwrap_or(false);
+            if !ok {
+                return Err(skip(&format!(
+                    "prefix='{}' not rebuilt (prefix length outside 1..64)",
+                    value
+                )));
+            }
+        }
+    }
+    if columnsize != docsize_rows.is_some() {
+        return Err(skip(
+            "shadow tables missing or misshapen, not rebuilt",
+        ));
+    }
+    match contentless_reconstruct_inner(
+        decl,
+        n_columns,
+        detail_mode,
+        columnsize,
+        data_rows,
+        docsize_rows,
+    ) {
+        Ok((rows, averages)) => Ok(ContentlessOut {
+            delete_flag,
+            rows,
+            averages,
+            shadow_suffixes: fts5_shadow_suffixes(
+                &Fts5Kind::Contentless,
+                columnsize,
+            ),
+        }),
+        Err(msg) => Err(skip(&format!(
+            "index not rebuilt ({})",
+            msg
+        ))),
+    }
+}
+
+fn contentless_reconstruct_inner(
+    decl: &Fts5Decl,
+    n_columns: usize,
+    detail_mode: i32,
+    columnsize: bool,
+    data_rows: &[(i64, Vec<u8>)],
+    docsize_rows: Option<&[(i64, Vec<u8>, Option<i64>)]>,
+) -> Result<(Vec<Vec<SqlCell>>, Vec<u8>), String> {
+    let bad = |msg: &str| -> String { msg.to_string() };
+    // Live documents: rowid -> (per-column counts, origin)
+    let mut docs: Vec<(i64, Vec<usize>, Option<i64>)> = Vec::new();
+    if columnsize {
+        for (rowid, sz, origin) in docsize_rows.unwrap().iter() {
+            let mut counts: Vec<usize> = Vec::new();
+            let mut pos: usize = 0;
+            for _ in 0..n_columns {
+                match cv_varint(sz, pos) {
+                    Some((count, next)) => {
+                        if count < 0 || count > 100_000_000 {
+                            return Err(bad("bad _docsize count"));
+                        }
+                        counts.push(count as usize);
+                        pos = next;
+                    }
+                    None => return Err(bad("bad _docsize blob")),
+                }
+            }
+            if pos != sz.len() {
+                return Err(bad("trailing _docsize bytes"));
+            }
+            match docs.iter_mut().find(|(r, _, _)| r == rowid) {
+                Some(slot) => {
+                    slot.1 = counts;
+                    slot.2 = *origin;
+                }
+                None => docs.push((*rowid, counts, *origin)),
+            }
+        }
+    }
+    // Segment leaves in (segid, pgno) order; id 1 is
+    // the averages row, carried verbatim.
+    let mut averages: Option<Vec<u8>> = None;
+    let mut leaves: Vec<(i64, i64, Vec<u8>)> = Vec::new();
+    for (id, block) in data_rows.iter() {
+        if *id == 1 {
+            averages = Some(block.clone());
+        }
+        let segid = ((*id as u64) >> 37) as i64;
+        let pgno = (*id as u64 & 0x1_ffff_ffff) as i64;
+        if segid == 0 || segid >= 65536 || pgno >= 0x10_0000_0000 {
+            continue;
+        }
+        leaves.push((segid, pgno, block.clone()));
+    }
+    leaves.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut segids: Vec<i64> =
+        leaves.iter().map(|(s, _, _)| *s).collect();
+    segids.sort();
+    segids.dedup();
+    // Doclist byte chunks per term (split across leaves
+    // at any byte boundary), in arrival order.
+    let mut chunks: Vec<(i64, Option<Vec<u8>>, Vec<Vec<u8>>)> =
+        Vec::new();
+    let mut last_term: Option<(i64, Vec<u8>)> = None;
+    for (segid, _pgno, leaf) in leaves.iter() {
+        let len = leaf.len();
+        if len < 4 {
+            return Err(bad("short segment leaf"));
+        }
+        let footer32 = cv_u32be(leaf, 0) as usize;
+        let (footer, resume_at): (usize, Option<usize>) =
+            if footer32 >= 4 && footer32 <= len {
+                (footer32, None)
+            } else {
+                let footer = cv_u16be(leaf, 2) as usize;
+                if footer < 4 || footer > len {
+                    return Err(bad("bad segment leaf header"));
+                }
+                let word0 = cv_u16be(leaf, 0) as usize;
+                if word0 == 0 {
+                    (footer, None)
+                } else if word0 >= 4 {
+                    (footer, Some(word0))
+                } else {
+                    return Err(bad("bad segment leaf header"));
+                }
+            };
+        let mut offsets: Vec<usize> = Vec::new();
+        let mut pos = footer;
+        let mut prev: usize = 0;
+        while pos < len {
+            match cv_varint(leaf, pos) {
+                Some((delta, next)) => {
+                    if delta < 0 {
+                        return Err(bad("bad leaf entry offset"));
+                    }
+                    prev += delta as usize;
+                    if prev < 4 || prev >= footer {
+                        return Err(bad("bad leaf entry offset"));
+                    }
+                    offsets.push(prev);
+                    pos = next;
+                }
+                None => return Err(bad("bad leaf footer")),
+            }
+        }
+        let first_offset =
+            offsets.first().copied().unwrap_or(footer);
+        match resume_at {
+            Some(start) if start <= first_offset => {
+                match &last_term {
+                    Some((last_segid, term))
+                        if last_segid == segid =>
+                    {
+                        let term = term.clone();
+                        match chunks.last_mut() {
+                            Some((_, _, parts)) => parts
+                                .push(leaf[4..start].to_vec()),
+                            None => {
+                                return Err(bad(
+                                    "split doclist with no previous leaf",
+                                ))
+                            }
+                        }
+                        let token = if term[0] == b'0' {
+                            Some(term[1..].to_vec())
+                        } else {
+                            None
+                        };
+                        chunks.push((
+                            *segid,
+                            token,
+                            vec![leaf[start..first_offset]
+                                .to_vec()],
+                        ));
+                    }
+                    _ => {
+                        return Err(bad(
+                            "split doclist with no previous leaf",
+                        ))
+                    }
+                }
+            }
+            Some(_) => {
+                return Err(bad("bad split-doclist leaf"));
+            }
+            None => {
+                if first_offset > 4 {
+                    match &last_term {
+                        Some((last_segid, _))
+                            if last_segid == segid =>
+                        {
+                            match chunks.last_mut() {
+                                Some((_, _, parts)) => parts
+                                    .push(
+                                        leaf[4..first_offset]
+                                            .to_vec(),
+                                    ),
+                                None => {
+                                    return Err(bad(
+                                        "split doclist with no previous leaf",
+                                    ))
+                                }
+                            }
+                        }
+                        _ => {
+                            return Err(bad(
+                                "split doclist with no previous leaf",
+                            ))
+                        }
+                    }
+                } else if offsets.is_empty() {
+                    return Err(bad("empty segment leaf"));
+                }
+            }
+        }
+        let mut prev_term: Option<Vec<u8>> = None;
+        for idx in 0..offsets.len() {
+            let start = offsets[idx];
+            let stop = if idx + 1 < offsets.len() {
+                offsets[idx + 1]
+            } else {
+                footer
+            };
+            let mut pos = start;
+            let read = |pos: &mut usize| -> Option<i64> {
+                match cv_varint(leaf, *pos) {
+                    Some((v, next)) if next <= stop => {
+                        *pos = next;
+                        Some(v)
+                    }
+                    _ => None,
+                }
+            };
+            let term: Vec<u8> = match &prev_term {
+                None => {
+                    let term_len = match read(&mut pos) {
+                        Some(v) if v >= 1 => v as usize,
+                        _ => return Err(bad("bad leaf term")),
+                    };
+                    if pos + term_len > stop {
+                        return Err(bad("bad leaf term"));
+                    }
+                    let term = leaf[pos..pos + term_len].to_vec();
+                    pos += term_len;
+                    term
+                }
+                Some(prev) => {
+                    let common = match read(&mut pos) {
+                        Some(v) if v >= 0 => v as usize,
+                        _ => return Err(bad("bad leaf term")),
+                    };
+                    let suffix_len = match read(&mut pos) {
+                        Some(v) if v >= 0 => v as usize,
+                        _ => return Err(bad("bad leaf term")),
+                    };
+                    if common > prev.len()
+                        || pos + suffix_len > stop
+                    {
+                        return Err(bad("bad leaf term"));
+                    }
+                    let mut term = prev[..common].to_vec();
+                    term.extend_from_slice(
+                        &leaf[pos..pos + suffix_len],
+                    );
+                    pos += suffix_len;
+                    term
+                }
+            };
+            prev_term = Some(term.clone());
+            if term.is_empty() {
+                return Err(bad("empty leaf term"));
+            }
+            let lead = term[0];
+            if lead == b'0' {
+                let token = term[1..].to_vec();
+                if token.is_empty()
+                    || token.contains(&b' ')
+                    || token.contains(&0)
+                {
+                    return Err(bad(
+                        "indexed term has no pseudo-text form",
+                    ));
+                }
+                chunks.push((
+                    *segid,
+                    Some(token),
+                    vec![leaf[pos..stop].to_vec()],
+                ));
+            } else if lead > b'0' {
+                chunks.push((
+                    *segid,
+                    None,
+                    vec![leaf[pos..stop].to_vec()],
+                ));
+            } else {
+                return Err(bad("bad leaf term lead byte"));
+            }
+        }
+        if let Some(term) = prev_term {
+            last_term = Some((*segid, term));
+        }
+    }
+    // Parse doclists into events, in chunk order.
+    let mut events: Vec<ClEvent> = Vec::new();
+    for (segid, token, parts) in chunks.iter() {
+        let leaf: Vec<u8> = parts.concat();
+        let stop = leaf.len();
+        let mut pos: usize = 0;
+        let mut rowid: i64 = 0;
+        while pos < stop {
+            let delta = match cv_varint(&leaf, pos) {
+                Some((v, next)) if next <= stop => {
+                    pos = next;
+                    v
+                }
+                _ => return Err(bad("truncated doclist")),
+            };
+            rowid = rowid.wrapping_add(delta);
+            if detail_mode == 2 {
+                let mut deleted = false;
+                if pos < stop {
+                    if let Some((0, next)) = cv_varint(&leaf, pos)
+                    {
+                        if next <= stop {
+                            pos = next;
+                            deleted = true;
+                        }
+                    }
+                }
+                if let Some(token) = token {
+                    events.push(if deleted {
+                        ClEvent::Delete(
+                            *segid,
+                            token.clone(),
+                            rowid,
+                        )
+                    } else {
+                        ClEvent::Post(
+                            *segid,
+                            token.clone(),
+                            rowid,
+                            Vec::new(),
+                        )
+                    });
+                }
+                continue;
+            }
+            let header = match cv_varint(&leaf, pos) {
+                Some((v, next)) if next <= stop => {
+                    pos = next;
+                    v
+                }
+                _ => return Err(bad("truncated doclist")),
+            };
+            if header & 1 == 1 {
+                if let Some(token) = token {
+                    events.push(ClEvent::Delete(
+                        *segid,
+                        token.clone(),
+                        rowid,
+                    ));
+                }
+                continue;
+            }
+            let byte_len = ((header as u64) >> 1) as usize;
+            let pos_stop = pos + byte_len;
+            if pos_stop > stop {
+                return Err(bad("doclist overruns leaf"));
+            }
+            let mut positions: Vec<(usize, i64)> = Vec::new();
+            let mut col: usize = 0;
+            let mut prev_pos: i64 = 0;
+            while pos < pos_stop {
+                let v = match cv_varint(&leaf, pos) {
+                    Some((v, next)) if next <= stop => {
+                        pos = next;
+                        v
+                    }
+                    _ => return Err(bad("truncated doclist")),
+                };
+                if detail_mode == 1 {
+                    let column = v - 2;
+                    if column < 0
+                        || column as usize >= n_columns
+                        || positions
+                            .last()
+                            .map(|(p, _)| {
+                                column as usize <= *p
+                            })
+                            .unwrap_or(false)
+                    {
+                        return Err(bad(
+                            "bad detail=column doclist column",
+                        ));
+                    }
+                    positions.push((column as usize, -1));
+                } else if v == 1 {
+                    let column = match cv_varint(&leaf, pos) {
+                        Some((v, next)) if next <= stop => {
+                            pos = next;
+                            v
+                        }
+                        _ => return Err(bad("truncated doclist")),
+                    };
+                    if column < 0
+                        || column as usize >= n_columns
+                    {
+                        return Err(bad(
+                            "doclist column out of range",
+                        ));
+                    }
+                    col = column as usize;
+                    prev_pos = 0;
+                } else if v >= 2 {
+                    let p = prev_pos + v - 2;
+                    if p < 0 {
+                        return Err(bad("bad doclist position"));
+                    }
+                    positions.push((col, p));
+                    prev_pos = p;
+                } else {
+                    return Err(bad(
+                        "bad doclist position varint",
+                    ));
+                }
+            }
+            if pos != pos_stop {
+                return Err(bad("doclist length mismatch"));
+            }
+            if let Some(token) = token {
+                events.push(ClEvent::Post(
+                    *segid,
+                    token.clone(),
+                    rowid,
+                    positions,
+                ));
+            }
+        }
+    }
+    // Postings of one document after its events in
+    // order (origin-filtered for contentless_delete).
+    let postings_of = |rowid: i64,
+                       origin: Option<i64>|
+     -> Vec<(Vec<u8>, Vec<(usize, i64)>)> {
+        let origin_only = match origin {
+            Some(segid) if segids.contains(&segid) => Some(segid),
+            _ => None,
+        };
+        let mut postings: Vec<(Vec<u8>, Vec<(usize, i64)>)> =
+            Vec::new();
+        for event in events.iter() {
+            let (segid, token, doc) = match event {
+                ClEvent::Post(s, t, d, _) => (*s, t, *d),
+                ClEvent::Delete(s, t, d) => (*s, t, *d),
+            };
+            if doc != rowid
+                || (origin_only.is_some()
+                    && origin_only != Some(segid))
+            {
+                continue;
+            }
+            match event {
+                ClEvent::Post(_, _, _, positions) => {
+                    match postings
+                        .iter_mut()
+                        .find(|(t, _)| t == token)
+                    {
+                        Some(slot) => {
+                            slot.1.extend(positions.iter())
+                        }
+                        None => postings
+                            .push((token.clone(), positions.clone())),
+                    }
+                }
+                ClEvent::Delete(_, _, _) => {
+                    postings.retain(|(t, _)| t != token);
+                }
+            }
+        }
+        postings
+    };
+    let pad_to = |count: usize,
+                  tokens: &[Vec<u8>]|
+     -> Vec<Vec<u8>> {
+        (0..count)
+            .map(|i| {
+                if i < tokens.len() {
+                    tokens[i].clone()
+                } else {
+                    tokens[(i - tokens.len()) % tokens.len()]
+                        .clone()
+                }
+            })
+            .collect()
+    };
+    let cell_of = |tokens: &[Vec<u8>]| -> SqlCell {
+        if tokens.is_empty() {
+            SqlCell::Null
+        } else {
+            let mut out: Vec<u8> = Vec::new();
+            for (i, t) in tokens.iter().enumerate() {
+                if i > 0 {
+                    out.push(b' ');
+                }
+                out.extend_from_slice(t);
+            }
+            SqlCell::Text(out)
+        }
+    };
+    let row_of = |rowid: i64,
+                  counts_opt: Option<&Vec<usize>>,
+                  postings: &Vec<(Vec<u8>, Vec<(usize, i64)>)>|
+     -> Result<Vec<SqlCell>, String> {
+        let mismatch = |col: usize| -> String {
+            format!(
+                "recovered terms for rowid {} column {} do not match _docsize (update/delete residue not yet merged)",
+                rowid, col
+            )
+        };
+        match detail_mode {
+            0 => {
+                let mut per_column: Vec<Vec<(i64, Vec<u8>)>> =
+                    vec![Vec::new(); n_columns];
+                for (token, positions) in postings.iter() {
+                    for (col, pos) in positions.iter() {
+                        per_column[*col]
+                            .push((*pos, token.clone()));
+                    }
+                }
+                let mut row: Vec<SqlCell> = Vec::new();
+                for col in 0..n_columns {
+                    let mut here = per_column[col].clone();
+                    here.sort();
+                    let count = match counts_opt {
+                        Some(counts) => counts[col],
+                        None => here.len(),
+                    };
+                    if decl.columns[col].1
+                        && (count != 0 || !here.is_empty())
+                    {
+                        return Err(
+                            "UNINDEXED column has a docsize"
+                                .to_string(),
+                        );
+                    }
+                    if here.len() != count
+                        || here
+                            .iter()
+                            .enumerate()
+                            .any(|(i, (pos, _))| *pos != i as i64)
+                    {
+                        return Err(mismatch(col));
+                    }
+                    let tokens: Vec<Vec<u8>> =
+                        here.into_iter().map(|(_, t)| t).collect();
+                    row.push(cell_of(&tokens));
+                }
+                Ok(row)
+            }
+            1 => {
+                let mut per_column: Vec<Vec<Vec<u8>>> =
+                    vec![Vec::new(); n_columns];
+                for (token, positions) in postings.iter() {
+                    for (col, _) in positions.iter() {
+                        per_column[*col].push(token.clone());
+                    }
+                }
+                let mut row: Vec<SqlCell> = Vec::new();
+                for col in 0..n_columns {
+                    let mut distinct = per_column[col].clone();
+                    distinct.sort();
+                    distinct.dedup();
+                    match counts_opt {
+                        None => {
+                            if decl.columns[col].1
+                                && !distinct.is_empty()
+                            {
+                                return Err(
+                                    "UNINDEXED column has postings"
+                                        .to_string(),
+                                );
+                            }
+                            row.push(cell_of(&distinct));
+                        }
+                        Some(counts) => {
+                            let count = counts[col];
+                            if decl.columns[col].1 && count != 0 {
+                                return Err(
+                                    "UNINDEXED column has a docsize"
+                                        .to_string(),
+                                );
+                            }
+                            if distinct.len() > count
+                                || (count > 0
+                                    && distinct.is_empty())
+                            {
+                                return Err(mismatch(col));
+                            }
+                            if count == 0 {
+                                row.push(SqlCell::Null);
+                            } else {
+                                row.push(cell_of(&pad_to(
+                                    count, &distinct,
+                                )));
+                            }
+                        }
+                    }
+                }
+                Ok(row)
+            }
+            _ => {
+                let mut distinct: Vec<Vec<u8>> = postings
+                    .iter()
+                    .map(|(t, _)| t.clone())
+                    .collect();
+                distinct.sort();
+                distinct.dedup();
+                match counts_opt {
+                    None => {
+                        let mut placed = false;
+                        let mut row: Vec<SqlCell> = Vec::new();
+                        for (_, unindexed) in
+                            decl.columns.iter()
+                        {
+                            if !unindexed && !placed {
+                                placed = true;
+                                row.push(cell_of(&distinct));
+                            } else {
+                                row.push(SqlCell::Null);
+                            }
+                        }
+                        if !distinct.is_empty() && !placed {
+                            return Err(
+                                "postings with no indexed column"
+                                    .to_string(),
+                            );
+                        }
+                        Ok(row)
+                    }
+                    Some(counts) => {
+                        let total: usize =
+                            counts.iter().sum();
+                        if distinct.len() > total
+                            || (total > 0 && distinct.is_empty())
+                        {
+                            return Err(mismatch(0));
+                        }
+                        for col in 0..n_columns {
+                            if decl.columns[col].1
+                                && counts[col] != 0
+                            {
+                                return Err(
+                                    "UNINDEXED column has a docsize"
+                                        .to_string(),
+                                );
+                            }
+                        }
+                        let mut remaining = distinct.clone();
+                        let mut row: Vec<SqlCell> = Vec::new();
+                        for col in 0..n_columns {
+                            let count = counts[col];
+                            if count == 0 {
+                                row.push(SqlCell::Null);
+                            } else if decl.columns[col].1 {
+                                return Err(mismatch(col));
+                            } else {
+                                let take =
+                                    count.min(remaining.len());
+                                let assigned: Vec<Vec<u8>> =
+                                    remaining
+                                        .drain(..take)
+                                        .collect();
+                                let seed = if assigned.is_empty()
+                                {
+                                    vec![distinct[0].clone()]
+                                } else {
+                                    assigned
+                                };
+                                row.push(cell_of(&pad_to(
+                                    count, &seed,
+                                )));
+                            }
+                        }
+                        Ok(row)
+                    }
+                }
+            }
+        }
+    };
+    let rows: Vec<Vec<SqlCell>> = if columnsize {
+        let mut sorted = docs.clone();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut rows: Vec<Vec<SqlCell>> = Vec::new();
+        for (rowid, counts, origin) in sorted.iter() {
+            let postings = postings_of(*rowid, *origin);
+            rows.push(row_of(*rowid, Some(counts), &postings)?);
+        }
+        rows
+    } else {
+        // No _docsize: live documents are those with
+        // postings left after delete events; a tokenless
+        // document leaves no trace and does not rebuild.
+        let mut rowids: Vec<i64> =
+            events.iter().map(cl_event_doc).collect();
+        rowids.sort();
+        rowids.dedup();
+        let mut rows: Vec<Vec<SqlCell>> = Vec::new();
+        for rowid in rowids.iter() {
+            let postings = postings_of(*rowid, None);
+            if postings.is_empty() {
+                continue;
+            }
+            rows.push(row_of(*rowid, None, &postings)?);
+        }
+        rows
+    };
+    let averages = match averages {
+        Some(blob) => {
+            if !blob.is_empty() {
+                let mut pos: usize = 0;
+                for _ in 0..=n_columns {
+                    match cv_varint(&blob, pos) {
+                        Some((v, next)) if v >= 0 => pos = next,
+                        _ => {
+                            return Err(bad("bad averages blob"))
+                        }
+                    }
+                }
+                if pos != blob.len() {
+                    return Err(bad("bad averages blob"));
+                }
+            }
+            blob
+        }
+        None => return Err(bad("no averages row in _data")),
+    };
+    Ok((rows, averages))
+}
+
+// ---- FTS5 export spec (dderive_fts5_spec subset) ----
+
+#[derive(Drop, Clone)]
+pub struct Fts5Spec {
+    pub columns: Vec<(String, bool)>,
+    pub kind: Fts5Kind,
+    // external rowid column (None = content rowid/alias)
+    pub content_rowid: Option<String>,
+    pub contentless_delete: bool,
+    // canonical tokenize value, None = default unicode61
+    pub tokenize: Option<String>,
+    pub prefix: Vec<i64>,
+    pub detail: String,
+    pub columnsize: bool,
+    // contentless rows hold indexed terms already
+    pub pretokenized: bool,
+}
+
+fn cv_quote_ident(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+fn cv_quote_literal(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+// Derive a writer FTS5 spec from a declaration.
+// Err is the OCaml unsupported reason (the caller
+// wraps it in the "not derived" skip).  Tokenizer
+// argument values are validated by name/value shape;
+// categories-entry and override-character constructor
+// checks are not mirrored (recorded deviation).
+pub fn fts5_export_spec(
+    decl: &Fts5Decl,
+    content_rowid: Option<String>,
+) -> Result<Fts5Spec, String> {
+    let known = [
+        "content",
+        "content_rowid",
+        "tokenize",
+        "prefix",
+        "detail",
+        "columnsize",
+        "contentless_delete",
+    ];
+    for (k, _) in decl.options.iter() {
+        if !known.contains(&k.as_str()) {
+            return Err(format!("option {}", k));
+        }
+    }
+    let single = |name: &str| -> Result<Option<String>, String> {
+        let values: Vec<&String> = decl
+            .options
+            .iter()
+            .filter(|(k, _)| k == name)
+            .map(|(_, v)| v)
+            .collect();
+        match values.len() {
+            0 => Ok(None),
+            1 => Ok(Some(values[0].clone())),
+            _ => Err(format!("duplicate option {}", name)),
+        }
+    };
+    let kind = fts5_kind(decl);
+    let delete_opt = single("contentless_delete")?;
+    let contentless_delete = match (&kind, &delete_opt) {
+        (Fts5Kind::Contentless, None) => false,
+        (Fts5Kind::Contentless, Some(v)) if v == "0" => false,
+        (Fts5Kind::Contentless, Some(v)) if v == "1" => true,
+        (Fts5Kind::Contentless, Some(other)) => {
+            return Err(format!(
+                "contentless_delete={}",
+                other
+            ))
+        }
+        (_, Some(_)) => {
+            return Err(
+                "contentless_delete on a non-contentless table"
+                    .to_string(),
+            )
+        }
+        (_, None) => false,
+    };
+    let tokenize = match single("tokenize")? {
+        None => None,
+        Some(value) => {
+            let words: Vec<&str> =
+                value.split_whitespace().collect();
+            let (porter, rest) = match words.first() {
+                Some(head) if cv_lower(head) == "porter" => {
+                    (true, &words[1..])
+                }
+                _ => (false, &words[..]),
+            };
+            let head = match rest.first() {
+                Some(h) => cv_lower(h),
+                None => {
+                    return Err(
+                        "empty tokenize option".to_string()
+                    )
+                }
+            };
+            if head != "unicode61"
+                && head != "ascii"
+                && head != "trigram"
+            {
+                return Err(format!("tokenizer {}", head));
+            }
+            if head == "ascii" && rest.len() > 1 {
+                return Err(format!(
+                    "tokenizer ascii arguments"
+                ));
+            }
+            // Argument name/value pairs, names checked.
+            let mut canonical: Vec<String> = Vec::new();
+            if porter {
+                canonical.push("porter".to_string());
+            }
+            canonical.push(head.clone());
+            let mut i: usize = 1;
+            while i < rest.len() {
+                let arg = cv_lower(rest[i]);
+                let allowed: &[&str] = if head == "trigram" {
+                    &["case_sensitive", "remove_diacritics"]
+                } else {
+                    &[
+                        "remove_diacritics",
+                        "categories",
+                        "tokenchars",
+                        "separators",
+                    ]
+                };
+                if !allowed.contains(&arg.as_str())
+                    || i + 1 >= rest.len()
+                {
+                    return Err(format!(
+                        "tokenizer {} argument {}",
+                        head, arg
+                    ));
+                }
+                let val = rest[i + 1];
+                if arg == "remove_diacritics"
+                    && !matches!(val, "0" | "1" | "2")
+                {
+                    return Err(format!(
+                        "tokenizer {} remove_diacritics {}",
+                        head, val
+                    ));
+                }
+                if arg == "case_sensitive"
+                    && !matches!(val, "0" | "1")
+                {
+                    return Err(format!(
+                        "tokenizer trigram case_sensitive {}",
+                        val
+                    ));
+                }
+                canonical.push(arg);
+                canonical.push(val.to_string());
+                i += 2;
+            }
+            let joined = canonical.join(" ");
+            if joined == "unicode61" {
+                None
+            } else {
+                Some(joined)
+            }
+        }
+    };
+    let prefix = match single("prefix")? {
+        None => Vec::new(),
+        Some(value) => {
+            let mut out: Vec<i64> = Vec::new();
+            for part in
+                value.split(' ').filter(|s| !s.is_empty())
+            {
+                match part.parse::<i64>() {
+                    Ok(len) if len >= 1 && len <= 64 => {
+                        if out.contains(&len) {
+                            return Err(format!(
+                                "duplicate prefix length {}",
+                                part
+                            ));
+                        }
+                        out.push(len);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "prefix length {}",
+                            part
+                        ))
+                    }
+                }
+            }
+            out
+        }
+    };
+    let detail = match single("detail")?.as_deref() {
+        None | Some("full") => "full".to_string(),
+        Some("column") => "column".to_string(),
+        Some("none") => "none".to_string(),
+        Some(other) => {
+            return Err(format!("detail={}", other))
+        }
+    };
+    let columnsize = match single("columnsize")?.as_deref() {
+        None | Some("1") => true,
+        Some("0") => false,
+        Some(other) => {
+            return Err(format!("columnsize={}", other))
+        }
+    };
+    Ok(Fts5Spec {
+        columns: decl.columns.clone(),
+        pretokenized: kind == Fts5Kind::Contentless,
+        kind,
+        content_rowid,
+        contentless_delete,
+        tokenize,
+        prefix,
+        detail,
+        columnsize,
+    })
+}
+
+// Canonical CREATE VIRTUAL TABLE text for a spec:
+// non-default options only, in sqlite's usual order
+// (fts_create_sql shape).
+pub fn fts5_create_sql(name: &str, spec: &Fts5Spec) -> String {
+    let mut parts: Vec<String> = spec
+        .columns
+        .iter()
+        .map(|(cname, unindexed)| {
+            format!(
+                "{}{}",
+                cv_quote_ident(cname),
+                if *unindexed { " UNINDEXED" } else { "" }
+            )
+        })
+        .collect();
+    match &spec.kind {
+        Fts5Kind::External(content_table) => {
+            parts.push(format!(
+                "content={}",
+                cv_quote_literal(content_table)
+            ));
+            if let Some(cname) = &spec.content_rowid {
+                parts.push(format!(
+                    "content_rowid={}",
+                    cv_quote_literal(cname)
+                ));
+            }
+        }
+        Fts5Kind::Contentless => {
+            parts.push("content=''".to_string());
+            if spec.contentless_delete {
+                parts.push("contentless_delete=1".to_string());
+            }
+        }
+        Fts5Kind::Contentful => {}
+    }
+    if let Some(tokenize) = &spec.tokenize {
+        parts.push(format!(
+            "tokenize={}",
+            cv_quote_literal(tokenize)
+        ));
+    }
+    if !spec.prefix.is_empty() {
+        let lengths: Vec<String> =
+            spec.prefix.iter().map(|n| n.to_string()).collect();
+        parts.push(format!(
+            "prefix={}",
+            cv_quote_literal(&lengths.join(" "))
+        ));
+    }
+    if spec.detail != "full" {
+        parts.push(format!("detail={}", spec.detail));
+    }
+    if !spec.columnsize {
+        parts.push("columnsize=0".to_string());
+    }
+    format!(
+        "CREATE VIRTUAL TABLE {} USING fts5({})",
+        cv_quote_ident(name),
+        parts.join(", ")
+    )
+}
+
+// ---- schema-from normalization ----
+// write_options_of_sqlite_file derivation, bounded:
+// column types, primary keys (rowid alias / table
+// clause / WITHOUT ROWID), NOT NULL, literal DEFAULT,
+// COLLATE, CHECK and FOREIGN KEY clauses carried
+// normalized, UNIQUE converted to a named unique
+// index (<table>_<cols>_unique_idx, OCaml naming),
+// declared indexes (unique/partial/expression parts
+// carried as key text), FTS5 specs for rebuilt
+// virtual tables, views/triggers/sqlite-internal/
+// consumed shadows/other modules skipped by name.
+// Not mirrored (recorded deviations): affinity
+// conversion of cells, CHECK/FK expression
+// re-rendering beyond whitespace normalization,
+// generated-column derivation, rtree/geopoly specs,
+// key-order (DESC/COLLATE) inside index btrees.
+
+#[derive(Drop, Clone)]
+pub struct SchemaEntryIn {
+    pub kind: String,
+    pub name: String,
+    pub tbl_name: String,
+    pub sql: Option<String>,
+}
+
+#[derive(Drop, Clone)]
+pub struct NormTable {
+    pub name: String,
+    // (column, declared type)
+    pub columns: Vec<(String, String)>,
+    pub primary_key: Vec<String>,
+    pub without_rowid: bool,
+    pub create_sql: String,
+}
+
+#[derive(Drop, Clone)]
+pub struct NormIndex {
+    pub name: String,
+    pub table: String,
+    pub unique: bool,
+    pub columns: Vec<String>,
+    pub create_sql: String,
+}
+
+#[derive(Drop, Clone)]
+pub struct NormalizedSchema {
+    pub tables: Vec<NormTable>,
+    pub indexes: Vec<NormIndex>,
+    // (table, spec, canonical create sql)
+    pub fts5: Vec<(String, Fts5Spec, String)>,
+    pub converted_uniques: Vec<String>,
+    pub skipped: Vec<(String, String)>,
+}
+
+fn cv_collapse_ws(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+// First identifier of a definition fragment; returns
+// (name, byte offset just past it).
+fn cv_first_ident(def: &str) -> Option<(String, usize)> {
+    let b = def.as_bytes();
+    let mut i: usize = 0;
+    while i < b.len() && cv_is_ws(b[i]) {
+        i += 1;
+    }
+    if i >= b.len() {
+        return None;
+    }
+    if let Some((name, past)) = cv_parse_quoted(b, i) {
+        return Some((name, past));
+    }
+    let start = i;
+    while i < b.len() && cv_is_ident(b[i]) {
+        i += 1;
+    }
+    if i == start {
+        None
+    } else {
+        Some((def[start..i].to_string(), i))
+    }
+}
+
+// Matching close paren for the '(' at [open].
+fn cv_matching_paren(sql: &str, open: usize) -> Option<usize> {
+    let b = sql.as_bytes();
+    let mut depth: i32 = 0;
+    let mut i = open;
+    while i < b.len() {
+        match b[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            b'"' | b'`' | b'\'' => {
+                match cv_parse_quoted(b, i) {
+                    Some((_, past)) => i = past - 1,
+                    None => return None,
+                }
+            }
+            b'[' => {
+                while i < b.len() && b[i] != b']' {
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn cv_virtual_module(sql: &str) -> Option<String> {
+    let low = cv_lower(sql);
+    if !low.contains("create virtual table") {
+        return None;
+    }
+    let using = low.find("using")?;
+    let rest = &sql[using + 5..];
+    cv_first_ident(rest).map(|(m, _)| cv_lower(&m))
+}
+
+#[derive(Drop)]
+struct ColDef {
+    name: String,
+    decl_type: String,
+    not_null: bool,
+    default_lit: Option<String>,
+    collate: Option<String>,
+    inline_pk: bool,
+    pk_desc: bool,
+    autoincrement: bool,
+    unique: bool,
+}
+
+// Normalize one schema file's entries (sqlite_master
+// rows in rowid order) into writer options shape.
+pub fn normalize_schema(
+    entries: &[SchemaEntryIn],
+) -> NormalizedSchema {
+    let mut out = NormalizedSchema {
+        tables: Vec::new(),
+        indexes: Vec::new(),
+        fts5: Vec::new(),
+        converted_uniques: Vec::new(),
+        skipped: Vec::new(),
+    };
+    let table_names: Vec<String> = entries
+        .iter()
+        .filter(|e| e.kind == "table")
+        .map(|e| e.name.clone())
+        .collect();
+    let mut index_names: Vec<String> = entries
+        .iter()
+        .filter(|e| e.kind == "index" && e.sql.is_some())
+        .map(|e| e.name.clone())
+        .collect();
+    // Ordinary-table shapes for external-plan
+    // validation, and per-fts5-table derivation
+    // verdicts: only a rebuilt table consumes its
+    // shadows (plan_virtual_tables claim rule).
+    let mut schema_tables: Vec<SchemaTableIn> = Vec::new();
+    for e in entries.iter() {
+        if e.kind == "table" {
+            if let Some(sql) = &e.sql {
+                if cv_virtual_module(sql).is_none() {
+                    if let Ok((table, _)) =
+                        normalize_table(&e.name, sql)
+                    {
+                        schema_tables.push(SchemaTableIn {
+                            name: e.name.clone(),
+                            columns: table
+                                .columns
+                                .iter()
+                                .map(|(c, _)| c.clone())
+                                .collect(),
+                            virtual_table: false,
+                            without_rowid: table.without_rowid,
+                            virtual_generated: Vec::new(),
+                            rowid_alias: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    let view_names: Vec<String> = entries
+        .iter()
+        .filter(|e| e.kind == "view")
+        .map(|e| e.name.clone())
+        .collect();
+    let mut fts_verdicts: Vec<(String, Result<Fts5Spec, String>)> =
+        Vec::new();
+    let mut consumed: Vec<String> = Vec::new();
+    for e in entries.iter() {
+        if e.kind != "table" {
+            continue;
+        }
+        if let Some(sql) = &e.sql {
+            if cv_virtual_module(sql).as_deref() == Some("fts5") {
+                let verdict = parse_fts5_decl(sql)
+                    .map_err(|detail| {
+                        format!(
+                            "virtual table (module fts5): unparseable declaration ({}); shadow tables imported as ordinary tables",
+                            detail
+                        )
+                    })
+                    .and_then(|decl| {
+                        let kind = fts5_kind(&decl);
+                        let plan_ok = match &kind {
+                            Fts5Kind::External(ext) => {
+                                fts5_external_plan(
+                                    &e.name,
+                                    &decl,
+                                    ext,
+                                    &schema_tables,
+                                    &view_names,
+                                )
+                                .map(|_| ())
+                            }
+                            Fts5Kind::Contentful => {
+                                let content_name = format!(
+                                    "{}_content",
+                                    e.name
+                                );
+                                if table_names.iter().any(|t| {
+                                    cv_lower(t)
+                                        == cv_lower(&content_name)
+                                }) {
+                                    Ok(())
+                                } else {
+                                    Err(format!(
+                                        "virtual table (module fts5): no {} shadow table (not contentful); shadow tables imported as ordinary tables",
+                                        content_name
+                                    ))
+                                }
+                            }
+                            Fts5Kind::Contentless => Ok(()),
+                        };
+                        plan_ok.and_then(|_| {
+                            let rowid_col = fts5_option(
+                                &decl,
+                                "content_rowid",
+                            )
+                            .map(|v| v.to_string());
+                            fts5_export_spec(&decl, rowid_col)
+                                .map_err(|reason| {
+                                    format!(
+                                        "virtual table (module fts5) not derived: {}; logical rows import as ordinary table, shadow tables consumed not derived",
+                                        reason
+                                    )
+                                })
+                        })
+                        .map(|spec| {
+                            for sfx in fts5_shadow_suffixes(
+                                &kind,
+                                fts5_columnsize(&decl),
+                            ) {
+                                consumed.push(cv_lower(
+                                    &format!("{}{}", e.name, sfx),
+                                ));
+                            }
+                            spec
+                        })
+                    });
+                fts_verdicts.push((cv_lower(&e.name), verdict));
+            }
+        }
+    }
+    let mut unique_index_name =
+        |table: &str, columns: &[String]| -> String {
+            let base = format!(
+                "{}_{}_unique_idx",
+                table,
+                columns.join("_")
+            );
+            let mut name = base.clone();
+            let mut k = 2;
+            while index_names
+                .iter()
+                .chain(table_names.iter())
+                .any(|o| cv_lower(o) == cv_lower(&name))
+            {
+                name = format!("{}_{}", base, k);
+                k += 1;
+            }
+            index_names.push(name.clone());
+            name
+        };
+    for e in entries.iter() {
+        match e.kind.as_str() {
+            "view" => out
+                .skipped
+                .push((e.name.clone(), "view not derived".into())),
+            "trigger" => out.skipped.push((
+                e.name.clone(),
+                "trigger not derived".into(),
+            )),
+            "table" => {
+                if e.name.len() >= 7
+                    && cv_lower(&e.name[..7]) == "sqlite_"
+                {
+                    out.skipped.push((
+                        e.name.clone(),
+                        "sqlite internal table not derived"
+                            .into(),
+                    ));
+                    continue;
+                }
+                if consumed.contains(&cv_lower(&e.name)) {
+                    out.skipped.push((
+                        e.name.clone(),
+                        "virtual-table shadow table consumed by rebuilt virtual table, not derived"
+                            .into(),
+                    ));
+                    continue;
+                }
+                let sql = match &e.sql {
+                    Some(sql) => sql.clone(),
+                    None => {
+                        out.skipped.push((
+                            e.name.clone(),
+                            "table not derived: no sql".into(),
+                        ));
+                        continue;
+                    }
+                };
+                if let Some(module) = cv_virtual_module(&sql) {
+                    if module != "fts5" {
+                        out.skipped.push((
+                            e.name.clone(),
+                            format!(
+                                "virtual table (module {}) not derived; shadow tables derive as ordinary tables",
+                                module
+                            ),
+                        ));
+                        continue;
+                    }
+                    let verdict = fts_verdicts
+                        .iter()
+                        .find(|(n, _)| *n == cv_lower(&e.name))
+                        .map(|(_, v)| v.clone());
+                    match verdict {
+                        Some(Ok(spec)) => {
+                            let create =
+                                fts5_create_sql(&e.name, &spec);
+                            out.fts5.push((
+                                e.name.clone(),
+                                spec,
+                                create,
+                            ));
+                        }
+                        Some(Err(reason)) => out
+                            .skipped
+                            .push((e.name.clone(), reason)),
+                        None => out.skipped.push((
+                            e.name.clone(),
+                            "virtual table (module fts5) not derived; shadow tables derive as ordinary tables"
+                                .into(),
+                        )),
+                    }
+                    continue;
+                }
+                match normalize_table(&e.name, &sql) {
+                    Ok((table, uniques)) => {
+                        for cols in uniques.iter() {
+                            let name =
+                                unique_index_name(&e.name, cols);
+                            out.converted_uniques.push(format!(
+                                "{}({})",
+                                e.name,
+                                cols.join(",")
+                            ));
+                            out.indexes.push(NormIndex {
+                                create_sql: format!(
+                                    "CREATE UNIQUE INDEX {} ON {} ({})",
+                                    cv_quote_ident(&name),
+                                    cv_quote_ident(&e.name),
+                                    cols.iter()
+                                        .map(|c| {
+                                            cv_quote_ident(c)
+                                        })
+                                        .collect::<Vec<String>>()
+                                        .join(", ")
+                                ),
+                                name,
+                                table: e.name.clone(),
+                                unique: true,
+                                columns: cols.clone(),
+                            });
+                        }
+                        out.tables.push(table);
+                    }
+                    Err(msg) => out.skipped.push((
+                        e.name.clone(),
+                        format!("table not derived: {}", msg),
+                    )),
+                }
+            }
+            _ => {}
+        }
+    }
+    // Declared indexes (autoindexes have sql NULL and
+    // are implied by PK/UNIQUE: silently derived).
+    for e in entries.iter() {
+        if e.kind != "index" {
+            continue;
+        }
+        let sql = match &e.sql {
+            Some(sql) => sql.clone(),
+            None => continue,
+        };
+        if !out
+            .tables
+            .iter()
+            .any(|t| cv_lower(&t.name) == cv_lower(&e.tbl_name))
+            && !out
+                .fts5
+                .iter()
+                .any(|(n, _, _)| {
+                    cv_lower(n) == cv_lower(&e.tbl_name)
+                })
+        {
+            out.skipped.push((
+                e.name.clone(),
+                format!(
+                    "index on table that did not derive: {}",
+                    e.tbl_name
+                ),
+            ));
+            continue;
+        }
+        match normalize_index(e, &sql) {
+            Ok(index) => out.indexes.push(index),
+            Err(msg) => out.skipped.push((
+                e.name.clone(),
+                format!("index not derived: {}", msg),
+            )),
+        }
+    }
+    out
+}
+
+fn normalize_table(
+    name: &str,
+    sql: &str,
+) -> Result<(NormTable, Vec<Vec<String>>), String> {
+    let open = sql
+        .find('(')
+        .ok_or_else(|| "no column list".to_string())?;
+    let close = cv_matching_paren(sql, open)
+        .ok_or_else(|| "unbalanced parentheses".to_string())?;
+    let tail = cv_lower(&sql[close + 1..]);
+    let without_rowid = tail.contains("without rowid");
+    let body = &sql[open + 1..close];
+    let mut cols: Vec<ColDef> = Vec::new();
+    let mut table_pk: Vec<String> = Vec::new();
+    let mut table_clauses: Vec<String> = Vec::new();
+    let mut uniques: Vec<Vec<String>> = Vec::new();
+    for def in split_top_level_args(body).iter() {
+        let def = cv_trim(def);
+        if def.is_empty() {
+            continue;
+        }
+        let (head, past) = match cv_first_ident(def) {
+            Some(pair) => pair,
+            None => {
+                return Err(format!(
+                    "unparseable definition: {}",
+                    def
+                ))
+            }
+        };
+        let head_low = cv_lower(&head);
+        let rest = cv_trim(&def[past..]);
+        let rest_low = cv_lower(rest);
+        // Table constraints.
+        let constraint_body: Option<&str> =
+            if head_low == "constraint" {
+                match cv_first_ident(rest) {
+                    Some((_, p2)) => Some(cv_trim(&rest[p2..])),
+                    None => None,
+                }
+            } else if matches!(
+                head_low.as_str(),
+                "primary" | "unique" | "check" | "foreign"
+            ) {
+                Some(def)
+            } else {
+                None
+            };
+        if let Some(cbody) = constraint_body {
+            let clow = cv_lower(cbody);
+            if clow.starts_with("primary key") {
+                if let Some(o) = cbody.find('(') {
+                    if let Some(c) = cv_matching_paren(cbody, o) {
+                        for part in split_top_level_args(
+                            &cbody[o + 1..c],
+                        )
+                        .iter()
+                        {
+                            if let Some((col, _)) =
+                                cv_first_ident(cv_trim(part))
+                            {
+                                table_pk.push(col);
+                            }
+                        }
+                    }
+                }
+            } else if clow.starts_with("unique") {
+                if let Some(o) = cbody.find('(') {
+                    if let Some(c) = cv_matching_paren(cbody, o) {
+                        let mut ucols: Vec<String> = Vec::new();
+                        for part in split_top_level_args(
+                            &cbody[o + 1..c],
+                        )
+                        .iter()
+                        {
+                            if let Some((col, _)) =
+                                cv_first_ident(cv_trim(part))
+                            {
+                                ucols.push(col);
+                            }
+                        }
+                        if !ucols.is_empty() {
+                            uniques.push(ucols);
+                        }
+                    }
+                }
+            } else if clow.starts_with("check")
+                || clow.starts_with("foreign key")
+            {
+                table_clauses.push(cv_collapse_ws(cbody));
+            } else {
+                return Err(format!(
+                    "unparseable table constraint: {}",
+                    def
+                ));
+            }
+            continue;
+        }
+        // Column definition: type tokens run until a
+        // constraint keyword.
+        let mut col = ColDef {
+            name: head.clone(),
+            decl_type: String::new(),
+            not_null: false,
+            default_lit: None,
+            collate: None,
+            inline_pk: false,
+            pk_desc: false,
+            autoincrement: false,
+            unique: false,
+        };
+        if rest_low.contains("generated always")
+            || rest_low.contains(" as (")
+        {
+            return Err(format!(
+                "generated column {} not derived",
+                head
+            ));
+        }
+        let mut type_parts: Vec<String> = Vec::new();
+        let mut remaining = rest;
+        loop {
+            let r = cv_trim(remaining);
+            if r.is_empty() {
+                break;
+            }
+            let (tok, p) = match cv_first_ident(r) {
+                Some(pair) => pair,
+                None => {
+                    // Parenthesized type size etc.
+                    if r.starts_with('(') {
+                        if let Some(c) =
+                            cv_matching_paren(r, 0)
+                        {
+                            type_parts
+                                .push(r[..=c].to_string());
+                            remaining = &r[c + 1..];
+                            continue;
+                        }
+                    }
+                    return Err(format!(
+                        "unparseable column definition: {}",
+                        def
+                    ));
+                }
+            };
+            let tok_low = cv_lower(&tok);
+            let after = cv_trim(&r[p..]);
+            match tok_low.as_str() {
+                "primary" => {
+                    col.inline_pk = true;
+                    remaining = after;
+                    if let Some((t2, p2)) =
+                        cv_first_ident(remaining)
+                    {
+                        if cv_lower(&t2) == "key" {
+                            remaining =
+                                cv_trim(&remaining[p2..]);
+                        }
+                    }
+                    if let Some((t2, p2)) =
+                        cv_first_ident(remaining)
+                    {
+                        match cv_lower(&t2).as_str() {
+                            "desc" => {
+                                col.pk_desc = true;
+                                remaining =
+                                    cv_trim(&remaining[p2..]);
+                            }
+                            "asc" => {
+                                remaining =
+                                    cv_trim(&remaining[p2..]);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                "not" => {
+                    col.not_null = true;
+                    remaining = after;
+                    if let Some((t2, p2)) =
+                        cv_first_ident(remaining)
+                    {
+                        if cv_lower(&t2) == "null" {
+                            remaining =
+                                cv_trim(&remaining[p2..]);
+                        }
+                    }
+                }
+                "null" => remaining = after,
+                "unique" => {
+                    col.unique = true;
+                    remaining = after;
+                }
+                "autoincrement" => {
+                    col.autoincrement = true;
+                    remaining = after;
+                }
+                "collate" => {
+                    match cv_first_ident(after) {
+                        Some((cname, p2)) => {
+                            col.collate = Some(cname);
+                            remaining = cv_trim(&after[p2..]);
+                        }
+                        None => {
+                            return Err(
+                                "collate without name"
+                                    .to_string(),
+                            )
+                        }
+                    }
+                }
+                "default" => {
+                    // Literal: quoted, parenthesized, or
+                    // one bare token (signed number).
+                    let lit_end = if after.starts_with('(') {
+                        cv_matching_paren(after, 0)
+                            .map(|c| c + 1)
+                    } else if after.starts_with('\'')
+                        || after.starts_with('"')
+                    {
+                        cv_parse_quoted(after.as_bytes(), 0)
+                            .map(|(_, past)| past)
+                    } else {
+                        let mut end = 0;
+                        let ab = after.as_bytes();
+                        while end < ab.len()
+                            && !cv_is_ws(ab[end])
+                        {
+                            end += 1;
+                        }
+                        Some(end)
+                    };
+                    match lit_end {
+                        Some(end) if end > 0 => {
+                            col.default_lit =
+                                Some(after[..end].to_string());
+                            remaining = &after[end..];
+                        }
+                        _ => {
+                            return Err(
+                                "default without literal"
+                                    .to_string(),
+                            )
+                        }
+                    }
+                }
+                "check" => {
+                    if after.starts_with('(') {
+                        match cv_matching_paren(after, 0) {
+                            Some(c) => {
+                                table_clauses.push(format!(
+                                    "CHECK {}",
+                                    cv_collapse_ws(
+                                        &after[..=c]
+                                    )
+                                ));
+                                remaining = &after[c + 1..];
+                            }
+                            None => {
+                                return Err(
+                                    "unbalanced check"
+                                        .to_string(),
+                                )
+                            }
+                        }
+                    } else {
+                        return Err(
+                            "check without expression"
+                                .to_string(),
+                        );
+                    }
+                }
+                "references" => {
+                    // Inline FK: carry as table clause.
+                    table_clauses.push(format!(
+                        "FOREIGN KEY ({}) REFERENCES {}",
+                        cv_quote_ident(&col.name),
+                        cv_collapse_ws(after)
+                    ));
+                    remaining = "";
+                }
+                "constraint" => {
+                    // Named column constraint: skip name.
+                    match cv_first_ident(after) {
+                        Some((_, p2)) => {
+                            remaining = cv_trim(&after[p2..])
+                        }
+                        None => remaining = after,
+                    }
+                }
+                _ => {
+                    if col.inline_pk
+                        || col.not_null
+                        || col.unique
+                        || col.default_lit.is_some()
+                    {
+                        return Err(format!(
+                            "unrecognized column constraint {} in {}",
+                            tok, def
+                        ));
+                    }
+                    type_parts.push(tok);
+                    remaining = after;
+                    // Type size: VARCHAR(10), DECIMAL(10,2)
+                    let r2 = cv_trim(remaining);
+                    if r2.starts_with('(') {
+                        if let Some(c) =
+                            cv_matching_paren(r2, 0)
+                        {
+                            let last =
+                                type_parts.len() - 1;
+                            type_parts[last] = format!(
+                                "{}{}",
+                                type_parts[last],
+                                cv_collapse_ws(&r2[..=c])
+                            );
+                            remaining = &r2[c + 1..];
+                        }
+                    }
+                }
+            }
+        }
+        col.decl_type = type_parts.join(" ");
+        if col.unique {
+            uniques.push(vec![col.name.clone()]);
+        }
+        cols.push(col);
+    }
+    if cols.is_empty() {
+        return Err("no columns".to_string());
+    }
+    let inline_pk: Vec<&ColDef> =
+        cols.iter().filter(|c| c.inline_pk).collect();
+    let primary_key: Vec<String> = if !table_pk.is_empty() {
+        table_pk.clone()
+    } else {
+        inline_pk.iter().map(|c| c.name.clone()).collect()
+    };
+    // Rowid alias: single INTEGER PRIMARY KEY, not DESC,
+    // not WITHOUT ROWID.
+    let alias: Option<String> = if !without_rowid
+        && primary_key.len() == 1
+        && inline_pk.len() == 1
+        && !inline_pk[0].pk_desc
+        && cv_lower(&inline_pk[0].decl_type) == "integer"
+    {
+        Some(inline_pk[0].name.clone())
+    } else {
+        None
+    };
+    let desc_pk: Option<String> = if !without_rowid
+        && primary_key.len() == 1
+        && inline_pk.len() == 1
+        && inline_pk[0].pk_desc
+    {
+        Some(inline_pk[0].name.clone())
+    } else {
+        None
+    };
+    let mut defs: Vec<String> = Vec::new();
+    for col in cols.iter() {
+        let mut def = cv_quote_ident(&col.name);
+        if !col.decl_type.is_empty() {
+            def.push(' ');
+            def.push_str(&col.decl_type);
+        }
+        if alias.as_deref() == Some(col.name.as_str()) {
+            def.push_str(" PRIMARY KEY");
+            if col.autoincrement {
+                def.push_str(" AUTOINCREMENT");
+            }
+        } else if desc_pk.as_deref() == Some(col.name.as_str())
+        {
+            if let Some(collate) = &col.collate {
+                def.push_str(&format!(
+                    " COLLATE {}",
+                    collate.to_uppercase()
+                ));
+            }
+            def.push_str(" PRIMARY KEY DESC");
+        }
+        if col.not_null {
+            def.push_str(" NOT NULL");
+        }
+        if let Some(lit) = &col.default_lit {
+            def.push_str(&format!(" DEFAULT {}", lit));
+        }
+        if alias.as_deref() != Some(col.name.as_str())
+            && desc_pk.as_deref() != Some(col.name.as_str())
+        {
+            if let Some(collate) = &col.collate {
+                def.push_str(&format!(
+                    " COLLATE {}",
+                    collate.to_uppercase()
+                ));
+            }
+            // A non-alias definition must not read as an
+            // INTEGER PRIMARY KEY to the reader.
+            let low = cv_lower(&def);
+            if low.contains("integer")
+                && low.contains("primary key")
+            {
+                return Err(format!(
+                    "sqlite export refuses column definition for {}.{} containing a reader-reserved phrase",
+                    name, col.name
+                ));
+            }
+        }
+        defs.push(def);
+    }
+    let mut clauses: Vec<String> = Vec::new();
+    if !without_rowid
+        && alias.is_none()
+        && desc_pk.is_none()
+        && !primary_key.is_empty()
+    {
+        clauses.push(format!(
+            "PRIMARY KEY ({})",
+            primary_key
+                .iter()
+                .map(|c| cv_quote_ident(c))
+                .collect::<Vec<String>>()
+                .join(", ")
+        ));
+    }
+    clauses.extend(table_clauses);
+    let body = defs
+        .into_iter()
+        .chain(clauses.into_iter())
+        .collect::<Vec<String>>()
+        .join(", ");
+    let create_sql = if without_rowid {
+        if primary_key.is_empty() {
+            return Err(
+                "WITHOUT ROWID table with no primary key"
+                    .to_string(),
+            );
+        }
+        format!(
+            "CREATE TABLE {} ({}, PRIMARY KEY ({})) WITHOUT ROWID",
+            cv_quote_ident(name),
+            body,
+            primary_key
+                .iter()
+                .map(|c| cv_quote_ident(c))
+                .collect::<Vec<String>>()
+                .join(", ")
+        )
+    } else {
+        format!(
+            "CREATE TABLE {} ({})",
+            cv_quote_ident(name),
+            body
+        )
+    };
+    Ok((
+        NormTable {
+            name: name.to_string(),
+            columns: cols
+                .iter()
+                .map(|c| {
+                    (c.name.clone(), c.decl_type.clone())
+                })
+                .collect(),
+            primary_key,
+            without_rowid,
+            create_sql,
+        },
+        uniques,
+    ))
+}
+
+fn normalize_index(
+    entry: &SchemaEntryIn,
+    sql: &str,
+) -> Result<NormIndex, String> {
+    let low = cv_lower(sql);
+    let unique = low.contains("create unique index");
+    let open = sql
+        .find('(')
+        .ok_or_else(|| "no key list".to_string())?;
+    let close = cv_matching_paren(sql, open)
+        .ok_or_else(|| "unbalanced parentheses".to_string())?;
+    let mut columns: Vec<String> = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+    for part in split_top_level_args(&sql[open + 1..close]).iter()
+    {
+        let part = cv_trim(part);
+        if part.is_empty() {
+            continue;
+        }
+        // Plain column part: ident [COLLATE x] [ASC|DESC]
+        let plain = cv_first_ident(part).and_then(
+            |(col, past)| {
+                let rest = cv_lower(cv_trim(&part[past..]));
+                if rest.is_empty()
+                    || rest == "asc"
+                    || rest == "desc"
+                    || rest.starts_with("collate ")
+                {
+                    Some(col)
+                } else {
+                    None
+                }
+            },
+        );
+        match plain {
+            Some(col) => {
+                columns.push(col.clone());
+                parts.push(cv_collapse_ws(part));
+            }
+            None => {
+                // Expression part carried as key text;
+                // columns list stays plain-only.
+                parts.push(cv_collapse_ws(part));
+            }
+        }
+    }
+    if parts.is_empty() {
+        return Err("index with no key parts".to_string());
+    }
+    let where_clause = {
+        let tail = cv_trim(&sql[close + 1..]);
+        if cv_lower(tail).starts_with("where ") {
+            format!(" WHERE {}", cv_collapse_ws(&tail[6..]))
+        } else if tail.is_empty() {
+            String::new()
+        } else {
+            return Err(format!(
+                "trailing tokens in index declaration: {}",
+                tail
+            ));
+        }
+    };
+    Ok(NormIndex {
+        name: entry.name.clone(),
+        table: entry.tbl_name.clone(),
+        unique,
+        columns,
+        create_sql: format!(
+            "CREATE {}INDEX {} ON {} ({}){}",
+            if unique { "UNIQUE " } else { "" },
+            cv_quote_ident(&entry.name),
+            cv_quote_ident(&entry.tbl_name),
+            parts.join(", "),
+            where_clause
+        ),
+    })
+}

@@ -49,6 +49,11 @@ fi
 echo "$OUT" | grep -E "^fts batch2 checks [0-9]+ fails 0$"
 echo "$OUT" | grep -E "^fts batch3 checks [0-9]+ fails 0$"
 echo "$OUT" | grep -E "^fts batch4 checks [0-9]+ fails 0$"
+# S2/8 packed residency: heap-copy backing (true
+# mmap not expressible in pure Rattle, bound in
+# fts.rt header), trimmed blob resident << file
+echo "$OUT" | grep -E "^packed-residency file [0-9]+ resident [0-9]+ blob [0-9]+ backing heap-copy rss-kb [0-9]+$"
+echo "$OUT" | awk '/^packed-residency / { ok = ($5 * 4 < $3 && $7 <= $5 && $11 > 0) } END { exit !ok }'
 DUCK_ORACLE="${DUCK_ORACLE:-$PWD/../_build/default/bin/duck_main.exe}"
 printf '%s\n' "$OUT" > "$TMP/out.txt"
 python3 - "$TMP" "$DUCK_ORACLE" "$TMP/fts_s2" <<'PYEOF'

@@ -16,6 +16,13 @@
 # complete-invalid tail judgement on synthetic
 # alpha/beta/project/session shapes, and writes
 # rattle.duck / rattle_compact.duck for the oracle.
+# Fix S4 adds integrity multi-issue lists, segment
+# salvage / recover, and load_no_migrate vs the
+# migrating load, with synthetic corrupt fixtures
+# (multi-segment, chunk table, truncated snapshot,
+# journal semantic/bad-length, torn, bad magic,
+# future format, legacy v1 / segmented v0) diffed
+# line-for-line against the OCaml oracle.
 # Differential: the OCaml duck oracle imports the
 # same synthetic dump; its file must load in Rattle
 # with identical rows, be byte-identical to the
@@ -100,6 +107,33 @@ fn print_rows(pdb: &mut PersistDb) {
         }
         i += 1;
     }
+}
+
+// Directory of a segmented file, for corrupt-fixture
+// offsets (header frame at 8, directory frame next).
+fn dir_of(data: &[u8]) -> db_format::Directory {
+    let (_header, pos) = parse_frame_seq_any(data, 7, 8).unwrap();
+    let (payload, dir_end) =
+        parse_frame_seq_any(data, 7, pos).unwrap();
+    db_format::parse_directory(
+        &payload,
+        7,
+        dir_end as u64,
+        data.len() as u64,
+        true,
+    )
+    .unwrap()
+}
+
+fn find_subslice(data: &[u8], needle: &[u8]) -> usize {
+    let mut i: usize = 0;
+    while i + needle.len() <= data.len() {
+        if &data[i..i + needle.len()] == needle {
+            return i;
+        }
+        i += 1;
+    }
+    usize::MAX
 }
 
 // Sorted Y/Z payload builders (synthetic fixtures).
@@ -208,6 +242,51 @@ fn main() {
     if mode == "dumpfile" {
         let mut pdb = load(&args[2]).unwrap();
     print_rows(&mut pdb);
+        return;
+    }
+    // Oracle-CLI-shaped modes for the shell
+    // differential: integrity prints report lines
+    // (exit 1 when not ok), recover prints dropped
+    // lines + the recovered-rows line.
+    if mode == "integrity" {
+        match integrity_check_file(&args[2]) {
+            Ok(report) => {
+                let lines = integrity_report_to_lines(&report);
+                let mut i: usize = 0;
+                while i < lines.len() {
+                    println!("{}", lines[i]);
+                    i += 1;
+                }
+                if !report.ok {
+                    std::process::exit(1);
+                }
+            }
+            Err(e) => {
+                println!("Error: {}", e.message);
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if mode == "recover" {
+        match recover_file(&args[2], &args[3]) {
+            Ok(report) => {
+                let lines = recover_report_to_lines(&report);
+                let mut i: usize = 0;
+                while i < lines.len() {
+                    println!("{}", lines[i]);
+                    i += 1;
+                }
+                println!(
+                    "recovered {} rows into {}",
+                    report.rows_recovered, args[3]
+                );
+            }
+            Err(e) => {
+                println!("Error: {}", e.message);
+                std::process::exit(1);
+            }
+        }
         return;
     }
     // mode == "selftest", args[2] = work dir
@@ -1532,6 +1611,492 @@ fn main() {
             "ack seam outcomes",
         );
     }
+    // ---- Fix S4: integrity multi-issue list ----
+    {
+        // alpha 2100 rows = 3 segments, beta 1 segment,
+        // one persisted index, then a journal append.
+        let mpath = format!("{}/multi.duck", dir);
+        let mut mp = open_persist_db();
+        p_create_table_classified(&mut mp, b"alpha", cols2()).unwrap();
+        let mut i: i64 = 0;
+        while i < 2100 {
+            p_insert(
+                &mut mp,
+                b"alpha",
+                row2(i, format!("n{}", i).as_bytes()),
+            )
+            .unwrap();
+            i += 1;
+        }
+        p_create_table_classified(&mut mp, b"beta", cols2()).unwrap();
+        p_insert(&mut mp, b"beta", row2(7, b"b7")).unwrap();
+        p_create_index_classified(&mut mp, b"alpha", b"id").unwrap();
+        save_snapshot_classified(&mut mp, &mpath).unwrap();
+        p_insert(&mut mp, b"alpha", row2(2100, b"n2100")).unwrap();
+        save_classified(&mut mp, &mpath).unwrap();
+        let healthy = std::fs::read(&mpath).unwrap();
+        let directory = dir_of(&healthy);
+        c.check(
+            directory.tables[0].segments.len() == 3
+                && directory.tables[1].segments.len() == 1
+                && directory.indexes.len() == 1,
+            "multi fixture shape",
+        );
+        let ok_report = integrity_check_file(&mpath).unwrap();
+        c.check(
+            ok_report.ok
+                && ok_report.format == 7
+                && ok_report.tables == 2
+                && ok_report.rows == 2102
+                && ok_report.segments_checked == 4
+                && ok_report.indexes_checked == 1
+                && ok_report.journal_frames == 1
+                && ok_report.torn_tail_bytes == 0
+                && integrity_report_to_lines(&ok_report)
+                    == vec![String::from("ok")],
+            "integrity healthy multi",
+        );
+        // Corrupt segment 0, segment 2, the index frame
+        // and the journal frame: one report lists all
+        // four, in segment/index/journal order.
+        let mut corrupt = healthy.clone();
+        let seg0 = directory.tables[0].segments[0].offset as usize;
+        let seg2 = directory.tables[0].segments[2].offset as usize;
+        let idx = directory.indexes[0].offset as usize;
+        let journal_off = directory.snapshot_end as usize;
+        corrupt[seg0 + 10] ^= 0xff;
+        corrupt[seg2 + 10] ^= 0xff;
+        corrupt[idx + 10] ^= 0xff;
+        corrupt[journal_off + 6] ^= 0xff;
+        let cpath = format!("{}/corrupt_multi.duck", dir);
+        std::fs::write(&cpath, &corrupt).unwrap();
+        let report = integrity_check_file(&cpath).unwrap();
+        let lines = integrity_report_to_lines(&report);
+        c.check(
+            !report.ok
+                && report.issues.len() == 4
+                && report.segments_checked == 4
+                && report.indexes_checked == 1
+                && report.journal_frames == 0
+                && report.rows == 2101
+                && report.issues[0].offset == seg0
+                && report.issues[0].segment == Some(0)
+                && report.issues[1].offset == seg2
+                && report.issues[1].segment == Some(2)
+                && report.issues[2].offset == idx
+                && report.issues[2].segment.is_none()
+                && report.issues[3].offset == journal_off
+                && lines[0].contains("table alpha segment 0")
+                && lines[1].contains("table alpha segment 2")
+                && lines[2].contains("index alpha.id")
+                && lines[3].contains("at journal offset"),
+            "integrity lists all damage",
+        );
+        c.check(
+            std::fs::read(&cpath).unwrap() == corrupt,
+            "integrity leaves file untouched",
+        );
+        // Salvage: segment 1 (1024 rows) + beta survive,
+        // index rebuilt, journal frame dropped.
+        let rpath = format!("{}/corrupt_multi.recovered.duck", dir);
+        let recovered = recover_file(&cpath, &rpath).unwrap();
+        c.check(
+            recovered.rows_recovered == 1025
+                && recovered.rows_dropped == 1076
+                && recovered.segments_recovered == 2
+                && recovered.segments_dropped == 2
+                && recovered.indexes_dropped == 1
+                && recovered.journal_frames_recovered == 0
+                && recovered.journal_frames_dropped == 1
+                && recovered.dropped.len() == 4
+                && recovered.dropped[0].rows_dropped == 1024
+                && recovered.dropped[1].rows_dropped == 52,
+            "salvage multi counts",
+        );
+        let mut rp = load_no_migrate(&rpath).unwrap();
+        let alpha_rows = p_select_all(&mut rp, b"alpha").unwrap();
+        c.check(
+            alpha_rows.len() == 1024
+                && alpha_rows[0][0] == Cell::Int(1024)
+                && alpha_rows[1023][0] == Cell::Int(2047)
+                && p_select_all(&mut rp, b"beta").unwrap().len()
+                    == 1
+                && integrity_check_file(&rpath).unwrap().ok,
+            "salvage multi rows readable",
+        );
+        c.check(
+            std::fs::read(&cpath).unwrap() == corrupt,
+            "recover leaves source untouched",
+        );
+        // Never clobbers: existing dst and src = dst.
+        c.check(
+            recover_file(&cpath, &rpath).is_err()
+                && recover_file(&cpath, &cpath).is_err()
+                && std::fs::read(&cpath).unwrap() == corrupt,
+            "recover never clobbers",
+        );
+    }
+    // ---- Fix S4: chunk table + index record type ----
+    {
+        let spath = format!("{}/small.duck", dir);
+        let mut sp = open_persist_db();
+        p_create_table_classified(&mut sp, b"alpha", cols2()).unwrap();
+        p_insert(&mut sp, b"alpha", row2(0, b"n0")).unwrap();
+        p_insert(&mut sp, b"alpha", row2(1, b"n1")).unwrap();
+        p_create_index_classified(&mut sp, b"alpha", b"id").unwrap();
+        save_snapshot_classified(&mut sp, &spath).unwrap();
+        let healthy = std::fs::read(&spath).unwrap();
+        let directory = dir_of(&healthy);
+        let chunk_table =
+            directory.tables[0].segments[0].chunk_table.clone();
+        c.check(!chunk_table.is_empty(), "packed chunk table present");
+        // Flip a chunk-table byte inside the directory
+        // payload, then repair the directory frame
+        // checksum: segment payload still decodes, the
+        // chunk table alone convicts it. Also flip the
+        // index record type and repair its checksum.
+        let mut corrupt = healthy.clone();
+        let chunk_at = find_subslice(&corrupt, &chunk_table);
+        corrupt[chunk_at] ^= 0xff;
+        let (_h, dir_off) =
+            parse_frame_seq_any(&corrupt, 7, 8).unwrap();
+        let (dir_payload, dir_end) =
+            parse_frame_seq_any(&healthy, 7, dir_off).unwrap();
+        let dir_len = dir_payload.len();
+        let fixed_payload =
+            corrupt[dir_off + 4..dir_off + 4 + dir_len].to_vec();
+        let sum = db_format::lane64(&fixed_payload);
+        let mut k: usize = 0;
+        while k < 8 {
+            corrupt[dir_end - 8 + k] =
+                (sum >> (56 - 8 * k)) as u8;
+            k += 1;
+        }
+        let idx = directory.indexes[0].offset as usize;
+        let idx_len = directory.indexes[0].len as usize;
+        corrupt[idx + 4] = b'Q';
+        let idx_payload =
+            corrupt[idx + 4..idx + 4 + idx_len].to_vec();
+        let isum = db_format::lane64(&idx_payload);
+        let mut k: usize = 0;
+        while k < 8 {
+            corrupt[idx + 4 + idx_len + k] =
+                (isum >> (56 - 8 * k)) as u8;
+            k += 1;
+        }
+        let cpath = format!("{}/corrupt_chunk.duck", dir);
+        std::fs::write(&cpath, &corrupt).unwrap();
+        let report = integrity_check_file(&cpath).unwrap();
+        c.check(
+            report.issues.len() == 2
+                && report.issues[0]
+                    .message
+                    .contains("segment chunk checksum mismatch")
+                && report.issues[1]
+                    .message
+                    .contains("bad index record type"),
+            "integrity chunk + index type",
+        );
+        let rpath = format!("{}/corrupt_chunk.recovered.duck", dir);
+        let recovered = recover_file(&cpath, &rpath).unwrap();
+        c.check(
+            recovered.rows_recovered == 0
+                && recovered.rows_dropped == 2
+                && recovered.indexes_dropped == 1
+                && integrity_check_file(&rpath).unwrap().ok,
+            "salvage chunk segment drops",
+        );
+    }
+    // ---- Fix S4: truncated snapshot salvage ----
+    {
+        // small.duck shape again, truncated at the
+        // index frame: directory survives, segments
+        // inside the file salvage, index beyond EOF.
+        let spath = format!("{}/small.duck", dir);
+        let healthy = std::fs::read(&spath).unwrap();
+        let directory = dir_of(&healthy);
+        let idx = directory.indexes[0].offset as usize;
+        let truncated = healthy[0..idx].to_vec();
+        let tpath = format!("{}/truncated.duck", dir);
+        std::fs::write(&tpath, &truncated).unwrap();
+        let report = integrity_check_file(&tpath).unwrap();
+        c.check(
+            !report.ok
+                && report.issues.len() == 1
+                && report.issues[0].offset == 8
+                && report.issues[0]
+                    .message
+                    .contains("snapshot end out of range"),
+            "integrity truncated snapshot",
+        );
+        let rpath = format!("{}/truncated.recovered.duck", dir);
+        let recovered = recover_file(&tpath, &rpath).unwrap();
+        c.check(
+            recovered.rows_recovered == 2
+                && recovered.segments_recovered == 1
+                && recovered.indexes_dropped == 1
+                && recovered.dropped.len() == 1
+                && recovered.dropped[0]
+                    .message
+                    .contains("truncated; index rebuilt")
+                && integrity_check_file(&rpath).unwrap().ok,
+            "salvage truncated snapshot",
+        );
+    }
+    // ---- Fix S4: journal semantic drop + continue,
+    // batch atomicity ----
+    {
+        let spath = format!("{}/small.duck", dir);
+        let healthy = std::fs::read(&spath).unwrap();
+        // Batch frame: good insert + insert into a
+        // ghost table. Then a good insert frame.
+        let batch = encode_save_frame(&[
+            JournalOp::JInsert(
+                b"alpha".to_vec(),
+                row2(50, b"n50"),
+            ),
+            JournalOp::JInsert(
+                b"ghost".to_vec(),
+                row2(1, b"g1"),
+            ),
+        ])
+        .unwrap();
+        let good = encode_save_frame(&[JournalOp::JInsert(
+            b"alpha".to_vec(),
+            row2(51, b"n51"),
+        )])
+        .unwrap();
+        let mut data = healthy.clone();
+        data.extend_from_slice(&batch);
+        data.extend_from_slice(&good);
+        let jpath = format!("{}/journal_semantic.duck", dir);
+        std::fs::write(&jpath, &data).unwrap();
+        let report = integrity_check_file(&jpath).unwrap();
+        c.check(
+            !report.ok
+                && report.issues.len() == 1
+                && report.journal_frames == 0
+                && report.rows == 2,
+            "integrity journal stops at bad frame",
+        );
+        let rpath =
+            format!("{}/journal_semantic.recovered.duck", dir);
+        let recovered = recover_file(&jpath, &rpath).unwrap();
+        let mut rp = load_no_migrate(&rpath).unwrap();
+        let rows = p_select_all(&mut rp, b"alpha").unwrap();
+        c.check(
+            recovered.journal_frames_dropped == 1
+                && recovered.journal_frames_recovered == 1
+                && recovered.rows_recovered == 3
+                && rows.len() == 3
+                && rows[2][0] == Cell::Int(51),
+            "salvage journal atomic drop then continue",
+        );
+        // Implausible journal length: tail drops whole.
+        let mut data2 = healthy.clone();
+        data2.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 1, 2, 3]);
+        let lpath = format!("{}/journal_badlen.duck", dir);
+        std::fs::write(&lpath, &data2).unwrap();
+        let lreport = integrity_check_file(&lpath).unwrap();
+        let lrpath =
+            format!("{}/journal_badlen.recovered.duck", dir);
+        let lrecovered = recover_file(&lpath, &lrpath).unwrap();
+        c.check(
+            lreport.issues.len() == 1
+                && lreport.issues[0]
+                    .message
+                    .contains("tail garbage is not auto-dropped")
+                && lrecovered.journal_frames_dropped == 1
+                && lrecovered.dropped[0]
+                    .message
+                    .contains("cannot resync")
+                && lrecovered.rows_recovered == 2,
+            "journal bad length cannot resync",
+        );
+    }
+    // ---- Fix S4: torn tail, bad magic, future,
+    // missing, legacy integrity ----
+    {
+        let spath = format!("{}/small.duck", dir);
+        let healthy = std::fs::read(&spath).unwrap();
+        let mut torn = healthy.clone();
+        torn.extend_from_slice(&[9, 9, 9]);
+        let tpath = format!("{}/torn.duck", dir);
+        std::fs::write(&tpath, &torn).unwrap();
+        let report = integrity_check_file(&tpath).unwrap();
+        c.check(
+            report.ok && report.torn_tail_bytes == 3,
+            "integrity torn tail ok",
+        );
+        let rpath = format!("{}/torn.recovered.duck", dir);
+        let recovered = recover_file(&tpath, &rpath).unwrap();
+        c.check(
+            recovered.torn_tail_bytes == 3
+                && recovered.dropped.is_empty()
+                && recover_report_to_lines(&recovered)
+                    == vec![String::from(
+                        "torn tail: 3 bytes dropped",
+                    )]
+                && std::fs::read(&rpath).unwrap() == healthy,
+            "recover torn tail clean prefix copy",
+        );
+        // Bad magic + future format: report, no dst.
+        let bpath = format!("{}/badmagic.duck", dir);
+        std::fs::write(&bpath, b"NOTADUCKFILE").unwrap();
+        let breport = integrity_check_file(&bpath).unwrap();
+        let brpath = format!("{}/badmagic.recovered.duck", dir);
+        c.check(
+            !breport.ok
+                && breport.format == 0
+                && breport.issues[0]
+                    .message
+                    .contains("bad magic")
+                && recover_file(&bpath, &brpath).is_err()
+                && std::fs::metadata(&brpath).is_err(),
+            "bad magic report + recover refusal",
+        );
+        let fpath = format!("{}/future.duck", dir);
+        std::fs::write(&fpath, b"DUCKDB9\nrest").unwrap();
+        let freport = integrity_check_file(&fpath).unwrap();
+        c.check(
+            !freport.ok
+                && freport.format == 0
+                && freport.issues[0].kind
+                    == db_engine::ErrorKind::UnsupportedFile
+                && freport.issues[0]
+                    .message
+                    .contains("unsupported duck file format DUCKDB9"),
+            "future format report",
+        );
+        // Only an unreadable path is an Err.
+        match integrity_check_file(&format!("{}/missing.duck", dir))
+        {
+            Err(e) => c.check(
+                e.kind == db_engine::ErrorKind::IoError
+                    && e.message
+                        == "load: No such file or directory",
+                "integrity missing is io error",
+            ),
+            Ok(_) => c.check(false, "integrity missing is io error"),
+        }
+        c.check(
+            integrity_check_file(&dir).is_err(),
+            "integrity directory refused",
+        );
+    }
+    // ---- Fix S4: load_no_migrate vs migration ----
+    {
+        use crate::db_format::{put_cell, put_str};
+        // DUCKDB1 schema v0 fixture (same shape as the
+        // migration block above, fresh copy).
+        let mut v1: Vec<u8> = b"DUCKDB1\n".to_vec();
+        db_format::put_u32(&mut v1, 1);
+        put_str(&mut v1, b"alpha");
+        db_format::put_u32(&mut v1, 2);
+        put_str(&mut v1, b"id");
+        put_str(&mut v1, b"name");
+        db_format::put_u32(&mut v1, 3);
+        let mut r: i64 = 2;
+        while r >= 0 {
+            put_cell(&mut v1, &Cell::Int(r));
+            put_cell(
+                &mut v1,
+                &Cell::Text(format!("n{}", r).into_bytes()),
+            );
+            r -= 1;
+        }
+        let trailer = md5(&v1);
+        v1.extend_from_slice(&trailer);
+        let npath = format!("{}/nomig.duck", dir);
+        std::fs::write(&npath, &v1).unwrap();
+        std::fs::write(format!("{}/nomig_oracle.duck", dir), &v1)
+            .unwrap();
+        // Integrity + recover never migrate a legacy
+        // file: format 1 report, byte-identical copy.
+        let report = integrity_check_file(&npath).unwrap();
+        let rpath = format!("{}/nomig.recovered.duck", dir);
+        let recovered = recover_file(&npath, &rpath).unwrap();
+        c.check(
+            report.ok
+                && report.format == 1
+                && report.rows == 3
+                && recovered.format == 1
+                && std::fs::read(&rpath).unwrap() == v1
+                && std::fs::read(&npath).unwrap() == v1,
+            "legacy integrity/recover no migrate",
+        );
+        // load_no_migrate: schema v0 as-is, no kv
+        // reconcile, no .bak, bytes untouched.
+        let mut np = load_no_migrate(&npath).unwrap();
+        c.check(
+            np.db.schema_version == 0
+                && p_select_all(&mut np, b"alpha").unwrap().len()
+                    == 3
+                && p_select_all(&mut np, b"kv").is_err()
+                && std::fs::read(&npath).unwrap() == v1
+                && std::fs::metadata(format!("{}.bak-v0", npath))
+                    .is_err(),
+            "load_no_migrate v1 untouched",
+        );
+        // The migrating load on the same file does
+        // reconcile + rewrite + rollback copy.
+        let mp = load_classified(&npath).unwrap();
+        c.check(
+            mp.db.schema_version == 1
+                && &std::fs::read(&npath).unwrap()[0..8]
+                    == b"DUCKDB7\n"
+                && std::fs::read(format!("{}.bak-v0", npath))
+                    .unwrap()
+                    == v1,
+            "load migrates where no_migrate did not",
+        );
+        // Segmented schema-v0 file: same distinction.
+        let v0path = format!("{}/nomig_v0.duck", dir);
+        let mut v0p = open_persist_db();
+        v0p.db.schema_version = 0;
+        p_create_table_classified(&mut v0p, b"alpha", cols2())
+            .unwrap();
+        p_insert(&mut v0p, b"alpha", row2(1, b"n1")).unwrap();
+        save_snapshot_classified(&mut v0p, &v0path).unwrap();
+        let v0bytes = std::fs::read(&v0path).unwrap();
+        let np0 = load_no_migrate(&v0path).unwrap();
+        let report0 = integrity_check_file(&v0path).unwrap();
+        c.check(
+            np0.db.schema_version == 0
+                && report0.ok
+                && std::fs::read(&v0path).unwrap() == v0bytes
+                && std::fs::metadata(format!("{}.bak-v0", v0path))
+                    .is_err(),
+            "load_no_migrate segmented v0 untouched",
+        );
+        // Damaged v0 salvage product also stays v0:
+        // recover never migrates, load does later.
+        let mut v0bad = v0bytes.clone();
+        let v0dir = dir_of(&v0bad);
+        let v0seg =
+            v0dir.tables[0].segments[0].offset as usize;
+        v0bad[v0seg + 10] ^= 0xff;
+        let v0badpath = format!("{}/nomig_v0_bad.duck", dir);
+        std::fs::write(&v0badpath, &v0bad).unwrap();
+        let v0recpath =
+            format!("{}/nomig_v0_bad.recovered.duck", dir);
+        let v0recovered =
+            recover_file(&v0badpath, &v0recpath).unwrap();
+        let v0rp = load_no_migrate(&v0recpath).unwrap();
+        c.check(
+            v0recovered.rows_dropped == 1
+                && v0rp.db.schema_version == 0
+                && std::fs::read(&v0badpath).unwrap() == v0bad,
+            "recover damaged v0 stays v0",
+        );
+        let mp0 = load_classified(&v0path).unwrap();
+        c.check(
+            mp0.db.schema_version == 1
+                && std::fs::metadata(format!("{}.bak-v0", v0path))
+                    .is_ok(),
+            "load migrates segmented v0",
+        );
+    }
     print_rows(&mut pdb);
     println!("passed={} failed={}", c.passed, c.failed);
     if c.failed > 0 {
@@ -1625,6 +2190,54 @@ DUMP
   "$DUCK_OCAML" dump "$TMP/work/v3x.duck" > "$TMP/v3.dump"
   grep -qx "INSERT INTO \"alpha\" VALUES (1,'one');" "$TMP/v3.dump"
   echo "oracle txn+v3 ok"
+  # Fix S4 oracle differential: synthetic corrupt
+  # fixtures from the selftest. Integrity lines and
+  # recover dropped lines must match the OCaml oracle
+  # byte for byte (dst path normalized), and the
+  # salvaged products must dump identically.
+  for fixture in corrupt_multi corrupt_chunk truncated \
+      journal_semantic journal_badlen torn badmagic future; do
+    src="$TMP/work/$fixture.duck"
+    "$TMP/s1_persist_test" integrity "$src" \
+      > "$TMP/rattle_integrity.txt" 2>&1 || true
+    "$DUCK_OCAML" integrity-check "$src" \
+      > "$TMP/oracle_integrity.txt" 2>&1 || true
+    cmp "$TMP/rattle_integrity.txt" "$TMP/oracle_integrity.txt"
+    rm -f "$TMP/rattle_rec.duck" "$TMP/oracle_rec.duck"
+    "$TMP/s1_persist_test" recover "$src" "$TMP/rattle_rec.duck" \
+      > "$TMP/rattle_recover.txt" 2>&1 || true
+    "$DUCK_OCAML" recover "$src" "$TMP/oracle_rec.duck" \
+      > "$TMP/oracle_recover.txt" 2>&1 || true
+    sed -i "s|$TMP/rattle_rec.duck|DST|g" "$TMP/rattle_recover.txt"
+    sed -i "s|$TMP/oracle_rec.duck|DST|g" "$TMP/oracle_recover.txt"
+    cmp "$TMP/rattle_recover.txt" "$TMP/oracle_recover.txt"
+    if [ -f "$TMP/rattle_rec.duck" ]; then
+      "$DUCK_OCAML" dump "$TMP/rattle_rec.duck" \
+        > "$TMP/rattle_rec.dump"
+      "$DUCK_OCAML" dump "$TMP/oracle_rec.duck" \
+        > "$TMP/oracle_rec.dump"
+      cmp "$TMP/rattle_rec.dump" "$TMP/oracle_rec.dump"
+      "$DUCK_OCAML" integrity-check "$TMP/rattle_rec.duck" \
+        >/dev/null
+    else
+      test ! -f "$TMP/oracle_rec.duck"
+    fi
+    echo "oracle integrity+recover $fixture ok"
+  done
+  # load_no_migrate differential: oracle dump of the
+  # untouched DUCKDB1 fixture (dump loads without
+  # migrating) carries the v0 rows as-is, and its
+  # integrity/recover agree with ours above the line.
+  "$DUCK_OCAML" dump "$TMP/work/nomig_oracle.duck" \
+    > "$TMP/nomig.dump"
+  grep -qx "PRAGMA user_version=0;" "$TMP/nomig.dump"
+  grep -qx "INSERT INTO \"alpha\" VALUES (2,'n2');" "$TMP/nomig.dump"
+  "$TMP/s1_persist_test" integrity "$TMP/work/nomig_oracle.duck" \
+    > "$TMP/rattle_integrity.txt"
+  "$DUCK_OCAML" integrity-check "$TMP/work/nomig_oracle.duck" \
+    > "$TMP/oracle_integrity.txt"
+  cmp "$TMP/rattle_integrity.txt" "$TMP/oracle_integrity.txt"
+  echo "oracle load_no_migrate v1 ok"
 else
   echo "ocaml oracle differential: skipped (no duck_main.exe)"
 fi
