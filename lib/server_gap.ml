@@ -4529,6 +4529,186 @@ let codemode_job_json ~id ~session_id ~status ~started_at ~completed_at =
           | None -> []) );
     ]
 
+(* job/list.ts read: durable [job] rows list first, ordered
+   asc(time_created), asc(notification_id), so a backgrounded
+   job still lists after a restart with the row's status
+   (running stays running), title, started = time_created,
+   completed = time_updated for a terminal row, and the kind
+   fields decoded from its recovery record; undecodable
+   recovery rows are skipped, not deleted. A live job whose
+   notification id matches the row is the same generation:
+   listed once here with live status/title/progress/completed
+   and the row's started, and the caller drops it from the
+   live registries (by notification id for Background_jobs,
+   by kind+id for the codemode/subagent registries, which
+   carry no notification id on their snapshots). *)
+let durable_job_items state (live : Background_jobs.job list) =
+  let string_field json name =
+    Option.bind (Json.find name json) Json.as_string
+  in
+  (* RecoverySchema decode: required fields per kind, in
+     toItem's field order. *)
+  let decode recovery =
+    match string_field recovery "kind" with
+    | Some "codemode" ->
+        Option.map
+          (fun session_id -> ("codemode", session_id, []))
+          (string_field recovery "sessionID")
+    | Some "shell" -> (
+        match
+          ( string_field recovery "sessionID",
+            string_field recovery "shellID",
+            string_field recovery "command" )
+        with
+        | Some session_id, Some shell_id, Some command ->
+            Some
+              ( "shell",
+                session_id,
+                [ ("shellID", Json.String shell_id);
+                  ("command", Json.String command) ]
+                @
+                if Json.find "persistent" recovery = Some (Json.Bool true)
+                then [ ("persistent", Json.Bool true) ]
+                else [] )
+        | _ -> None)
+    | Some "subagent" -> (
+        match
+          ( string_field recovery "parentSessionID",
+            string_field recovery "childSessionID",
+            string_field recovery "agent",
+            string_field recovery "description" )
+        with
+        | Some parent, Some child, Some agent, Some description ->
+            Some
+              ( "subagent",
+                parent,
+                [ ("childSessionID", Json.String child);
+                  ("agent", Json.String agent);
+                  ("description", Json.String description) ] )
+        | _ -> None)
+    | Some "video" -> (
+        match
+          (string_field recovery "sessionID", string_field recovery "path")
+        with
+        | Some session_id, Some path ->
+            Some ("video", session_id, [ ("path", Json.String path) ])
+        | _ -> None)
+    | Some "image" -> (
+        match
+          ( string_field recovery "sessionID",
+            string_field recovery "path",
+            string_field recovery "model" )
+        with
+        | Some session_id, Some path, Some model ->
+            Some
+              ( "image",
+                session_id,
+                [ ("path", Json.String path);
+                  ("model", Json.String model) ] )
+        | _ -> None)
+    | _ -> None
+  in
+  match state.db with
+  | None -> ([], [], [])
+  | Some db -> (
+      match
+        Sqlite_store.query db
+          [ "notification_id"; "id"; "kind"; "title"; "status";
+            "recovery"; "time_created"; "time_updated" ]
+          "FROM job ORDER BY time_created ASC, notification_id ASC"
+      with
+      | Error _ -> ([], [], [])
+      | Ok rows ->
+          let items = ref [] in
+          let seen = ref [] in
+          let keys = ref [] in
+          List.iter
+            (fun row ->
+              match row with
+              | [ Some notification_id; Some id; Some _kind; title;
+                  Some status; Some recovery_raw; Some created;
+                  Some updated ] -> (
+                  match
+                    ( (match Json.parse recovery_raw with
+                       | Ok recovery -> decode recovery
+                       | Error _ -> None),
+                      Int64.of_string_opt created,
+                      Int64.of_string_opt updated )
+                  with
+                  | Some (kind, session_id, extra), Some created, Some updated ->
+                      seen := notification_id :: !seen;
+                      keys := (kind, id) :: !keys;
+                      let live_job =
+                        List.find_opt
+                          (fun (job : Background_jobs.job) ->
+                            job.id = id
+                            && job.notification_id = Some notification_id)
+                          live
+                      in
+                      let status =
+                        match live_job with
+                        | Some job ->
+                            Background_jobs.status_to_string job.status
+                        | None -> status
+                      in
+                      let title =
+                        match live_job with
+                        | Some { command = Some _ as command; _ } -> command
+                        | _ -> title
+                      in
+                      let completed =
+                        match live_job with
+                        | Some job ->
+                            Option.map
+                              (fun at ->
+                                Int64.of_float (at *. 1000.))
+                              job.completed_at
+                        | None ->
+                            if status <> "running" then Some updated
+                            else None
+                      in
+                      let progress =
+                        match live_job with
+                        | Some { progress = Some progress; _ } ->
+                            [ ("progress", progress) ]
+                        | _ -> []
+                      in
+                      let title_field =
+                        match title with
+                        | Some title -> [ ("title", Json.String title) ]
+                        | None -> []
+                      in
+                      let time =
+                        ( "time",
+                          Json.Object
+                            ([ ("started",
+                                 Json.Number (Int64.to_string created)) ]
+                            @
+                            match completed with
+                            | Some completed ->
+                                [ ("completed",
+                                   Json.Number (Int64.to_string completed)) ]
+                            | None -> []) )
+                      in
+                      let head =
+                        [ ("kind", Json.String kind);
+                          ("id", Json.String id);
+                          ("sessionID", Json.String session_id);
+                          ("status", Json.String status) ]
+                      in
+                      (* toItem: codemode carries title after
+                         time/progress, the other kinds before. *)
+                      let fields =
+                        if kind = "codemode" then
+                          head @ [ time ] @ progress @ title_field
+                        else head @ title_field @ [ time ] @ progress @ extra
+                      in
+                      items := Json.Object fields :: !items
+                  | _ -> ())
+              | _ -> ())
+            rows;
+          (List.rev !items, !seen, !keys))
+
 (* Subagent jobs live in the cli registry; the host installs these
    so job.list/job.cancel cover all five Job.Kind values. *)
 let extra_job_items : (unit -> Json.t list) ref = ref (fun () -> [])
@@ -13124,14 +13304,34 @@ let handler state (request : Http_server.request)
         in
         go [] from
       in
+      let live_background = Background_jobs.all_jobs () in
+      let durable_items, seen_notifications, durable_keys =
+        durable_job_items state live_background
+      in
+      let not_durable kind id =
+        not (List.mem (kind, id) durable_keys)
+      in
       let jobs =
-        (Background_jobs.all_jobs () |> List.map job_json)
+        durable_items
+        @ (live_background
+          |> List.filter (fun (job : Background_jobs.job) ->
+                 match job.notification_id with
+                 | Some notification_id ->
+                     not (List.mem notification_id seen_notifications)
+                 | None -> true)
+          |> List.map job_json)
         @ (Codemode_exec.all_job_snapshots ()
+          |> List.filter (fun (job : Codemode_exec.job_snapshot) ->
+                 not_durable "codemode" job.id)
           |> List.map (fun (job : Codemode_exec.job_snapshot) ->
                  codemode_job_json ~id:job.id ~session_id:job.session_id
                    ~status:job.status ~started_at:job.started_at
                    ~completed_at:job.completed_at))
-        @ !extra_job_items ()
+        @ (!extra_job_items ()
+          |> List.filter (fun item ->
+                 match (field "kind" item, field "id" item) with
+                 | Some kind, Some id -> not_durable kind id
+                 | _ -> true))
         |> List.filter (fun item ->
                (match session_filter with
                 | None -> true
