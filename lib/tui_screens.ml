@@ -1149,11 +1149,16 @@ let update_title = function
 
 let update_lines = function
   | Update_checking -> [ "Checking for updates…" ]
-  | Update_available | Update_available_version _ ->
+  | Update_available ->
       [
         "An update is available. After installing, you'll be prompted to restart OpenCode.";
       ]
-  | Update_installing version -> [ "Installing OpenCode " ^ version ^ "…" ]
+  | Update_available_version version ->
+      [
+        "ococ " ^ version
+        ^ " is available. After installing, you'll be prompted to restart OpenCode.";
+      ]
+  | Update_installing version -> [ "Installing ococ " ^ version ^ "…" ]
   | Update_installed | Update_installed_version _ ->
       [
         "Update successful! Restart closes OpenCode, then run opencode to use the new version.";

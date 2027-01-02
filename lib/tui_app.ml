@@ -22988,8 +22988,13 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                 "  " ^ status_visible
               else "  " ^ status_visible
           in
+          (* user 2027-01-02: main version is ococ 0.1.x, with
+             only a small based-on note for the aligned upstream *)
           let version_visible =
-            if terminal_width >= 64 then version else ""
+            if terminal_width >= 80 then
+              version ^ " · based on opencode 2.6.6"
+            else if terminal_width >= 64 then version
+            else ""
           in
           let gap =
             max 0

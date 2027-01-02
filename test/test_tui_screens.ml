@@ -129,6 +129,9 @@ let () =
         "Close and reopen Pair to try again." ]);
   (* DialogUpdate *)
   assert (Tui_screens.update_title Tui_screens.Update_available = "Update available");
+  assert (
+    Tui_screens.update_lines (Tui_screens.Update_available_version "0.1.266")
+    = [ "ococ 0.1.266 is available. After installing, you'll be prompted to restart OpenCode." ]);
   assert (Tui_screens.update_buttons Tui_screens.Update_available = [ "Skip"; "Update" ]);
   assert (Tui_screens.update_buttons (Tui_screens.Update_installing "1") = []);
   assert (
