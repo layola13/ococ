@@ -7083,6 +7083,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
       in
       let finish outcome =
         state := Tui_app.set_form_prompt !state None;
+        (* The form replaced the composer for its whole life;
+           a diff frame that is dropped, truncated or skipped
+           (write-blocked / focus-out at the submit instant)
+           leaves the panel painted as residue over the
+           transcript (user 2027-01-02: custom answer submitted,
+           Questions panel remained). Invalidate the row diff
+           so this draw -- or the next one after a skip --
+           repaints in full and the panel cannot ghost. *)
+        Tui_notty.invalidate_frame frame_diff;
+        last_drawn_state := None;
         draw ~force:true ();
         Some outcome
       in
