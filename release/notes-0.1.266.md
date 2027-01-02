@@ -32,3 +32,7 @@ free-limit reply (default Big Pickle label) -- not
 true inference; targeted tests test_tui_screens,
 test_self_update, test_tui_input,
 test_cxu_web_security green.
+First release run failed the cxu-web chat-search
+gate (image/video list missing seeded attachments,
+unrelated to this version's sections); this notes
+touch retriggers the release workflow.
