@@ -387,9 +387,14 @@ let parse_request ?(expect_unread = false) raw =
                     match String.index_opt line ':' with
                     | None -> Error "malformed header line"
                     | Some i ->
+                        (* No trimming the field name: whitespace
+                           before the colon, a leading SP/HTAB, or
+                           an obs-fold continuation line is llhttp's
+                           bare 400, never a valid header (par812;
+                           RFC 9112 5.2). The token check below
+                           rejects any space/tab left in the name. *)
                         let name =
-                          String.lowercase_ascii
-                            (trim (String.sub line 0 i))
+                          String.lowercase_ascii (String.sub line 0 i)
                         in
                         if
                           name = ""
