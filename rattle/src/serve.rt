@@ -149,7 +149,18 @@
 //     source tables) that is dropped before
 //     encode/persist, so neither the full-table
 //     mirror copy nor the encode transient stacks
-//     on the build peak.
+//     on the build peak. Dropping alone does not
+//     return pages: the per-thread mimalloc-style
+//     heap keeps the freed mirror/index/search
+//     segments, so after a demote/eviction (and
+//     at the search-count knob) serve calls
+//     std::alloc::release_kept (heap trim +
+//     kept-block release) on the thread that ran
+//     the build/search; without it the build peak
+//     is the resident floor (write+FTS sequence
+//     hot Pss 45.6MiB, over the 40MiB gate), with
+//     it the post-demote resident shape is the
+//     live table + packed form only.
 //     Sidecar persists beside the db (work file
 //     when sealed); fts_stats answers the manager
 //     source/persisted. Helper-process delegation
@@ -3517,6 +3528,28 @@ fn fts_stats_rows(
     fts::stats_mgr(&mut srv.fts_mgr, &*mirror, &name_s)
 }
 
+// Return freed heap pages to the OS after an
+// FTS demote/eviction. The allocator is a
+// per-thread mimalloc-style heap: freeing the
+// scoped mirror, the materialized index and the
+// encode/search transients leaves their segments
+// mapped in this thread's heap (and in ended
+// connection threads' heaps), so resident Pss
+// stays at the build/search peak even though
+// the live shape is table + packed form.
+// std::alloc::release_kept trims this thread's
+// heap, reclaims ended threads' empty segments
+// and releases kept large blocks; it changes no
+// semantics, formats or results, only residency.
+// Call it on the thread that did the build or
+// search (a live connection thread's segments
+// are not another thread's to unmap), at the
+// demote points below -- not per search, so the
+// knob/idle cadence bounds the remap churn.
+fn fts_release_kept() {
+    std::alloc::release_kept();
+}
+
 // Create/refresh tail shared by the dispatch
 // fts_create arm, fts_create_apply's refresh
 // branch and the post-commit flush: build over a
@@ -3563,6 +3596,12 @@ fn fts_refresh_names(
         fts::persist(&mut srv.fts_mgr);
         if fts::demote_to_packed(&mut srv.fts_mgr) {
             srv.fts_search_count = 0;
+            // Mirror + materialized index + encode
+            // transient are all freed by now; hand
+            // their segments back instead of
+            // keeping the build peak resident
+            // beside the packed form.
+            fts_release_kept();
         }
     }
     match first_error {
@@ -3611,7 +3650,15 @@ fn fts_demote_idle_ms() -> Option<i64> {
 // search answers over a light mirror and fetches
 // winner rows from the live engine, so the full
 // mirror copy does not stay resident beside the
-// packed form until the idle loop.
+// packed form until the idle loop. At the knob
+// the freed search transients (packed decode /
+// candidate sets, and the mirror/index when the
+// demote landed) are also handed back to the OS
+// on this connection thread, whether or not a
+// materialized index was there to demote: the
+// packed search path's own transient otherwise
+// re-raises the resident floor the create-time
+// demote just lowered. Knob 0 disables both.
 fn fts_note_search(srv: &mut Server) {
     // Never demote under a transaction: the packed
     // gate requires empty savepoints, so stats /
@@ -3630,6 +3677,7 @@ fn fts_note_search(srv: &mut Server) {
         if fts::demote_after_search(&mut srv.fts_mgr) {
             srv.fts_mirror_cache = None;
         }
+        fts_release_kept();
     }
 }
 
@@ -3663,13 +3711,28 @@ fn fts_idle_demote(srv: &mut Server) {
     if srv.fts_mgr.indexes.is_empty()
         && srv.fts_mgr.packed.is_empty()
     {
-        srv.fts_mirror_cache = None;
+        // Already at the floor: only the mirror
+        // drop is new work, so only then hand
+        // pages back (this branch runs every idle
+        // tick; an unconditional release would
+        // rescan ended heaps at tick cadence).
+        if srv.fts_mirror_cache.is_some() {
+            srv.fts_mirror_cache = None;
+            fts_release_kept();
+        }
         srv.fts_search_count = 0;
         return;
     }
     if fts::demote_idle(&mut srv.fts_mgr, true) {
         srv.fts_mirror_cache = None;
         srv.fts_search_count = 0;
+        // This tick runs on the accept thread:
+        // the release trims its heap and ended
+        // connection heaps; a still-open
+        // connection thread's own segments are
+        // returned at its search-knob / create
+        // demote points instead.
+        fts_release_kept();
     }
 }
 
@@ -8259,6 +8322,42 @@ fn background_snapshot(shared: &SharedServer) -> bool {
         Some(ino) => (ino, generation.base_len),
         None => return false,
     };
+    // Capture guard (OCaml snapshot_capture_info):
+    // the generation must be a clean load of exactly
+    // this path, so its snapshot describes the file
+    // prefix [0, base_len) and nothing else.
+    if generation.base_path.as_deref() != Some(db_path.as_str())
+        || !generation.db.journal.is_empty()
+    {
+        return false;
+    }
+    // save_snapshot_classified settles the generation
+    // onto the temp it wrote (base_path/base_len/
+    // base_ino/base_digest all move to the .ckpt
+    // snapshot), which would make the swap-time
+    // base_prefix_matches(&generation, &db_path)
+    // guard compare the temp's identity against the
+    // db file and refuse every swap. Preserve the
+    // captured base identity across the serialize
+    // and restore it before the swap guards run, so
+    // the phase-286 prefix digest still judges the
+    // captured prefix of the db file itself. The
+    // generation is discarded after the swap either
+    // way (success reloads from db_path), so the
+    // restore cannot leak into serving state.
+    let cap_base_path = generation.base_path.clone();
+    let cap_base_len = generation.base_len;
+    let cap_base_ino = generation.base_ino;
+    let cap_base_format = generation.base_format;
+    let cap_snapshot_len = generation.snapshot_len;
+    let cap_base_torn = generation.base_torn;
+    let cap_base_torn_bytes = generation.base_torn_bytes;
+    let cap_base_digest = generation.base_digest.clone();
+    let cap_base_stat = generation.base_stat;
+    let cap_base_stat_age = generation.base_stat_age;
+    let cap_base_stat_mono = generation.base_stat_mono.clone();
+    let cap_base_digest_tail =
+        generation.base_digest_tail.clone();
     let write_path =
         match db_persist::resolve_symlink_path(&db_path) {
             Ok(p) => p,
@@ -8276,6 +8375,18 @@ fn background_snapshot(shared: &SharedServer) -> bool {
         let _ = std::fs::remove_file(&tmp);
         return false;
     }
+    generation.base_path = cap_base_path;
+    generation.base_len = cap_base_len;
+    generation.base_ino = cap_base_ino;
+    generation.base_format = cap_base_format;
+    generation.snapshot_len = cap_snapshot_len;
+    generation.base_torn = cap_base_torn;
+    generation.base_torn_bytes = cap_base_torn_bytes;
+    generation.base_digest = cap_base_digest;
+    generation.base_stat = cap_base_stat;
+    generation.base_stat_age = cap_base_stat_age;
+    generation.base_stat_mono = cap_base_stat_mono;
+    generation.base_digest_tail = cap_base_digest_tail;
     shared.rw_lock_write();
     let swap_t0 = Instant::now();
     let swapped = {
@@ -11199,6 +11310,126 @@ fn selftest() -> usize {
                 "rw reader queues behind writer, then drains",
                 blocked && *flag.lock(),
             );
+        }
+        for suffix in ["", ".ftsidx", ".serve.lock"] {
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                dbp, suffix
+            ));
+        }
+    }
+    // Background snapshot swap (phase 255): direct
+    // call on a plain persisted main must really
+    // swap the .ckpt temp over the db (inode moves,
+    // checkpoint counted, acked values intact, no
+    // temp left), not silently fall back locked;
+    // dirty memory is doubt and must refuse the
+    // swap (false, inode unchanged) so the caller
+    // takes the locked path. Tail stays under the
+    // 256KiB threshold so no checkpoint thread
+    // races the direct calls.
+    {
+        let dbp = format!(
+            "/tmp/s3-bgckpt-{}.duck",
+            std::process::id()
+        );
+        let _ = std::fs::remove_file(&dbp);
+        let srv = open_server(dbp.as_bytes());
+        c.check("bg ckpt open persist server", srv.is_ok());
+        if let Ok(srv) = srv {
+            let shared = std::sync::Arc::new(
+                SharedServer::new(srv),
+            );
+            let big = vec![b'z'; 65536];
+            let mut writes_ok = true;
+            let mut i: usize = 0;
+            while i < 3 {
+                writes_ok = group_write(
+                    &shared,
+                    b"kv_set",
+                    &[
+                        format!("big{}", i).into_bytes(),
+                        big.clone(),
+                    ],
+                )
+                .is_ok()
+                    && writes_ok;
+                i += 1;
+            }
+            let ino_before = std::fs::metadata(&dbp)
+                .map(|m| m.ino())
+                .unwrap_or(0);
+            let ckpt_before = {
+                let guard = shared.srv.lock();
+                guard.stat_checkpoints
+            };
+            let swapped = background_snapshot(&shared);
+            let ino_after = std::fs::metadata(&dbp)
+                .map(|m| m.ino())
+                .unwrap_or(0);
+            let (ckpt_after, intact) = {
+                let mut guard = shared.srv.lock();
+                let mut sess = ConnSession::new(false);
+                let intact = match dispatch_frame(
+                    &mut guard,
+                    &mut sess,
+                    b"kv_get",
+                    &fields(&[b"big1"]),
+                ) {
+                    Ok(p) => {
+                        p.len() == 2 && p[1].len() == 65536
+                    }
+                    Err(_) => false,
+                };
+                (guard.stat_checkpoints, intact)
+            };
+            let tmp_left = std::fs::metadata(format!(
+                "{}.ckpt.{}.1",
+                dbp,
+                std::process::id()
+            ))
+            .is_ok();
+            eprintln!(
+                "bg ckpt swap: writes_ok={} swapped={} ino {}->{} ckpt {}->{} intact={} tmp_left={}",
+                writes_ok, swapped, ino_before, ino_after,
+                ckpt_before, ckpt_after, intact, tmp_left
+            );
+            if db_persist::env_is_off(
+                "OPENCODE_DUCK_BG_CHECKPOINT",
+            ) {
+                c.check(
+                    "bg ckpt env off refuses swap",
+                    writes_ok && !swapped,
+                );
+            } else {
+                c.check(
+                    "bg ckpt eligible really swaps",
+                    writes_ok
+                        && swapped
+                        && ino_after != ino_before
+                        && ckpt_after == ckpt_before + 1
+                        && intact
+                        && !tmp_left,
+                );
+                // Doubt (dirty memory) refuses the
+                // swap; locked fallback is caller's.
+                {
+                    let mut guard = shared.srv.lock();
+                    guard.dirty = true;
+                }
+                let refused = background_snapshot(&shared);
+                let ino_refused = std::fs::metadata(&dbp)
+                    .map(|m| m.ino())
+                    .unwrap_or(0);
+                {
+                    let mut guard = shared.srv.lock();
+                    guard.dirty = false;
+                }
+                c.check(
+                    "bg ckpt dirty doubt refuses swap",
+                    !refused && ino_refused == ino_after,
+                );
+            }
         }
         for suffix in ["", ".ftsidx", ".serve.lock"] {
             let _ = std::fs::remove_file(format!(

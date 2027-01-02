@@ -192,3 +192,69 @@ is Linux x86-64 only in this preview, so the
 multi-platform gate is strictly further away than
 OCaml's (which at least has Win/mac CI shapes);
 no full-superiority claim.
+
+## Perf batch 2 (2027-01-02, 8 shards)
+
+Same synthetic 20k corpus, `bench_perf.py` warmup 2 + 5
+median, tmpfs. Baseline re-measured this batch before
+the shards (fts_build 300.5, phrase 7.0, bm25 4.4,
+seal 1386, delete+restore 119, hot Pss 45.6MiB).
+
+| item | batch1 | batch2 | OCaml ref | sqlite ref |
+|---|---:|---:|---:|---:|
+| update x200 ack | 29.6 | 13.4 | 35.6 | 2.5 |
+| delete x200 + restore | 112.7 | 79.0 | 66.7 | 1.8 |
+| concurrent 8x50 kv ack | 87.5 | 87.0 | 102 | 84 |
+| FTS build 20k | 292 | 95.8 | ~107 first | 62.3 |
+| FTS phrase | 7.1 | 2.43 | 2.3 | ~26 |
+| FTS bm25 | 4.5 | 1.15 | 1.2 | ~22 |
+| seal+unseal 3.65MB | 1365 | 291.7 | 196 (4.66MB) | n/a |
+| Pss after FTS / search / idle | 45.6MiB hot | 21.5 / 24.2 / 20.8MiB | ~4MiB+helper | n/a |
+
+What moved: FTS build was tokenize-bound (per-char
+options clone, no ASCII fast scan; now plain-u61 ASCII
+run scan with borrowed slices, sidecar byte-identical);
+phrase/bm25 were decode-materialize + full-sort bound
+(now streaming packed decode, bounded top-k, occ on
+demand, results byte-identical); seal was GHASH
+bit-loop + byte AES + unexpanded SHA (now GHASH byte
+table, AES T-tables, SHA/MD5 unrolled, PBKDF2 inner
+specialized; envelope bytes unchanged); ack path
+re-read and re-hashed the tail chunk per ack (now
+lane128 state continuation, syscall dedup); delete
+rebuilt the kept table per ack (now adaptive in-place
+removal). Hot Pss: the premise "no malloc_trim in
+std" was wrong -- `std::alloc::release_kept()` exists
+and was never called; demote/search-knob/idle now
+release kept pages, so resident Pss fits the 40MiB
+gate on the write+FTS sequence. Transient VmHWM
+during FTS build (mirror+index co-resident) is still
+~44.5MiB; the gate is met for resident, not for the
+instantaneous build peak.
+
+Background snapshot never swapped: save_snapshot
+settle moved the generation base identity onto the
+.ckpt temp, then the swap guard required
+base_path == db_path, so it always fell back to the
+locked snapshot (data safe, serialization wasted).
+Fixed by restoring the captured base identity before
+the guard; eligible checkpoints now truly swap
+(strace-verified rename ckpt->db, no unlink, no
+locked redo), doubt still falls back locked. The
+OCaml reference has the same defect since phase286
+(save_snapshot settles base_path to the temp,
+base_prefix_matches requires db_path); OCaml side
+not touched in this batch, flagged for lion/muse.
+
+Still behind, not softened: FTS build 95.8 vs sqlite
+62.3 (now under OCaml ~107), seal ~1.5x OCaml
+(PBKDF2 120k iters is format-fixed, ~49% of the
+total; pure-Rattle crypto, no AES/SHA hardware path),
+delete+restore 79.0 vs OCaml 66.7 (full-table pred
+scan, no hidden index cache), phrase/bm25 at OCaml
+parity within noise, conc at the group-commit
+scheduling floor. Rattle std Linux x86-64 only;
+multi-platform gate still further than OCaml.
+No full-superiority claim. All 15 test scripts +
+e2e OCaml differential green, diff_harness
+equal=121 gap=1.

@@ -1704,6 +1704,23 @@ pub struct BaseDigestTail {
     pub seg_start: usize,
     pub covered_len: usize,
     pub acc: Vec<u8>,
+    // Partial chunk [covered_len, covered_len +
+    // chunk_len) lane128 state: h/g after its whole
+    // 32-byte blocks plus the trailing chunk_len % 32
+    // bytes, so an append inside the same segment
+    // resumes the chunk digest from the framed bytes
+    // alone instead of re-reading and re-hashing the
+    // whole partial chunk (up to 64KiB) per ack. The
+    // resumed value is byte-identical to lane128_sub
+    // over the extended chunk: the 8-byte/byte tail
+    // phase runs only at finalize, over lane_tail.
+    // covered_len + chunk_len is the base_len the
+    // retained digest was recorded for; the append
+    // fast path requires append_from to equal it.
+    pub chunk_len: usize,
+    pub lane_h: [u64; 4],
+    pub lane_g: [u64; 4],
+    pub lane_tail: Vec<u8>,
 }
 
 #[derive(Drop)]
@@ -3069,18 +3086,42 @@ pub fn appendable_base(pdb: &PersistDb, path: &str) -> bool {
         return false;
     }
     match std::fs::metadata(path) {
-        Ok(m) => {
-            let ino_ok = match pdb.base_ino {
-                Some(ino) => m.ino() == ino,
-                None => true,
-            };
-            let size = m.len() as usize;
-            ino_ok
-                && (size == pdb.base_len
-                    || (pdb.base_torn && size > pdb.base_len))
-        }
+        Ok(m) => appendable_base_stat(pdb, path, &m),
         Err(_) => false,
     }
+}
+
+// appendable_base judged on an already-taken stat:
+// save_classified reuses stale_base's stat for the
+// appendable and writable judgements instead of
+// re-statting the same path twice more per ack. All
+// three are point-in-time guards; the append open
+// still rechecks inode/size on the fd before writing,
+// so a base changed after the shared stat refuses
+// there with the journal retained.
+fn appendable_base_stat(
+    pdb: &PersistDb,
+    path: &str,
+    m: &std::fs::Metadata,
+) -> bool {
+    if pdb.db.journal_overflow {
+        return false;
+    }
+    match &pdb.base_path {
+        Some(p) if p == path => {}
+        _ => return false,
+    }
+    if pdb.base_format != 7 {
+        return false;
+    }
+    let ino_ok = match pdb.base_ino {
+        Some(ino) => m.ino() == ino,
+        None => true,
+    };
+    let size = m.len() as usize;
+    ino_ok
+        && (size == pdb.base_len
+            || (pdb.base_torn && size > pdb.base_len))
 }
 
 fn persist_refused(verb: &str) -> ClassifiedError {
@@ -3445,15 +3486,37 @@ pub fn save_append_classified(
     pdb: &mut PersistDb,
     path: &str,
 ) -> Result<(), ClassifiedError> {
+    save_append_inner(pdb, path, false, None)
+}
+
+// guard_checked: save_classified already ran
+// txn_pending_guard for this same save at its entry;
+// re-running it here would only re-stat the two
+// intent files per ack (the check is a point-in-time
+// refusal either way, no lock is held across it).
+fn save_append_inner(
+    pdb: &mut PersistDb,
+    path: &str,
+    guard_checked: bool,
+    meta: Option<&std::fs::Metadata>,
+) -> Result<(), ClassifiedError> {
     if savepoint_active(pdb) {
         return Err(persist_refused("save"));
     }
-    txn_pending_guard(pdb, "save", path)?;
+    if !guard_checked {
+        txn_pending_guard(pdb, "save", path)?;
+    }
     // Phase 299: append onto a read-only file refused
-    // classified, journal retained.
-    check_append_writable(path)?;
-    let ops = pdb.db.journal.clone();
-    let framed = match encode_save_frame(&ops) {
+    // classified, journal retained. meta is
+    // save_classified's shared stat when present.
+    match meta {
+        Some(m) => check_writable_stat(path, m)?,
+        None => check_append_writable(path)?,
+    }
+    // Encode in place: the journal is only cleared
+    // after the fsync below, no deep clone per ack.
+    let ops_len = pdb.db.journal.len();
+    let framed = match encode_save_frame(&pdb.db.journal) {
         Ok(f) => f,
         Err(e) => {
             return Err(other(format!(
@@ -3524,7 +3587,7 @@ pub fn save_append_classified(
         }
         return Err(e);
     }
-    pdb.journal_base_frames += ops.len();
+    pdb.journal_base_frames += ops_len;
     pdb.journal_base_real_frames += 1;
     pdb.db.journal = Vec::new();
     pdb.db.journal_bytes = 0;
@@ -3532,8 +3595,12 @@ pub fn save_append_classified(
     pdb.base_torn = false;
     pdb.base_torn_bytes = 0;
     // Segment digests fully before the old base length
-    // are reused; the prefix is not re-read.
-    record_base_digest(pdb, Some(base_len), path);
+    // are reused; the prefix is not re-read. Fast path
+    // resumes the partial chunk from framed in memory;
+    // any doubt falls back to the generic record.
+    if !record_base_digest_append(pdb, base_len, path, &framed, &file) {
+        record_base_digest(pdb, Some(base_len), path);
+    }
     Ok(())
 }
 
@@ -3544,11 +3611,16 @@ pub fn save_classified(
     path: &str,
 ) -> Result<(), ClassifiedError> {
     validate_write_path(40, path)?;
-    if stale_base(pdb, path) {
+    let (stale, meta) = stale_base_meta(pdb, path);
+    if stale {
         return Err(stale_base_error(pdb, path));
     }
     txn_pending_guard(pdb, "save", path)?;
-    if !appendable_base(pdb, path) {
+    let appendable = match &meta {
+        Some(m) => appendable_base_stat(pdb, path, m),
+        None => appendable_base(pdb, path),
+    };
+    if !appendable {
         // Format upgrade: keep the original bytes as
         // the rollback copy before the first DUCKDB7
         // rewrite (.bak-fmt<old>; an existing copy is
@@ -3588,7 +3660,9 @@ pub fn save_classified(
     }
     match save_decision(pdb, true) {
         SaveDecision::Noop => Ok(()),
-        SaveDecision::Append => save_append_classified(pdb, path),
+        SaveDecision::Append => {
+            save_append_inner(pdb, path, true, meta.as_ref())
+        }
         SaveDecision::Snapshot => save_snapshot_classified(pdb, path),
     }
 }
@@ -4324,7 +4398,12 @@ pub fn env_keyword(name: &str) -> Option<String> {
 }
 
 pub fn env_is_off(name: &str) -> bool {
-    env_keyword(name).as_deref() == Some("off")
+    // env_keyword(name) == Some("off") without the
+    // lowercase allocation (per-ack digest/trust path).
+    match std::env::var(name) {
+        Ok(raw) => raw.trim().eq_ignore_ascii_case("off"),
+        Err(_) => false,
+    }
 }
 
 // ---- fnv1a64 (phase 29 'Z' checksums) ----
@@ -4376,66 +4455,105 @@ pub fn fnv1a64(data: &[u8]) -> u64 {
 
 // Two lane64-shaped halves, independent seeds/primes,
 // 16-byte big-endian output; byte-identical to
-// duck_stubs.c duck_lane128.
-pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> Vec<u8> {
-    let prime: u64 = 0x100000001b3;
-    let prime2: u64 = 0xff51afd7ed558ccd;
-    let mut h = [
-        0xcbf29ce484222325u64,
-        0x9e3779b97f4a7c15,
-        0xc2b2ae3d27d4eb4f,
-        0x165667b19e3779f9,
-    ];
-    let mut g = [
-        0x84222325cbf29ce4u64,
-        0x9fb21c651e98df25,
-        0x9e3779b185ebca87,
-        0xc2b2ae3d27d4eb4f,
-    ];
+// duck_stubs.c duck_lane128. Split into whole-32-byte
+// block state + finalize so the base-digest tail
+// cache can resume a partial chunk across appends:
+// lane128_finish(state after floor(len/32) blocks,
+// last len%32 bytes, len) == lane128_sub whole.
+pub const LANE128_PRIME: u64 = 0x100000001b3;
+pub const LANE128_PRIME2: u64 = 0xff51afd7ed558ccd;
+pub const LANE128_SEED_H: [u64; 4] = [
+    0xcbf29ce484222325,
+    0x9e3779b97f4a7c15,
+    0xc2b2ae3d27d4eb4f,
+    0x165667b19e3779f9,
+];
+pub const LANE128_SEED_G: [u64; 4] = [
+    0x84222325cbf29ce4,
+    0x9fb21c651e98df25,
+    0x9e3779b185ebca87,
+    0xc2b2ae3d27d4eb4f,
+];
+
+fn lane128_load_le64(data: &[u8], pos: usize) -> u64 {
+    u64::from_le_bytes([
+        data[pos],
+        data[pos + 1],
+        data[pos + 2],
+        data[pos + 3],
+        data[pos + 4],
+        data[pos + 5],
+        data[pos + 6],
+        data[pos + 7],
+    ])
+}
+
+// Absorb the whole 32-byte blocks of data[pos..pos+len)
+// into h/g; returns bytes absorbed (len rounded down
+// to a multiple of 32).
+fn lane128_absorb_blocks(
+    h: &mut [u64; 4],
+    g: &mut [u64; 4],
+    data: &[u8],
+    pos: usize,
+    len: usize,
+) -> usize {
     let mut i: usize = 0;
     while i + 32 <= len {
         let mut k: usize = 0;
         while k < 4 {
-            let mut w: u64 = 0;
-            let mut j: usize = 0;
-            while j < 8 {
-                w |= (data[pos + i + k * 8 + j] as u64) << (8 * (j as u32));
-                j += 1;
-            }
-            h[k] = (h[k] ^ w).wrapping_mul(prime);
-            g[k] = (g[k] ^ w).wrapping_mul(prime2);
+            let w = lane128_load_le64(data, pos + i + k * 8);
+            h[k] = (h[k] ^ w).wrapping_mul(LANE128_PRIME);
+            g[k] = (g[k] ^ w).wrapping_mul(LANE128_PRIME2);
             k += 1;
         }
         i += 32;
     }
-    while i + 8 <= len {
-        let mut w: u64 = 0;
-        let mut j: usize = 0;
-        while j < 8 {
-            w |= (data[pos + i + j] as u64) << (8 * (j as u32));
-            j += 1;
-        }
-        h[0] = (h[0] ^ w).wrapping_mul(prime);
-        g[0] = (g[0] ^ w).wrapping_mul(prime2);
+    i
+}
+
+// Finalize from block state: tail is the last
+// total_len % 32 bytes (the 8-byte then byte phase
+// into lane 0), then the combine with total_len.
+fn lane128_finish(
+    h_in: [u64; 4],
+    g_in: [u64; 4],
+    tail: &[u8],
+    total_len: usize,
+) -> Vec<u8> {
+    let mut h = h_in;
+    let mut g = g_in;
+    let mut i: usize = 0;
+    while i + 8 <= tail.len() {
+        let w = lane128_load_le64(tail, i);
+        h[0] = (h[0] ^ w).wrapping_mul(LANE128_PRIME);
+        g[0] = (g[0] ^ w).wrapping_mul(LANE128_PRIME2);
         i += 8;
     }
-    while i < len {
-        h[0] = (h[0] ^ (data[pos + i] as u64)).wrapping_mul(prime);
-        g[0] = (g[0] ^ (data[pos + i] as u64)).wrapping_mul(prime2);
+    while i < tail.len() {
+        h[0] = (h[0] ^ (tail[i] as u64)).wrapping_mul(LANE128_PRIME);
+        g[0] = (g[0] ^ (tail[i] as u64)).wrapping_mul(LANE128_PRIME2);
         i += 1;
     }
-    let mut hv = (h[0] ^ h[1]).wrapping_mul(prime);
-    hv = (hv ^ h[2]).wrapping_mul(prime);
-    hv = (hv ^ h[3]).wrapping_mul(prime);
-    hv ^= len as u64;
-    let mut gv = (g[0] ^ g[1]).wrapping_mul(prime2);
-    gv = (gv ^ g[2]).wrapping_mul(prime2);
-    gv = (gv ^ g[3]).wrapping_mul(prime2);
-    gv ^= (len as u64).wrapping_mul(prime);
+    let mut hv = (h[0] ^ h[1]).wrapping_mul(LANE128_PRIME);
+    hv = (hv ^ h[2]).wrapping_mul(LANE128_PRIME);
+    hv = (hv ^ h[3]).wrapping_mul(LANE128_PRIME);
+    hv ^= total_len as u64;
+    let mut gv = (g[0] ^ g[1]).wrapping_mul(LANE128_PRIME2);
+    gv = (gv ^ g[2]).wrapping_mul(LANE128_PRIME2);
+    gv = (gv ^ g[3]).wrapping_mul(LANE128_PRIME2);
+    gv ^= (total_len as u64).wrapping_mul(LANE128_PRIME);
     let mut out: Vec<u8> = Vec::new();
     put_u64(&mut out, hv);
     put_u64(&mut out, gv);
     out
+}
+
+pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> Vec<u8> {
+    let mut h = LANE128_SEED_H;
+    let mut g = LANE128_SEED_G;
+    let absorbed = lane128_absorb_blocks(&mut h, &mut g, data, pos, len);
+    lane128_finish(h, g, &data[pos + absorbed..pos + len], len)
 }
 
 // ---- windows path guard (phase 217/362) ----
@@ -4524,20 +4642,29 @@ pub fn windows_path_error_gen(
         ));
     }
     let rest = &path[rest_start..];
-    let mut components: Vec<&str> = Vec::new();
+    // Two split passes instead of a components Vec
+    // (validate_write_path runs per ack); reserved
+    // stems built only when actually checked.
+    let mut n_components: usize = 0;
     for part in rest.split(|c| c == '/' || c == '\\') {
         if !part.is_empty() {
-            components.push(part);
+            n_components += 1;
         }
     }
-    if components.len() < min_components {
+    if n_components < min_components {
         return Some(String::from("UNC path needs \\\\server\\share\\file"));
     }
-    let reserved = windows_reserved_stems();
+    let reserved = if check_reserved {
+        windows_reserved_stems()
+    } else {
+        Vec::new()
+    };
     let mut ci: usize = 0;
-    while ci < components.len() {
-        let c = components[ci];
-        let last = ci + 1 == components.len();
+    for c in rest.split(|c| c == '/' || c == '\\') {
+        if c.is_empty() {
+            continue;
+        }
+        let last = ci + 1 == n_components;
         let clen = c.len();
         if c != "." && c != ".." {
             if clen > 255 {
@@ -4785,33 +4912,35 @@ pub fn readonly_target_error(path: &str) -> ClassifiedError {
     )
 }
 
-fn access_w_ok(path: &str) -> bool {
+fn access_w_ok(m: &std::fs::Metadata) -> bool {
     // access(W_OK) shape: mode bits for our uid/gid
-    // class. Root passes access always in OCaml; the
-    // no-write-bit test in the caller runs first, so
-    // 0444 refuses for every writer either way.
-    match std::fs::metadata(path) {
-        Ok(m) => {
-            let mode = m.permissions().mode();
-            if m.uid() == unsafe_uid() {
-                mode & 0o200 != 0
-            } else if m.gid() == unsafe_gid() {
-                mode & 0o020 != 0
-            } else {
-                mode & 0o002 != 0
-            }
-        }
-        Err(_) => false,
+    // class, judged on the caller's stat (the same
+    // stat whose no-write-bit test runs first, so
+    // 0444 refuses for every writer either way; root
+    // passes access always in OCaml). Judging the
+    // already-taken stat instead of re-statting the
+    // path per ack also keeps mode/owner consistent.
+    let mode = m.permissions().mode();
+    let (uid, gid) = own_uid_gid();
+    if m.uid() == uid {
+        mode & 0o200 != 0
+    } else if m.gid() == gid {
+        mode & 0o020 != 0
+    } else {
+        mode & 0o002 != 0
     }
 }
 
-fn unsafe_uid() -> u32 {
-    // std has no getuid; /proc/self status Uid line.
-    proc_id("Uid:")
-}
+// Own real uid/gid, read once per process: std has
+// no getuid, so /proc/self/status Uid/Gid lines.
+// They cannot change under us (no setuid surface),
+// so caching removes an open+read+parse of
+// /proc/self/status from every ack's writable check.
+static OWN_UID_GID: std::sync::OnceLock<(u32, u32)> =
+    std::sync::OnceLock::new();
 
-fn unsafe_gid() -> u32 {
-    proc_id("Gid:")
+fn own_uid_gid() -> (u32, u32) {
+    *OWN_UID_GID.get_or_init(|| (proc_id("Uid:"), proc_id("Gid:")))
 }
 
 fn proc_id(prefix: &str) -> u32 {
@@ -4840,7 +4969,7 @@ pub fn check_writable_stat(
     if m.permissions().mode() & 0o222 == 0 {
         return Err(readonly_target_error(path));
     }
-    if access_w_ok(path) {
+    if access_w_ok(m) {
         Ok(())
     } else {
         Err(readonly_target_error(path))
@@ -4878,7 +5007,7 @@ pub fn check_parent_dir_writable(
             if m.permissions().mode() & 0o222 == 0 {
                 return Err(readonly_dir_error(&dir));
             }
-            if access_w_ok(&dir) {
+            if access_w_ok(&m) {
                 Ok(())
             } else {
                 Err(readonly_dir_error(&dir))
@@ -5054,14 +5183,18 @@ pub const BASE_DIGEST_SEGMENT: usize = 1024 * 1024;
 
 pub fn base_stat_of(path: &str) -> Option<(u64, usize, f64, f64)> {
     match std::fs::metadata(path) {
-        Ok(m) => Some((
-            m.ino(),
-            m.len() as usize,
-            m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
-            m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
-        )),
+        Ok(m) => Some(base_stat_tuple(&m)),
         Err(_) => None,
     }
+}
+
+fn base_stat_tuple(m: &std::fs::Metadata) -> (u64, usize, f64, f64) {
+    (
+        m.ino(),
+        m.len() as usize,
+        m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+        m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+    )
 }
 
 fn wall_now() -> f64 {
@@ -5160,14 +5293,26 @@ fn base_digest_tail_reuse(
 // (full chunks before the append point), so an
 // append rehashes only the last partial chunk plus
 // the new frames. Also returns the new tail cache
-// shape (seg_start, covered_len, acc prefix) for a
-// partial final segment in S form, else None.
+// shape for a partial final segment in S form, else
+// None: acc prefix of full chunks plus the partial
+// chunk's lane128 block state (see BaseDigestTail).
+#[derive(Drop, Clone)]
+struct DigestTailShape {
+    seg_start: usize,
+    covered_len: usize,
+    acc: Vec<u8>,
+    chunk_len: usize,
+    lane_h: [u64; 4],
+    lane_g: [u64; 4],
+    lane_tail: Vec<u8>,
+}
+
 fn base_region_digest_file_gen(
     file: &mut std::fs::File,
     reuse: &Option<(String, usize)>,
     chunk_reuse: &Option<(Vec<u8>, usize)>,
     len: usize,
-) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
+) -> Option<(String, Option<DigestTailShape>)> {
     if len == 0 {
         return None;
     }
@@ -5203,7 +5348,7 @@ fn base_region_digest_file_gen(
     };
     let nsegs = (len + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
     let mut out = format!("S{}:{}", len, reused_hex);
-    let mut tail: Option<(usize, usize, Vec<u8>)> = None;
+    let mut tail: Option<DigestTailShape> = None;
     let mut seg = first_seg;
     while seg < nsegs {
         let seg_start = seg * BASE_DIGEST_SEGMENT;
@@ -5222,6 +5367,10 @@ fn base_region_digest_file_gen(
                 }
                 _ => (Vec::new(), seg_start),
             };
+        // Lane state of the final partial chunk, when
+        // this segment is the partial tail segment.
+        let mut chunk_state: Option<([u64; 4], [u64; 4], Vec<u8>)> =
+            None;
         while off < seg_end {
             let want = if BASE_DIGEST_CHUNK < seg_end - off {
                 BASE_DIGEST_CHUNK
@@ -5236,7 +5385,26 @@ fn base_region_digest_file_gen(
             }
             let rel = off - seg_start;
             put_u32(&mut acc, rel as u32);
-            acc.extend_from_slice(&lane128_sub(&buf, 0, want));
+            if seg + 1 == nsegs
+                && seg_end - seg_start < BASE_DIGEST_SEGMENT
+                && off + want == seg_end
+                && want < BASE_DIGEST_CHUNK
+            {
+                let mut h = LANE128_SEED_H;
+                let mut g = LANE128_SEED_G;
+                let absorbed =
+                    lane128_absorb_blocks(&mut h, &mut g, &buf, 0, want);
+                let lane_tail = buf[absorbed..want].to_vec();
+                acc.extend_from_slice(&lane128_finish(
+                    h,
+                    g,
+                    &lane_tail,
+                    want,
+                ));
+                chunk_state = Some((h, g, lane_tail));
+            } else {
+                acc.extend_from_slice(&lane128_sub(&buf, 0, want));
+            }
             off += want;
         }
         out.push_str(&hex_of(&lane128_sub(&acc, 0, acc.len())));
@@ -5248,11 +5416,23 @@ fn base_region_digest_file_gen(
             // cache; its hex is segment-reused.
             let full_chunks =
                 (seg_end - seg_start) / BASE_DIGEST_CHUNK;
-            tail = Some((
+            let covered_len =
+                seg_start + full_chunks * BASE_DIGEST_CHUNK;
+            let (lane_h, lane_g, lane_tail) = match chunk_state {
+                Some(state) => state,
+                // Segment ends on a chunk boundary: the
+                // partial chunk is empty, state is seeds.
+                None => (LANE128_SEED_H, LANE128_SEED_G, Vec::new()),
+            };
+            tail = Some(DigestTailShape {
                 seg_start,
-                seg_start + full_chunks * BASE_DIGEST_CHUNK,
-                acc[..BASE_DIGEST_ENTRY * full_chunks].to_vec(),
-            ));
+                covered_len,
+                acc: acc[..BASE_DIGEST_ENTRY * full_chunks].to_vec(),
+                chunk_len: seg_end - covered_len,
+                lane_h,
+                lane_g,
+                lane_tail,
+            });
         }
         seg += 1;
     }
@@ -5275,7 +5455,7 @@ fn base_region_digest_gen(
     chunk_reuse: &Option<(Vec<u8>, usize)>,
     path: &str,
     len: usize,
-) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
+) -> Option<(String, Option<DigestTailShape>)> {
     match std::fs::metadata(path) {
         Ok(m) if m.file_type().is_file() => {}
         _ => return None,
@@ -5340,14 +5520,16 @@ pub fn record_base_digest(
         Some((digest, tail)) => {
             pdb.base_digest = Some(digest);
             pdb.base_digest_tail = match tail {
-                Some((seg_start, covered_len, acc)) => {
-                    Some(BaseDigestTail {
-                        path: path.to_string(),
-                        seg_start,
-                        covered_len,
-                        acc,
-                    })
-                }
+                Some(shape) => Some(BaseDigestTail {
+                    path: path.to_string(),
+                    seg_start: shape.seg_start,
+                    covered_len: shape.covered_len,
+                    acc: shape.acc,
+                    chunk_len: shape.chunk_len,
+                    lane_h: shape.lane_h,
+                    lane_g: shape.lane_g,
+                    lane_tail: shape.lane_tail,
+                }),
                 None => None,
             };
         }
@@ -5357,10 +5539,18 @@ pub fn record_base_digest(
         }
     }
     let after = base_stat_of(path);
-    pdb.base_stat = match (before, after) {
+    let stable = match (before, after) {
         (Some(b), Some(a)) if b == a => Some(a),
         _ => None,
     };
+    stamp_base_stat(pdb, stable);
+}
+
+fn stamp_base_stat(
+    pdb: &mut PersistDb,
+    stat: Option<(u64, usize, f64, f64)>,
+) {
+    pdb.base_stat = stat;
     match pdb.base_stat {
         Some((_, _, mtime, ctime)) => {
             pdb.base_stat_age = wall_now() - mtime.max(ctime);
@@ -5373,14 +5563,188 @@ pub fn record_base_digest(
     }
 }
 
-pub fn fp_trust_age() -> Option<f64> {
-    match std::env::var("OPENCODE_DUCK_FP_TRUST_AGE_S") {
-        Ok(s) => match s.parse::<f64>() {
-            Ok(v) if v >= 0.0 && v <= 3600.0 => Some(v),
-            _ => None,
-        },
-        Err(_) => None,
+// Append fast path for record_base_digest: the framed
+// bytes just written+fsynced at append_from are known
+// in memory, and the tail cache holds the partial
+// chunk's lane128 block state for exactly
+// [covered_len, append_from), so the new digest is
+// resumed from framed alone -- no reopen, no re-read
+// or re-hash of the partial chunk (up to 64KiB), no
+// before/after stat pair. The digest value is
+// identical to the generic record (same segment/chunk
+// framing, lane128_finish over the resumed state).
+// Trust basis is the chunk-reuse one: the caller
+// asserted [0, append_from) unchanged (stale_base
+// verified it before the append), the retained digest
+// must validate for append_from (base_digest_reuse),
+// and the cache must name this path/segment with
+// covered_len + chunk_len == append_from and exact
+// acc/tail shape. Any doubt, the W form
+// (FULL_DIGEST=off), or an append crossing into a new
+// 1MiB segment returns false with pdb untouched and
+// the caller falls back to record_base_digest.
+// Fingerprint: one fstat on the append fd after the
+// fsync, kept only when inode and size are exactly
+// the new base (the generic path's stable-stat rule
+// for a hashing read that no longer happens).
+fn record_base_digest_append(
+    pdb: &mut PersistDb,
+    append_from: usize,
+    path: &str,
+    framed: &[u8],
+    file: &std::fs::File,
+) -> bool {
+    if framed.is_empty()
+        || pdb.base_len != append_from + framed.len()
+        || env_is_off("OPENCODE_DUCK_FULL_DIGEST")
+    {
+        return false;
     }
+    let (reused_hex, first_seg) =
+        match base_digest_reuse(&pdb.base_digest, append_from, pdb.base_len)
+        {
+            Some(reuse) => reuse,
+            None => return false,
+        };
+    let seg_start = first_seg * BASE_DIGEST_SEGMENT;
+    // Validate the cache and lift out only what the
+    // resume mutates (acc, lane_tail); no whole-tail
+    // clone per ack.
+    let (mut acc, mut covered_len, mut chunk_len, mut h, mut g, mut lane_tail) =
+        match &pdb.base_digest_tail {
+            Some(tail)
+                if tail.path == path
+                    && tail.seg_start == seg_start
+                    && tail.covered_len >= seg_start
+                    && (tail.covered_len - seg_start)
+                        % BASE_DIGEST_CHUNK
+                        == 0
+                    && tail.acc.len()
+                        == BASE_DIGEST_ENTRY
+                            * ((tail.covered_len - seg_start)
+                                / BASE_DIGEST_CHUNK)
+                    && tail.chunk_len < BASE_DIGEST_CHUNK
+                    && tail.covered_len + tail.chunk_len == append_from
+                    && tail.lane_tail.len() == tail.chunk_len % 32
+                    && pdb.base_len
+                        <= seg_start + BASE_DIGEST_SEGMENT =>
+            {
+                (
+                    tail.acc.clone(),
+                    tail.covered_len,
+                    tail.chunk_len,
+                    tail.lane_h,
+                    tail.lane_g,
+                    tail.lane_tail.clone(),
+                )
+            }
+            _ => return false,
+        };
+    // Stream framed through the partial chunk, closing
+    // full 64KiB chunks into acc entries as they fill.
+    let mut fed: usize = 0;
+    while fed < framed.len() {
+        let room = BASE_DIGEST_CHUNK - chunk_len;
+        let take = if room < framed.len() - fed {
+            room
+        } else {
+            framed.len() - fed
+        };
+        let mut buf = lane_tail;
+        buf.extend_from_slice(&framed[fed..fed + take]);
+        let absorbed =
+            lane128_absorb_blocks(&mut h, &mut g, &buf, 0, buf.len());
+        lane_tail = buf[absorbed..].to_vec();
+        chunk_len += take;
+        fed += take;
+        if chunk_len == BASE_DIGEST_CHUNK {
+            put_u32(&mut acc, (covered_len - seg_start) as u32);
+            acc.extend_from_slice(&lane128_finish(
+                h,
+                g,
+                &lane_tail,
+                BASE_DIGEST_CHUNK,
+            ));
+            covered_len += BASE_DIGEST_CHUNK;
+            chunk_len = 0;
+            h = LANE128_SEED_H;
+            g = LANE128_SEED_G;
+            lane_tail = Vec::new();
+        }
+    }
+    // Segment digest over acc plus the partial chunk
+    // entry (none when the segment just filled).
+    let mut seg_acc = acc.clone();
+    if chunk_len > 0 {
+        put_u32(&mut seg_acc, (covered_len - seg_start) as u32);
+        seg_acc.extend_from_slice(&lane128_finish(
+            h,
+            g,
+            &lane_tail,
+            chunk_len,
+        ));
+    }
+    let seg_hex = hex_of(&lane128_sub(&seg_acc, 0, seg_acc.len()));
+    pdb.base_digest = Some(format!(
+        "S{}:{}{}",
+        pdb.base_len, reused_hex, seg_hex
+    ));
+    pdb.base_digest_tail =
+        if pdb.base_len == seg_start + BASE_DIGEST_SEGMENT {
+            // Full final segment: hex is segment-reused
+            // next time, no tail cache (generic rule).
+            None
+        } else {
+            Some(BaseDigestTail {
+                path: path.to_string(),
+                seg_start,
+                covered_len,
+                acc,
+                chunk_len,
+                lane_h: h,
+                lane_g: g,
+                lane_tail,
+            })
+        };
+    let stat = match file.metadata() {
+        Ok(m) => {
+            let ino_ok = match pdb.base_ino {
+                Some(ino) => m.ino() == ino,
+                None => true,
+            };
+            if ino_ok && m.len() as usize == pdb.base_len {
+                Some((
+                    m.ino(),
+                    m.len() as usize,
+                    m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+                    m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+                ))
+            } else {
+                None
+            }
+        }
+        Err(_) => None,
+    };
+    stamp_base_stat(pdb, stat);
+    true
+}
+
+static FP_TRUST_AGE: std::sync::OnceLock<Option<f64>> =
+    std::sync::OnceLock::new();
+
+pub fn fp_trust_age() -> Option<f64> {
+    // Cached per process: std has no set_var, so the
+    // knob is fixed at spawn (shell tests spawn a
+    // daemon per value); avoids getenv+parse per ack.
+    *FP_TRUST_AGE.get_or_init(|| {
+        match std::env::var("OPENCODE_DUCK_FP_TRUST_AGE_S") {
+            Ok(s) => match s.parse::<f64>() {
+                Ok(v) if v >= 0.0 && v <= 3600.0 => Some(v),
+                _ => None,
+            },
+            Err(_) => None,
+        }
+    })
 }
 
 pub fn fp_sub_ms_residue(t: f64) -> bool {
@@ -5562,23 +5926,38 @@ pub fn stale_base_error(pdb: &PersistDb, path: &str) -> ClassifiedError {
 // Same-size flip detection: size first, then the
 // retained digest (identical rename rebinds first).
 pub fn stale_base(pdb: &mut PersistDb, path: &str) -> bool {
-    if base_vanished(pdb, path) {
-        return true;
-    }
-    let is_base = match &pdb.base_path {
-        Some(p) => p == path && pdb.base_format >= 3,
+    stale_base_meta(pdb, path).0
+}
+
+// stale_base plus the stat it took, for save_classified
+// to reuse (appendable/writable judgements). One stat
+// serves the vanished test (base path, nonzero base,
+// metadata fails) and the fingerprint below;
+// base_vanished + base_stat_of statted twice per ack.
+fn stale_base_meta(
+    pdb: &mut PersistDb,
+    path: &str,
+) -> (bool, Option<std::fs::Metadata>) {
+    let is_base_path = match &pdb.base_path {
+        Some(p) => p == path,
         None => false,
     };
-    if !is_base {
-        return false;
+    if !is_base_path {
+        return (false, None);
     }
-    let st = match base_stat_of(path) {
-        Some(st) => st,
-        None => return false,
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(_) => return (pdb.base_len > 0, None),
     };
+    if pdb.base_format < 3 {
+        return (false, Some(meta));
+    }
+    let st = base_stat_tuple(&meta);
     rebind_identical_base(pdb, path, &st);
-    !((st.1 == pdb.base_len || (pdb.base_torn && st.1 > pdb.base_len))
-        && base_digest_matches(pdb, path, &st))
+    let stale = !((st.1 == pdb.base_len
+        || (pdb.base_torn && st.1 > pdb.base_len))
+        && base_digest_matches(pdb, path, &st));
+    (stale, Some(meta))
 }
 
 // Phase 286 prefix form for checkpoint swaps.

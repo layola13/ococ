@@ -407,9 +407,16 @@ fn undo_push(db: &mut Db, entry: UndoEntry) {
 
 fn undo_touch_indexes(db: &mut Db, table: &[u8]) {
     if let Some(log) = &mut db.undo {
-        if !log.index_touched.contains(&table.to_vec()) {
-            log.index_touched.push(table.to_vec());
+        // Slice compare: no allocation for the probe
+        // (this runs on every insert/delete ack).
+        let mut i: usize = 0;
+        while i < log.index_touched.len() {
+            if log.index_touched[i].as_slice() == table {
+                return;
+            }
+            i += 1;
         }
+        log.index_touched.push(table.to_vec());
     }
 }
 
@@ -707,9 +714,14 @@ pub fn index_note_insert(db: &mut Db, table: &[u8], cells: &[Cell]) {
     let mut i: usize = 0;
     while i < db.indexes.len() {
         if db.indexes[i].table == table && db.indexes[i].cache.is_some() {
-            if let Some(col) =
-                column_index(&db.tables[ti].columns, &db.indexes[i].column.clone())
-            {
+            // Borrowed column name, no clone per insert:
+            // col is a plain usize before the cache is
+            // borrowed mutably below.
+            let col = column_index(
+                &db.tables[ti].columns,
+                &db.indexes[i].column,
+            );
+            if let Some(col) = col {
                 if col < cells.len() {
                     let key = cells[col].clone();
                     let cache = db.indexes[i].cache.as_mut().unwrap();
@@ -877,53 +889,89 @@ pub fn delete_where_classified<F: Fn(&Vec<Cell>) -> bool + Drop>(
     };
     // Collect hits first (predicate ascending over
     // borrowed rows; the table is untouched until
-    // every hit is known), then retain by move:
-    // kept rows move as row headers only, no cell
-    // clones; removed rows are kept whole for the
-    // journal/undo entries. Kept order unchanged.
+    // every hit is known), then compact in place:
+    // rows before the first hit never move, kept rows
+    // after it shift left as row headers only (take
+    // leaves an empty vec behind), no cell clones and
+    // no fresh kept allocation per delete (the old
+    // rebuild allocated and refilled a whole-table
+    // header vec on every ack). Removed rows are kept
+    // whole for the journal/undo entries. Kept order
+    // unchanged; row capacity is retained for the
+    // next inserts.
     let mut hits: Vec<usize> = Vec::new();
-    let mut i: usize = 0;
-    while i < db.tables[ti].rows.len() {
-        if pred(&db.tables[ti].rows[i]) {
+    for (i, row) in db.tables[ti].rows.iter().enumerate() {
+        if pred(row) {
             hits.push(i);
         }
-        i += 1;
     }
     let n = hits.len();
     if n == 0 {
         return Ok(0);
     }
-    let old_rows = std::mem::take(&mut db.tables[ti].rows);
-    let mut kept: Vec<Vec<Cell>> =
-        Vec::with_capacity(old_rows.len() - n);
+    let len = db.tables[ti].rows.len();
     let mut removed: Vec<(usize, Vec<Cell>)> =
         Vec::with_capacity(n);
+    // Few hits or hits near the end: descending
+    // Vec::remove shifts each tail once as a memmove
+    // and touches nothing before the first hit (the
+    // row_delete_keys ack shape). Hits spread over
+    // the table would re-shift the tail per hit, so
+    // those take the single-pass compaction below.
+    // The estimate is total shifted headers vs the
+    // compaction's per-row take loop.
+    let tail = len - hits[0];
+    let mut shift: usize = 0;
     let mut h: usize = 0;
-    let mut i: usize = 0;
-    for row in old_rows.into_iter() {
-        if h < n && hits[h] == i {
-            removed.push((i, row));
-            h += 1;
-        } else {
-            kept.push(row);
-        }
-        i += 1;
+    while h < n && shift <= tail * 4 {
+        shift += len - hits[h];
+        h += 1;
     }
-    db.tables[ti].rows = kept;
-    if n > 0 {
-        invalidate_indexes(db, name);
-        if undo_active(db) {
-            undo_push(
-                db,
-                UndoEntry::RowsRemoved(name.to_vec(), removed.clone()),
-            );
+    if shift <= tail * 4 {
+        let mut h = n;
+        while h > 0 {
+            h -= 1;
+            let pos = hits[h];
+            removed.push((pos, db.tables[ti].rows.remove(pos)));
         }
+        removed.reverse();
+    } else {
+        let mut rows = std::mem::take(&mut db.tables[ti].rows);
+        let mut h: usize = 0;
+        let mut w = hits[0];
+        let mut r = hits[0];
+        while r < len {
+            if h < n && hits[h] == r {
+                removed.push((r, std::mem::take(&mut rows[r])));
+                h += 1;
+            } else {
+                // rows[w] is always an already-consumed
+                // (taken) slot when w < r, so the assign
+                // drops only an empty vec.
+                if w < r {
+                    rows[w] = std::mem::take(&mut rows[r]);
+                }
+                w += 1;
+            }
+            r += 1;
+        }
+        rows.truncate(w);
+        db.tables[ti].rows = rows;
+    }
+    invalidate_indexes(db, name);
+    if undo_active(db) {
+        undo_push(
+            db,
+            UndoEntry::RowsRemoved(name.to_vec(), removed.clone()),
+        );
     }
     // Journal newest removed row first, as in OCaml.
+    // The removed rows move into the journal; the
+    // only clone left is the undo copy above.
     let mut j = n;
     while j > 0 {
         j -= 1;
-        let row = removed[j].1.clone();
+        let row = std::mem::take(&mut removed[j].1);
         let bytes = cells_bytes(&row) + 32;
         journal(db, JournalOp::JDelete(name.to_vec(), row), bytes);
     }

@@ -652,7 +652,7 @@ pub fn clone_cell(c: &Cell) -> Cell {
 }
 
 pub fn clone_row(row: &Vec<Cell>) -> Vec<Cell> {
-    let mut out: Vec<Cell> = Vec::new();
+    let mut out: Vec<Cell> = Vec::with_capacity(row.len());
     let mut i: usize = 0;
     while i < row.len() {
         out.push(clone_cell(&row[i]));
@@ -2119,22 +2119,73 @@ impl MemDb {
         if let Err(e) = self.materialize_classified(name) {
             return Err(e.message);
         }
-        let mut removed: Vec<Vec<Cell>> = Vec::new();
-        let mut kept: Vec<Vec<Cell>> = Vec::new();
-        let mut i: usize = 0;
-        while i < self.tables[ti].rows.len() {
-            let row = clone_row(&self.tables[ti].rows[i]);
+        // Hits first over borrowed rows, then compact
+        // in place by header move: kept rows are never
+        // cloned (the old partition cloned every row
+        // of the table per delete). Removed rows move
+        // out whole for journal/FK; order unchanged.
+        let mut hits: Vec<usize> = Vec::new();
+        for (i, row) in
+            self.tables[ti].rows.iter().enumerate()
+        {
             if col < row.len()
                 && compare_cell(&row[col], value) == 0
             {
-                removed.push(row);
-            } else {
-                kept.push(row);
+                hits.push(i);
             }
-            i += 1;
         }
-        let n = removed.len();
-        self.tables[ti].rows = kept;
+        let n = hits.len();
+        let mut removed: Vec<Vec<Cell>> =
+            Vec::with_capacity(n);
+        if n > 0 {
+            // Few/end hits: descending Vec::remove
+            // memmoves each tail once; spread hits
+            // take the single-pass compaction (same
+            // estimate as db_engine delete_where).
+            let len = self.tables[ti].rows.len();
+            let tail = len - hits[0];
+            let mut shift: usize = 0;
+            let mut h: usize = 0;
+            while h < n && shift <= tail * 4 {
+                shift += len - hits[h];
+                h += 1;
+            }
+            if shift <= tail * 4 {
+                let mut h = n;
+                while h > 0 {
+                    h -= 1;
+                    removed.push(
+                        self.tables[ti].rows.remove(hits[h]),
+                    );
+                }
+                removed.reverse();
+            } else {
+                let mut rows = std::mem::take(
+                    &mut self.tables[ti].rows,
+                );
+                let mut h: usize = 0;
+                let mut w = hits[0];
+                let mut r = hits[0];
+                while r < len {
+                    if h < n && hits[h] == r {
+                        removed.push(std::mem::take(
+                            &mut rows[r],
+                        ));
+                        h += 1;
+                    } else {
+                        if w < r {
+                            rows[w] = std::mem::take(
+                                &mut rows[r],
+                            );
+                        }
+                        w += 1;
+                    }
+                    r += 1;
+                }
+                rows.truncate(w);
+                self.tables[ti].rows = rows;
+            }
+        }
         if name == "session_message" && n > 0 {
             self.sm_index = None;
         }
@@ -5305,20 +5356,71 @@ impl MemDb {
             Some(ti) => ti,
         };
         self.materialize_classified(name)?;
-        let mut removed: Vec<Vec<Cell>> = Vec::new();
-        let mut kept: Vec<Vec<Cell>> = Vec::new();
-        let mut i: usize = 0;
-        while i < self.tables[ti].rows.len() {
-            let row = clone_row(&self.tables[ti].rows[i]);
-            if pred(&row) {
-                removed.push(row);
-            } else {
-                kept.push(row);
+        // Hits first over borrowed rows, then compact
+        // in place by header move: kept rows are never
+        // cloned (the old partition cloned every row
+        // of the table per delete). Removed rows move
+        // out whole for journal/FK; order unchanged.
+        let mut hits: Vec<usize> = Vec::new();
+        for (i, row) in
+            self.tables[ti].rows.iter().enumerate()
+        {
+            if pred(row) {
+                hits.push(i);
             }
-            i += 1;
         }
-        let n = removed.len();
-        self.tables[ti].rows = kept;
+        let n = hits.len();
+        let mut removed: Vec<Vec<Cell>> =
+            Vec::with_capacity(n);
+        if n > 0 {
+            // Few/end hits: descending Vec::remove
+            // memmoves each tail once; spread hits
+            // take the single-pass compaction (same
+            // estimate as db_engine delete_where).
+            let len = self.tables[ti].rows.len();
+            let tail = len - hits[0];
+            let mut shift: usize = 0;
+            let mut h: usize = 0;
+            while h < n && shift <= tail * 4 {
+                shift += len - hits[h];
+                h += 1;
+            }
+            if shift <= tail * 4 {
+                let mut h = n;
+                while h > 0 {
+                    h -= 1;
+                    removed.push(
+                        self.tables[ti].rows.remove(hits[h]),
+                    );
+                }
+                removed.reverse();
+            } else {
+                let mut rows = std::mem::take(
+                    &mut self.tables[ti].rows,
+                );
+                let mut h: usize = 0;
+                let mut w = hits[0];
+                let mut r = hits[0];
+                while r < len {
+                    if h < n && hits[h] == r {
+                        removed.push(std::mem::take(
+                            &mut rows[r],
+                        ));
+                        h += 1;
+                    } else {
+                        if w < r {
+                            rows[w] = std::mem::take(
+                                &mut rows[r],
+                            );
+                        }
+                        w += 1;
+                    }
+                    r += 1;
+                }
+                rows.truncate(w);
+                self.tables[ti].rows = rows;
+            }
+        }
         if name == "session_message" && n > 0 {
             self.sm_index = None;
         }
