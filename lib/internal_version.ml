@@ -3,4 +3,4 @@
    info query read it here. --version keeps the aligned
    upstream caliber (2.6.6) and never reads this. Bump
    scripts replace the literal below. *)
-let value = "0.1.263"
+let value = "0.1.264"
