@@ -12,6 +12,11 @@ Sections carried on top of 0.1.266 (fe7585e7):
   filename* encodeURIComponent with '()* escaped and
   $ & + , / : ; = @ percent-encoded, matching the
   original server/src/content-headers.ts.
+- serve server.connect redirect encoding (par796):
+  the browser pairing redirect Location is
+  /#pair= plus encodeURIComponent(code), matching
+  handlers/server.ts; reserved and non-ASCII bytes in
+  the decoded code no longer reach the header raw.
 
 - lite16/lite10: version-synced to 0.1.267, no
   plugins at all (lite16 plugin host cut, lite10

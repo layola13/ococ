@@ -793,11 +793,25 @@ let pair_connect state request params =
          app with the code in the fragment, without consuming it or
          setting a cookie; JSON redemption consumes it once. *)
       if contains accept "text/html" then
+        (* encodeURIComponent(code): A-Za-z0-9 and - _ . ! ~ * ' ( )
+           stay literal, every other UTF-8 byte is %XX uppercase *)
+        let encoded =
+          let buf = Buffer.create (String.length code) in
+          String.iter
+            (fun c ->
+              match c with
+              | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
+              | '!' | '~' | '*' | '\'' | '(' | ')' ->
+                  Buffer.add_char buf c
+              | c -> Printf.bprintf buf "%%%02X" (Char.code c))
+            code;
+          Buffer.contents buf
+        in
         {
           Http_server.status = 302;
           headers =
             [
-              ("location", "/#pair=" ^ code);
+              ("location", "/#pair=" ^ encoded);
               ("cache-control", "no-store");
             ];
           body = "";
