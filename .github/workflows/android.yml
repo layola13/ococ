@@ -292,7 +292,16 @@ jobs:
               # Only python+git for the gate harness itself
               # (windows_gate.py git-inits its fixture); the
               # package must need no sqlite/zstd/git/ca pkg.
-              for i in 1 2 3; do pkg install -y python git && break; sleep 5; done
+              # Pin the official repo and call apt-get directly:
+              # pkg with no mirror selected picks a random mirror,
+              # and a mirror mid-sync fails all retries (0.1.262
+              # run 53261891369 full tier, 22min then exit 1).
+              printf "deb https://packages.termux.dev/apt/termux-main stable main\n" \
+                > $PREFIX/etc/apt/sources.list
+              for i in 1 2 3; do
+                apt-get update && apt-get install -y python git && break
+                sleep 5
+              done
               command -v python3 git
               mkdir -p $HOME/opencode-test
               tar xzf /work/opencode-fast-android-termux-musl-arm64${{ matrix.suffix }}.tar.gz \
