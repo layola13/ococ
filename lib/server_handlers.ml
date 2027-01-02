@@ -215,7 +215,7 @@ let location_response_for ctx request value =
         match Http_server.header request "x-opencode-directory" with
         | Some directory when directory <> "" ->
             Server_gap.normalize_directory
-              (Http_server.percent_decode directory)
+              (Http_server.decode_uri_component_or_raw directory)
         | _ -> ctx.directory)
   in
   Http_server.json_response
@@ -2588,7 +2588,7 @@ let config_get (ctx : context) request =
         match Http_server.header request "x-opencode-directory" with
         | Some directory when directory <> "" ->
             Server_gap.normalize_directory
-              (Http_server.percent_decode directory)
+              (Http_server.decode_uri_component_or_raw directory)
         | _ -> ctx.directory)
   in
   let entries =
@@ -2917,7 +2917,7 @@ let form_list (ctx : context) request =
         match Http_server.header request "x-opencode-directory" with
         | Some directory when directory <> "" ->
             Server_gap.normalize_directory
-              (Http_server.percent_decode directory)
+              (Http_server.decode_uri_component_or_raw directory)
         | _ -> ctx.directory)
   in
   let in_location entry =
@@ -7087,7 +7087,7 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
      | _ -> (
          match Http_server.header request "x-opencode-directory" with
          | Some directory when directory <> "" ->
-             Some (Http_server.percent_decode directory)
+             Some (Http_server.decode_uri_component_or_raw directory)
          | _ -> None)
    with
    | Some directory

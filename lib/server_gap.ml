@@ -548,7 +548,7 @@ let requested_directory state request =
   | _ -> (
       match Http_server.header request "x-opencode-directory" with
       | Some directory when directory <> "" ->
-          normalize_directory (Http_server.percent_decode directory)
+          normalize_directory (Http_server.decode_uri_component_or_raw directory)
       | _ -> state.directory)
 
 (* persistent-shell configured shell (46334e0f): when a persistent
@@ -2923,7 +2923,7 @@ let ws_directory state request =
   | _ -> (
       match Http_server.header request "x-opencode-directory" with
       | Some directory when directory <> "" ->
-          Http_server.percent_decode directory
+          Http_server.decode_uri_component_or_raw directory
       | _ -> state.directory)
 
 let browser_ticket_ttl_ms = 30_000
@@ -15956,7 +15956,7 @@ let handler state (request : Http_server.request)
      | _ -> (
          match Http_server.header request "x-opencode-directory" with
          | Some directory when directory <> "" ->
-             Some (Http_server.percent_decode directory)
+             Some (Http_server.decode_uri_component_or_raw directory)
          | _ -> None)
    with
    | Some directory

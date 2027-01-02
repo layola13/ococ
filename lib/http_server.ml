@@ -66,6 +66,41 @@ let percent_decode s =
   go 0;
   Buffer.contents buf
 
+(* decodeURIComponent with the original's try/catch raw fallback
+   (server/src/location.ts requestRef, handlers/artifact.ts
+   explicitDirectory, for the x-opencode-directory header):
+   '+' stays literal, and a malformed escape or percent-decoded
+   bytes that are not valid UTF-8 leave the whole input
+   undecoded instead of partially decoding it. *)
+let decode_uri_component_or_raw s =
+  let hex c =
+    match c with
+    | '0' .. '9' -> Char.code c - Char.code '0'
+    | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+    | _ -> -1
+  in
+  let buf = Buffer.create (String.length s) in
+  let rec go i =
+    if i >= String.length s then
+      let decoded = Buffer.contents buf in
+      if String.is_valid_utf_8 decoded then decoded else s
+    else if s.[i] = '%' then
+      if i + 2 >= String.length s then s
+      else
+        let hi = hex s.[i + 1] and lo = hex s.[i + 2] in
+        if hi < 0 || lo < 0 then s
+        else begin
+          Buffer.add_char buf (Char.chr ((hi * 16) + lo));
+          go (i + 3)
+        end
+    else begin
+      Buffer.add_char buf s.[i];
+      go (i + 1)
+    end
+  in
+  go 0
+
 let parse_query qs =
   if qs = "" then []
   else
@@ -2147,7 +2182,7 @@ and handle_inner_dispatch_native ?password ~(handler : handler) request =
               | Some directory when directory <> "" ->
                   Some
                     (Config_discovery.node_normalize
-                       (percent_decode directory))
+                       (decode_uri_component_or_raw directory))
               | _ -> None)
         in
         match directory with
@@ -2161,7 +2196,7 @@ and handle_inner_dispatch_native ?password ~(handler : handler) request =
             (match query_param request "location[directory]" with
              | Some directory when directory <> "" -> directory
              | _ ->
-                 percent_decode
+                 decode_uri_component_or_raw
                    (Option.value (header request "x-opencode-directory")
                       ~default:""))
         in
