@@ -2930,6 +2930,27 @@ pub struct Server {
     pub serve_lock: Option<(String, u64, u64)>,
     // Main counterpart of Mount.deferred.
     pub deferred: bool,
+    // fts_last_activity_ms value the idle table
+    // evict last attempted (success or refusal):
+    // one attempt per idle stretch, so a base
+    // that refuses eviction (external change,
+    // vanished, corrupt) is not rechecked every
+    // 250ms tick. -1 = never attempted.
+    pub table_evict_tried_activity: i64,
+    // Idle table eviction state: live rows dropped
+    // to shells at the idle bound, acked state
+    // only in the base file. [evicted_counts] is
+    // the stats shape captured at eviction;
+    // [evicted_*] is the acked base identity the
+    // rows were dropped under, judged again at
+    // rematerialize. See the idle table eviction
+    // section at fts_idle_demote.
+    pub table_evicted: bool,
+    pub evicted_counts: Vec<(Vec<u8>, usize)>,
+    pub evicted_base_len: usize,
+    pub evicted_base_ino: Option<u64>,
+    pub evicted_snapshot_len: usize,
+    pub evicted_base_format: u32,
 }
 
 impl Server {
@@ -2973,6 +2994,13 @@ impl Server {
             poisoned: None,
             serve_lock: None,
             deferred: false,
+            table_evict_tried_activity: -1,
+            table_evicted: false,
+            evicted_counts: Vec::new(),
+            evicted_base_len: 0,
+            evicted_base_ino: None,
+            evicted_snapshot_len: 0,
+            evicted_base_format: 0,
         }
     }
 }
@@ -3060,6 +3088,49 @@ fn pdb_deferred(pdb: &db_persist::PersistDb) -> bool {
     !pdb.lazy.is_empty()
 }
 
+// Adopt a freshly loaded lazy pdb as main: shells
+// become the live db, [deferred] records that
+// pdb.lazy owns the rows, and the old live db --
+// swapped into the pdb.db dummy slot -- is dropped
+// instead of retained there. The dummy is only
+// ever a swap placeholder (every pdb.db access
+// swaps the live db in first), so retaining the
+// old materialized copy in it kept a second full
+// table set resident after every reload /
+// checkpoint adopt / background swap, defeating
+// the eviction those paths exist for.
+// [preserve_stamps] keeps the live table_mutations
+// / change_seq on the shells when the loaded rows
+// are proven identical to the acked live rows
+// (checkpoint, background swap, idle table
+// evict): the FTS sync stamps then still match
+// the resident index and no refresh rebuild is
+// owed. Reload passes false: its rows may be an
+// external change, and reset stamps are what make
+// the next refresh notice.
+fn adopt_loaded_main(
+    srv: &mut Server,
+    loaded: db_persist::PersistDb,
+    preserve_stamps: bool,
+) {
+    let mutations = if preserve_stamps {
+        std::mem::take(&mut srv.db.table_mutations)
+    } else {
+        Vec::new()
+    };
+    let change_seq = srv.db.change_seq;
+    srv.deferred = pdb_deferred(&loaded);
+    srv.table_evicted = false;
+    srv.evicted_counts = Vec::new();
+    srv.pdb = loaded;
+    swap_main_db(srv);
+    srv.pdb.db = db_engine::open_db();
+    if preserve_stamps {
+        srv.db.table_mutations = mutations;
+        srv.db.change_seq = change_seq;
+    }
+}
+
 // Materialize main + mounts before an op that
 // needs resident rows. Runs before guard /
 // savepoint capture at every entry (dispatch,
@@ -3071,6 +3142,9 @@ fn pdb_deferred(pdb: &db_persist::PersistDb) -> bool {
 pub fn ensure_materialized(
     srv: &mut Server,
 ) -> Result<(), Classified> {
+    if srv.table_evicted {
+        rematerialize_evicted(srv)?;
+    }
     if srv.deferred {
         swap_main_db(srv);
         let result = materialize_all(&mut srv.pdb);
@@ -3271,6 +3345,18 @@ fn flush_participant(
                 {
                     deferred = pdb_deferred(&loaded);
                     adopted = true;
+                    // Rows are the acked live rows:
+                    // keep their mutation stamps on
+                    // the shells (adopt_loaded_main
+                    // preserve shape; here the live
+                    // db sits in pdb.db mid-swap and
+                    // the old pdb drop frees it).
+                    loaded.db.table_mutations =
+                        std::mem::take(
+                            &mut pdb.db.table_mutations,
+                        );
+                    loaded.db.change_seq =
+                        pdb.db.change_seq;
                     *pdb = loaded;
                     checkpointed = true;
                 }
@@ -3367,6 +3453,13 @@ fn commit_gen_inner(
         srv.fts_built_inprocess = Vec::new();
         return Ok(false);
     }
+    // A commit must never flush evicted shells as
+    // if they were the live rows: rematerialize
+    // first (writes already did via ensure; this
+    // covers direct commit callers).
+    if srv.table_evicted {
+        ensure_materialized(srv)?;
+    }
     let mut i: usize = 0;
     while i < srv.mounts.len() {
         if !srv.mounts[i].read_only {
@@ -3419,6 +3512,8 @@ fn commit_gen_inner(
     }
     if outcome.adopted {
         srv.deferred = outcome.deferred;
+        srv.table_evicted = false;
+        srv.evicted_counts = Vec::new();
     }
     srv.dirty = false;
     srv.stat_commits += 1;
@@ -3452,9 +3547,7 @@ pub fn checkpoint_snapshot_locked(srv: &mut Server) -> bool {
     // Adopt the compact's lazy settle: this is the
     // eviction checkpoint, rows fold back in on
     // the next full op, not here.
-    srv.deferred = pdb_deferred(&loaded);
-    srv.pdb = loaded;
-    swap_main_db(srv);
+    adopt_loaded_main(srv, loaded, true);
     srv.dirty = false;
     srv.stat_checkpoints += 1;
     fts_invalidate_mirror(srv);
@@ -3510,6 +3603,8 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
         srv.pdb = db_persist::open_persist_db();
         srv.db = db_engine::open_db();
         srv.deferred = false;
+        srv.table_evicted = false;
+        srv.evicted_counts = Vec::new();
         let _ = db_engine::kv_init(&mut srv.db);
     };
     match &mut srv.sealed {
@@ -3519,9 +3614,7 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
                     .map_err(sealed_err)?;
                 let work = session.work_path.clone();
                 let pdb = load_lazy(&work)?;
-                srv.deferred = pdb_deferred(&pdb);
-                srv.pdb = pdb;
-                swap_main_db(srv);
+                adopt_loaded_main(srv, pdb, false);
             } else if session.has_base {
                 let mut msg =
                     b"database file vanished under the daemon: "
@@ -3538,9 +3631,7 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
         None => {
             if std::fs::metadata(&db_path).is_ok() {
                 let pdb = load_lazy(&db_path)?;
-                srv.deferred = pdb_deferred(&pdb);
-                srv.pdb = pdb;
-                swap_main_db(srv);
+                adopt_loaded_main(srv, pdb, false);
             } else {
                 fresh_main(srv);
             }
@@ -3579,6 +3670,9 @@ fn reload_mount(mount: &mut Mount) -> Result<(), Classified> {
                 mount.pdb = load_lazy(&work)?;
                 mount.deferred = pdb_deferred(&mount.pdb);
                 swap_mount_db(mount);
+                // Dummy slot: drop the old live copy
+                // (adopt_loaded_main shape).
+                mount.pdb.db = db_engine::open_db();
             } else {
                 mount.pdb = db_persist::open_persist_db();
                 mount.db = db_engine::open_db();
@@ -3590,6 +3684,7 @@ fn reload_mount(mount: &mut Mount) -> Result<(), Classified> {
             mount.pdb = load_lazy(&path)?;
             mount.deferred = pdb_deferred(&mount.pdb);
             swap_mount_db(mount);
+            mount.pdb.db = db_engine::open_db();
         }
     }
     Ok(())
@@ -4593,6 +4688,376 @@ fn fts_idle_demote(srv: &mut Server) {
         // demote points instead.
         fts_release_kept();
     }
+}
+
+// ---- idle table eviction ----
+//
+// The FTS idle demote above returns the index and
+// mirror, but the live tables themselves stayed
+// resident forever once materialized (~9MiB on
+// the 20k bench shape): the only table evictions
+// were checkpoint adopts, gated on journal-tail
+// growth past the checkpoint threshold, which a
+// quiet daemon never crosses again. Past the
+// idle bound this drops the main tables to
+// shells in place (rows, built index caches,
+// hidden index caches, mirror copy) and records
+// the acked base identity + stats counts; the
+// acked state then lives only in the base file.
+// No load, no snapshot rewrite, no journal
+// append at eviction: ack/fsync order and the
+// file are untouched. (Adopting a fresh
+// load_lazy instead was measured worse: tail
+// replay materializes every tail-touched table,
+// so the loaded copy is as resident as the live
+// one and its transients pin allocator segments
+// -- idle Pss rose ~5MiB. The in-place drop
+// measured -1.1MiB with the bench connection
+// held open, -8.3MiB once it disconnects and
+// the watchdog reclaims its heap; the held-open
+// remainder is freed small allocations in the
+// connection thread's heap segments, which only
+// that thread's release_kept or its exit
+// returns. See the batch-8 S4 report.)
+//
+// The first op that needs rows rematerializes
+// through rematerialize_evicted: a fresh
+// load_lazy of the base, identity-judged against
+// the eviction capture. Same identity adopts
+// the loaded generation (deferred lazy shape
+// for whatever replay left lazy, stamps
+// preserved) and the existing ensure paths fold
+// from there; a changed identity takes the
+// reload resync shape; vanished/corrupt errors
+// and keeps the evicted state for a retry after
+// restore, the deferred-fold error shape.
+// stats/commit_stats/attached answer from the
+// capture only while the base health gate
+// (participant_health) proves it unchanged,
+// exactly the deferred light-op shape;
+// ping/identify keep the liveness exemption.
+//
+// Eviction itself is gated the same way: plain
+// main only (sealed and mounts keep their
+// existing evict shapes), clean memory (no
+// dirty/journal/savepoint/poisoned/FTS-refresh
+// owed), group queue empty, base health proven
+// unchanged, resident tables at/over the floor
+// (tiny databases already sit at the
+// fresh-daemon shape and must not pay a reload
+// per idle stretch). Any doubt keeps the rows
+// resident. One attempt per idle stretch
+// (table_evict_tried_activity).
+//
+// Knob OPENCODE_DUCK_TABLE_EVICT_IDLE_MS mirrors
+// the FTS demote idle shape: default 2000ms,
+// 0/invalid/off disables, capped at a day.
+pub const TABLE_EVICT_MIN_RESIDENT: usize = 1024 * 1024;
+
+pub fn table_evict_idle_ms(raw: Option<&[u8]>) -> Option<i64> {
+    match raw {
+        Some(raw) => {
+            match parse_ocaml_i64(trim_ascii(raw)) {
+                Some(ms) if ms > 0 => {
+                    Some(ms.min(86_400_000))
+                }
+                _ => None,
+            }
+        }
+        None => Some(2000),
+    }
+}
+
+// Rough resident bytes of the live tables + built
+// index caches (row/cell overhead + text payload).
+// Only compared against TABLE_EVICT_MIN_RESIDENT,
+// so the constants need the right order, not
+// allocator exactness.
+pub fn resident_table_bytes(db: &db_engine::Db) -> usize {
+    fn cell_bytes(cell: &EngCell) -> usize {
+        match cell {
+            EngCell::Text(t) => 32 + t.len(),
+            _ => 32,
+        }
+    }
+    fn row_bytes(row: &[EngCell]) -> usize {
+        let mut n: usize = 64;
+        let mut i: usize = 0;
+        while i < row.len() {
+            n += cell_bytes(&row[i]);
+            i += 1;
+        }
+        n
+    }
+    let mut total: usize = 0;
+    let mut ti: usize = 0;
+    while ti < db.tables.len() {
+        let rows = &db.tables[ti].rows;
+        let mut r: usize = 0;
+        while r < rows.len() {
+            total += row_bytes(&rows[r]);
+            r += 1;
+        }
+        ti += 1;
+    }
+    let mut ii: usize = 0;
+    while ii < db.indexes.len() {
+        if let Some(cache) = &db.indexes[ii].cache {
+            let mut e: usize = 0;
+            while e < cache.len() {
+                total += 64 + cell_bytes(&cache[e].0);
+                let mut k: usize = 0;
+                while k < cache[e].1.len() {
+                    match &cache[e].1[k] {
+                        db_engine::IndexEntry::LiveRow(
+                            row,
+                        ) => {
+                            total += row_bytes(row);
+                        }
+                    }
+                    k += 1;
+                }
+                e += 1;
+            }
+        }
+        ii += 1;
+    }
+    total
+}
+
+pub fn table_evict_eligible(
+    persist: bool,
+    sealed: bool,
+    dirty: bool,
+    savepoints_empty: bool,
+    journal_clean: bool,
+    poisoned: bool,
+    fts_owed: bool,
+    queue_empty: bool,
+    idle_ms: i64,
+    bound: Option<i64>,
+    resident: usize,
+    min_resident: usize,
+) -> bool {
+    persist
+        && !sealed
+        && !dirty
+        && savepoints_empty
+        && journal_clean
+        && !poisoned
+        && !fts_owed
+        && queue_empty
+        && resident >= min_resident
+        && match bound {
+            Some(bound) => idle_ms >= bound,
+            None => false,
+        }
+}
+
+fn table_evict_eligible_srv(
+    srv: &Server,
+    queue_empty: bool,
+    bound: Option<i64>,
+    min_resident: usize,
+) -> bool {
+    table_evict_eligible(
+        srv.persist,
+        srv.sealed.is_some(),
+        srv.dirty,
+        srv.db.savepoints.is_empty(),
+        srv.db.journal.is_empty()
+            && !srv.db.journal_overflow
+            && !srv.db.user_version_dirty
+            && !srv.db.reindex_dirty,
+        srv.poisoned.is_some(),
+        !srv.fts_pending_refresh.is_empty()
+            || !srv.fts_built_inprocess.is_empty(),
+        queue_empty,
+        now_ms() - srv.fts_last_activity_ms,
+        bound,
+        resident_table_bytes(&srv.db),
+        min_resident,
+    ) && !srv.table_evicted
+        && srv.pdb.base_len > 0
+        && srv.pdb.base_path.as_deref()
+            == Some(path_string(&srv.db_path).as_str())
+}
+
+fn table_evict_idle_with(
+    srv: &mut Server,
+    queue_empty: bool,
+    bound: Option<i64>,
+    min_resident: usize,
+) -> bool {
+    if srv.table_evict_tried_activity
+        == srv.fts_last_activity_ms
+    {
+        return false;
+    }
+    if !table_evict_eligible_srv(
+        srv, queue_empty, bound, min_resident,
+    ) {
+        return false;
+    }
+    srv.table_evict_tried_activity =
+        srv.fts_last_activity_ms;
+    // Health gate: never drop the only copy of
+    // the rows over a base that no longer proves
+    // to be the acked generation.
+    if participant_health(
+        &srv.pdb,
+        &srv.db_path,
+        false,
+        serve_lock_intact_srv(srv),
+    ) != store::DeferredBaseHealth::Healthy
+    {
+        return false;
+    }
+    // Capture the stats shape before the drop:
+    // lazy tables count from pdb.lazy, resident
+    // tables from their rows.
+    let mut counts: Vec<(Vec<u8>, usize)> = Vec::new();
+    let mut ti: usize = 0;
+    while ti < srv.db.tables.len() {
+        let name = srv.db.tables[ti].name.clone();
+        let count = if srv.deferred {
+            match db_persist::find_lazy(&srv.pdb, &name) {
+                Some(li) => srv.pdb.lazy[li].row_count,
+                None => srv.db.tables[ti].rows.len(),
+            }
+        } else {
+            srv.db.tables[ti].rows.len()
+        };
+        counts.push((name, count));
+        ti += 1;
+    }
+    srv.evicted_counts = counts;
+    srv.evicted_base_len = srv.pdb.base_len;
+    srv.evicted_base_ino = srv.pdb.base_ino;
+    srv.evicted_snapshot_len = srv.pdb.snapshot_len;
+    srv.evicted_base_format = srv.pdb.base_format;
+    let mut ti: usize = 0;
+    while ti < srv.db.tables.len() {
+        srv.db.tables[ti].rows = Vec::new();
+        ti += 1;
+    }
+    let mut ii: usize = 0;
+    while ii < srv.db.indexes.len() {
+        srv.db.indexes[ii].cache = None;
+        ii += 1;
+    }
+    srv.db.hidden_indexes = Vec::new();
+    // The mirror cache is a full row copy; rows
+    // are unchanged so no generation bump is
+    // owed, but the copy must not stay resident
+    // over shells.
+    srv.fts_mirror_cache = None;
+    // The evicted state supersedes deferred:
+    // pdb.lazy may still name segment tables,
+    // but rematerialize reloads the generation
+    // rather than folding a mix of dropped and
+    // lazy tables.
+    srv.deferred = false;
+    srv.table_evicted = true;
+    true
+}
+
+fn table_evict_idle(
+    srv: &mut Server,
+    queue_empty: bool,
+) -> bool {
+    let bound = table_evict_idle_ms(
+        env_raw("OPENCODE_DUCK_TABLE_EVICT_IDLE_MS")
+            .as_deref()
+            .map(|s| s.as_bytes()),
+    );
+    table_evict_idle_with(
+        srv,
+        queue_empty,
+        bound,
+        TABLE_EVICT_MIN_RESIDENT,
+    )
+}
+
+// First row-needing op after an idle eviction:
+// reload the acked generation and adopt it.
+// Same identity as the eviction capture keeps
+// the mutation stamps and the serve-side pdb
+// state a fresh load does not know (append-fd
+// cache on the same inode, change feed, FK
+// suspension, compaction knobs); a changed
+// identity is an external change and takes the
+// reload resync shape. A load failure keeps
+// the evicted state (retry after restore).
+pub fn rematerialize_evicted(
+    srv: &mut Server,
+) -> Result<(), Classified> {
+    if !srv.table_evicted {
+        return Ok(());
+    }
+    let path = path_string(&srv.db_path);
+    if std::fs::metadata(&path).is_err() {
+        // Established-base vanished shape, state
+        // retained (reload's own judgement).
+        return reload(srv);
+    }
+    let mut loaded = load_lazy(&path)?;
+    let same = loaded.base_path.as_deref()
+        == Some(path.as_str())
+        && loaded.base_len == srv.evicted_base_len
+        && loaded.base_ino == srv.evicted_base_ino
+        && loaded.snapshot_len
+            == srv.evicted_snapshot_len
+        && loaded.base_format == srv.evicted_base_format;
+    if !same {
+        return reload(srv);
+    }
+    loaded.append_cache =
+        std::mem::take(&mut srv.pdb.append_cache);
+    loaded.watched_tables =
+        std::mem::take(&mut srv.pdb.watched_tables);
+    loaded.changes = std::mem::take(&mut srv.pdb.changes);
+    loaded.change_count = srv.pdb.change_count;
+    loaded.changes_bytes = srv.pdb.changes_bytes;
+    loaded.changes_dropped_up_to =
+        srv.pdb.changes_dropped_up_to;
+    loaded.fk_suspend_depth = srv.pdb.fk_suspend_depth;
+    loaded.fk_connection_off = srv.pdb.fk_connection_off;
+    loaded.compact_max_frames = srv.pdb.compact_max_frames;
+    loaded.compact_max_bytes = srv.pdb.compact_max_bytes;
+    adopt_loaded_main(srv, loaded, true);
+    Ok(())
+}
+
+// stats while evicted: the captured counts, but
+// only over a proven-unchanged base; otherwise
+// rematerialize first and answer from the
+// reloaded generation (deferred light-op shape).
+fn evicted_stats(srv: &mut Server) -> Payload {
+    if participant_health(
+        &srv.pdb,
+        &srv.db_path,
+        false,
+        serve_lock_intact_srv(srv),
+    ) == store::DeferredBaseHealth::Healthy
+    {
+        let mut out = vec![
+            format!("{}", srv.evicted_counts.len())
+                .into_bytes(),
+        ];
+        let mut i: usize = 0;
+        while i < srv.evicted_counts.len() {
+            out.push(srv.evicted_counts[i].0.clone());
+            out.push(
+                format!("{}", srv.evicted_counts[i].1)
+                    .into_bytes(),
+            );
+            i += 1;
+        }
+        return Ok(out);
+    }
+    ensure_materialized(srv)?;
+    lazy_stats(srv)
 }
 
 fn fts_mgr_prepare(srv: &mut Server) {
@@ -6636,6 +7101,40 @@ pub fn apply_op(
     // S1 lazy state, everything else folds first.
     // Direct callers (fts-serve apply, batch
     // sub-ops) get the same gate as dispatch.
+    // Idle-evicted tables: stats answers from the
+    // capture over a proven base, ping/identify
+    // stay up, commit_stats/attached take the
+    // deferred health shape, and point reads
+    // rematerialize the generation first (the
+    // deferred gate below then folds per table).
+    if srv.table_evicted {
+        match op {
+            b"ping" | b"identify" if args.is_empty() => {}
+            b"stats" if args.is_empty() => {
+                return evicted_stats(srv);
+            }
+            b"commit_stats" | b"attached"
+                if args.is_empty() =>
+            {
+                if participant_health(
+                    &srv.pdb,
+                    &srv.db_path,
+                    false,
+                    serve_lock_intact_srv(srv),
+                ) != store::DeferredBaseHealth::Healthy
+                {
+                    ensure_materialized(srv)?;
+                }
+            }
+            b"kv_get" if args.len() == 1 => {
+                rematerialize_evicted(srv)?;
+            }
+            b"row_get" if args.len() >= 2 => {
+                rematerialize_evicted(srv)?;
+            }
+            _ => ensure_materialized(srv)?,
+        }
+    }
     if any_deferred(srv) {
         if deferred_health_materialize(srv, op, args) {
             ensure_materialized(srv)?;
@@ -10040,9 +10539,9 @@ fn background_snapshot(shared: &SharedServer) -> bool {
                     // still counts as done.
                     if let Ok(loaded) = load_lazy(&db_path)
                     {
-                        srv.deferred = pdb_deferred(&loaded);
-                        srv.pdb = loaded;
-                        swap_main_db(&mut srv);
+                        adopt_loaded_main(
+                            &mut srv, loaded, true,
+                        );
                         srv.dirty = false;
                         fts_invalidate_mirror(&mut srv);
                     }
@@ -11215,20 +11714,34 @@ fn serve_loop_locked(
     let mut last_idle_check = Instant::now();
     let _ = listener.set_nonblocking(true);
     while !*stop.lock() {
-        // Idle FTS eviction tick (250ms cadence):
+        // Idle eviction tick (250ms cadence): FTS
         // demote materialized -> packed -> floor
         // and drop the mirror cache past the idle
         // bound, even with a connection held open
-        // (the helper's idle-slice shape). The srv
-        // lock serializes against frame apply; a
+        // (the helper's idle-slice shape), then the
+        // idle table eviction. The srv lock
+        // serializes against frame apply; a
         // dirty/refresh-owed server is skipped
-        // inside.
+        // inside. A landed table eviction hands
+        // the freed pages back on this thread, the
+        // fts demote release shape -- the watchdog
+        // release later in the same idle stretch
+        // reclaims whatever ended connection heaps
+        // still hold.
         if last_idle_check.elapsed()
             >= Duration::from_millis(250)
         {
             last_idle_check = Instant::now();
-            let mut guard = shared.srv.lock();
-            fts_idle_demote(&mut *guard);
+            let evicted = {
+                let mut guard = shared.srv.lock();
+                fts_idle_demote(&mut *guard);
+                let queue_empty =
+                    shared.gc.lock().queue.is_empty();
+                table_evict_idle(&mut *guard, queue_empty)
+            };
+            if evicted {
+                fts_release_kept();
+            }
         }
         let active_now = *active.lock();
         if accepted >= cfg.max_clients && active_now == 0 {
@@ -12170,6 +12683,47 @@ fn selftest() -> usize {
     c.check("reload evict eligibility",
         reload_evict_eligible(false, false, false)
             && !reload_evict_eligible(false, true, false));
+    // Idle table eviction knob + eligibility.
+    c.check("table evict knob",
+        table_evict_idle_ms(None) == Some(2000)
+            && table_evict_idle_ms(Some(b"500")) == Some(500)
+            && table_evict_idle_ms(Some(b" 500 ")) == Some(500)
+            && table_evict_idle_ms(Some(b"0")).is_none()
+            && table_evict_idle_ms(Some(b"off")).is_none()
+            && table_evict_idle_ms(Some(b"bogus")).is_none()
+            && table_evict_idle_ms(Some(b"999999999"))
+                == Some(86_400_000));
+    c.check("table evict eligibility",
+        table_evict_eligible(
+            true, false, false, true, true, false,
+            false, true, 2000, Some(2000), 2_000_000,
+            TABLE_EVICT_MIN_RESIDENT,
+        )
+            && !table_evict_eligible(
+                true, false, false, true, true, false,
+                false, true, 1999, Some(2000), 2_000_000,
+                TABLE_EVICT_MIN_RESIDENT,
+            )
+            && !table_evict_eligible(
+                true, false, true, true, true, false,
+                false, true, 2000, Some(2000), 2_000_000,
+                TABLE_EVICT_MIN_RESIDENT,
+            )
+            && !table_evict_eligible(
+                true, true, false, true, true, false,
+                false, true, 2000, Some(2000), 2_000_000,
+                TABLE_EVICT_MIN_RESIDENT,
+            )
+            && !table_evict_eligible(
+                true, false, false, true, true, false,
+                false, true, 2000, Some(2000), 100,
+                TABLE_EVICT_MIN_RESIDENT,
+            )
+            && !table_evict_eligible(
+                true, false, false, true, true, false,
+                false, true, 2000, None, 2_000_000,
+                TABLE_EVICT_MIN_RESIDENT,
+            ));
     c.check("commit lock refusal",
         commit_lock_refusal(true).is_none()
             && commit_lock_refusal(false).map(|e| e.message)
@@ -12984,6 +13538,83 @@ fn selftest() -> usize {
                     && run(&mut srv, &mut sess3, b"kv_get",
                         &[b"k1"])
                         == Ok(fields(&[b"1", b"v1"])),
+            );
+            // Idle table eviction: rows drop to
+            // shells, stats answers the capture,
+            // point read rematerializes, a write
+            // after eviction acks and persists.
+            let stats_before =
+                run(&mut srv, &mut sess3, b"stats", &[]);
+            srv.table_evict_tried_activity = -1;
+            let evicted = table_evict_idle_with(
+                &mut srv,
+                true,
+                Some(0),
+                0,
+            );
+            c.check(
+                "s4 idle table evict + stats capture",
+                evicted
+                    && srv.table_evicted
+                    && srv.db.tables.iter().all(|t| {
+                        t.rows.is_empty()
+                    })
+                    && run(
+                        &mut srv, &mut sess3, b"stats",
+                        &[],
+                    ) == stats_before
+                    && srv.table_evicted,
+            );
+            c.check(
+                "s4 evicted kv_get rematerializes",
+                run(&mut srv, &mut sess3, b"kv_get",
+                    &[b"k1"])
+                    == Ok(fields(&[b"1", b"v1"]))
+                    && !srv.table_evicted,
+            );
+            srv.table_evict_tried_activity = -1;
+            let evicted2 = table_evict_idle_with(
+                &mut srv,
+                true,
+                Some(0),
+                0,
+            );
+            c.check(
+                "s4 evicted write acks + persists",
+                evicted2
+                    && run(
+                        &mut srv, &mut sess3, b"row_put",
+                        &[b"docs", b"Tevictprobe row"],
+                    )
+                    .is_ok()
+                    && !srv.table_evicted
+                    && matches!(
+                        run(
+                            &mut srv, &mut sess3,
+                            b"row_get",
+                            &[b"docs", b"1", b"body",
+                              b"Tevictprobe row"],
+                        ),
+                        Ok(p) if p[0] == b"1".to_vec()
+                    ),
+            );
+            // No eviction inside a transaction.
+            srv.table_evict_tried_activity = -1;
+            c.check(
+                "s4 no evict in txn",
+                run(&mut srv, &mut sess3, b"begin", &[])
+                    .is_ok()
+                    && !table_evict_idle_with(
+                        &mut srv,
+                        true,
+                        Some(0),
+                        0,
+                    )
+                    && run(
+                        &mut srv, &mut sess3, b"rollback",
+                        &[],
+                    )
+                    .is_ok(),
             );
         }
         for suffix in [

@@ -696,13 +696,25 @@ pub fn compare_cell(a: &Cell, b: &Cell) -> i32 {
     }
 }
 
+// Equality twin of compare_cell == 0 (batch 8 S6):
+// one comparison per cell instead of the ordering
+// form's up-to-two string compares on scan paths.
+pub fn cell_equal(a: &Cell, b: &Cell) -> bool {
+    match (a, b) {
+        (Cell::Null, Cell::Null) => true,
+        (Cell::Int(x), Cell::Int(y)) => x == y,
+        (Cell::Text(x), Cell::Text(y)) => x == y,
+        _ => false,
+    }
+}
+
 fn row_equal(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
     if a.len() != b.len() {
         return false;
     }
     let mut i: usize = 0;
     while i < a.len() {
-        if compare_cell(&a[i], &b[i]) != 0 {
+        if !cell_equal(&a[i], &b[i]) {
             return false;
         }
         i += 1;
@@ -1186,6 +1198,38 @@ pub struct MemDb {
     pub attachments: Vec<Attachment>,
     pub base_path: Option<String>,
     pub hidden_indexes: Vec<MemHiddenIndex>,
+    // Batch 8 S6 idle table eviction: names whose rows
+    // were moved out by evict_table (shell keeps name +
+    // columns). Empty unless evict_table was called, so
+    // default behaviour is unchanged; see the residency
+    // section below journal_replace_pairs.
+    pub evicted_tables: Vec<String>,
+}
+
+// Batch 8 S6: rows moved out of an evicted table
+// shell (see evict_table). The caller owns the spill:
+// drop it once the table is persisted, or hand it
+// back through restore_evicted_table.
+#[derive(Drop)]
+pub struct EvictedTable {
+    pub name: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+// Batch 8 S6: per-table residency estimate (see
+// residency_report). Byte fields are capacity-based.
+#[derive(Drop, Clone, PartialEq)]
+pub struct TableResidency {
+    pub name: String,
+    pub rows: usize,
+    pub columns: usize,
+    pub rows_vec_bytes: usize,
+    pub cell_vec_bytes: usize,
+    pub text_bytes: usize,
+    pub total_bytes: usize,
+    pub evicted: bool,
+    pub evictable: bool,
 }
 
 fn hidden_entry_pos(
@@ -1554,30 +1598,48 @@ impl MemDb {
         if !found {
             self.table_mutations.push((table.clone(), 1));
         }
+        // Batch 8 S6: record_change_gen discards the row
+        // unless the table is watched or a feed table;
+        // check first so ordinary tables do not pay a
+        // full row clone per journaled op.
         match &op {
             JournalOp::Create(t, _) => {
                 let t = t.clone();
                 self.invalidate_watched(&t);
             }
             JournalOp::Insert(t, row) => {
-                let (t, row) = (t.clone(), clone_row(row));
-                self.record_change(&t, None, Some(row));
+                if self.table_watched(t)
+                    || change_feed_table(t)
+                {
+                    let (t, row) =
+                        (t.clone(), clone_row(row));
+                    self.record_change(&t, None, Some(row));
+                }
             }
             JournalOp::Delete(t, row) => {
-                let (t, row) = (t.clone(), clone_row(row));
-                self.record_change(&t, Some(row), None);
+                if self.table_watched(t)
+                    || change_feed_table(t)
+                {
+                    let (t, row) =
+                        (t.clone(), clone_row(row));
+                    self.record_change(&t, Some(row), None);
+                }
             }
             JournalOp::Replace(t, old, new) => {
-                let (t, old, new) = (
-                    t.clone(),
-                    clone_row(old),
-                    clone_row(new),
-                );
-                self.record_change(
-                    &t,
-                    Some(old),
-                    Some(new),
-                );
+                if self.table_watched(t)
+                    || change_feed_table(t)
+                {
+                    let (t, old, new) = (
+                        t.clone(),
+                        clone_row(old),
+                        clone_row(new),
+                    );
+                    self.record_change(
+                        &t,
+                        Some(old),
+                        Some(new),
+                    );
+                }
             }
             JournalOp::CreateIndex(t, _) => {
                 let t = t.clone();
@@ -1600,6 +1662,14 @@ impl MemDb {
         self.journal.clear();
         self.journal_bytes = 0;
         self.journal_overflow = false;
+        // Batch 8 S6 idle Pss: a bulk-load journal leaves
+        // a multi-MiB empty capacity behind (32768 ops x
+        // 80B after 20k inserts, measured); release it at
+        // the checkpoint boundary, keep small capacities
+        // for the steady ack path (db_persist precedent).
+        if self.journal.capacity() > 1024 {
+            self.journal.shrink_to_fit();
+        }
     }
 
     // OCaml rows are newest-first internally, so
@@ -1684,6 +1754,296 @@ impl MemDb {
         }
     }
 
+    // ---- batch 8 S6: residency + idle table eviction ----
+    //
+    // Domain side of idle Pss table-level eviction.
+    // Live-table residency composition (20k rows x
+    // id/body/n, body ~150B, measured): text payload
+    // caps ~3.49MiB, per-row Vec<Cell> caps ~1.92MiB
+    // (32B/cell), rows Vec cap ~0.79MiB (24B/row header,
+    // cap slack incl.), plus one allocator block per
+    // row Vec and per Text. Duplicates held elsewhere:
+    // journal row clones (bounded 16MiB, capacity kept
+    // after clear -- clear_journal now shrinks), feed
+    // Change clones for watched/feed tables (cap
+    // 16384/16MiB), savepoint full table clones,
+    // sm_index by_id full row clones of
+    // session_message, hidden eq index entries.
+    // Eviction moves a table's rows out to the caller
+    // (serve drops them after checkpoint, or holds the
+    // spill); the shell keeps name + columns so schema
+    // shape stays answerable. Contract: the caller
+    // restores (restore_evicted_table) before running
+    // any op on the table, exactly as a deferred lazy
+    // table is materialized before dispatch; the
+    // materialize/insert guards below are a backstop,
+    // not a full fence. Nothing here runs unless
+    // evict_table / idle_compact is called.
+
+    pub fn table_evicted(&self, name: &str) -> bool {
+        str_list_contains(&self.evicted_tables, name)
+    }
+
+    // Why evict_table would refuse, or None if it may
+    // proceed. Refusals keep eviction from dropping
+    // the only copy of unpersisted state: pending
+    // journal ops for the table, journal overflow
+    // (snapshot rewrite still needs the rows), an
+    // active savepoint (rollback shape), or a lazy
+    // fault (rows are not the materialized truth).
+    pub fn evict_refusal(&self, name: &str) -> Option<String> {
+        if self.table_index(name).is_none() {
+            return Some(no_such_table(name));
+        }
+        if self.table_evicted(name) {
+            let mut m = String::from("table already evicted: ");
+            m.push_str(name);
+            return Some(m);
+        }
+        if !self.savepoints.is_empty() {
+            return Some(String::from(
+                "evict refused: savepoint active",
+            ));
+        }
+        if self.journal_overflow {
+            return Some(String::from(
+                "evict refused: journal overflow",
+            ));
+        }
+        let mut i: usize = 0;
+        while i < self.journal.len() {
+            if journal_op_table(&self.journal[i]) == name {
+                return Some(String::from(
+                    "evict refused: journal pending",
+                ));
+            }
+            i += 1;
+        }
+        if self.materialize_classified(name).is_err() {
+            return Some(String::from(
+                "evict refused: lazy fault",
+            ));
+        }
+        None
+    }
+
+    // Move the table's rows out; drop rebuildable
+    // caches that duplicate them (hidden eq index,
+    // sm_index for session_message). Feed changes and
+    // keyed-cache/snap marks are kept: the feed is
+    // observable history, and the marks describe the
+    // restored table again once rows return.
+    pub fn evict_table(
+        &mut self,
+        name: &str,
+    ) -> Result<EvictedTable, String> {
+        if let Some(why) = self.evict_refusal(name) {
+            return Err(why);
+        }
+        let ti = self.table_index(name).unwrap();
+        let rows = std::mem::take(&mut self.tables[ti].rows);
+        let columns = self.tables[ti].columns.clone();
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            if self.hidden_indexes[i].table == name {
+                self.hidden_indexes.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        if name == "session_message" {
+            self.sm_index = None;
+        }
+        self.evicted_tables.push(String::from(name));
+        Ok(EvictedTable {
+            name: String::from(name),
+            columns,
+            rows,
+        })
+    }
+
+    // Re-materialize an evicted shell from rows the
+    // caller held (or re-read from its segment and
+    // shaped as an EvictedTable). Columns must match
+    // the shell exactly; on refusal the value is
+    // consumed, so callers check table_evicted and
+    // columns first if they need to retry.
+    pub fn restore_evicted_table(
+        &mut self,
+        evicted: EvictedTable,
+    ) -> Result<(), String> {
+        let ti = match self.table_index(&evicted.name) {
+            None => return Err(no_such_table(&evicted.name)),
+            Some(ti) => ti,
+        };
+        if !self.table_evicted(&evicted.name) {
+            let mut m =
+                String::from("table not evicted: ");
+            m.push_str(&evicted.name);
+            return Err(m);
+        }
+        if self.tables[ti].columns != evicted.columns {
+            return Err(String::from(
+                "evicted columns mismatch",
+            ));
+        }
+        if !self.tables[ti].rows.is_empty() {
+            return Err(String::from(
+                "evicted shell not empty",
+            ));
+        }
+        self.tables[ti].rows = evicted.rows;
+        let name = evicted.name.clone();
+        let mut i: usize = 0;
+        while i < self.evicted_tables.len() {
+            if self.evicted_tables[i] == name {
+                self.evicted_tables.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        Ok(())
+    }
+
+    // Per-table residency estimate from Vec/String
+    // capacities (allocator block overhead excluded;
+    // add ~16-32B per row Vec and per Text for a
+    // heap estimate). evictable mirrors evict_refusal.
+    pub fn residency_report(&self) -> Vec<TableResidency> {
+        let mut out: Vec<TableResidency> = Vec::new();
+        let mut ti: usize = 0;
+        while ti < self.tables.len() {
+            let t = &self.tables[ti];
+            let mut cell_vec_bytes: usize = 0;
+            let mut text_bytes: usize = 0;
+            let mut i: usize = 0;
+            while i < t.rows.len() {
+                cell_vec_bytes += t.rows[i].capacity()
+                    * std::mem::size_of::<Cell>();
+                let mut j: usize = 0;
+                while j < t.rows[i].len() {
+                    if let Cell::Text(s) = &t.rows[i][j] {
+                        text_bytes += s.capacity();
+                    }
+                    j += 1;
+                }
+                i += 1;
+            }
+            let rows_vec_bytes = t.rows.capacity()
+                * std::mem::size_of::<Vec<Cell>>();
+            out.push(TableResidency {
+                name: t.name.clone(),
+                rows: t.rows.len(),
+                columns: t.columns.len(),
+                rows_vec_bytes,
+                cell_vec_bytes,
+                text_bytes,
+                total_bytes: rows_vec_bytes
+                    + cell_vec_bytes
+                    + text_bytes,
+                evicted: self.table_evicted(&t.name),
+                evictable: self
+                    .evict_refusal(&t.name)
+                    .is_none(),
+            });
+            ti += 1;
+        }
+        out
+    }
+
+    // Non-table residency: journal + feed capacities
+    // (row clones inside them excluded, bounded by
+    // their byte caps), hidden indexes, sm_index.
+    pub fn cache_residency_bytes(&self) -> usize {
+        let mut acc = self.journal.capacity()
+            * std::mem::size_of::<JournalOp>()
+            + self.changes.capacity()
+                * std::mem::size_of::<Change>();
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            let h = &self.hidden_indexes[i];
+            acc += h.entries.capacity()
+                * std::mem::size_of::<MemHiddenEntry>()
+                + h.deleted_ids.capacity() * 8;
+            let mut j: usize = 0;
+            while j < h.entries.len() {
+                acc += h.entries[j].rest.capacity() * 8;
+                if let Cell::Text(s) = &h.entries[j].key {
+                    acc += s.capacity();
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        if let Some(sm) = &self.sm_index {
+            acc += sm.by_id.capacity()
+                * std::mem::size_of::<(String, Vec<Cell>)>()
+                + sm.max_seq.capacity()
+                    * std::mem::size_of::<(String, i64)>();
+            let mut j: usize = 0;
+            while j < sm.by_id.len() {
+                acc += sm.by_id[j].0.capacity()
+                    + sm.by_id[j].1.capacity()
+                        * std::mem::size_of::<Cell>();
+                let mut k: usize = 0;
+                while k < sm.by_id[j].1.len() {
+                    if let Cell::Text(s) =
+                        &sm.by_id[j].1[k]
+                    {
+                        acc += s.capacity();
+                    }
+                    k += 1;
+                }
+                j += 1;
+            }
+        }
+        acc
+    }
+
+    // Idle capacity release without eviction: shrink
+    // Vec capacities to lengths (journal, feed, table
+    // row headers, hidden/sm caches). Observable state
+    // unchanged; pair with the allocator release at
+    // the serve idle point.
+    pub fn idle_compact(&mut self) {
+        if self.journal.capacity() > self.journal.len() {
+            self.journal.shrink_to_fit();
+        }
+        if self.changes.capacity() > self.changes.len() {
+            self.changes.shrink_to_fit();
+        }
+        let mut ti: usize = 0;
+        while ti < self.tables.len() {
+            if self.tables[ti].rows.capacity()
+                > self.tables[ti].rows.len()
+            {
+                self.tables[ti].rows.shrink_to_fit();
+            }
+            ti += 1;
+        }
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            let h = &mut self.hidden_indexes[i];
+            if h.entries.capacity() > h.entries.len() {
+                h.entries.shrink_to_fit();
+            }
+            if h.deleted_ids.capacity()
+                > h.deleted_ids.len()
+            {
+                h.deleted_ids.shrink_to_fit();
+            }
+            i += 1;
+        }
+        if let Some(sm) = &mut self.sm_index {
+            if sm.by_id.capacity() > sm.by_id.len() {
+                sm.by_id.shrink_to_fit();
+            }
+            if sm.max_seq.capacity() > sm.max_seq.len() {
+                sm.max_seq.shrink_to_fit();
+            }
+        }
+    }
+
     // ---- lazy materialize raise points (S1 seam) ----
 
     pub fn set_lazy_fault(
@@ -1719,6 +2079,14 @@ impl MemDb {
         &self,
         table: &str,
     ) -> Result<(), ClassifiedError> {
+        // Batch 8 S6 backstop: an evicted shell must be
+        // restored before ops materialize it; never
+        // answer from the empty shell silently.
+        if self.table_evicted(table) {
+            let mut m = String::from("table evicted: ");
+            m.push_str(table);
+            return Err(other_error(m));
+        }
         let mut i: usize = 0;
         while i < self.lazy_faults.len() {
             if self.lazy_faults[i].0 == table {
@@ -2009,6 +2377,7 @@ impl MemDb {
             attachments: Vec::new(),
             base_path: None,
             hidden_indexes: Vec::new(),
+            evicted_tables: Vec::new(),
         }
     }
 
@@ -2486,6 +2855,12 @@ impl MemDb {
             None => return Err(no_such_table(name)),
             Some(ti) => ti,
         };
+        // Batch 8 S6 backstop (see evict_table).
+        if self.table_evicted(name) {
+            let mut m = String::from("table evicted: ");
+            m.push_str(name);
+            return Err(m);
+        }
         if cells.len() != self.tables[ti].columns.len() {
             return Err(String::from("column count mismatch"));
         }
@@ -2523,7 +2898,7 @@ impl MemDb {
         while i < self.tables[ti].rows.len() {
             let row = &self.tables[ti].rows[i];
             if col < row.len()
-                && compare_cell(&row[col], value) == 0
+                && cell_equal(&row[col], value)
             {
                 return Some(clone_row(row));
             }
@@ -2538,7 +2913,24 @@ impl MemDb {
         col: usize,
         value: &Cell,
     ) -> bool {
-        self.get_by_key(name, col, value).is_some()
+        // Batch 8 S6: borrowed scan; the get_by_key
+        // form cloned the matched row just to test
+        // presence on every put/insert_unique.
+        let ti = match self.table_index(name) {
+            None => return false,
+            Some(ti) => ti,
+        };
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            let row = &self.tables[ti].rows[i];
+            if col < row.len()
+                && cell_equal(&row[col], value)
+            {
+                return true;
+            }
+            i += 1;
+        }
+        false
     }
 
     // delete_where with an equality predicate on one
@@ -2649,7 +3041,7 @@ impl MemDb {
                     };
                     let row = &self.tables[ti].rows[pos];
                     if col >= row.len()
-                        || compare_cell(&row[col], value) != 0
+                        || !cell_equal(&row[col], value)
                     {
                         verified = false;
                         break;
@@ -2716,7 +3108,7 @@ impl MemDb {
             self.tables[ti].rows.iter().enumerate()
         {
             if col < row.len()
-                && compare_cell(&row[col], value) == 0
+                && cell_equal(&row[col], value)
             {
                 hits.push(i);
             }
@@ -2759,45 +3151,53 @@ impl MemDb {
         if let Err(e) = self.materialize_classified(name) {
             return Err(e.message);
         }
-        let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> = Vec::new();
+        // Batch 8 S6: hits only. The translated form
+        // cloned every row three times per call (old +
+        // same/new pairs, then the rebuilt table), so a
+        // single-key put on a 20k table cloned 60k rows;
+        // journal_replace_pairs only ever journals
+        // changed pairs, so collecting changed hits in
+        // row order preserves journal/feed/FK order and
+        // error precedence exactly.
+        let mut hits: Vec<usize> = Vec::new();
+        let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> =
+            Vec::new();
         let mut i: usize = 0;
         while i < self.tables[ti].rows.len() {
-            let old = clone_row(&self.tables[ti].rows[i]);
-            if col < old.len()
-                && compare_cell(&old[col], value) == 0
+            let row = &self.tables[ti].rows[i];
+            if col < row.len()
+                && cell_equal(&row[col], value)
+                && !row_equal(row, new_row)
             {
-                pairs.push((old, clone_row(new_row)));
-            } else {
-                let same = clone_row(&old);
-                pairs.push((old, same));
+                hits.push(i);
+                pairs.push((
+                    clone_row(row),
+                    clone_row(new_row),
+                ));
             }
             i += 1;
         }
-        let mut changed: usize = 0;
+        let changed = pairs.len();
         i = 0;
         while i < pairs.len() {
-            if !row_equal(&pairs[i].0, &pairs[i].1) {
-                changed += 1;
-                self.fk_check_row(
-                    name,
-                    Some(&pairs[i].0),
-                    &pairs[i].1,
-                )?;
-                self.fk_check_parent_key(
-                    name,
-                    &pairs[i].0,
-                    &pairs[i].1,
-                )?;
-            }
+            self.fk_check_row(
+                name,
+                Some(&pairs[i].0),
+                &pairs[i].1,
+            )?;
+            self.fk_check_parent_key(
+                name,
+                &pairs[i].0,
+                &pairs[i].1,
+            )?;
             i += 1;
         }
-        let mut rows: Vec<Vec<Cell>> = Vec::new();
         i = 0;
-        while i < pairs.len() {
-            rows.push(clone_row(&pairs[i].1));
+        while i < hits.len() {
+            self.tables[ti].rows[hits[i]] =
+                clone_row(&pairs[i].1);
             i += 1;
         }
-        self.tables[ti].rows = rows;
         if name == "session_message" && changed > 0 {
             self.sm_index = None;
         }
@@ -2865,8 +3265,9 @@ pub struct FkDef {
     pub on_delete: &'static str,
 }
 
-pub fn fk_registry() -> Vec<FkDef> {
-    vec![
+// Batch 8 S6: static registry; fk_check_row runs per
+// insert/put and used to allocate this Vec every call.
+pub const FK_REGISTRY: &[FkDef] = &[
         FkDef { child: "account_state", column: "active_account_id", parent: "account", parent_column: "id", on_delete: "set_null" },
         FkDef { child: "codemode_repl_blob_ref", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
         FkDef { child: "codemode_repl_session", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
@@ -2888,13 +3289,28 @@ pub fn fk_registry() -> Vec<FkDef> {
         FkDef { child: "session_part", column: "session_id", parent: "session_v2", parent_column: "id", on_delete: "cascade" },
         FkDef { child: "session_v2", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
         FkDef { child: "worktree", column: "project_id", parent: "project", parent_column: "id", on_delete: "cascade" },
-    ]
+    ];
+
+pub fn fk_registry() -> Vec<FkDef> {
+    let mut out: Vec<FkDef> = Vec::with_capacity(FK_REGISTRY.len());
+    let mut i: usize = 0;
+    while i < FK_REGISTRY.len() {
+        out.push(FkDef {
+            child: FK_REGISTRY[i].child,
+            column: FK_REGISTRY[i].column,
+            parent: FK_REGISTRY[i].parent,
+            parent_column: FK_REGISTRY[i].parent_column,
+            on_delete: FK_REGISTRY[i].on_delete,
+        });
+        i += 1;
+    }
+    out
 }
 
 // Dispatch判定: the registry entry governing
 // (child table, column), if any.
 pub fn fk_dispatch(child: &str, column: &str) -> Option<FkDef> {
-    let reg = fk_registry();
+    let reg = FK_REGISTRY;
     let mut i: usize = 0;
     while i < reg.len() {
         if reg[i].child == child && reg[i].column == column {
@@ -2967,7 +3383,7 @@ impl MemDb {
         if self.fk_suspended() {
             return Ok(());
         }
-        let reg = fk_registry();
+        let reg = FK_REGISTRY;
         let mut i: usize = 0;
         while i < reg.len() {
             let fk = &reg[i];
@@ -3056,7 +3472,7 @@ impl MemDb {
         if self.fk_suspended() {
             return Ok(());
         }
-        let reg = fk_registry();
+        let reg = FK_REGISTRY;
         let mut i: usize = 0;
         while i < reg.len() {
             let fk = &reg[i];
@@ -3149,7 +3565,7 @@ impl MemDb {
         if removed.is_empty() || self.fk_suspended() {
             return Ok(());
         }
-        let reg = fk_registry();
+        let reg = FK_REGISTRY;
         let mut i: usize = 0;
         while i < reg.len() {
             let fk = FkDef {
@@ -3187,40 +3603,38 @@ impl MemDb {
                             return Err(e.message);
                         }
                         if !keys.is_empty() {
-                            if fk.on_delete == "cascade" {
-                                let mut gone: Vec<Vec<Cell>> =
-                                    Vec::new();
-                                let mut kept: Vec<Vec<Cell>> =
-                                    Vec::new();
-                                j = 0;
-                                while j
-                                    < self.tables[cti].rows.len()
-                                {
-                                    let row = clone_row(
-                                        &self.tables[cti].rows[j],
-                                    );
-                                    let mut hit = false;
-                                    if ci < row.len() {
-                                        let mut k: usize = 0;
-                                        while k < keys.len() {
-                                            if compare_cell(
-                                                &row[ci], &keys[k],
-                                            ) == 0
-                                            {
-                                                hit = true;
-                                            }
+                            // Batch 8 S6: hits only; the
+                            // translated partition cloned
+                            // every child row per parent
+                            // delete. Gone/pair order and
+                            // journal shapes unchanged.
+                            let mut hits: Vec<usize> =
+                                Vec::new();
+                            j = 0;
+                            while j
+                                < self.tables[cti].rows.len()
+                            {
+                                let row =
+                                    &self.tables[cti].rows[j];
+                                if ci < row.len() {
+                                    let mut k: usize = 0;
+                                    while k < keys.len() {
+                                        if cell_equal(
+                                            &row[ci], &keys[k],
+                                        ) {
+                                            hits.push(j);
+                                            k = keys.len();
+                                        } else {
                                             k += 1;
                                         }
                                     }
-                                    if hit {
-                                        gone.push(row);
-                                    } else {
-                                        kept.push(row);
-                                    }
-                                    j += 1;
                                 }
-                                if !gone.is_empty() {
-                                    self.tables[cti].rows = kept;
+                                j += 1;
+                            }
+                            if fk.on_delete == "cascade" {
+                                if !hits.is_empty() {
+                                    let gone = self
+                                        .remove_hits(cti, &hits);
                                     if fk.child
                                         == "session_message"
                                     {
@@ -3241,44 +3655,26 @@ impl MemDb {
                                     Vec<Cell>,
                                     Vec<Cell>,
                                 )> = Vec::new();
-                                j = 0;
-                                while j
-                                    < self.tables[cti].rows.len()
-                                {
+                                let mut h: usize = 0;
+                                while h < hits.len() {
                                     let old = clone_row(
-                                        &self.tables[cti].rows[j],
+                                        &self.tables[cti]
+                                            .rows[hits[h]],
                                     );
                                     let mut new =
                                         clone_row(&old);
-                                    let mut hit = false;
-                                    if ci < old.len() {
-                                        let mut k: usize = 0;
-                                        while k < keys.len() {
-                                            if compare_cell(
-                                                &old[ci], &keys[k],
-                                            ) == 0
-                                            {
-                                                hit = true;
-                                            }
-                                            k += 1;
-                                        }
-                                    }
-                                    if hit {
-                                        new[ci] = Cell::Null;
-                                    }
+                                    new[ci] = Cell::Null;
                                     pairs.push((old, new));
-                                    j += 1;
+                                    h += 1;
                                 }
-                                let mut rows: Vec<Vec<Cell>> =
-                                    Vec::new();
-                                j = 0;
-                                while j < pairs.len() {
-                                    rows.push(clone_row(
-                                        &pairs[j].1,
-                                    ));
-                                    j += 1;
+                                h = 0;
+                                while h < hits.len() {
+                                    self.tables[cti].rows
+                                        [hits[h]] = clone_row(
+                                        &pairs[h].1,
+                                    );
+                                    h += 1;
                                 }
-                                self.tables[cti].rows = rows;
                                 let child = fk.child;
                                 self.journal_replace_pairs(
                                     child, &pairs,
@@ -5939,40 +6335,47 @@ impl MemDb {
             Some(ti) => ti,
         };
         self.materialize_classified(name)?;
+        // Batch 8 S6: f over borrowed rows, keep only
+        // changed pairs (was: clone every row, then
+        // clone every result into a rebuilt table).
+        // FK order/precedence and journal pairs are the
+        // changed rows in row order, as before.
+        let mut hits: Vec<usize> = Vec::new();
         let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> =
             Vec::new();
         let mut i: usize = 0;
         while i < self.tables[ti].rows.len() {
-            let old = clone_row(&self.tables[ti].rows[i]);
-            let new = f(&old);
-            pairs.push((old, new));
-            i += 1;
-        }
-        let mut changed: usize = 0;
-        i = 0;
-        while i < pairs.len() {
-            if !row_equal(&pairs[i].0, &pairs[i].1) {
-                changed += 1;
-                classify_other(self.fk_check_row(
-                    name,
-                    Some(&pairs[i].0),
-                    &pairs[i].1,
-                ))?;
-                classify_other(self.fk_check_parent_key(
-                    name,
-                    &pairs[i].0,
-                    &pairs[i].1,
-                ))?;
+            let new = f(&self.tables[ti].rows[i]);
+            if !row_equal(&self.tables[ti].rows[i], &new) {
+                hits.push(i);
+                pairs.push((
+                    clone_row(&self.tables[ti].rows[i]),
+                    new,
+                ));
             }
             i += 1;
         }
-        let mut rows: Vec<Vec<Cell>> = Vec::new();
+        let changed = pairs.len();
         i = 0;
         while i < pairs.len() {
-            rows.push(clone_row(&pairs[i].1));
+            classify_other(self.fk_check_row(
+                name,
+                Some(&pairs[i].0),
+                &pairs[i].1,
+            ))?;
+            classify_other(self.fk_check_parent_key(
+                name,
+                &pairs[i].0,
+                &pairs[i].1,
+            ))?;
             i += 1;
         }
-        self.tables[ti].rows = rows;
+        i = 0;
+        while i < hits.len() {
+            self.tables[ti].rows[hits[i]] =
+                clone_row(&pairs[i].1);
+            i += 1;
+        }
         if name == "session_message" && changed > 0 {
             self.sm_index = None;
         }
@@ -6004,27 +6407,61 @@ impl MemDb {
     ) -> Result<(), ClassifiedError> {
         check_cells_classified(cells)?;
         self.mem_require_table(name)?;
-        let exists = {
-            let rows = self.mem_select_all_classified(name)?;
-            let mut found = false;
-            let mut i: usize = 0;
-            while i < rows.len() {
-                if same_key(&rows[i]) {
-                    found = true;
+        // Batch 8 S6: borrowed existence scan + hits-
+        // only replace (was select_all full-table clone
+        // plus map clone of every row). Materialize
+        // error surface kept from select_all_classified.
+        self.materialize_classified(name)?;
+        let ti = self.table_index(name).unwrap();
+        let mut exists = false;
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            if same_key(&self.tables[ti].rows[i]) {
+                exists = true;
+            }
+            i += 1;
+        }
+        if exists {
+            let mut hits: Vec<usize> = Vec::new();
+            let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> =
+                Vec::new();
+            i = 0;
+            while i < self.tables[ti].rows.len() {
+                let row = &self.tables[ti].rows[i];
+                if same_key(row) && !row_equal(row, cells) {
+                    hits.push(i);
+                    pairs.push((
+                        clone_row(row),
+                        clone_row(cells),
+                    ));
                 }
                 i += 1;
             }
-            found
-        };
-        if exists {
-            let cells2 = clone_row(cells);
-            self.mem_map_rows_classified(name, |row| {
-                if same_key(row) {
-                    clone_row(&cells2)
-                } else {
-                    clone_row(row)
-                }
-            })?;
+            let changed = pairs.len();
+            i = 0;
+            while i < pairs.len() {
+                classify_other(self.fk_check_row(
+                    name,
+                    Some(&pairs[i].0),
+                    &pairs[i].1,
+                ))?;
+                classify_other(self.fk_check_parent_key(
+                    name,
+                    &pairs[i].0,
+                    &pairs[i].1,
+                ))?;
+                i += 1;
+            }
+            i = 0;
+            while i < hits.len() {
+                self.tables[ti].rows[hits[i]] =
+                    clone_row(&pairs[i].1);
+                i += 1;
+            }
+            if name == "session_message" && changed > 0 {
+                self.sm_index = None;
+            }
+            self.journal_replace_pairs(name, &pairs);
             Ok(())
         } else {
             self.mem_insert_classified(name, cells)
@@ -6044,10 +6481,11 @@ impl MemDb {
     ) -> Result<(), ClassifiedError> {
         check_cells_classified(cells)?;
         self.mem_require_table(name)?;
-        let rows = self.mem_select_all_classified(name)?;
+        self.materialize_classified(name)?;
+        let ti = self.table_index(name).unwrap();
         let mut i: usize = 0;
-        while i < rows.len() {
-            if same_key(&rows[i]) {
+        while i < self.tables[ti].rows.len() {
+            if same_key(&self.tables[ti].rows[i]) {
                 let mut m = String::from(
                     "UNIQUE constraint failed: ",
                 );
@@ -6059,7 +6497,6 @@ impl MemDb {
         self.mem_insert_classified(name, cells)
     }
 
-    // p15_delete_classified: bool = any row removed.
     pub fn mem_p15_delete_classified<
         F: Fn(&Vec<Cell>) -> bool + Drop,
     >(
@@ -14928,5 +15365,71 @@ pub fn main() {
         println!("batch4 FAILED {}", b4_failed);
     }
     let _ = b4_checks;
+    // Batch 8 S6 eviction roundtrip: pending journal
+    // refuses, checkpoint (clear_journal) allows, shell
+    // guards fire, restore brings rows back identical,
+    // put/delete work after restore.
+    {
+        let mut edb = MemDb::new();
+        let cols = vec![
+            String::from("id"),
+            String::from("v"),
+        ];
+        let _ = edb.create_table("defs", &cols);
+        let mut i: usize = 0;
+        while i < 100 {
+            let _ = edb.insert_row(
+                "defs",
+                &vec![
+                    Cell::Text(format!("k{}", i)),
+                    Cell::Int(i as i64),
+                ],
+            );
+            i += 1;
+        }
+        let pending_refused =
+            edb.evict_table("defs").is_err();
+        edb.clear_journal();
+        let before = edb.residency_report()[0].total_bytes;
+        let evicted = edb.evict_table("defs").unwrap();
+        let shell_bytes =
+            edb.residency_report()[0].total_bytes;
+        let guard = edb
+            .insert_row(
+                "defs",
+                &vec![Cell::Text(String::from("x")), Cell::Int(1)],
+            )
+            .is_err();
+        let restored =
+            edb.restore_evicted_table(evicted).is_ok();
+        let after = edb.residency_report()[0].total_bytes;
+        let rows_ok = edb.row_count("defs") == 100
+            && edb.exists_by_key(
+                "defs",
+                0,
+                &Cell::Text(String::from("k42")),
+            );
+        let _ = edb.put_by_key(
+            "defs",
+            0,
+            &vec![
+                Cell::Text(String::from("k42")),
+                Cell::Int(4242),
+            ],
+        );
+        let put_ok = match edb.get_by_key(
+            "defs",
+            0,
+            &Cell::Text(String::from("k42")),
+        ) {
+            Some(r) => r[1] == Cell::Int(4242),
+            None => false,
+        };
+        println!(
+            "evict pending_refused={} before={} shell={} guard={} restored={} after={} rows_ok={} put_ok={}",
+            pending_refused, before, shell_bytes, guard,
+            restored, after, rows_ok, put_ok
+        );
+    }
     println!("domain self-test done");
 }

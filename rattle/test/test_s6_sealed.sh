@@ -1237,16 +1237,7 @@ pub fn main() {
     println!("test_s6_sealed: all ok");
 }
 EOF
-"$RATTLE" build --crate-name s6_test --output "$TMP/s6-test" --unproved \
-  --library-crates core,os,global,access,alloc,heap,std \
-  core="$P/core.rti" \
-  os="$P/os.rti,core" \
-  global="$P/global.rti,core" \
-  access="$P/access.rti,core,os" \
-  alloc="$P/alloc.rti,core,global" \
-  heap="$P/heap.rti,core,access,os" \
-  std="$P/std.rti,core,access,alloc,global,heap,os" \
-  s6_test="$TMP/s6.rt,core,std"
+bash test/build_foreign.sh s6_test "$TMP/s6.rt" "$TMP/s6-test"
 OUT="$(S6_SESS_DIR="$TMP" "$TMP/s6-test")"
 echo "$OUT"
 echo "test_s6_sealed: $(echo "$OUT" | grep -c '^ok ') checks ok"

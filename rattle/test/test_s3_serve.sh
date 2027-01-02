@@ -58,16 +58,7 @@ mod store;
 mod serve;
 pub fn main() { serve::main(); }
 EOF
-"$RATTLE" build --crate-name serve_s3 --output "$TMP/serve-s3" --unproved \
-  --library-crates core,os,global,access,alloc,heap,std \
-  core="$P/core.rti" \
-  os="$P/os.rti,core" \
-  global="$P/global.rti,core" \
-  access="$P/access.rti,core,os" \
-  alloc="$P/alloc.rti,core,global" \
-  heap="$P/heap.rti,core,access,os" \
-  std="$P/std.rti,core,access,alloc,global,heap,os" \
-  serve_s3="$TMP/src/main.rt,core,std"
+bash test/build_foreign.sh serve_s3 "$TMP/src/main.rt" "$TMP/serve-s3"
 OUT="$("$TMP/serve-s3" selftest)"
 echo "$OUT"
 echo "$OUT" | grep -Eq "s3_serve selftest: [0-9]+ passed, 0 failed"

@@ -259,6 +259,23 @@
 //   overlay scanned) and materialized tables covered;
 //   locator-overflow shapes decline once and scan.
 //
+// Perf batch 8 (reader residency): row_list encodes
+// cells straight to one wire buffer (segment decode
+// cell-by-cell, no table/String-per-cell materialize;
+// in-place header), row_list_stream chunk frames are
+// wire bytes with a validate-then-encode segment pass
+// (flush-then-error boundary unchanged), scan/twin
+// move instead of clone, and derived probe state
+// (hidden + declared cached indexes, chunk verdicts)
+// is capped (LRU / wholesale-clear) and idle-evicted
+// past the same 10s bound with release_kept handing
+// pages back (serve big-op/conn-end/load points too).
+// Snapshot bytes and materialized logical rows stay
+// resident by design: snapshot semantics serve the
+// loaded generation after the file vanishes/changes
+// (batch 7 option A), so table data is not evicted
+// to a file re-read. Stats shape unchanged.
+//
 // Gaps (later batches / other shards, recorded honestly,
 // never silently approximated):
 // - Migration persist tails: the OCaml windows-unsafe
@@ -1213,6 +1230,103 @@ impl<'a> PCursor<'a> {
             Err("bad cell tag")
         }
     }
+    // Decode one cell straight into its length-prefixed
+    // wire field (perf batch 8, row_list): validation,
+    // bounds, check order and error strings are
+    // get_cell/get_cell_compact's verbatim, including
+    // the lossy-UTF8 text shape, but no Cell/String is
+    // materialized -- valid text copies slice-to-wire.
+    // On error `out` may hold a partial field; callers
+    // discard the whole buffer on error (row_list is
+    // all-or-error on the wire).
+    fn encode_cell_field(
+        &mut self,
+        compact: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<(), &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if compact {
+            if tag == 0 {
+                put_u32(out, 1);
+                out.push(b'N');
+                Ok(())
+            } else if tag >= 1 && tag <= 8 {
+                let n = tag as usize;
+                self.need(n)?;
+                let v = compact_int_at(self.data, self.pos, n);
+                self.pos += n;
+                put_u32(out, int_field_len(v));
+                out.push(b'I');
+                out.extend_from_slice(
+                    format!("{}", v).as_bytes(),
+                );
+                Ok(())
+            } else if tag == 9 {
+                let n = self.get_uvarint()?;
+                if n > MAX_CELL_BYTES as u64 {
+                    return Err("cell over bound");
+                }
+                let n = n as usize;
+                self.need(n)?;
+                self.encode_text_field(n, out);
+                Ok(())
+            } else if tag >= 16 {
+                let n = (tag - 16) as usize;
+                self.need(n)?;
+                self.encode_text_field(n, out);
+                Ok(())
+            } else {
+                Err("bad compact cell tag")
+            }
+        } else if tag == 0 {
+            put_u32(out, 1);
+            out.push(b'N');
+            Ok(())
+        } else if tag == 1 {
+            self.need(8)?;
+            let v = u64_be_at(self.data, self.pos) as i64;
+            self.pos += 8;
+            put_u32(out, int_field_len(v));
+            out.push(b'I');
+            out.extend_from_slice(format!("{}", v).as_bytes());
+            Ok(())
+        } else if tag == 2 {
+            let n = self.get_u32()? as usize;
+            self.need(n)?;
+            // get_cell bound-checks the lossy string's
+            // length; valid UTF-8 keeps n, invalid can
+            // only grow (replacement chars), so checking
+            // the encoded length below is the same test.
+            let start = out.len();
+            self.encode_text_field(n, out);
+            if out.len() - start - 5 > MAX_CELL_BYTES {
+                return Err("cell over bound");
+            }
+            Ok(())
+        } else {
+            Err("bad cell tag")
+        }
+    }
+    // "T<text>" field for the n text bytes at pos
+    // (already need()-checked): slice copy when valid
+    // UTF-8, lossy conversion otherwise, exactly the
+    // String get_cell would have built.
+    fn encode_text_field(&mut self, n: usize, out: &mut Vec<u8>) {
+        let raw = &self.data[self.pos..self.pos + n];
+        self.pos += n;
+        if std::str::from_utf8(raw).is_ok() {
+            put_u32(out, 1 + n);
+            out.push(b'T');
+            out.extend_from_slice(raw);
+        } else {
+            let s = String::from_utf8_lossy(raw).into_owned();
+            put_u32(out, 1 + s.len());
+            out.push(b'T');
+            out.extend_from_slice(s.as_bytes());
+        }
+    }
 }
 
 // Signed big-endian int of width n (1..8), sign-extended.
@@ -1636,16 +1750,16 @@ fn decode_table_rows(
     snap: &Snapshot,
     table: &TableSnap,
 ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
-    let mut out: Vec<Vec<Cell>> = Vec::new();
+    // Move segment rows in (perf batch 8): the old
+    // per-row clone doubled the scan peak (every text
+    // cell allocated twice) for no semantic reason.
+    let mut out: Vec<Vec<Cell>> =
+        Vec::with_capacity(table.row_count as usize);
     let mut si: usize = 0;
     while si < table.segments.len() {
         let seg = table.segments[si].clone();
-        let rows = decode_segment(snap, table, &seg)?;
-        let mut ri: usize = 0;
-        while ri < rows.len() {
-            out.push(rows[ri].clone());
-            ri += 1;
-        }
+        let mut rows = decode_segment(snap, table, &seg)?;
+        out.append(&mut rows);
         si += 1;
     }
     Ok(out)
@@ -2874,13 +2988,17 @@ fn column_index(columns: &[String], name: &str) -> Option<usize> {
     None
 }
 
-// parse_segment: frame verified first, then rows decoded
-// in insertion order with exact row-length accounting.
-fn decode_segment(
-    snap: &Snapshot,
-    table: &TableSnap,
+// Verified segment cursor: frame checksum, record
+// type, row-count header -- the shared prefix of
+// decode_segment / encode_segment_cells /
+// stream_segment (perf batch 8). Returns the cursor
+// at the first row, the compact flag, and the row
+// count; row-level validation is each caller's loop,
+// messages verbatim from decode_segment.
+fn segment_cursor<'a>(
+    snap: &'a Snapshot,
     seg: &SegDir,
-) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+) -> Result<(PCursor<'a>, bool, u32), ClassifiedError> {
     let start = verify_frame_at(
         snap.format,
         &snap.data,
@@ -2901,8 +3019,22 @@ fn decode_segment(
     if n != seg.rows {
         return Err(corrupt("segment row count mismatch"));
     }
+    Ok((cur, compact, n))
+}
+
+// parse_segment: frame verified first, then rows decoded
+// in insertion order with exact row-length accounting.
+fn decode_segment(
+    snap: &Snapshot,
+    table: &TableSnap,
+    seg: &SegDir,
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let (mut cur, compact, n) = segment_cursor(snap, seg)?;
     let n_cols = table.columns.len();
-    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    // Exact capacities (perf batch 8): realloc growth
+    // churn fragments the allocator segments a slim
+    // reader then cannot hand back on idle release.
+    let mut rows: Vec<Vec<Cell>> = Vec::with_capacity(n as usize);
     let mut ri: u32 = 0;
     while ri < n {
         let len = if compact {
@@ -2916,7 +3048,7 @@ fn decode_segment(
         };
         let row_start = cur.pos;
         cur.need(len).map_err(corrupt)?;
-        let mut row: Vec<Cell> = Vec::new();
+        let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
         let mut ci: usize = 0;
         while ci < n_cols {
             let cell = if compact {
@@ -2933,7 +3065,7 @@ fn decode_segment(
         rows.push(row);
         ri += 1;
     }
-    if cur.pos != payload.len() {
+    if cur.pos != cur.limit {
         return Err(corrupt("trailing bytes in segment"));
     }
     Ok(rows)
@@ -3082,7 +3214,23 @@ struct CachedIndex {
     len: u32,
     si: SortedIndex,
     verified: Vec<bool>,
+    // Last probe through this index (perf batch 8):
+    // idle-evicted like the hidden indexes below, so a
+    // declared index probed once does not keep its
+    // parsed block directory resident for the worker's
+    // whole life. Eviction only drops derived verdicts;
+    // the next probe re-parses and re-verifies from the
+    // immutable snapshot bytes, same results/errors.
+    last_use: Instant,
 }
+
+// Resident caps for the derived probe caches (perf
+// batch 8): at most this many parsed declared indexes
+// (least-recently-used evicted on insert) and this
+// many row-chunk verdicts (cleared wholesale at the
+// cap; re-verifying a 256-byte chunk is one lane64).
+const CACHED_INDEX_MAX: usize = 8;
+const CHUNK_VERDICT_MAX: usize = 8192;
 
 #[derive(Drop)]
 struct ProbeCache {
@@ -3091,6 +3239,10 @@ struct ProbeCache {
     // length verified at that start (a different length
     // at the same start re-verifies).
     chunks: HashMap<usize, usize>,
+    // Last declared-index probe (chunk verdicts are
+    // only minted/consumed on that path): the chunk
+    // map idle-evicts as a whole past the bound.
+    chunks_last_use: Instant,
     // Hidden point-query indexes for columns with no
     // declared index (perf batch 5, see hidden_probe):
     // shells track eq-lookup state, built entries
@@ -3103,39 +3255,63 @@ impl ProbeCache {
         ProbeCache {
             indexes: Vec::new(),
             chunks: HashMap::new(),
+            chunks_last_use: Instant::now(),
             hidden: Vec::new(),
         }
     }
 
-    // Drop built hidden indexes unused for the idle
-    // bound (release); shells survive so the next
-    // lookup rebuilds at once instead of re-counting.
-    fn evict_hidden_idle(&mut self, now: Instant) {
+    // Drop derived probe state unused for the idle
+    // bound (perf batch 8, index-level): built hidden
+    // indexes (shells survive so the next lookup
+    // rebuilds at once instead of re-counting), parsed
+    // declared indexes, and the chunk-verdict map.
+    // Returns true when anything was freed, so the
+    // caller can hand the pages back (release_kept);
+    // freeing alone leaves them resident in the
+    // allocator, which is why idle Pss never dropped.
+    fn evict_idle(&mut self, now: Instant) -> bool {
+        let bound = Duration::from_millis(HIDDEN_IDLE_EVICT_MS);
+        let mut freed = false;
         let mut i: usize = 0;
         while i < self.hidden.len() {
             if self.hidden[i].built.is_some()
                 && now.duration_since(self.hidden[i].last_use)
-                    >= Duration::from_millis(
-                        HIDDEN_IDLE_EVICT_MS,
-                    )
+                    >= bound
             {
                 self.hidden[i].built = None;
+                freed = true;
             }
             i += 1;
         }
+        i = 0;
+        while i < self.indexes.len() {
+            if now.duration_since(self.indexes[i].last_use)
+                >= bound
+            {
+                self.indexes.remove(i);
+                freed = true;
+            } else {
+                i += 1;
+            }
+        }
+        if !self.chunks.is_empty()
+            && now.duration_since(self.chunks_last_use) >= bound
+        {
+            self.chunks = HashMap::new();
+            freed = true;
+        }
+        freed
     }
 
-    // Earliest idle-eviction deadline among built
-    // hidden indexes, for the serve frame wait.
-    fn hidden_evict_deadline(&self) -> Option<Instant> {
+    // Earliest idle-eviction deadline among resident
+    // derived probe state, for the serve frame wait.
+    fn evict_deadline(&self) -> Option<Instant> {
+        let bound = Duration::from_millis(HIDDEN_IDLE_EVICT_MS);
         let mut out: Option<Instant> = None;
         let mut i: usize = 0;
         while i < self.hidden.len() {
             if self.hidden[i].built.is_some() {
-                let d = self.hidden[i].last_use
-                    + Duration::from_millis(
-                        HIDDEN_IDLE_EVICT_MS,
-                    );
+                let d = self.hidden[i].last_use + bound;
                 out = Some(match out {
                     None => d,
                     Some(prev) => {
@@ -3144,6 +3320,26 @@ impl ProbeCache {
                 });
             }
             i += 1;
+        }
+        i = 0;
+        while i < self.indexes.len() {
+            let d = self.indexes[i].last_use + bound;
+            out = Some(match out {
+                None => d,
+                Some(prev) => {
+                    if d < prev { d } else { prev }
+                }
+            });
+            i += 1;
+        }
+        if !self.chunks.is_empty() {
+            let d = self.chunks_last_use + bound;
+            out = Some(match out {
+                None => d,
+                Some(prev) => {
+                    if d < prev { d } else { prev }
+                }
+            });
         }
         out
     }
@@ -4073,10 +4269,16 @@ fn verify_row_chunks(
             if actual != u64_be_at(&seg.chunks, idx * 8) {
                 return Err(corrupt("segment chunk checksum mismatch"));
             }
-            snap.probe_cache
-                .borrow_mut()
-                .chunks
-                .insert(abs_start, clen);
+            let mut cache = snap.probe_cache.borrow_mut();
+            // Bounded verdict residency (perf batch 8):
+            // clear wholesale at the cap rather than
+            // growing with every distinct chunk a point
+            // workload touches; re-verify is one lane64
+            // over at most chunk_bytes.
+            if cache.chunks.len() >= CHUNK_VERDICT_MAX {
+                cache.chunks = HashMap::new();
+            }
+            cache.chunks.insert(abs_start, clen);
         }
         idx += 1;
     }
@@ -4195,6 +4397,13 @@ fn index_probe(
         // never cached, so corrupt segments keep erroring
         // on every probe with the same message.
         let mut cache = snap.probe_cache.borrow_mut();
+        // Idle eviction on the lookup path too (perf
+        // batch 8): a one-shot/one-connection caller
+        // never reaches the serve wait wakeup. The
+        // index about to be probed re-parses if it was
+        // idle past the bound; results are identical.
+        cache.evict_idle(Instant::now());
+        cache.chunks_last_use = Instant::now();
         let mut ci: usize = 0;
         while ci < cache.indexes.len()
             && !(cache.indexes[ci].offset == index.offset
@@ -4206,13 +4415,31 @@ fn index_probe(
             let si =
                 parse_sorted_header(payload, &index.table, &index.column)?;
             let verified = vec![false; si.blocks.len()];
+            // Resident cap: evict the least-recently-used
+            // parsed index to fit (derived state only).
+            while cache.indexes.len() >= CACHED_INDEX_MAX {
+                let mut victim: usize = 0;
+                let mut i: usize = 1;
+                while i < cache.indexes.len() {
+                    if cache.indexes[i].last_use
+                        < cache.indexes[victim].last_use
+                    {
+                        victim = i;
+                    }
+                    i += 1;
+                }
+                cache.indexes.remove(victim);
+            }
             cache.indexes.push(CachedIndex {
                 offset: index.offset,
                 len: index.len,
                 si,
                 verified,
+                last_use: Instant::now(),
             });
+            ci = cache.indexes.len() - 1;
         }
+        cache.indexes[ci].last_use = Instant::now();
         let entry = &mut cache.indexes[ci];
         // Candidate range: first block with last >= key,
         // then while the next block's first <= key. The
@@ -4666,7 +4893,7 @@ fn hidden_probe(
     let mut build = false;
     {
         let mut cache = snap.probe_cache.borrow_mut();
-        cache.evict_hidden_idle(now);
+        cache.evict_idle(now);
         let mut hi: usize = 0;
         while hi < cache.hidden.len()
             && !(cache.hidden[hi].table == table_name
@@ -4873,23 +5100,29 @@ fn hidden_probe(
     )?))
 }
 
-// Idle release for the serve loops: drop built hidden
-// indexes past the idle bound even when no lookup is
-// arriving to notice.
-fn loaded_evict_hidden_idle(loaded: &Loaded) {
+// Idle release for the serve loops: drop derived
+// probe state (hidden/declared indexes, chunk
+// verdicts) past the idle bound even when no lookup
+// is arriving to notice, and hand the freed pages
+// back to the OS (perf batch 8: freeing without
+// release_kept left idle Pss at the peak).
+fn loaded_evict_idle(loaded: &Loaded) {
     if let Loaded::Snap(snap) = loaded {
-        let mut cache = snap.probe_cache.borrow_mut();
-        if !cache.hidden.is_empty() {
-            cache.evict_hidden_idle(Instant::now());
+        let freed = snap
+            .probe_cache
+            .borrow_mut()
+            .evict_idle(Instant::now());
+        if freed {
+            std::alloc::release_kept();
         }
     }
 }
 
-fn loaded_hidden_deadline(loaded: &Loaded) -> Option<Instant> {
+fn loaded_evict_deadline(loaded: &Loaded) -> Option<Instant> {
     match loaded {
         Loaded::Empty => None,
         Loaded::Snap(snap) => {
-            snap.probe_cache.borrow().hidden_evict_deadline()
+            snap.probe_cache.borrow().evict_deadline()
         }
     }
 }
@@ -5109,8 +5342,19 @@ fn twin_cell(cell: &Cell) -> SnapshotCell {
 }
 
 fn twin_rows(rows: Vec<Vec<Cell>>) -> Vec<Vec<SnapshotCell>> {
-    rows.iter()
-        .map(|r| r.iter().map(twin_cell).collect())
+    // Move cells out (perf batch 8): rows is owned, so
+    // text strings transfer instead of cloning -- the
+    // scan peak no longer holds two copies of the table.
+    rows.into_iter()
+        .map(|r| {
+            r.into_iter()
+                .map(|cell| match cell {
+                    Cell::Null => SnapshotCell::Null,
+                    Cell::Int(i) => SnapshotCell::Int(i),
+                    Cell::Text(s) => SnapshotCell::Text(s),
+                })
+                .collect()
+        })
         .collect()
 }
 
@@ -5118,7 +5362,14 @@ pub fn snapshot_open(
     path: &str,
 ) -> Result<SnapshotRead, SnapshotError> {
     match load_snapshot(path) {
-        Ok(loaded) => Ok(SnapshotRead { loaded }),
+        Ok(loaded) => {
+            // Load transient freed; resident floor is
+            // the snapshot shape (perf batch 8). Callers
+            // that already release (reader-serve) pay a
+            // second no-op trim.
+            std::alloc::release_kept();
+            Ok(SnapshotRead { loaded })
+        }
         Err(e) => Err(snapshot_error(e)),
     }
 }
@@ -5132,6 +5383,9 @@ pub fn snapshot_reload(
     match load_snapshot(path) {
         Ok(fresh) => {
             read.loaded = fresh;
+            // Old generation + load transient are freed
+            // pages now (perf batch 8).
+            std::alloc::release_kept();
             Ok(())
         }
         Err(e) => Err(snapshot_error(e)),
@@ -5174,7 +5428,19 @@ pub fn snapshot_scan(
     table: &str,
 ) -> Result<Vec<Vec<SnapshotCell>>, SnapshotError> {
     match scan_loaded(&read.loaded, table) {
-        Ok(rows) => Ok(twin_rows(rows)),
+        Ok(rows) => {
+            let big = rows.len() >= 2048;
+            let out = twin_rows(rows);
+            if big {
+                // Decode-side transients/fragmentation
+                // from a table-sized scan do not stay
+                // resident behind the result (batch 8);
+                // the result rows themselves are live
+                // and untouched by the trim.
+                std::alloc::release_kept();
+            }
+            Ok(out)
+        }
         Err(e) => Err(snapshot_error(e)),
     }
 }
@@ -5589,43 +5855,258 @@ fn row_get_frame(
     }
 }
 
-// row_list payload: row count, column count (from the first
-// row, 0 when no rows -- the OCaml shape), flattened cells.
-fn row_list_payload(
-    loaded: &Loaded,
-    table: &str,
-) -> Result<Vec<String>, ClassifiedError> {
-    let rows = scan_loaded(loaded, table)?;
-    let ncols = if rows.is_empty() { 0 } else { rows[0].len() };
-    let mut out: Vec<String> =
-        vec![format!("{}", rows.len()), format!("{}", ncols)];
+// ---- row_list / row_list_stream wire encode ----
+// Perf batch 8 residency: the old shapes materialized
+// the whole table (Vec<Vec<Cell>>), then a String per
+// cell, then cloned those into frames, then copied
+// into the wire buffer -- a 20k-row list peaked over
+// 20MiB and the allocator kept the pages resident
+// after (reader Pss ~19.4MiB idle). Now cells encode
+// straight to wire bytes: segment rows decode
+// cell-by-cell into the body buffer (encode_cell_field,
+// no Cell/String per cell), materialized/overlay rows
+// encode borrowed. Wire bytes, row order, counts,
+// ncols shape (first row, 0 when empty) and error
+// shapes are the payload forms' verbatim; row_list
+// stays all-or-error (body discarded on error), and
+// stream keeps segment-at-a-time decode so the
+// flush-then-error boundary is unchanged.
+
+// Encode borrowed rows' cells into body; count/ncols
+// track the row_list shape (ncols = first row's len).
+fn encode_rows_cells(
+    body: &mut Vec<u8>,
+    rows: &[Vec<Cell>],
+    count: &mut usize,
+    ncols: &mut usize,
+) {
     let mut i: usize = 0;
     while i < rows.len() {
+        if *count == 0 {
+            *ncols = rows[i].len();
+        }
         let mut j: usize = 0;
         while j < rows[i].len() {
-            out.push(cell_to_field(&rows[i][j]));
+            put_cell_field(body, &rows[i][j]);
             j += 1;
         }
+        *count += 1;
         i += 1;
     }
-    Ok(out)
 }
 
-// row_list_stream frames: 128-row chunk frames, then the
-// ok terminator; on error the pending chunk flushes first,
-// then the err frame (the OCaml flush-then-error shape).
-// Decoding is segment by segment so rows before a corrupt
-// segment are delivered before the error, as the fold does.
-fn row_list_stream_frames(
+// One segment's cells straight to wire: decode_segment
+// validation/messages/order verbatim, rows never
+// materialized. Only for all-or-error callers
+// (row_list): a late segment error discards the body.
+fn encode_segment_cells(
+    snap: &Snapshot,
+    table: &TableSnap,
+    seg: &SegDir,
+    body: &mut Vec<u8>,
+    count: &mut usize,
+    ncols: &mut usize,
+) -> Result<(), ClassifiedError> {
+    let (mut cur, compact, n) = segment_cursor(snap, seg)?;
+    let n_cols = table.columns.len();
+    let mut ri: u32 = 0;
+    while ri < n {
+        let len = if compact {
+            let v = cur.get_uvarint().map_err(corrupt)?;
+            if v > MAX_RECORD_BYTES as u64 {
+                return Err(corrupt("segment row length out of range"));
+            }
+            v as usize
+        } else {
+            cur.get_u32().map_err(corrupt)? as usize
+        };
+        let row_start = cur.pos;
+        cur.need(len).map_err(corrupt)?;
+        if *count == 0 {
+            *ncols = n_cols;
+        }
+        let mut ci: usize = 0;
+        while ci < n_cols {
+            cur.encode_cell_field(compact, body)
+                .map_err(corrupt)?;
+            ci += 1;
+        }
+        if cur.pos != row_start + len {
+            return Err(corrupt("segment row length mismatch"));
+        }
+        *count += 1;
+        ri += 1;
+    }
+    if cur.pos != cur.limit {
+        return Err(corrupt("trailing bytes in segment"));
+    }
+    Ok(())
+}
+
+// Assemble one ok frame in place: id, "ok", then the
+// two count fields and the pre-encoded cell body. The
+// body buffer starts with `reserve` scratch bytes
+// (an upper bound on the header), so the frame is one
+// allocation -- no body+frame double residency at the
+// peak (perf batch 8); the body shifts left over the
+// slack once the exact header length is known.
+fn assemble_list_frame(
+    id: &str,
+    count: usize,
+    ncols: usize,
+    mut body: Vec<u8>,
+    reserve: usize,
+) -> Vec<u8> {
+    let count_s = format!("{}", count);
+    let ncols_s = format!("{}", ncols);
+    let header_len = 4 + 4 + id.len() + 4 + 2 + 4 + count_s.len()
+        + 4 + ncols_s.len();
+    let cells_len = body.len() - reserve;
+    body.copy_within(reserve..reserve + cells_len, header_len);
+    body.truncate(header_len + cells_len);
+    let payload_len = header_len - 4 + cells_len;
+    let mut pos: usize = 0;
+    put_bytes_at(&mut body, &mut pos, &(payload_len as u32).to_be_bytes());
+    put_bytes_at(&mut body, &mut pos, &(id.len() as u32).to_be_bytes());
+    put_bytes_at(&mut body, &mut pos, id.as_bytes());
+    put_bytes_at(&mut body, &mut pos, &(2u32).to_be_bytes());
+    put_bytes_at(&mut body, &mut pos, b"ok");
+    put_bytes_at(
+        &mut body,
+        &mut pos,
+        &(count_s.len() as u32).to_be_bytes(),
+    );
+    put_bytes_at(&mut body, &mut pos, count_s.as_bytes());
+    put_bytes_at(
+        &mut body,
+        &mut pos,
+        &(ncols_s.len() as u32).to_be_bytes(),
+    );
+    put_bytes_at(&mut body, &mut pos, ncols_s.as_bytes());
+    body
+}
+
+fn put_bytes_at(body: &mut [u8], pos: &mut usize, bytes: &[u8]) {
+    body[*pos..*pos + bytes.len()].copy_from_slice(bytes);
+    *pos += bytes.len();
+}
+
+// row_list reply as wire bytes: row count, column
+// count (first row, 0 when no rows), flattened cells.
+// Table resolution follows scan_table (first mat hit).
+fn row_list_frame(
     loaded: &Loaded,
     id: &str,
     table: &str,
-) -> Vec<Vec<String>> {
-    let mut frames: Vec<Vec<String>> = Vec::new();
-    let mut chunk: Vec<String> = Vec::new();
+) -> Result<Vec<u8>, ClassifiedError> {
+    let snap = match loaded {
+        Loaded::Empty => {
+            return Err(other(format!("no such table: {}", table)))
+        }
+        Loaded::Snap(s) => s,
+    };
+    // Header scratch reserve (see assemble_list_frame):
+    // frame len + id field + "ok" + two count fields
+    // with generous digit room.
+    let reserve = 4 + 4 + id.len() + 4 + 2 + 4 + 10 + 4 + 10;
+    let mut body: Vec<u8> = vec![0u8; reserve];
+    let mut count: usize = 0;
+    let mut ncols: usize = 0;
+    if let Some(mat) = &snap.mat {
+        let mut mi: usize = 0;
+        let mut hit: Option<usize> = None;
+        while mi < mat.len() {
+            if mat[mi].name == table {
+                hit = Some(mi);
+                break;
+            }
+            mi += 1;
+        }
+        let mi = match hit {
+            Some(mi) => mi,
+            None => {
+                return Err(other(format!("no such table: {}", table)))
+            }
+        };
+        match &mat[mi].rows {
+            Some(rows) => {
+                encode_rows_cells(&mut body, rows, &mut count, &mut ncols)
+            }
+            None => {
+                let t = find_table(snap, table).expect(
+                    "mat row-less table is in directory",
+                );
+                encode_table_segments(
+                    snap, t, &mut body, &mut count, &mut ncols,
+                )?;
+                encode_rows_cells(
+                    &mut body,
+                    &mat[mi].overlay,
+                    &mut count,
+                    &mut ncols,
+                );
+            }
+        }
+        return Ok(assemble_list_frame(id, count, ncols, body, reserve));
+    }
+    let t = match find_table(snap, table) {
+        Some(t) => t,
+        None => return Err(other(format!("no such table: {}", table))),
+    };
+    encode_table_segments(snap, t, &mut body, &mut count, &mut ncols)?;
+    Ok(assemble_list_frame(id, count, ncols, body, reserve))
+}
+
+// All directory segments of one table, reserving the
+// body once from the segment payload sizes (wire body
+// is payload-sized, +- field prefixes) so the buffer
+// does not realloc-copy its way up the table.
+fn encode_table_segments(
+    snap: &Snapshot,
+    table: &TableSnap,
+    body: &mut Vec<u8>,
+    count: &mut usize,
+    ncols: &mut usize,
+) -> Result<(), ClassifiedError> {
+    let mut reserve: usize = 0;
+    let mut si: usize = 0;
+    while si < table.segments.len() {
+        reserve += table.segments[si].payload_len as usize;
+        si += 1;
+    }
+    if body.capacity() - body.len() < reserve {
+        body.reserve(reserve);
+    }
+    si = 0;
+    while si < table.segments.len() {
+        let seg = table.segments[si].clone();
+        encode_segment_cells(snap, table, &seg, body, count, ncols)?;
+        si += 1;
+    }
+    Ok(())
+}
+
+// row_list_stream wire frames: 128-row chunk frames,
+// then the ok terminator; on error the pending chunk
+// flushes first, then the err frame (the OCaml
+// flush-then-error shape). Decoding is segment by
+// segment so rows before a corrupt segment are
+// delivered before the error, as the fold does; chunk
+// cells encode straight to wire bytes (batch 8).
+fn row_list_stream_wire(
+    loaded: &Loaded,
+    id: &str,
+    table: &str,
+) -> Vec<Vec<u8>> {
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    let mut chunk: Vec<u8> = Vec::new();
     let mut chunk_rows: usize = 0;
     let mut ncols: usize = 0;
     let mut total: usize = 0;
+    // Chunking state shared by the three row sources;
+    // a struct-free closure would need &mut captures of
+    // everything, so each source loops explicitly below
+    // through stream_rows.
     let result: Result<(), ClassifiedError> = (|| {
         let snap = match loaded {
             Loaded::Empty => {
@@ -5639,8 +6120,9 @@ fn row_list_stream_frames(
         // A rows-None directory table with journal inserts
         // streams its segment rows then the overlay rows
         // (the fold_rows order; a corrupt segment errors
-        // before the overlay is reached).
-        let mut overlay: Vec<Vec<Cell>> = Vec::new();
+        // before the overlay is reached). Overlay rows
+        // encode borrowed (batch 8; was a deep clone).
+        let mut overlay: &[Vec<Cell>] = &[];
         if let Some(mat) = &snap.mat {
             let mut mi: usize = 0;
             let mut hit: Option<usize> = None;
@@ -5661,30 +6143,13 @@ fn row_list_stream_frames(
             };
             ncols = mat[mi].columns.len();
             if let Some(rows) = &mat[mi].rows {
-                let mut ri: usize = 0;
-                while ri < rows.len() {
-                    if ncols == 0 {
-                        ncols = rows[ri].len();
-                    }
-                    let mut j: usize = 0;
-                    while j < rows[ri].len() {
-                        chunk.push(cell_to_field(&rows[ri][j]));
-                        j += 1;
-                    }
-                    chunk_rows += 1;
-                    total += 1;
-                    if chunk_rows >= 128 {
-                        frames.push(stream_chunk_frame(
-                            id, chunk_rows, ncols, &chunk,
-                        ));
-                        chunk = Vec::new();
-                        chunk_rows = 0;
-                    }
-                    ri += 1;
-                }
+                stream_rows(
+                    id, rows, &mut frames, &mut chunk,
+                    &mut chunk_rows, &mut ncols, &mut total,
+                );
                 return Ok(());
             }
-            overlay = mat[mi].overlay.clone();
+            overlay = &mat[mi].overlay;
         }
         let t = match find_table(snap, table) {
             Some(t) => t,
@@ -5694,88 +6159,185 @@ fn row_list_stream_frames(
         let mut si: usize = 0;
         while si < t.segments.len() {
             let seg = t.segments[si].clone();
-            let rows = decode_segment(snap, t, &seg)?;
-            let mut ri: usize = 0;
-            while ri < rows.len() {
-                if ncols == 0 {
-                    ncols = rows[ri].len();
-                }
-                let mut j: usize = 0;
-                while j < rows[ri].len() {
-                    chunk.push(cell_to_field(&rows[ri][j]));
-                    j += 1;
-                }
-                chunk_rows += 1;
-                total += 1;
-                if chunk_rows >= 128 {
-                    frames.push(stream_chunk_frame(
-                        id, chunk_rows, ncols, &chunk,
-                    ));
-                    chunk = Vec::new();
-                    chunk_rows = 0;
-                }
-                ri += 1;
-            }
+            stream_segment(
+                snap, t, &seg, id, &mut frames, &mut chunk,
+                &mut chunk_rows, &mut ncols, &mut total,
+            )?;
             si += 1;
         }
-        // Journal overlay rows follow the segment rows,
-        // chunking across the boundary exactly as the
-        // fold delivers them.
-        let mut oi: usize = 0;
-        while oi < overlay.len() {
-            if ncols == 0 {
-                ncols = overlay[oi].len();
-            }
-            let mut j: usize = 0;
-            while j < overlay[oi].len() {
-                chunk.push(cell_to_field(&overlay[oi][j]));
-                j += 1;
-            }
-            chunk_rows += 1;
-            total += 1;
-            if chunk_rows >= 128 {
-                frames.push(stream_chunk_frame(
-                    id, chunk_rows, ncols, &chunk,
-                ));
-                chunk = Vec::new();
-                chunk_rows = 0;
-            }
-            oi += 1;
-        }
+        stream_rows(
+            id, overlay, &mut frames, &mut chunk,
+            &mut chunk_rows, &mut ncols, &mut total,
+        );
         Ok(())
     })();
     if chunk_rows > 0 {
-        frames.push(stream_chunk_frame(id, chunk_rows, ncols, &chunk));
+        frames.push(stream_chunk_wire(id, chunk_rows, ncols, &chunk));
     }
     match result {
-        Ok(()) => frames.push(vec![
+        Ok(()) => frames.push(encode_frame(&[
             id.to_string(),
             "ok".to_string(),
             format!("{}", total),
             format!("{}", ncols),
-        ]),
-        Err(e) => frames.push(reply_fields(id, Err(e))),
+        ])),
+        Err(e) => frames.push(encode_frame(&reply_fields(id, Err(e)))),
     }
     frames
 }
 
-fn stream_chunk_frame(
+// Stream one segment into the chunk state without
+// materializing its rows (perf batch 8), keeping the
+// flush-then-error boundary exact: pass 1 validates
+// the whole segment with decode_segment's checks
+// (cells decoded and dropped one at a time), so a
+// corrupt segment errors before any of its rows are
+// encoded or flushed; pass 2 encodes cells straight
+// to the chunk buffer and cannot fail on the same
+// immutable bytes. Cost is a second decode walk;
+// residency is chunk frames only.
+fn stream_segment(
+    snap: &Snapshot,
+    table: &TableSnap,
+    seg: &SegDir,
+    id: &str,
+    frames: &mut Vec<Vec<u8>>,
+    chunk: &mut Vec<u8>,
+    chunk_rows: &mut usize,
+    ncols: &mut usize,
+    total: &mut usize,
+) -> Result<(), ClassifiedError> {
+    let n_cols = table.columns.len();
+    // Pass 1: validate.
+    {
+        let (mut cur, compact, n) = segment_cursor(snap, seg)?;
+        let mut ri: u32 = 0;
+        while ri < n {
+            let len = if compact {
+                let v = cur.get_uvarint().map_err(corrupt)?;
+                if v > MAX_RECORD_BYTES as u64 {
+                    return Err(corrupt(
+                        "segment row length out of range",
+                    ));
+                }
+                v as usize
+            } else {
+                cur.get_u32().map_err(corrupt)? as usize
+            };
+            let row_start = cur.pos;
+            cur.need(len).map_err(corrupt)?;
+            let mut ci: usize = 0;
+            while ci < n_cols {
+                if compact {
+                    cur.get_cell_compact().map_err(corrupt)?;
+                } else {
+                    cur.get_cell().map_err(corrupt)?;
+                }
+                ci += 1;
+            }
+            if cur.pos != row_start + len {
+                return Err(corrupt("segment row length mismatch"));
+            }
+            ri += 1;
+        }
+        if cur.pos != cur.limit {
+            return Err(corrupt("trailing bytes in segment"));
+        }
+    }
+    // Pass 2: encode into the chunk state.
+    let (mut cur, compact, n) = segment_cursor(snap, seg)?;
+    let mut ri: u32 = 0;
+    while ri < n {
+        let len = if compact {
+            cur.get_uvarint().map_err(corrupt)? as usize
+        } else {
+            cur.get_u32().map_err(corrupt)? as usize
+        };
+        let row_start = cur.pos;
+        cur.need(len).map_err(corrupt)?;
+        if *ncols == 0 {
+            *ncols = n_cols;
+        }
+        let mut ci: usize = 0;
+        while ci < n_cols {
+            cur.encode_cell_field(compact, chunk)
+                .map_err(corrupt)?;
+            ci += 1;
+        }
+        if cur.pos != row_start + len {
+            return Err(corrupt("segment row length mismatch"));
+        }
+        *chunk_rows += 1;
+        *total += 1;
+        if *chunk_rows >= 128 {
+            frames.push(stream_chunk_wire(
+                id, *chunk_rows, *ncols, chunk,
+            ));
+            chunk.clear();
+            *chunk_rows = 0;
+        }
+        ri += 1;
+    }
+    Ok(())
+}
+
+// Append borrowed rows to the stream chunk state,
+// flushing a wire chunk frame every 128 rows. ncols
+// keeps the stream shape: column count from the
+// directory/mat shape, first row only if that was 0.
+fn stream_rows(
+    id: &str,
+    rows: &[Vec<Cell>],
+    frames: &mut Vec<Vec<u8>>,
+    chunk: &mut Vec<u8>,
+    chunk_rows: &mut usize,
+    ncols: &mut usize,
+    total: &mut usize,
+) {
+    let mut ri: usize = 0;
+    while ri < rows.len() {
+        if *ncols == 0 {
+            *ncols = rows[ri].len();
+        }
+        let mut j: usize = 0;
+        while j < rows[ri].len() {
+            put_cell_field(chunk, &rows[ri][j]);
+            j += 1;
+        }
+        *chunk_rows += 1;
+        *total += 1;
+        if *chunk_rows >= 128 {
+            frames.push(stream_chunk_wire(
+                id, *chunk_rows, *ncols, chunk,
+            ));
+            chunk.clear();
+            *chunk_rows = 0;
+        }
+        ri += 1;
+    }
+}
+
+fn stream_chunk_wire(
     id: &str,
     rows: usize,
     ncols: usize,
-    cells: &[String],
-) -> Vec<String> {
-    let mut out: Vec<String> = vec![
-        id.to_string(),
-        "chunk".to_string(),
-        format!("{}", rows),
-        format!("{}", ncols),
-    ];
-    let mut i: usize = 0;
-    while i < cells.len() {
-        out.push(cells[i].clone());
-        i += 1;
-    }
+    cells: &[u8],
+) -> Vec<u8> {
+    let rows_s = format!("{}", rows);
+    let ncols_s = format!("{}", ncols);
+    let payload_len = 4 + id.len() + 4 + 5 + 4 + rows_s.len()
+        + 4 + ncols_s.len() + cells.len();
+    let mut out: Vec<u8> = Vec::with_capacity(payload_len + 4);
+    put_u32(&mut out, payload_len);
+    put_u32(&mut out, id.len());
+    out.extend_from_slice(id.as_bytes());
+    put_u32(&mut out, 5);
+    out.extend_from_slice(b"chunk");
+    put_u32(&mut out, rows_s.len());
+    out.extend_from_slice(rows_s.as_bytes());
+    put_u32(&mut out, ncols_s.len());
+    out.extend_from_slice(ncols_s.as_bytes());
+    out.extend_from_slice(cells);
     out
 }
 
@@ -5873,8 +6435,12 @@ fn duck_main_plan(args: &[String]) -> DuckMainPlan {
 enum Dispatch {
     // Full reply frames (id :: ok/err/chunk :: ...), in order.
     Frames(Vec<Vec<String>>),
-    // One reply already encoded as wire bytes (row_get).
+    // One reply already encoded as wire bytes
+    // (row_get, row_list).
     Raw(Vec<u8>),
+    // Reply frames already encoded as wire bytes
+    // (row_list_stream chunk frames + terminator).
+    RawChunks(Vec<Vec<u8>>),
     Close(Vec<Vec<String>>),
     Shutdown(Vec<Vec<String>>),
 }
@@ -6012,11 +6578,18 @@ impl ServeState {
                 }
             }
             "row_list" if args.len() == 1 => {
-                one_frame(id, row_list_payload(&self.loaded, &args[0]))
+                match row_list_frame(&self.loaded, id, &args[0]) {
+                    Ok(bytes) => Dispatch::Raw(bytes),
+                    Err(e) => one_frame(id, Err(e)),
+                }
             }
-            "row_list_stream" if args.len() == 1 => Dispatch::Frames(
-                row_list_stream_frames(&self.loaded, id, &args[0]),
-            ),
+            "row_list_stream" if args.len() == 1 => {
+                Dispatch::RawChunks(row_list_stream_wire(
+                    &self.loaded,
+                    id,
+                    &args[0],
+                ))
+            }
             "close" if args.is_empty() => Dispatch::Close(vec![
                 reply_fields(id, Ok(Vec::new())),
             ]),
@@ -6379,7 +6952,7 @@ fn serve_conn(
             if end == start {
                 if wait_since.is_none() {
                     wait_since = Some(Instant::now());
-                    loaded_evict_hidden_idle(&state.loaded);
+                    loaded_evict_idle(&state.loaded);
                 }
             } else {
                 wait_since = None;
@@ -6392,7 +6965,7 @@ fn serve_conn(
                             .saturating_sub(since.elapsed())
                     });
                     let evict_left =
-                        loaded_hidden_deadline(&state.loaded)
+                        loaded_evict_deadline(&state.loaded)
                             .map(|d| {
                                 let now = Instant::now();
                                 if d > now {
@@ -6446,7 +7019,7 @@ fn serve_conn(
                                 return ConnOutcome::Shutdown;
                             }
                         }
-                        loaded_evict_hidden_idle(&state.loaded);
+                        loaded_evict_idle(&state.loaded);
                         continue;
                     }
                     return ConnOutcome::Next;
@@ -6472,15 +7045,41 @@ fn serve_conn(
                 buf = vec![0u8; 8192];
             }
         }
+        // Residency (perf batch 8): ops whose transient
+        // is table-sized (row_list/stream) or which swap
+        // the snapshot (reload) hand their freed pages
+        // back after the reply is written and dropped,
+        // instead of keeping the peak resident for the
+        // worker's idle life. Small ops never release:
+        // release/re-fault churn on the point path costs
+        // more than the pages are worth.
+        let big_op = fields.len() >= 2
+            && matches!(
+                fields[1].as_str(),
+                "row_list" | "row_list_stream" | "reload"
+            );
+        let mut reply_bytes: usize = 0;
         match state.handle(&mut greeted, &fields) {
             Dispatch::Frames(frames) => {
                 if write_frames(stream, &mut out, &frames).is_err() {
                     return ConnOutcome::Next;
                 }
+                reply_bytes = out.len();
             }
             Dispatch::Raw(bytes) => {
+                reply_bytes = bytes.len();
                 if stream.write_all(&bytes).is_err() {
                     return ConnOutcome::Next;
+                }
+            }
+            Dispatch::RawChunks(chunks) => {
+                let mut ci: usize = 0;
+                while ci < chunks.len() {
+                    reply_bytes += chunks[ci].len();
+                    if stream.write_all(&chunks[ci]).is_err() {
+                        return ConnOutcome::Next;
+                    }
+                    ci += 1;
                 }
             }
             Dispatch::Close(frames) => {
@@ -6494,6 +7093,9 @@ fn serve_conn(
         }
         if out.capacity() > 262144 {
             out = Vec::new();
+        }
+        if big_op || reply_bytes > 262144 {
+            std::alloc::release_kept();
         }
     }
 }
@@ -6563,12 +7165,19 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
         db_path: plan.db_path.clone(),
         loaded,
     };
+    // Load transient is freed by now; the worker floor
+    // is the snapshot shape, not the load peak.
+    std::alloc::release_kept();
     let mut last_activity = Instant::now();
     loop {
         match listener.accept() {
             Ok((mut stream, _)) => {
                 let outcome = serve_conn(&mut state, &mut stream, plan.idle_ms);
                 last_activity = Instant::now();
+                // Connection transients are freed; do not
+                // keep their pages resident between
+                // connections (perf batch 8).
+                std::alloc::release_kept();
                 match outcome {
                     ConnOutcome::Next => {}
                     ConnOutcome::Shutdown => break,
@@ -6576,9 +7185,10 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
             }
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::WouldBlock {
-                    // No connection: still release hidden
-                    // indexes past their idle bound.
-                    loaded_evict_hidden_idle(&state.loaded);
+                    // No connection: still evict derived
+                    // probe state past its idle bound
+                    // (and hand the pages back).
+                    loaded_evict_idle(&state.loaded);
                     if let Some(idle) = plan.idle_ms {
                         if last_activity.elapsed()
                             >= Duration::from_millis(idle)

@@ -2877,7 +2877,81 @@ pub fn sealed_hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
 // the inner hash) with no allocation -- the old
 // shape ran 4 compressions and several Vec
 // allocations per round. U/out live in [u8; 32].
+//
+// Batch 8 S9 (user ruling: hard bones may go
+// Rattle+C FFI hot kernel): PBKDF2 is the seal
+// floor (~59-72% of seal+unseal CPU, iters
+// format-fixed), so it is the first C kernel,
+// rattle/c/duck_hot.c (SHA-NI when CPUID says so,
+// portable C otherwise). Byte-identical output;
+// envelope bytes unchanged. DUCK_RATTLE_C=0 (or
+// off/false/no) at runtime rolls back to the
+// pure-Rattle body below, same binary -- .rt
+// files only allow cfg(test), so there is no
+// compile-time feature gate in this file, and a
+// crate calling foreign code needs the --image
+// link pipeline in build.sh (one-shot `build`
+// refuses: "needs an --image"). Any C-side
+// refusal (nonzero return) also falls back to
+// the pure body rather than failing the seal.
+unsafe extern "C" {
+    fn duck_c_pbkdf2_sha256(
+        material: *const u8,
+        material_len: usize,
+        salt: *const u8,
+        salt_len: usize,
+        iters: u32,
+        out: *mut u8,
+    ) -> i32;
+}
+
+fn sealed_c_enabled() -> bool {
+    match std::env::var("DUCK_RATTLE_C") {
+        Ok(v) => {
+            let lv = v.to_lowercase();
+            !(lv == "0" || lv == "off" || lv == "false"
+                || lv == "no")
+        }
+        Err(_) => true,
+    }
+}
+
 pub fn sealed_pbkdf2(
+    material: &[u8],
+    salt: &[u8],
+    iters: u32,
+) -> Option<Vec<u8>> {
+    if iters == 0 {
+        return None;
+    }
+    if sealed_c_enabled() {
+        let mut out: [u8; 32] = [0; 32];
+        // SAFETY: material/salt pointers are valid
+        // for their lengths (empty slices may dangle;
+        // the C side never dereferences a zero-length
+        // span), out is a live 32-byte buffer, and
+        // the C kernel writes exactly 32 bytes on
+        // success and nothing on refusal.
+        let rc = unsafe {
+            duck_c_pbkdf2_sha256(
+                material.as_ptr(),
+                material.len(),
+                salt.as_ptr(),
+                salt.len(),
+                iters,
+                out.as_mut_ptr(),
+            )
+        };
+        if rc == 0 {
+            let mut v: Vec<u8> = Vec::with_capacity(32);
+            v.extend_from_slice(&out);
+            return Some(v);
+        }
+    }
+    sealed_pbkdf2_pure(material, salt, iters)
+}
+
+fn sealed_pbkdf2_pure(
     material: &[u8],
     salt: &[u8],
     iters: u32,

@@ -24,17 +24,8 @@ trap 'rm -rf "$TMP"' EXIT
 EQUAL=0; GAP=0; INFO=0
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-build_crate() { # name root output
-  "$RATTLE" build --crate-name "$1" --output "$3" --unproved \
-    --library-crates core,os,global,access,alloc,heap,std \
-    core="$P/core.rti" \
-    os="$P/os.rti,core" \
-    global="$P/global.rti,core" \
-    access="$P/access.rti,core,os" \
-    alloc="$P/alloc.rti,core,global" \
-    heap="$P/heap.rti,core,access,os" \
-    std="$P/std.rti,core,access,alloc,global,heap,os" \
-    "$1=$2,core,std" 2>/dev/null || fail "rattle build of $2"
+build_crate() { # name root output; foreign pipeline (sealed C kernel)
+  bash test/build_foreign.sh "$1" "$2" "$3" 2>/dev/null || fail "rattle build of $2"
 }
 # Reader crate assembly (batch 4): reader.rt reuses the
 # S1 engine replay + S1 snapshot writer (migration

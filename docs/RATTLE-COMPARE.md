@@ -748,3 +748,111 @@ growth, resident incremental/cache remain fast paths.
 No full-superiority claim. All 15 test scripts +
 diff_harness (equal=121 gap=1) + e2e OCaml
 differential green (coordinator run).
+
+## Perf batch 8 (2027-01-02, 9 shards, RT+C ruling)
+
+User ruling added: hard bones may use RT+C (Rattle +
+C FFI hot kernel). Same synthetic 20k corpus,
+`bench_perf.py --extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~0.9-1.5; shard A/B ratios are
+paired interleaved medians under concurrent load.
+Extended sqlite对照 as batch7 (cjk/cjkpure semantic
+superset, different token volume).
+
+| item | batch7 | batch8 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 55.9 | 65.1 (load) | 62.3 |
+| ext cjk build | 215.5 | **148.7** | 68.7 (ratio 2.17, superset) |
+| ext cjkpure build | 191.7 | **126.6** | 50.9 (2.48, superset) |
+| ext trigram build | 639.8 | **254.3** | 266.0 (0.96) |
+| ext porter build | 88.7 | 89.5 | 82.7 (1.08) |
+| ext caps build | 76.5 | 79.4 | 60.2 (1.24) |
+| ext large_vocab/long_doc/rare | 113.4/61.5/66.7 | 112.1/60.2/71.8 | 95.0/50.1/56.9 |
+| reload fold est | 7.33 | **6.58** | 0.3 open+point |
+| update steady200/steady2 | 13.0/10.1 | 10.9/10.1 | 2.5 in-proc |
+| delete x200 + restore | 31.7 | 30.3 | 1.8 in-proc |
+| concurrent 8x50 kv ack | 37.7 | 37.4 | 84 |
+| seal+unseal 3.65MB | 178.7 | **136.2** | n/a |
+| Pss fts/search/idle3s | 17.2/18.3/15.7MiB | 18.5/19.3/16.2MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 2.07s (load) | 3.22-3.27s (C pipeline) | OCaml 87.1s |
+| product size | ~3.1MB | 4,508,128B static-pie | OCaml duck+reader ~11MB |
+
+RT+C landed (S9): FFI probe proved the pipeline
+bodies -> object -> imports -> system linker image
+(`cc -static-pie`) -> `link --image`; one-shot `build`
+rejects foreign calls, `.rt` has no cfg gating, so
+rollback is runtime env `DUCK_RATTLE_C=0` (pure-Rattle
+body retained, C error also falls back). PBKDF2-SHA256
+C kernel in `rattle/c/duck_hot.c` (SHA-NI dispatch +
+portable fallback, no malloc/libm/IO), 120k iters
+format-fixed unchanged, envelope bytes unchanged,
+four-mode on/off cross-differential byte-identical,
+C vs hashlib 32/32. Seal pair interleaved on/off
+1.60-1.71x in shard A/B; coordinator median 136.2ms.
+Costs, not hidden: product +~1.5MB (static libc),
+one-shot compile 3.2s vs ~1.6-2.1s (pipeline steps
+serial; resident incremental degraded to full-pipeline
+per trigger, ~25ms leaf loop lost), BuildID covers
+image only. Test crates including sealed.rt build via
+`rattle/test/build_foreign.sh` (s3/s6/diff_harness).
+
+What else moved: FTS fresh-build memo grouping
+(direct-mapped pack8 key -> postings slot, stamp/
+pending positions, first-seen slot order; rollback
+`OPENCODE_DUCK_FTS_BUILD_MEMO=off`) -- shard paired
+cjk B/A 0.677, cjkpure 0.669, trigram 0.397, sidecar
+masked byte-identical; trigram now under sqlite on
+this shape, cjk/cjkpure still 2.2-2.5x on superset
+token volume. Tokenizer general/query paths: ASCII
+SWAR span scan, per-char allocation removal in
+override check, category/is_cjk/mark fast paths
+(micro B/A 0.22-0.51, hashes identical); the four
+1.1-1.3x ASCII build shapes never call tokenizer.rt
+(fts inline scan), root causes reported in fts.rt
+(caps first-seen owned allocs, long_doc BuildGroups
+layout/spill reallocs, large_vocab probe+encode).
+Reload fold: compact segment inline slice decode,
+frame buffer reuse, packed dual-lane64 single pass
+(fold min 7.55 -> 6.24ms plain, 8.22 -> 6.86 packed;
+remaining ~3.6ms is 60k-allocation representation
+floor). Idle table eviction in serve (idle >=2s knob
+`OPENCODE_DUCK_TABLE_EVICT_IDLE_MS`, clean+health
+gated, stats captured, first op rematerializes;
+hardened idle extra -2.5MiB, held-open bench idle
+only -0.2-0.6MiB, first-op rematerialize 219-617ms
+on tail-1001 shape -- tail replay keyed full scans,
+pre-existing restart cost, head配套 item) plus
+adopt dummy-copy leak fix. Domain: evict/restore
+interface (not serve-wired; live table is db_engine),
+hits-only update/FK paths (domain put200 ~50x in
+micro harness, not on serve path), journal capacity
+shrink at checkpoint. Reader: row_list/stream direct
+wire encode (reader-serve row_list Pss 17.0 -> 4.6MiB,
+stream 19.6 -> 5.3MiB, idle 11s 19.6 -> 5.0MiB),
+index idle eviction + caps + release points.
+Client direct executors: backend/store dispatch seam
+(`DirectApplyTransport`, frame bytes identical,
+client CPU paired -5%); integration-layer supply not
+wired (store/backend daemon apply is not on the
+production main path; cell Text(Vec<u8>)->Text(String)
+copy is the remaining gap). Bench `--hardened`
+opt-in shapes (variance/reload segments/idle Pss/
+long_doc ABBA A/B) added, defaults unchanged.
+
+Still behind, not softened: cjk/cjkpure build
+2.2-2.5x sqlite (superset volume; C column-sink /
+fused scan kernels evaluated, not landed);
+caps/large_vocab/long_doc/rare build 1.17-1.24x;
+porter 1.08x; update/delete vs sqlite in-process
+(IPC + ack-fsync design cost); reload fold 6.6ms +
+hello ~5.2ms floor unexplained; idle Pss ~16MiB vs
+OCaml ~4MiB+helper (held-open heap segments, FTS
+in-process); seal next item AES-GCM/GHASH C;
+one-shot compile slower with C pipeline and resident
+incremental degraded. No full-superiority claim.
+All 15 test scripts + diff_harness (equal=121 gap=1)
++ e2e OCaml differential green (coordinator run;
+s3 gc tail-mult initially failed on full /tmp --
+selftest db is hardcoded /tmp -- green after
+cleaning this line's test products, HEAD src failed
+identically before cleanup).

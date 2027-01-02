@@ -2287,6 +2287,24 @@ pub fn daemon_apply_exec<T: FnMut(&[backend::ApplyOp]) -> Result<usize, backend:
     transport(ops)
 }
 
+// Daemon apply with the client direct executors wired
+// in (perf batch 8): a single put/replace/delete-keys
+// op rides client apply_put_exec / apply_replace_exec
+// / apply_delete_keys_count_exec (supplied as a
+// backend::DirectApplyTransport by the integration
+// layer, which owns the client ExecSession; store
+// does not depend on client, see
+// backend::apply_ops_direct_exec), multi-op and
+// non-UTF-8 shapes keep the batch transport. Same
+// count and classified-error shapes as
+// daemon_apply_exec.
+pub fn daemon_apply_direct_exec<T: backend::DirectApplyTransport>(
+    ops: &[backend::ApplyOp],
+    transport: &mut T,
+) -> Result<usize, backend::ClassifiedError> {
+    backend::apply_ops_direct_exec(ops, transport)
+}
+
 // exists: project/workspace/session_v2 probe duck (row_get
 // daemon-side, classified get embedded); broken/error is
 // the historical false with a stderr line; any other

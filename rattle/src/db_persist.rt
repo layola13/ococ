@@ -745,12 +745,191 @@ pub fn parse_segment_payload(
     n_cols: usize,
     expected_rows: usize,
 ) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
-    parse_segment_payload_owned(
-        payload.to_vec(),
-        n_cols,
-        expected_rows,
-        true,
-    )
+    parse_segment_slice(payload, n_cols, expected_rows, true)
+}
+
+// Slice form (batch 8 S3): the fold reuses one frame
+// buffer across segments, so decode borrows it
+// instead of owning a fresh payload Vec per segment.
+// 'S' compact decodes inline over the slice (below);
+// 'T' plain keeps the owned-cursor form. Checks,
+// error strings and their order are unchanged.
+fn parse_segment_slice(
+    payload: &[u8],
+    n_cols: usize,
+    expected_rows: usize,
+    want_spans: bool,
+) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
+    if payload.is_empty() || (payload[0] != b'T' && payload[0] != b'S') {
+        return Err(String::from("bad segment record type"));
+    }
+    if payload[0] == b'S' {
+        parse_segment_compact(payload, n_cols, expected_rows, want_spans)
+    } else {
+        parse_segment_payload_owned(
+            payload.to_vec(),
+            n_cols,
+            expected_rows,
+            want_spans,
+        )
+    }
+}
+
+// Uvarint at a slice position: get_uvarint's exact
+// semantics (truncated / varint overflow, including
+// the shift==63 byte test) with one/two-byte fast paths.
+fn uvarint_at(
+    data: &[u8],
+    pos: usize,
+    limit: usize,
+) -> Result<(u64, usize), &'static str> {
+    if pos < limit && data[pos] < 0x80 {
+        return Ok((data[pos] as u64, pos + 1));
+    }
+    if pos + 1 < limit && data[pos + 1] < 0x80 {
+        // Two-byte form (row/body lengths in the fold
+        // corpus); the general loop below would accept
+        // exactly these bytes with this value.
+        let v = ((data[pos] & 0x7f) as u64)
+            | ((data[pos + 1] as u64) << 7);
+        return Ok((v, pos + 2));
+    }
+    let mut shift: u32 = 0;
+    let mut acc: u64 = 0;
+    let mut p = pos;
+    loop {
+        if p >= limit {
+            return Err("truncated");
+        }
+        let b = data[p];
+        p += 1;
+        if shift > 63 || (shift == 63 && b > 1) {
+            return Err("varint overflow");
+        }
+        acc |= ((b & 0x7f) as u64) << shift;
+        if b & 0x80 == 0 {
+            return Ok((acc, p));
+        }
+        shift += 7;
+    }
+}
+
+// 'S' compact segment decode, inline over the slice
+// (batch 8 S3): row materialization is the reload
+// fold's dominant cost, and the cursor form paid a
+// Result + need() + call per cell. Every check of
+// the cursor form is kept in the same order with
+// the same message: header count, per-row length
+// varint / range / need, per-cell tag dispatch with
+// payload-wide bounds (cells may overrun the row
+// length into later bytes, caught by the row-length
+// mismatch check exactly as before), trailing bytes.
+fn parse_segment_compact(
+    data: &[u8],
+    n_cols: usize,
+    expected_rows: usize,
+    want_spans: bool,
+) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
+    let payload_len = data.len();
+    if payload_len < 5 {
+        return Err(String::from("truncated"));
+    }
+    let n = (((data[1] as usize) << 24)
+        | ((data[2] as usize) << 16)
+        | ((data[3] as usize) << 8)
+        | (data[4] as usize)) as usize;
+    if n != expected_rows {
+        return Err(String::from("segment row count mismatch"));
+    }
+    let mut rows: Vec<Vec<Cell>> = Vec::with_capacity(n);
+    let mut spans: Vec<(usize, usize)> = if want_spans {
+        Vec::with_capacity(n)
+    } else {
+        Vec::new()
+    };
+    let mut pos: usize = 5;
+    let mut r: usize = 0;
+    while r < n {
+        let (v, next) =
+            uvarint_at(data, pos, payload_len).map_err(String::from)?;
+        if v > MAX_RECORD_BYTES as u64 {
+            return Err(String::from(
+                "segment row length out of range",
+            ));
+        }
+        let len = v as usize;
+        let start = next;
+        if start + len > payload_len {
+            return Err(String::from("truncated"));
+        }
+        pos = start;
+        let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
+        let mut j: usize = 0;
+        while j < n_cols {
+            if pos >= payload_len {
+                return Err(String::from("truncated"));
+            }
+            let tag = data[pos];
+            pos += 1;
+            if tag == 0 {
+                row.push(Cell::Null);
+            } else if tag <= 8 {
+                let w = tag as usize;
+                if pos + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                // compact_int_at inlined: sign-extend
+                // from the first byte.
+                let mut acc: u64 = 0;
+                let mut k: usize = 0;
+                while k < w {
+                    acc = (acc << 8) | (data[pos + k] as u64);
+                    k += 1;
+                }
+                let val = if w < 8 && data[pos] >= 128 {
+                    (acc as i64) - (1i64 << (8 * (w as u32)))
+                } else {
+                    acc as i64
+                };
+                pos += w;
+                row.push(Cell::Int(val));
+            } else if tag == 9 {
+                let (nv, next) = uvarint_at(data, pos, payload_len)
+                    .map_err(String::from)?;
+                if nv > MAX_CELL_BYTES as u64 {
+                    return Err(String::from("cell over bound"));
+                }
+                let w = nv as usize;
+                if next + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                row.push(Cell::Text(data[next..next + w].to_vec()));
+                pos = next + w;
+            } else if tag >= 16 {
+                let w = (tag - 16) as usize;
+                if pos + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                row.push(Cell::Text(data[pos..pos + w].to_vec()));
+                pos += w;
+            } else {
+                return Err(String::from("bad compact cell tag"));
+            }
+            j += 1;
+        }
+        if pos != start + len {
+            return Err(String::from("segment row length mismatch"));
+        }
+        rows.push(row);
+        if want_spans {
+            spans.push((start, len));
+        }
+        r += 1;
+    }
+    if pos != payload_len {
+        return Err(String::from("trailing bytes in segment"));
+    }
+    Ok((rows, spans))
 }
 
 // Owned-payload form (batch 7 S3): the fold already
@@ -2376,6 +2555,43 @@ fn read_base_frame(
     offset: usize,
     payload_len: usize,
 ) -> Result<Vec<u8>, ClassifiedError> {
+    let mut buf: Vec<u8> = Vec::new();
+    read_base_frame_into(
+        file,
+        file_size,
+        format,
+        offset,
+        payload_len,
+        &mut buf,
+        &[],
+        0,
+    )?;
+    Ok(buf)
+}
+
+// Buffer-reuse form (batch 8 S3): the fold reads
+// every segment through one scratch buffer instead
+// of a fresh payload allocation per segment (each
+// ~185KiB segment buffer was an mmap + zero-fill +
+// munmap cycle). On Ok, buf holds exactly the
+// payload. When [chunk_table] is non-empty (packed
+// segment, format >= 4), the frame trailer lane64
+// and the per-chunk lane64 table are verified in
+// one fused pass over the payload; the frame
+// checksum error still wins over the chunk error,
+// as in the two-pass order. Validation strength is
+// unchanged: both hashes are computed over every
+// payload byte and compared in full.
+fn read_base_frame_into(
+    file: &std::fs::File,
+    file_size: usize,
+    format: u32,
+    offset: usize,
+    payload_len: usize,
+    buf: &mut Vec<u8>,
+    chunk_table: &[u8],
+    chunk_bytes: usize,
+) -> Result<(), ClassifiedError> {
     if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
         return Err(corrupt_db("frame length out of range"));
     }
@@ -2383,7 +2599,29 @@ fn read_base_frame(
     if offset + 4 + payload_len + trailer > file_size {
         return Err(corrupt_db("truncated"));
     }
-    let len_bytes = read_base_range(file, offset, 4)?;
+    // Length word into a stack buffer: no allocation
+    // per segment frame.
+    let mut len_bytes: [u8; 4] = [0; 4];
+    {
+        let mut got: usize = 0;
+        while got < 4 {
+            match file.read_at(&mut len_bytes[got..], (offset + got) as u64) {
+                Ok(0) => return Err(corrupt_db("truncated")),
+                Ok(n) => got += n,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    return Err(classified(
+                        ErrorKind::IoError,
+                        format!("load: {}", e),
+                    ))
+                }
+            }
+        }
+    }
     let stored_len = ((len_bytes[0] as usize) << 24)
         | ((len_bytes[1] as usize) << 16)
         | ((len_bytes[2] as usize) << 8)
@@ -2391,26 +2629,60 @@ fn read_base_frame(
     if stored_len != payload_len {
         return Err(corrupt_db("frame length mismatch"));
     }
-    let mut payload =
-        read_base_range(file, offset + 4, payload_len + trailer)?;
+    read_base_range_into(
+        file,
+        offset + 4,
+        payload_len + trailer,
+        buf,
+    )?;
     if format >= 4 {
         let mut stored: u64 = 0;
         let mut i: usize = 0;
         while i < 8 {
-            stored = (stored << 8)
-                | (payload[payload_len + i] as u64);
+            stored = (stored << 8) | (buf[payload_len + i] as u64);
             i += 1;
         }
-        if lane64_fold(&payload, 0, payload_len) != stored {
+        if !chunk_table.is_empty() && chunk_bytes > 0 && chunk_bytes % 32 == 0 {
+            let (frame_hash, chunk_ok) = lane64_frame_chunks(
+                &buf[..payload_len],
+                chunk_bytes,
+                chunk_table,
+            );
+            if frame_hash != stored {
+                return Err(corrupt_db("frame checksum mismatch"));
+            }
+            if !chunk_ok {
+                return Err(corrupt_db(
+                    "segment chunk checksum mismatch",
+                ));
+            }
+        } else if lane64_fold(buf, 0, payload_len) != stored {
             return Err(corrupt_db("frame checksum mismatch"));
         }
-    } else if md5(&payload[..payload_len]).as_slice()
-        != &payload[payload_len..payload_len + 16]
+    } else if md5(&buf[..payload_len]).as_slice()
+        != &buf[payload_len..payload_len + 16]
     {
         return Err(corrupt_db("frame checksum mismatch"));
     }
-    payload.truncate(payload_len);
-    Ok(payload)
+    buf.truncate(payload_len);
+    Ok(())
+}
+
+// Unchecked 8-byte load for the fold lane64 passes
+// (batch 8 S3): the slice try_into form cost more
+// than the hash arithmetic itself in this codegen
+// (paired min first-op -0.4..-1.1ms). Callers must
+// guarantee pos + 8 <= data.len(); every call site
+// below is inside a loop whose condition is exactly
+// that bound for the word being loaded. [u8; 8] has
+// alignment 1, so the cast needs no alignment proof.
+fn load64_fold(data: &[u8], pos: usize) -> u64 {
+    u64::from_le_bytes(unsafe {
+        *data
+            .get_unchecked(pos..pos + 8)
+            .as_ptr()
+            .cast::<[u8; 8]>()
+    })
 }
 
 // Fold-local lane64 (batch 7 S3): byte-identical
@@ -2429,42 +2701,22 @@ fn lane64_fold(data: &[u8], pos: usize, len: usize) -> u64 {
     let mut i: usize = 0;
     while i + 32 <= len {
         h0 = (h0
-            ^ u64::from_le_bytes(
-                data[pos + i..pos + i + 8]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            ))
+            ^ load64_fold(data, pos + i))
         .wrapping_mul(PRIME);
         h1 = (h1
-            ^ u64::from_le_bytes(
-                data[pos + i + 8..pos + i + 16]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            ))
+            ^ load64_fold(data, pos + i + 8))
         .wrapping_mul(PRIME);
         h2 = (h2
-            ^ u64::from_le_bytes(
-                data[pos + i + 16..pos + i + 24]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            ))
+            ^ load64_fold(data, pos + i + 16))
         .wrapping_mul(PRIME);
         h3 = (h3
-            ^ u64::from_le_bytes(
-                data[pos + i + 24..pos + i + 32]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            ))
+            ^ load64_fold(data, pos + i + 24))
         .wrapping_mul(PRIME);
         i += 32;
     }
     while i + 8 <= len {
         h0 = (h0
-            ^ u64::from_le_bytes(
-                data[pos + i..pos + i + 8]
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            ))
+            ^ load64_fold(data, pos + i))
         .wrapping_mul(PRIME);
         i += 8;
     }
@@ -2476,6 +2728,95 @@ fn lane64_fold(data: &[u8], pos: usize, len: usize) -> u64 {
     h = (h ^ h2).wrapping_mul(PRIME);
     h = (h ^ h3).wrapping_mul(PRIME);
     h ^ (len as u64)
+}
+
+// Fused dual lane64 (batch 8 S3): frame-trailer
+// lane64 over the whole payload and the per-chunk
+// lane64 table in a single pass, for packed
+// segments. Values are exactly lane64_fold(payload)
+// and segment_chunk_table_matches(payload, ...):
+// chunk_bytes is a multiple of 32 (256 / 2048), so
+// chunk starts are frame-lane aligned and every
+// complete 32-byte block is in both hashes' full
+// region with lanes 0-3; remainder words/bytes of
+// the final chunk feed lane 0 of both, as the
+// separate passes do. A chunk mismatch does not
+// stop the pass: the caller reports the frame
+// checksum first, so the frame hash must complete.
+fn lane64_frame_chunks(
+    data: &[u8],
+    chunk_bytes: usize,
+    stored: &[u8],
+) -> (u64, bool) {
+    const PRIME: u64 = 0x100000001b3;
+    let len = data.len();
+    let chunks = (len + chunk_bytes - 1) / chunk_bytes;
+    let mut chunk_ok = stored.len() == chunks * 8;
+    let mut fh0: u64 = 0xcbf29ce484222325;
+    let mut fh1: u64 = 0x9e3779b97f4a7c15;
+    let mut fh2: u64 = 0xc2b2ae3d27d4eb4f;
+    let mut fh3: u64 = 0x165667b19e3779f9;
+    let mut ci: usize = 0;
+    while ci < chunks {
+        let start = ci * chunk_bytes;
+        let clen = if len - start < chunk_bytes {
+            len - start
+        } else {
+            chunk_bytes
+        };
+        let mut ch0: u64 = 0xcbf29ce484222325;
+        let mut ch1: u64 = 0x9e3779b97f4a7c15;
+        let mut ch2: u64 = 0xc2b2ae3d27d4eb4f;
+        let mut ch3: u64 = 0x165667b19e3779f9;
+        let mut i: usize = 0;
+        while i + 32 <= clen {
+            let w0 = load64_fold(data, start + i);
+            let w1 = load64_fold(data, start + i + 8);
+            let w2 = load64_fold(data, start + i + 16);
+            let w3 = load64_fold(data, start + i + 24);
+            fh0 = (fh0 ^ w0).wrapping_mul(PRIME);
+            fh1 = (fh1 ^ w1).wrapping_mul(PRIME);
+            fh2 = (fh2 ^ w2).wrapping_mul(PRIME);
+            fh3 = (fh3 ^ w3).wrapping_mul(PRIME);
+            ch0 = (ch0 ^ w0).wrapping_mul(PRIME);
+            ch1 = (ch1 ^ w1).wrapping_mul(PRIME);
+            ch2 = (ch2 ^ w2).wrapping_mul(PRIME);
+            ch3 = (ch3 ^ w3).wrapping_mul(PRIME);
+            i += 32;
+        }
+        while i + 8 <= clen {
+            let w = load64_fold(data, start + i);
+            fh0 = (fh0 ^ w).wrapping_mul(PRIME);
+            ch0 = (ch0 ^ w).wrapping_mul(PRIME);
+            i += 8;
+        }
+        while i < clen {
+            let b = data[start + i] as u64;
+            fh0 = (fh0 ^ b).wrapping_mul(PRIME);
+            ch0 = (ch0 ^ b).wrapping_mul(PRIME);
+            i += 1;
+        }
+        if chunk_ok {
+            let mut h = (ch0 ^ ch1).wrapping_mul(PRIME);
+            h = (h ^ ch2).wrapping_mul(PRIME);
+            h = (h ^ ch3).wrapping_mul(PRIME);
+            h ^= clen as u64;
+            let mut got: u64 = 0;
+            let mut k: usize = 0;
+            while k < 8 {
+                got = (got << 8) | (stored[ci * 8 + k] as u64);
+                k += 1;
+            }
+            if h != got {
+                chunk_ok = false;
+            }
+        }
+        ci += 1;
+    }
+    let mut h = (fh0 ^ fh1).wrapping_mul(PRIME);
+    h = (h ^ fh2).wrapping_mul(PRIME);
+    h = (h ^ fh3).wrapping_mul(PRIME);
+    (h ^ (len as u64), chunk_ok)
 }
 
 // Chunk-table verification without building the
@@ -2528,10 +2869,25 @@ fn read_base_range(
     offset: usize,
     len: usize,
 ) -> Result<Vec<u8>, ClassifiedError> {
-    let mut buf = vec![0u8; len];
+    let mut buf: Vec<u8> = Vec::new();
+    read_base_range_into(file, offset, len, &mut buf)?;
+    Ok(buf)
+}
+
+// Into a caller-owned scratch buffer (batch 8 S3):
+// resize zero-fills only growth past the previous
+// length, so a reused segment buffer pays neither
+// a fresh allocation nor a full zero-fill per read.
+fn read_base_range_into(
+    file: &std::fs::File,
+    offset: usize,
+    len: usize,
+    buf: &mut Vec<u8>,
+) -> Result<(), ClassifiedError> {
+    buf.resize(len, 0);
     let mut got: usize = 0;
     while got < len {
-        match file.read_at(&mut buf[got..], (offset + got) as u64) {
+        match file.read_at(&mut buf[got..len], (offset + got) as u64) {
             Ok(0) => return Err(corrupt_db("truncated")),
             Ok(n) => got += n,
             Err(e)
@@ -2547,7 +2903,7 @@ fn read_base_range(
             }
         }
     }
-    Ok(buf)
+    Ok(())
 }
 
 // Fetch one overlay ref row: verify lane64 over
@@ -2598,18 +2954,32 @@ fn fold_segment(
     seg: &SnapSegment,
     n_cols: usize,
     want_spans: bool,
+    scratch: &mut Vec<u8>,
 ) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), ClassifiedError> {
-    let payload = read_base_frame(
+    // Packed segments (format >= 4 with a chunk
+    // table) verify frame + chunk lane64 in the
+    // fused single pass inside read_base_frame_into;
+    // the separate chunk check below then only runs
+    // for pre-lane64 formats, as before.
+    let fused_chunks: &[u8] = if format >= 4 {
+        &seg.chunk_table
+    } else {
+        &[]
+    };
+    read_base_frame_into(
         base_file,
         base_size,
         format,
         seg.offset,
         seg.payload_len,
+        scratch,
+        fused_chunks,
+        chunk_bytes_for_format(format),
     )?;
-    // Chunk table verification when present.
-    if !seg.chunk_table.is_empty()
+    if format < 4
+        && !seg.chunk_table.is_empty()
         && !segment_chunk_table_matches(
-            &payload,
+            scratch,
             chunk_bytes_for_format(format),
             &seg.chunk_table,
         )
@@ -2618,7 +2988,7 @@ fn fold_segment(
             "segment chunk checksum mismatch",
         ));
     }
-    parse_segment_payload_owned(payload, n_cols, seg.rows, want_spans)
+    parse_segment_slice(scratch, n_cols, seg.rows, want_spans)
         .map_err(|e| corrupt_db(&e))
 }
 
@@ -2647,6 +3017,10 @@ pub fn lazy_rows(
         let (base_file, base_size) = open_base_file(pdb)?;
         let want_spans = !lt.ov_replaced.is_empty();
         let n_cols = lt.columns.len();
+        // One frame scratch buffer for every segment
+        // (batch 8 S3); decoded rows own their cells,
+        // so reuse across segments is invisible.
+        let mut scratch: Vec<u8> = Vec::new();
         let mut si: usize = 0;
         while si < lt.segments.len() {
             let seg = &lt.segments[si];
@@ -2657,6 +3031,7 @@ pub fn lazy_rows(
                 seg,
                 n_cols,
                 want_spans,
+                &mut scratch,
             )?;
             if want_spans {
                 let mut r: usize = 0;
@@ -2682,11 +3057,7 @@ pub fn lazy_rows(
                     r += 1;
                 }
             } else {
-                let mut r: usize = 0;
-                while r < seg_rows.len() {
-                    rows.push(std::mem::take(&mut seg_rows[r]));
-                    r += 1;
-                }
+                rows.append(&mut seg_rows);
             }
             si += 1;
         }

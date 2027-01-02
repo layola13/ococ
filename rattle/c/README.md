@@ -1,0 +1,111 @@
+# rattle/c -- C hot kernels for duck-rattle
+
+Batch 8 S9. User ruling: hard bones may go
+Rattle+C FFI hot kernel. First kernel:
+`duck_c_pbkdf2_sha256` (PBKDF2-HMAC-SHA256,
+32-byte output), the sealed envelope's key
+derivation and the seal floor (~59-72% of
+seal+unseal CPU; the 120000 iteration count is
+format-fixed and unchanged). SHA-NI compression
+when CPUID leaf 7 EBX bit 29 advertises it,
+portable C otherwise. Output is byte-identical
+to the pure-Rattle `sealed_pbkdf2_pure` in
+`../src/sealed.rt`; envelope bytes do not change.
+
+## How Rattle FFI links (probed 2027-01-02)
+
+Declaration is Rust-shaped and accepted in a user
+crate:
+
+```rust
+unsafe extern "C" {
+    fn duck_c_pbkdf2_sha256(
+        material: *const u8, material_len: usize,
+        salt: *const u8, salt_len: usize,
+        iters: u32, out: *mut u8) -> i32;
+}
+```
+
+But one-shot `rattle build` refuses any crate
+that calls foreign code, used or not:
+
+```
+error: the program calls foreign code through
+`duck_c_sum`, so it needs an `--image`
+```
+
+and `--image` is only taken by `link`/`verdict`
+(`error: only link and verdict take an --image`
+from `build`). The working pipeline, all against
+the precompiled std (`.rti` roots only, never std
+sources), is what `../build.sh` now runs:
+
+```
+rattle bodies  --crate-name duck_rattle \
+  --library-crates core,os,global,access,alloc,heap,std \
+  --interface/--codegen-interface for every std crate \
+  --output duck.bodies src/main.rt
+rattle object  --crate-name duck_rattle \
+  --output duck.rts duck.bodies <every std .rtg>
+rattle imports --crate-name duck_rattle \
+  --output imports.o duck.rts <every std .rts>
+cc -O2 -fPIC -c c/duck_hot.c -o duck_hot.o
+cc -static-pie imports.o duck_hot.o -o image
+rattle link --crate-name duck_rattle --unproved \
+  --image image --output duck-rattle \
+  duck.rts <every std .rts>
+```
+
+`imports` writes an ELF relocatable naming the
+foreign symbols plus the libc/pthread symbols the
+std needs (`exit`, `mprotect`, `pthread_*`); its
+`main` is the shim the system linker builds the
+image around. The image must be an executable,
+not a shared object: a `-shared` image links but
+the product segfaults (entry 0). `-static-pie`
+keeps the product a single static-pie binary
+(`file`: `static-pie linked`, no PT_INTERP); it
+grows by the static libc (~0.9MB on the probe).
+A plain `-pie` image also works and gives a
+dynamically linked PIE. Linking a static `.a`
+instead of the `.o` works the same way.
+
+## Rollback
+
+`DUCK_RATTLE_C=0` (or `off`/`false`/`no`) at
+runtime makes `sealed_pbkdf2` use the pure-Rattle
+body in the same binary; a nonzero return from
+the C kernel falls back the same way. There is
+no compile-time off switch: `.rt` files allow
+only `cfg(test)` (`error: outside a .rs file, the
+only condition is cfg(test)`), so the extern call
+cannot be gated out of `sealed.rt`, and any crate
+containing it needs the pipeline above. That
+includes `test/test_s6_sealed.sh`, which builds
+`sealed.rt` + `tokenizer.rt` as its own crate:
+its one-shot `rattle build` line must become the
+same bodies/object/imports/cc/link pipeline
+before it goes green again unmodified.
+
+`--incremental`/`--watch` in `../build.sh` no
+longer use the compiler's resident session (that
+is the one-shot build step); they re-run the
+pipeline per stdin line / file change, printing
+`ok`/`failed` as before, at full-build latency.
+
+## Rules for kernels here
+
+- No new undefined symbols beyond libc basics:
+  no malloc, no libm, no file IO. The image
+  already carries static libc for the std's
+  `exit`/`mprotect`/`pthread_*`; keep it that way.
+- Baseline x86-64 codegen; ISA extensions only
+  behind a CPUID check with a portable fallback
+  (the SHA-NI path uses a target attribute).
+- Byte-identical output to the Rattle body it
+  accelerates, pinned by the S6 vectors and an
+  on/off (`DUCK_RATTLE_C`) differential. The
+  pure-Rattle body stays as the fallback.
+- `DUCK_RATTLE_CC` overrides the C compiler
+  (default `cc`); flags are `-O2 -fPIC` for the
+  kernel and `-static-pie` for the image.

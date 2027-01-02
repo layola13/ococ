@@ -1482,6 +1482,125 @@ pub fn apply_ops_exec(
     }
 }
 
+// ---- direct single-op apply dispatch (perf batch 8) ----
+// The daemon apply caller side of client.rt's direct
+// put/replace/delete executors (apply_put_exec /
+// apply_replace_exec / apply_delete_keys_count_exec,
+// batch 7). backend/store deliberately do not depend
+// on client (client calls back into cli; the crate
+// graph in rattle/CRATE-SPLIT.md keeps backend+store
+// below cli+client), so the executors arrive as a
+// DirectApplyTransport from the integration layer,
+// which owns the ExecSession/file/sock and converts
+// cells
+// (db_format Text(Vec<u8>) -> client Text(String)) and
+// errors (client kinds collapse onto backend kinds as
+// map_engine_kind does: incomplete-tail -> Corrupt,
+// out-of-memory -> Io, the rest by name, message
+// verbatim).
+//
+// Dispatch rules, semantics unchanged:
+// - empty ops: Ok(0), no executor runs (apply_ops_exec
+//   and the client short-circuit agree).
+// - exactly one op whose text cells are all valid
+//   UTF-8: the matching direct executor. Wire frame,
+//   group-commit ack and classified errors are the
+//   direct executor's, byte-identical to the
+//   Request/apply path it replaces. Put's key_cols
+//   stay off the wire, as in client put_op (the daemon
+//   row_put shape carries table+cells only; key_cols
+//   are the embedded UNIQUE check's input). Count is
+//   apply_ops_exec's: put/replace 1, delete_keys the
+//   acked count (a negative acked count, parseable but
+//   never produced by the daemon, clamps to 0 in the
+//   usize count shape).
+// - anything else (multi-op, or a non-UTF-8 text
+//   cell): the batch transport verbatim. Multi-op
+//   atomicity is the batch's and is never split into
+//   sequential direct calls; a non-UTF-8 cell cannot
+//   ride client Text(String) without lossy rewriting
+//   of the frame bytes, so it keeps the legacy path.
+fn cells_direct_ok(cells: &[Cell]) -> bool {
+    cells.iter().all(|cell| match cell {
+        Cell::Text(bytes) => std::str::from_utf8(bytes).is_ok(),
+        _ => true,
+    })
+}
+
+pub fn direct_apply_eligible(op: &ApplyOp) -> bool {
+    match op {
+        ApplyOp::Replace { cells, .. } => cells_direct_ok(cells),
+        ApplyOp::Put { cells, .. } => cells_direct_ok(cells),
+        ApplyOp::DeleteKeys { pairs, .. } => {
+            pairs.iter().all(|(_, cell)| match cell {
+                Cell::Text(bytes) => {
+                    std::str::from_utf8(bytes).is_ok()
+                }
+                _ => true,
+            })
+        }
+    }
+}
+
+// One transport object, not four closures: the direct
+// executors and the batch path share one client
+// session, so they must share one &mut borrow.
+pub trait DirectApplyTransport {
+    fn put(
+        &mut self,
+        table: &str,
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError>;
+    fn replace(
+        &mut self,
+        table: &str,
+        key_cols: &[String],
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError>;
+    fn delete_keys(
+        &mut self,
+        table: &str,
+        pairs: &[(String, Cell)],
+    ) -> Result<i64, ClassifiedError>;
+    fn batch(
+        &mut self,
+        ops: &[ApplyOp],
+    ) -> Result<usize, ClassifiedError>;
+}
+
+pub fn apply_ops_direct_exec<T: DirectApplyTransport>(
+    ops: &[ApplyOp],
+    transport: &mut T,
+) -> Result<usize, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 && direct_apply_eligible(&ops[0]) {
+        return match &ops[0] {
+            ApplyOp::Put { table, cells, .. } => {
+                transport.put(table, cells).map(|()| 1usize)
+            }
+            ApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => transport
+                .replace(table, key_cols, cells)
+                .map(|()| 1usize),
+            ApplyOp::DeleteKeys { table, pairs } => {
+                transport.delete_keys(table, pairs).map(|n| {
+                    if n < 0 {
+                        0usize
+                    } else {
+                        n as usize
+                    }
+                })
+            }
+        };
+    }
+    transport.batch(ops)
+}
+
 // ---- real env / stat reads ----
 
 pub fn env_error_exec(explicit: &ExplicitDuck) -> Option<String> {

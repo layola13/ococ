@@ -36,16 +36,94 @@
 # WAL + synchronous=FULL, one commit per op, in-process;
 # duck runs through the daemon (ack after fsync, group
 # commit for conc). workdir is scratch: removed at exit.
-import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading
+# --hardened (batch8, opt-in): measurement-hardening
+# sections only, no existing shape/default changed.
+# Alone it skips the default bench (like --extended-only);
+# with --extended it runs after the extended sections.
+#   variance: FTS build repeatability for large_vocab /
+#     long_doc / cjk / rare_term / trigram / caps --
+#     round-robin interleaved reps on pristine copies of
+#     one imported corpus per shape, warmup2 + --reps
+#     (default 9) measured, median/mean/stdev/cv/min/max/
+#     p95/MAD per shape; corpus/duck/sidecar sha256
+#     distinct-counts pin input+output determinism.
+#   reload: fold segmented by pre-op variant (direct /
+#     ping / stats / row_get before the first row_put)
+#     x state (clean import / journal500 tail), segment
+#     medians + variance; journal-minus-clean median
+#     delta estimates replay, first-minus-second put
+#     estimates the one-time fold. Estimates, labelled.
+#   idle: multi-table (t20k+a/b/c10k) Pss/Rss/VmHWM by
+#     stage -- lazy fresh, per-table row_get touch,
+#     fts_create+search+demote, idle waits
+#     (--idle-secs, default 3,10 cumulative), re-touch
+#     rebound, idle again. Table-level idle eviction
+#     does not exist yet (batch7); this is the before/
+#     after form that makes it measurable when it lands:
+#     idle delta vs demote stage, per-table touch deltas.
+#   --ab <binary2> [--ab-shape long_doc]: reproducible
+#     A/B for one FTS shape (default long_doc, the
+#     batch7 +3-6% shard regression): same pristine
+#     corpus copy for both binaries, ABBA order per
+#     pair, warmup2 pairs + --reps pairs, paired B/A
+#     ratio median/geomean/win-count + per-side variance.
+#     Point --ab at the same binary for the noise floor.
+#   --only variance|reload|idle|ab runs one section.
+#   --idle-reps N (default 3, no warmup: idle waits
+#     dominate; rep0 is printed raw like the rest).
+# --hardened/--ab cannot combine with --disk.
+import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading,hashlib,math
 BIN=sys.argv[1]
-_FLAGS=("--disk","--extended","--extended-only")
-_args=[a for a in sys.argv[2:] if a not in _FLAGS]
-DISK="--disk" in sys.argv[2:]
-EXTENDED_ONLY="--extended-only" in sys.argv[2:]
-EXTENDED=EXTENDED_ONLY or "--extended" in sys.argv[2:]
+_FLAGS=("--disk","--extended","--extended-only","--hardened")
+_VALUE_FLAGS=("--ab","--ab-shape","--reps","--idle-secs",
+              "--idle-reps","--only")
+_opts={};_rest=[];_argv=list(sys.argv[2:]);_i=0
+while _i<len(_argv):
+    _a=_argv[_i]
+    _k,_eq,_v=_a.partition("=")
+    if _k in _VALUE_FLAGS:
+        if not _eq:
+            _i+=1
+            if _i>=len(_argv):
+                print(_k,"needs a value",file=sys.stderr);sys.exit(2)
+            _v=_argv[_i]
+        _opts[_k[2:].replace("-","_")]=_v
+    else:
+        _rest.append(_a)
+    _i+=1
+_args=[a for a in _rest if a not in _FLAGS]
+DISK="--disk" in _rest
+EXTENDED_ONLY="--extended-only" in _rest
+EXTENDED=EXTENDED_ONLY or "--extended" in _rest
+AB_BIN=_opts.get("ab")
+AB_SHAPE=_opts.get("ab_shape","long_doc")
+ONLY=_opts.get("only","all")
+HARDENED=("--hardened" in _rest or AB_BIN is not None
+          or "only" in _opts)
+if ONLY not in ("all","variance","reload","idle","ab"):
+    print("--only must be variance|reload|idle|ab",
+          file=sys.stderr);sys.exit(2)
+if ONLY=="ab" and not AB_BIN:
+    print("--only ab needs --ab <binary2>",
+          file=sys.stderr);sys.exit(2)
+try:
+    REPS=int(_opts.get("reps","9"))
+    IDLE_REPS=int(_opts.get("idle_reps","3"))
+    IDLE_SECS=[float(x) for x in
+               _opts.get("idle_secs","3,10").split(",") if x]
+except ValueError as e:
+    print("bad numeric option:",e,file=sys.stderr);sys.exit(2)
+if REPS<3 or IDLE_REPS<1 or not IDLE_SECS or \
+        any(s<=0 for s in IDLE_SECS) or \
+        IDLE_SECS!=sorted(IDLE_SECS):
+    print("--reps>=3, --idle-reps>=1, --idle-secs "
+          "positive ascending",file=sys.stderr);sys.exit(2)
 if DISK and EXTENDED:
     print("--disk cannot combine with --extended/"
           "--extended-only",file=sys.stderr);sys.exit(2)
+if DISK and HARDENED:
+    print("--disk cannot combine with --hardened/--ab",
+          file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
     else "/tmp/duck-rattle-bench")
@@ -77,13 +155,13 @@ def pss(pid):
     for line in open(f"/proc/{pid}/smaps_rollup"):
         if line.startswith("Pss:"):return int(line.split()[1])
     return -1
-def spawn_daemon(d,duck,sock):
+def spawn_daemon(d,duck,sock,binary=None):
     # Daemon stdout/stderr go to a real log file in the
     # scratch dir, never /dev/null (see header). Returns
     # (proc, logfile); caller kills, waits, closes.
     if os.path.exists(sock):os.remove(sock)
     log=open(os.path.join(d,"daemon.log"),"ab")
-    proc=subprocess.Popen([BIN,"serve",duck,sock],
+    proc=subprocess.Popen([binary or BIN,"serve",duck,sock],
         stdout=log,stderr=log)
     return proc,log
 def stop_daemon(proc,log):
@@ -393,9 +471,9 @@ def shape_corpus(path,docs,body):
     c.executemany("insert into t values(?,?,?)",
         [(f"id{i}",body(i),i) for i in range(docs)])
     c.commit();c.close()
-def spawn_timed(d,duck,sock):
+def spawn_timed(d,duck,sock,binary=None):
     t0=time.perf_counter()
-    proc,log=spawn_daemon(d,duck,sock)
+    proc,log=spawn_daemon(d,duck,sock,binary=binary)
     try:
         while not os.path.exists(sock):
             if proc.poll() is not None:
@@ -625,9 +703,459 @@ def extended_main():
               f" {med('sqlite_index_bytes_delta'):.0f}B"
               f" sqlite_vocab {med('sqlite_vocab'):.0f}")
     print("loadavg_end",[round(x,2) for x in os.getloadavg()])
+# ---- hardened sections (opt-in: --hardened/--ab) ----
+# See header. All inputs synthetic and deterministic;
+# every build/reload rep starts from a pristine copy of
+# one imported corpus, so reps differ only by machine
+# state, never by input. Daemon output goes to the real
+# daemon.log in the scratch dir (spawn_daemon), never
+# /dev/null (broken regular file on this box).
+def sha256_file(path):
+    h=hashlib.sha256()
+    with open(path,"rb") as f:
+        for chunk in iter(lambda:f.read(262144),b""):
+            h.update(chunk)
+    return h.hexdigest()
+def vstats(vals):
+    vals=sorted(vals);n=len(vals)
+    med=statistics.median(vals);mean=statistics.fmean(vals)
+    sd=statistics.stdev(vals) if n>1 else 0.0
+    mad=statistics.median([abs(v-med) for v in vals])
+    # nearest-rank p95 (n small; labelled as such)
+    p95=vals[min(n-1,math.ceil(0.95*n)-1)]
+    return dict(n=n,median=med,mean=mean,stdev=sd,
+                cv_pct=(100.0*sd/mean if mean else 0.0),
+                min=vals[0],max=vals[-1],p95=p95,mad=mad)
+def print_vstats(label,vals,unit="ms"):
+    st=vstats(vals)
+    print(f"{label}: n={st['n']} median={st['median']:.3f}{unit} "
+          f"mean={st['mean']:.3f} stdev={st['stdev']:.3f} "
+          f"cv={st['cv_pct']:.2f}% min={st['min']:.3f} "
+          f"max={st['max']:.3f} p95nr={st['p95']:.3f} "
+          f"mad={st['mad']:.3f} "
+          f"vals={[round(v,2) for v in vals]}")
+    return st
+def shape_by_name(name):
+    for s in FTS_SHAPES:
+        if s[0]==name:return s
+    print("unknown shape",name,"known",
+          [s[0] for s in FTS_SHAPES],file=sys.stderr)
+    sys.exit(2)
+def prepare_shape(d,shape):
+    # One corpus + one import per shape; reps copy the
+    # pristine .duck (no sidecar/lock yet). Returns
+    # (pristine_path, corpus_sha, duck_sha).
+    name,docs,desc,body=shape[0],shape[1],shape[2],shape[3]
+    sd=os.path.join(d,name);os.makedirs(sd)
+    shape_corpus(f"{sd}/s.db",docs,body)
+    subprocess.run([BIN,"import-sqlite",f"{sd}/s.db",
+                    f"{sd}/pristine.duck"],
+        check=True,capture_output=True)
+    return sd,f"{sd}/pristine.duck",sha256_file(f"{sd}/s.db"),\
+        sha256_file(f"{sd}/pristine.duck")
+def fts_build_once(sd,pristine,shape,binary=None):
+    # Fresh copy + fresh daemon + one fts_create (the
+    # extended build timing boundary: daemon ack incl.
+    # IPC + sidecar write), then phrase/bm25 singles.
+    name=shape[0];phrase_q,bm25_q=shape[4],shape[5]
+    duck_spec=shape[7]
+    duck=f"{sd}/work.duck";sock=f"{sd}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    proc,log,c,spawn_ms,hello_ms,_=spawn_timed(
+        sd,duck,sock,binary=binary)
+    try:
+        args=["fts_create","ft","t","body"]
+        if duck_spec:args.append(duck_spec)
+        t=time.perf_counter();r=c.call(*args)
+        build=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",(name,r[:4])
+        pss_build=pss(proc.pid)
+        phrase_ms,phrase_hits=timed_query(c,"fts_search",phrase_q)
+        bm25_ms,bm25_hits=timed_query(c,"fts_bm25",bm25_q)
+    finally:
+        stop_daemon(proc,log)
+    sidecar=duck+".ftsidx"
+    assert os.path.exists(sidecar),sidecar
+    return dict(build_ms=build,phrase_ms=phrase_ms,
+                bm25_ms=bm25_ms,phrase_hits=phrase_hits,
+                bm25_hits=bm25_hits,pss_build_kib=pss_build,
+                spawn_ms=spawn_ms,hello_ms=hello_ms,
+                sidecar_bytes=os.path.getsize(sidecar),
+                sidecar_sha=sha256_file(sidecar))
+VARIANCE_SHAPES=("large_vocab","long_doc","cjk",
+                 "rare_term","trigram","caps")
+def variance_main():
+    print("hardened variance: warmup2 +",REPS,
+          "measured, round-robin interleaved, "
+          "pristine copy per rep")
+    print("base",BASE,"mount",
+          mount_info(os.path.realpath(BASE)))
+    print("loadavg_start",[round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"hard-variance")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        prep={}
+        for name in VARIANCE_SHAPES:
+            shape=shape_by_name(name)
+            sd,pristine,csha,dsha=prepare_shape(d,shape)
+            prep[name]=(shape,sd,pristine)
+            print(f"shape {name}: {shape[1]} docs, {shape[2]}; "
+                  f"corpus_sha={csha[:16]} duck_sha={dsha[:16]} "
+                  f"duck_bytes={os.path.getsize(pristine)}")
+        rows={name:[] for name in VARIANCE_SHAPES}
+        for rep in range(2+REPS):
+            # rotate start shape per rep so no shape always
+            # gets the same slot in the round
+            order=[VARIANCE_SHAPES[(rep+k)%len(VARIANCE_SHAPES)]
+                   for k in range(len(VARIANCE_SHAPES))]
+            for name in order:
+                shape,sd,pristine=prep[name]
+                rows[name].append(
+                    fts_build_once(sd,pristine,shape))
+            print("var rep",rep,"warmup" if rep<2 else "",
+                  "order",order,"builds",
+                  {n:round(rows[n][-1]["build_ms"],1)
+                   for n in order},
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        for name in VARIANCE_SHAPES:
+            meas=rows[name][2:]
+            print_vstats(f"variance {name} build",
+                         [r["build_ms"] for r in meas])
+            print_vstats(f"variance {name} phrase",
+                         [r["phrase_ms"] for r in meas])
+            print_vstats(f"variance {name} bm25",
+                         [r["bm25_ms"] for r in meas])
+            print(f"variance {name} determinism: "
+                  f"sidecar_bytes={sorted(set(r['sidecar_bytes'] for r in rows[name]))} "
+                  f"sidecar_sha_distinct="
+                  f"{len(set(r['sidecar_sha'] for r in rows[name]))}/"
+                  f"{len(rows[name])} "
+                  f"phrase_hits={sorted(set(r['phrase_hits'] for r in rows[name]))} "
+                  f"bm25_hits={sorted(set(r['bm25_hits'] for r in rows[name]))} "
+                  f"pss_build_kib_median="
+                  f"{statistics.median([r['pss_build_kib'] for r in meas]):.0f}")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",[round(x,2) for x in os.getloadavg()])
+def ab_main():
+    shape=shape_by_name(AB_SHAPE)
+    print("hardened ab: shape",AB_SHAPE,shape[1],"docs,",
+          shape[2],"; warmup2 pairs +",REPS,
+          "pairs, ABBA order, same pristine corpus")
+    print("A",BIN,"sha",sha256_file(BIN)[:16],
+          os.path.getsize(BIN))
+    print("B",AB_BIN,"sha",sha256_file(AB_BIN)[:16],
+          os.path.getsize(AB_BIN))
+    if sha256_file(BIN)==sha256_file(AB_BIN):
+        print("ab note: A and B identical -- this run is "
+              "the noise floor, not a regression test")
+    print("loadavg_start",[round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"hard-ab")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        sd,pristine,csha,dsha=prepare_shape(d,shape)
+        print(f"corpus_sha={csha[:16]} duck_sha={dsha[:16]} "
+              f"duck_bytes={os.path.getsize(pristine)}")
+        pairs=[]
+        for rep in range(2+REPS):
+            order=[("A",BIN),("B",AB_BIN)]
+            if rep%2:order.reverse()  # ABBA across pairs
+            got={}
+            for tag,binary in order:
+                got[tag]=fts_build_once(sd,pristine,shape,
+                                        binary=binary)
+            pairs.append(got)
+            print("ab pair",rep,"warmup" if rep<2 else "",
+                  "order","".join(t for t,_ in order),
+                  "A build",round(got["A"]["build_ms"],2),
+                  "B build",round(got["B"]["build_ms"],2),
+                  "B/A",round(got["B"]["build_ms"]/
+                              got["A"]["build_ms"],4),
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        meas=pairs[2:]
+        for tag in ("A","B"):
+            print_vstats(f"ab {tag} build",
+                         [p[tag]["build_ms"] for p in meas])
+            print_vstats(f"ab {tag} phrase",
+                         [p[tag]["phrase_ms"] for p in meas])
+        ratios=[p["B"]["build_ms"]/p["A"]["build_ms"]
+                for p in meas]
+        st=print_vstats("ab paired B/A build ratio",ratios,
+                        unit="")
+        geo=math.exp(statistics.fmean(
+            [math.log(r) for r in ratios]))
+        # trimmed geomean drops the extreme pair each
+        # side: one contention-hit pair otherwise moves
+        # the plain geomean more than a 3-6% effect
+        trim=sorted(ratios)[1:-1] if len(ratios)>=5 else ratios
+        tgeo=math.exp(statistics.fmean(
+            [math.log(r) for r in trim]))
+        wins=sum(1 for r in ratios if r<1.0)
+        print(f"ab verdict inputs: median_ratio="
+              f"{st['median']:.4f} geomean_ratio={geo:.4f} "
+              f"trimmed_geomean_ratio={tgeo:.4f} "
+              f"B_faster_pairs={wins}/{len(ratios)} "
+              f"sidecar_sha_distinct_A="
+              f"{len(set(p['A']['sidecar_sha'] for p in pairs))} "
+              f"B={len(set(p['B']['sidecar_sha'] for p in pairs))} "
+              f"sidecar_bytes_A="
+              f"{sorted(set(p['A']['sidecar_bytes'] for p in pairs))} "
+              f"B={sorted(set(p['B']['sidecar_bytes'] for p in pairs))}")
+        print("ab reading: a +3-6% regression claim needs "
+              "median/geomean ratio >1.03 with B_faster "
+              "pairs near 0 and cv well under the effect; "
+              "inside the same-binary noise floor it is "
+              "not located. No verdict printed by design.")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",[round(x,2) for x in os.getloadavg()])
+RELOAD_VARIANTS=("direct","ping","stats","rowget")
+def reload_once(d,pristine,variant):
+    duck=f"{d}/work.duck";sock=f"{d}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    proc,log,c,spawn_ms,hello_ms,t0=spawn_timed(d,duck,sock)
+    try:
+        pre_ms=0.0
+        if variant!="direct":
+            op={"ping":("ping",),"stats":("stats",),
+                "rowget":("row_get","t","1","id","Tid0")
+                }[variant]
+            t=time.perf_counter();r=c.call(*op)
+            pre_ms=(time.perf_counter()-t)*1000
+            assert r[1]==b"ok",(variant,r[:4])
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid0",
+                 "Tupdated body 0 database cache","I0")
+        first_ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid1",
+                 "Tupdated body 1 database cache","I1")
+        second_ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        total_ms=(time.perf_counter()-t0)*1000
+    finally:
+        stop_daemon(proc,log)
+    return dict(spawn_ms=spawn_ms,hello_ms=hello_ms,
+                pre_ms=pre_ms,first_put_ms=first_ms,
+                second_put_ms=second_ms,
+                pre_plus_first_ms=pre_ms+first_ms,
+                fold_est_ms=first_ms-second_ms,
+                total_ms=total_ms)
+def reload_main():
+    print("hardened reload: warmup2 +",REPS,
+          "measured per state x variant, order rotated; "
+          "segments spawn/hello/pre/first_put/second_put")
+    print("loadavg_start",[round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"hard-reload")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        corpus(f"{d}/s.db")
+        subprocess.run([BIN,"import-sqlite",f"{d}/s.db",
+                        f"{d}/clean.duck"],
+            check=True,capture_output=True)
+        # journal500 state: 500 acked puts, then kill;
+        # the journal tail lives in the .duck file, so a
+        # file copy is the pristine journal-state input.
+        shutil.copyfile(f"{d}/clean.duck",f"{d}/jwork.duck")
+        proc,log,c,_,_,_=spawn_timed(d,f"{d}/jwork.duck",
+                                     f"{d}/j.sock")
+        try:
+            for i in range(500):
+                r=c.call("row_put","t",f"Tid{i}",
+                         f"Tjournal body {i} database cache",
+                         "I"+str(i))
+                assert r[1]==b"ok",r
+        finally:
+            stop_daemon(proc,log)
+        shutil.copyfile(f"{d}/jwork.duck",f"{d}/journal.duck")
+        states=(("clean",f"{d}/clean.duck"),
+                ("journal500",f"{d}/journal.duck"))
+        for name,path in states:
+            print(f"reload state {name}: bytes="
+                  f"{os.path.getsize(path)} sha="
+                  f"{sha256_file(path)[:16]}")
+        rows={(s,v):[] for s,_ in states
+              for v in RELOAD_VARIANTS}
+        for rep in range(2+REPS):
+            combos=[(s,p,v) for s,p in states
+                    for v in RELOAD_VARIANTS]
+            rot=rep%len(combos)
+            combos=combos[rot:]+combos[:rot]
+            if rep%2:combos.reverse()
+            for sname,path,variant in combos:
+                rows[(sname,variant)].append(
+                    reload_once(d,path,variant))
+            print("reload rep",rep,"warmup" if rep<2 else "",
+                  "clean/direct first",
+                  round(rows[("clean","direct")][-1]
+                        ["first_put_ms"],2),
+                  "journal/direct first",
+                  round(rows[("journal500","direct")][-1]
+                        ["first_put_ms"],2),
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        med={}
+        for sname,_ in states:
+            for variant in RELOAD_VARIANTS:
+                meas=rows[(sname,variant)][2:]
+                for seg in ("spawn_ms","hello_ms","pre_ms",
+                            "first_put_ms","second_put_ms",
+                            "pre_plus_first_ms","fold_est_ms",
+                            "total_ms"):
+                    st=print_vstats(
+                        f"reload {sname}/{variant} {seg}",
+                        [r[seg] for r in meas])
+                    med[(sname,variant,seg)]=st["median"]
+        for variant in RELOAD_VARIANTS:
+            print(f"reload replay_est[{variant}] = "
+                  f"journal-clean median first_put "
+                  f"{med[('journal500',variant,'first_put_ms')]-med[('clean',variant,'first_put_ms')]:.3f}ms, "
+                  f"pre_plus_first "
+                  f"{med[('journal500',variant,'pre_plus_first_ms')]-med[('clean',variant,'pre_plus_first_ms')]:.3f}ms, "
+                  f"total "
+                  f"{med[('journal500',variant,'total_ms')]-med[('clean',variant,'total_ms')]:.3f}ms "
+                  f"(estimates: median differences, "
+                  f"not direct segment timers)")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",[round(x,2) for x in os.getloadavg()])
+def proc_mem(pid):
+    out={"pss_kib":pss(pid)}
+    for line in open(f"/proc/{pid}/status"):
+        for key in ("VmRSS:","VmHWM:"):
+            if line.startswith(key):
+                out[key[:-1].lower()+"_kib"]=int(line.split()[1])
+    return out
+def idle_once(d,pristine):
+    duck=f"{d}/work.duck";sock=f"{d}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    stages=[]
+    proc,log,c,spawn_ms,hello_ms,_=spawn_timed(d,duck,sock)
+    def stage(name,op_ms=None):
+        m=proc_mem(proc.pid);m["stage"]=name
+        m["op_ms"]=op_ms;stages.append(m)
+        print(" idle stage",name,"pss_kib",m["pss_kib"],
+              "rss_kib",m.get("vmrss_kib"),
+              "hwm_kib",m.get("vmhwm_kib"),
+              "op_ms",None if op_ms is None
+              else round(op_ms,2))
+    try:
+        stage("fresh_lazy")
+        for tbl in ("t","a","b","c"):
+            t=time.perf_counter()
+            r=c.call("row_get",tbl,"1","id","Tid0")
+            ms=(time.perf_counter()-t)*1000
+            assert r[1]==b"ok",(tbl,r[:4])
+            stage(f"rowget_{tbl}",ms)
+        t=time.perf_counter();r=c.call("fts_create","ft","t","body")
+        ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        stage("fts_create_t",ms)
+        ms,_=timed_query(c,"fts_bm25","database")
+        stage("search1",ms)
+        t=time.perf_counter()
+        for _ in range(9):timed_query(c,"fts_bm25","database")
+        stage("search_x10_demote",
+              (time.perf_counter()-t)*1000)
+        waited=0.0
+        for target in IDLE_SECS:
+            time.sleep(target-waited);waited=target
+            stage(f"idle_{target:g}s")
+        t=time.perf_counter()
+        r=c.call("row_get","a","1","id","Tid0")
+        ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        stage("retouch_rowget_a",ms)
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid0",
+                 "Tretouch body database cache","I0")
+        ms=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        stage("retouch_put_t",ms)
+        time.sleep(IDLE_SECS[-1])
+        stage(f"idle_final_{IDLE_SECS[-1]:g}s")
+    finally:
+        stop_daemon(proc,log)
+    return stages
+def idle_main():
+    print("hardened idle: multi-table t20k+a/b/c10k,",
+          IDLE_REPS,"reps (no warmup), idle_secs",
+          IDLE_SECS,"cumulative; Pss stage deltas are "
+          "the table-eviction before/after form")
+    print("loadavg_start",[round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"hard-idle")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        c=sqlite3.connect(f"{d}/s.db")
+        for tbl,n in (("t",20000),("a",10000),
+                      ("b",10000),("c",10000)):
+            c.execute(f"create table {tbl}"
+                      "(id text, body text, n integer)")
+            c.executemany(
+                f"insert into {tbl} values(?,?,?)",
+                [(f"id{i}"," ".join(
+                    WORDS[(i+j)%10] for j in range(24))
+                  +f" row{i}",i) for i in range(n)])
+        c.commit();c.close()
+        subprocess.run([BIN,"import-sqlite",f"{d}/s.db",
+                        f"{d}/pristine.duck"],
+            check=True,capture_output=True)
+        print("idle corpus duck_bytes",
+              os.path.getsize(f"{d}/pristine.duck"),
+              "sha",sha256_file(f"{d}/pristine.duck")[:16])
+        all_stages=[]
+        for rep in range(IDLE_REPS):
+            print("idle rep",rep)
+            all_stages.append(
+                idle_once(d,f"{d}/pristine.duck"))
+        names=[s["stage"] for s in all_stages[0]]
+        med={}
+        for idx,name in enumerate(names):
+            vals=[rep[idx]["pss_kib"] for rep in all_stages]
+            med[name]=statistics.median(vals)
+            prev=med[names[idx-1]] if idx else med[name]
+            print(f"idle pss {name}: median_kib="
+                  f"{med[name]:.0f} vals={vals} "
+                  f"delta_prev_kib={med[name]-prev:+.0f} "
+                  f"delta_fresh_kib="
+                  f"{med[name]-med['fresh_lazy']:+.0f}")
+        last_idle=f"idle_{IDLE_SECS[-1]:g}s"
+        print(f"idle eviction reading: "
+              f"{last_idle}-search_x10_demote = "
+              f"{med[last_idle]-med['search_x10_demote']:+.0f}KiB, "
+              f"idle_final-retouch_put_t = "
+              f"{med[f'idle_final_{IDLE_SECS[-1]:g}s']-med['retouch_put_t']:+.0f}KiB, "
+              f"retouch_rowget_a-{last_idle} = "
+              f"{med['retouch_rowget_a']-med[last_idle]:+.0f}KiB "
+              f"(near-zero idle deltas = no table-level "
+              f"eviction yet, the batch7 bound; a future "
+              f"eviction must show here and rebound on "
+              f"retouch)")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",[round(x,2) for x in os.getloadavg()])
+def hardened_main():
+    print("hardened sections (opt-in) only=",ONLY,
+          "reps=",REPS,"idle_reps=",IDLE_REPS,
+          "idle_secs=",IDLE_SECS)
+    print("base",BASE,"mount",
+          mount_info(os.path.realpath(BASE)))
+    if ONLY in ("all","variance"):variance_main()
+    if ONLY in ("all","ab") and AB_BIN:ab_main()
+    if ONLY in ("all","reload"):reload_main()
+    if ONLY in ("all","idle"):idle_main()
 if DISK:
     disk_main();sys.exit(0)
-if not EXTENDED_ONLY:
+if not EXTENDED_ONLY and not (HARDENED and not EXTENDED):
     res=[run_once(f"r{i}") for i in range(7)]
     for k in res[0]:
         if isinstance(res[0][k],(int,float)):
@@ -646,4 +1174,6 @@ if not EXTENDED_ONLY:
     print("seal_unseal median",round(statistics.median(seal[2:]),1),"vals",[round(v,1) for v in seal[2:]])
 if EXTENDED:
     extended_main()
+if HARDENED:
+    hardened_main()
 shutil.rmtree(BASE,ignore_errors=True)
