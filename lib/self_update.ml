@@ -330,6 +330,45 @@ let status_lines () =
             "Release: " ^ base_url () ^ "/releases/latest" ]
       | Error _ -> [ "Update status file is unreadable." ])
 
+(* Slash ghost hint state (user 2027-01-02): derived from the
+   last recorded check only -- never a network call on the
+   render path. Mtime-cached so prompt_lines can ask every
+   frame. "update:available" when the recorded target is
+   newer than the running version, "update:current" when a
+   check/install settled at or below it, [] when unknown. *)
+let hint_cache : (string * float * string list) option ref = ref None
+
+let hint_state () =
+  let path = status_path () in
+  let mtime =
+    try (Unix.stat path).Unix.st_mtime with _ -> -1.
+  in
+  match !hint_cache with
+  | Some (cached_path, cached_mtime, state)
+    when cached_path = path && cached_mtime = mtime ->
+      state
+  | _ ->
+      let state =
+        match read_file path with
+        | None -> []
+        | Some content -> (
+            match Json.parse content with
+            | Ok json -> (
+                match
+                  ( Json.find "result" json,
+                    Json.find "to" json )
+                with
+                | Some (Json.String result), Some (Json.String target)
+                  when result = "checked" || result = "installed" ->
+                    if compare_versions target (current_version ()) > 0
+                    then [ "update:available" ]
+                    else [ "update:current" ]
+                | _ -> [])
+            | Error _ -> [])
+      in
+      hint_cache := Some (path, mtime, state);
+      state
+
 (* ---------- check ---------- *)
 
 let plugin_version name =

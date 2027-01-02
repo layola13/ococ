@@ -80,7 +80,8 @@ let registry =
        plugins from ococ Releases), never upstream opencode;
        arguments extend the original no-argument dialog *)
     cmd ~context:App ~conditional:true ~arguments:true
-      ~description:"Update ococ [all|main|plugins|check|status]"
+      ~description:
+        "Update ococ [all|main|plugins|plugin|check|status|cancel]"
       "opencode.update" "Update OpenCode" "System" "update";
     cmd ~context:App ~aliases:[ "web" ] "server.pair" "Pair device"
       "System" "pair";

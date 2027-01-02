@@ -312,6 +312,22 @@ let () =
   assert (ghost "/cxu-web " [] = Some ("on|off|status|url", "on"));
   assert (ghost "/cxu-relay-agy " [] = Some ("on|off|status", "on"));
   assert (ghost "/cd" [] = Some (" <path>", ""));
+  (* /update ghost (user 2027-01-02): state-aware ordering *)
+  assert (
+    ghost "/update" [ "update:available" ]
+    = Some (" all|main|plugins|check|plugin|status|cancel", " all"));
+  assert (
+    ghost "/update" [ "update:current" ]
+    = Some (" check|all|main|plugins|plugin|status|cancel", " check"));
+  assert (
+    ghost "/update " []
+    = Some ("check|all|main|plugins|plugin|status|cancel", "check"));
+  assert (ghost "/update c" [] = Some ("heck|cancel", "heck"));
+  assert (
+    ghost "/update plugin " []
+    = Some
+        ( "cxu|cxu-savmtool|cxu-web|swarm|savm-safe|priten-rule|openairouter",
+          "cxu" ));
   assert (ghost "/models" [] = None);
   let s = { (Tui_input.of_text "/goal") with hint_state = [ "goal:paused" ] } in
   let s, _ = Tui_input.step s Tui_input.Tab in

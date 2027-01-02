@@ -36,6 +36,8 @@ os.write(master, b"/goal"); pump(2)
 check("ghost /goal options", "objective" in text() and "pause" in text())
 buf = b""; os.write(master, b" "); pump(1.5)
 check("ghost /goal space options", "pause" in text() or "objective" in text() or text() != "")
+buf = b""; os.write(master, b"\x15/update"); pump(1.5)
+check("ghost /update options", "check|all|main|plugins" in text())
 buf = b""; os.write(master, b"\x15/cxu-web o"); pump(1.5)
 check("ghost partial /cxu-web o", "on|off" in text() or "ff|status" in text())
 os.write(master, b"\x1b[C"); pump(1.5)  # Right accepts "n"

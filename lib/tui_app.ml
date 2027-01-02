@@ -18402,7 +18402,8 @@ and step_input_inner state key =
                  | Goal_complete -> [])
              | None -> [])
             @ (if memory_indicator_is_enabled () then [ "memory:on" ]
-               else []);
+               else [])
+            @ Self_update.hint_state ();
         };
     }
   in
@@ -20876,7 +20877,8 @@ let prompt_lines ?color ~width ~height:_height state =
                  | Goal_complete -> [])
              | None -> [])
             @ (if memory_indicator_is_enabled () then [ "memory:on" ]
-               else []);
+               else [])
+            @ Self_update.hint_state ();
         };
     }
   in

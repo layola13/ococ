@@ -3141,10 +3141,20 @@ let slash_arg_options state name args =
       if has "goal:paused" then [ "resume"; "pause"; "clear"; "<objective>" ]
       else if has "goal:active" then [ "pause"; "clear"; "resume" ]
       else [ "<objective>"; "pause"; "resume"; "clear" ]
-  | "update", [] -> [ "all"; "main"; "plugins"; "check"; "plugin"; "status" ]
+  | "update", [] ->
+      (* state-aware (user 2027-01-02: /update had no visible
+         parameter hint): a recorded newer release puts the
+         install action first, up-to-date / never-checked puts
+         check first so Tab/Right never starts an install the
+         user did not ask for *)
+      if has "update:available" then
+        [ "all"; "main"; "plugins"; "check"; "plugin"; "status"; "cancel" ]
+      else
+        [ "check"; "all"; "main"; "plugins"; "plugin"; "status"; "cancel" ]
   | "update", [ "main" ] -> [ "<version>" ]
   | "update", [ "plugin" ] ->
-      [ "cxu"; "swarm"; "savm-safe"; "priten-rule"; "openairouter" ]
+      [ "cxu"; "cxu-savmtool"; "cxu-web"; "swarm"; "savm-safe";
+        "priten-rule"; "openairouter" ]
   | "memory", [] -> on_off_status "memory:on"
   | "fps", [] -> on_off_status "fps:on"
   | "cd", [] -> [ "<path>" ]
