@@ -560,7 +560,13 @@ let parse_request ?(expect_unread = false) raw =
                                   handle prepends the real one), and
                                   x-expect-unread only ever comes
                                   from read_request's internal flag
-                                  (par809). *)
+                                  (par809), and x-http-version is
+                                  the request line's version alone:
+                                  a client copy would otherwise
+                                  survive as a duplicate behind the
+                                  real value and be forwarded
+                                  verbatim to plugin upstreams
+                                  (par810). *)
                                (if expect_unread then
                                   [ ("x-expect-unread", "1") ]
                                 else [])
@@ -569,6 +575,7 @@ let parse_request ?(expect_unread = false) raw =
                                :: List.filter
                                     (fun (name, _) ->
                                       name <> "x-raw-path"
+                                      && name <> "x-http-version"
                                       && name <> "x-original-method")
                                     headers;
                              body;
@@ -3784,6 +3791,10 @@ let render_response ?(keep_alive = false) response =
         [
           "x-http-version";
           "x-original-method";
+          "x-expect-unread";
+          "x-raw-path";
+          "x-ococ-remote-loopback";
+          "x-plugin-web-spliced";
           "x-no-content-length";
           "x-no-compress";
           "x-chunked";
