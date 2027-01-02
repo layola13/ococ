@@ -2926,6 +2926,26 @@ unsafe extern "C" {
         tag: *const u8,
         out: *mut u8,
     ) -> i32;
+    // Batch 10 S5: zlib deflate level 1
+    // (rattle/c/duck_deflate.c), a transliteration
+    // of sealed_zlib_compress_pure below -- same
+    // deflate_fast search and trees.c block choice,
+    // so compressed bytes (and envelope bytes) are
+    // identical either way. Same rollback contract:
+    // DUCK_RATTLE_C=0 or any nonzero return uses
+    // the pure-Rattle body. Scratch is caller-owned
+    // (parallel seal workers; no static state in
+    // the kernel, no malloc). See
+    // sealed_zlib_compress.
+    fn duck_c_zlib_deflate1(
+        input: *const u8,
+        input_len: usize,
+        out: *mut u8,
+        out_cap: usize,
+        out_len: *mut usize,
+        scratch: *mut u32,
+        scratch_len: usize,
+    ) -> i32;
 }
 
 fn sealed_c_enabled() -> bool {
@@ -4854,6 +4874,11 @@ fn sealed_put_code(w: &mut SealedBitWriter, code: u32, n: u32) {
 // corpora (empty..150000 bytes, random / low-
 // entropy / text / sparse / periodic shapes);
 // cross-inflate both ways was already exact.
+// Batch 10 S5: this pure body is the fallback and
+// oracle for the C transliteration in
+// rattle/c/duck_deflate.c (see
+// sealed_zlib_compress); DUCK_RATTLE_C=0 selects
+// it at runtime.
 const SEALED_L_CODES: usize = 286;
 const SEALED_D_CODES: usize = 30;
 const SEALED_BL_CODES: usize = 19;
@@ -5563,7 +5588,61 @@ fn sealed_flush_block(
 // zlib_compress stub shape (always Some here; the
 // caller keeps it only when strictly smaller).
 // Byte-identical to libz compress2 level 1.
+//
+// Batch 10 S5: C kernel first when enabled
+// (rattle/c/duck_deflate.c, transliteration of
+// the pure body below). DUCK_RATTLE_C=0 or any
+// nonzero return falls back to the pure body in
+// the same binary; compressed bytes are identical
+// either way, so envelope bytes do not change.
+// Out capacity n + n/2 + 4096 covers the worst
+// chosen-block expansion (the choice never beats
+// the static tree by construction, and a refusal
+// on capacity would still fall back, never
+// truncate). Scratch is a fresh Vec<u32> per call
+// (capacity only, contents uninitialized -- the
+// kernel writes every slot it reads, head table
+// memset included), so parallel seal workers do
+// not share state. 53248 u32 is
+// DUCK_DEFLATE_SCRATCH_U32 in duck_deflate.h; the
+// kernel refuses a smaller scratch.
 pub fn sealed_zlib_compress(data: &[u8]) -> Vec<u8> {
+    if sealed_c_enabled() {
+        let cap = data.len() + data.len() / 2 + 4096;
+        let mut out: Vec<u8> = vec![0; cap];
+        let mut scratch: Vec<u32> =
+            Vec::with_capacity(53248);
+        let mut out_len: usize = 0;
+        // SAFETY: data is valid for data.len()
+        // (empty slices may dangle; the kernel never
+        // dereferences a zero-length span), out is a
+        // live cap-byte buffer, out_len is a live
+        // usize, scratch's allocation holds
+        // scratch.capacity() u32 slots. The kernel
+        // writes at most cap bytes to out, stores
+        // the stream length in out_len only on
+        // success, and touches only the scratch
+        // allocation.
+        let rc = unsafe {
+            duck_c_zlib_deflate1(
+                data.as_ptr(),
+                data.len(),
+                out.as_mut_ptr(),
+                cap,
+                &mut out_len,
+                scratch.as_mut_ptr(),
+                scratch.capacity(),
+            )
+        };
+        if rc == 0 && out_len <= cap {
+            out.truncate(out_len);
+            return out;
+        }
+    }
+    sealed_zlib_compress_pure(data)
+}
+
+fn sealed_zlib_compress_pure(data: &[u8]) -> Vec<u8> {
     let n = data.len();
     let mut s = SealedDeflate {
         w: SealedBitWriter {

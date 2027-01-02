@@ -942,3 +942,94 @@ All 15 test scripts + diff_harness
 differential green (coordinator run;
 test_s2_fts moved to the foreign
 pipeline for the scan kernel).
+
+## Perf batch 10 (2027-01-02, 8 shards, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~0.9-1.1 (1m);
+shard A/B ratios are paired interleaved
+medians under concurrent load. Extended
+sqlite对照 as batch7-9 (cjk/cjkpure semantic
+superset, different token volume).
+
+| item | batch9 | batch10 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 56.4 | 55.6 | 62.3 |
+| ext cjk build | 130.1 | 133.4 | 62.8 (2.09, superset) |
+| ext cjkpure build | 111.7 | 119.3 | 49.5 (2.34, superset) |
+| ext trigram build | 258.9 | 274.1 | 264.8 (1.03) |
+| ext porter build | 79.8 | **75.0** | 81.6 (0.91) |
+| ext caps build | 66.7 | 67.1 | 57.0 (1.19) |
+| ext large_vocab/long_doc/rare | 90.3/57.2/66.0 | 87.4/61.6/65.8 | 97.7/49.4/56.8 |
+| reload hello / fold est | 0.33 / 6.72 | 0.31 / **5.92** | 0.3 open+point |
+| update steady200/steady2 | 9.3/8.9 | 14.6/10.9 (load) | 2.5 in-proc |
+| delete x200 + restore | 27.9 | 26.4 | 1.8 in-proc |
+| concurrent 8x50 kv ack | 33.6 | 33.1 | 84 |
+| seal+unseal 3.65MB | 105.9 | 107.5 | n/a |
+| Pss fts/search/idle3s | 18.8/19.9/16.9MiB | 18.3/19.1/16.1MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 3.73s (load) | 3.73s median | OCaml 87.1s |
+| product size | 4,562,256B | 4,591,936B static-pie | OCaml duck+reader ~11MB |
+
+What landed: serve read-ahead pipeline fsync
+merging (pipelined run of up to 64 group-write
+frames enqueued under one gc hold, one commit
+fsync covers the run, acks in frame order after
+the covering fsync; create_table is a barrier --
+create+write in one commit generation drops rows,
+a pre-existing engine/batch-frame hole now
+registered, not fixed here; rollback
+`OPENCODE_DUCK_SERVE_READ_AHEAD=off`; shard
+pipeline200 commits 200 -> 4, kill-9 ack rows
+all survive). C FTS sink/flush/sidecar-encode
+kernels (`duck_sink.c`, layout self-check,
+refusal/`DUCK_RATTLE_C=0` pure fallback, sidecar
+payload byte-identical on/off; shard paired
+cjk B/A ~1.04 -- sink/flush/encode segments fell
+but create total is now half outside the sink:
+serve row loop, shrink trim, persist, demote).
+C deflate (`duck_deflate.c`, byte-identical to
+libz level 1 135/135 and four-mode envelopes
+on/off identical; deflate body ~3x in shard A/B,
+coordinator seal median flat under load --
+inflate remains pure Rattle). Reader idle
+snapshot LZ pack (reader-serve idle Pss
+7.87 -> 2.05MiB, never re-reads the file, pack
+verified by decompress-compare; daemon idle
+unchanged). Reload fold direct-write decode
+(fold est 6.72 -> 5.92; remaining ~3.6ms is the
+60k-allocation representation floor, C fold
+kernel evaluated and not landed). Client direct
+executor supply layer (zero-conversion DirectCell
+channel, batch CPU paired C/A 0.66 in shard
+harness; production store/backend callers not
+yet switched -- coordinator recipe registered).
+Tokenizer span/scan allocation cuts (micro
+0.59-0.79x, hashes identical) plus bench
+`--decomp`: caps/long_doc/rare gap is common
+per-token/per-entry fts.rt cost (~10ns/token
+excess), not case fold or tokenizer; next fts
+list priced (per-token sink checks, per-entry
+Vec allocs, encode/write, per-doc path).
+Compile: composition measured (~3.3 CPU serial
+rattle chain + ~1.8 CPU cc; duck_hot.c ~1.0),
+`-pipe` + threads nproc-1 + nice cc landed
+(product bytes unchanged; gain mainly under
+shared-CPU load, idle machine flat); clang
+default / lld / imports subset / -O1 kernels
+measured and left as ruling items.
+
+Still behind, not softened: cjk/cjkpure build
+2.1-2.3x sqlite (superset volume; remainder
+serve row loop + postings memory traffic);
+caps/long_doc/rare build 1.16-1.23x;
+update/delete vs sqlite in-process (IPC +
+ack-fsync design cost; pipeline/batch shapes
+now merge fsyncs serve-side); reload fold
+~5.9ms representation floor; daemon idle Pss
+~16MiB vs OCaml ~4MiB+helper; seal inflate
+pure + PBKDF2 format floor; one-shot compile
+~3.7s structural. No full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml differential
+green (coordinator run).

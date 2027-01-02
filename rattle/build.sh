@@ -64,6 +64,67 @@
 #     fallback (real C kernels in the product,
 #     full-build latency per trigger).
 #
+# Batch 10 S6: one-shot composition measured
+# (4 vCPU shared box, load noted per run; CPU
+# seconds are the stable currency, wall moves
+# with load): bodies ~1.6 CPU / 1.29s wall at
+# --threads 3, object ~1.35 / 0.93, imports
+# 0.10 / 0.14, cc -static-pie image 0.10,
+# link 0.13 / 0.18 -- the rattle steps are a
+# serial chain (~3.3 CPU) and bodies/object
+# parallelize only ~1.3x. The C compiles are
+# ~1.8 CPU total (duck_hot.c ~1.0, immintrin
+# parse+opt; deflate ~0.46, sink ~0.18, scan
+# ~0.14) and overlap that chain, so on a
+# CPU-shared box they still add wall: a
+# no-cc-compile pipeline measured 3.29s wall
+# vs ~5.1-5.6s with cc under load ~5, and
+# ~4.7s at load ~0.4. Total ~5.3 CPU; there
+# is no free step left, only CPU cuts, and
+# the measured ones are either opt-in or
+# rejected: DUCK_RATTLE_CC=clang compiles
+# duck_hot.c in ~0.94 CPU vs gcc ~1.02-1.28
+# (product sha changes, c/README.md pins cc
+# as the default, so not auto-selected);
+# -fuse-ld=lld halves image-link CPU
+# (0.089 -> 0.044, sha changes, not always
+# installed); imports with only duck.rts is
+# byte-identical today and saves ~0.04 CPU,
+# but rattle link does NOT verify the image
+# provides foreign symbols (probed: a renamed
+# kernel symbol links clean), so dropping the
+# std .rts inputs would silently break if std
+# ever declares foreign fns -- kept. PCH for
+# immintrin.h costs ~1.1 CPU to generate per
+# build; --fuel 64/256 and
+# --no-debug-assertions are byte-identical
+# and CPU-neutral; MALLOC_ARENA_MAX neutral.
+# Landed here, all byte-identical product:
+#   * -pipe on the C compiles (verified same
+#     .o sha for every c/*.c; no temp files).
+#   * Default bodies/object --threads is
+#     nproc-1 (min 1) instead of nproc: th4
+#     was no faster than th3 in either step
+#     (bodies 1.58 CPU / 1.42s wall vs th3
+#     1.60 / 1.29; object 1.42/0.99 vs
+#     1.35/0.93) and the pipeline CPU median
+#     fell ~5.99 -> ~5.52 under load, wall
+#     equal or better; one core is left for
+#     the parallel cc jobs. DUCK_RATTLE_THREADS
+#     still overrides exactly.
+#   * The parallel cc compiles run under
+#     `nice -n 5` when available, so they fill
+#     spare CPU instead of competing with the
+#     serial bodies/object chain (th3+nice
+#     pipeline wall/CPU medians 5.05s/5.30 vs
+#     th3 plain 5.23s/5.52 under load ~5;
+#     equal at load ~0.4). The image link and
+#     rattle steps keep normal priority.
+# Remaining gap is structural: ~3.3 CPU of
+# serial rattle steps plus ~1.8 CPU of cc on
+# a shared-CPU box; resident incremental and
+# the opt-in cache remain the fast paths.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -76,12 +137,12 @@
 # OUT too). When stderr is a pipe, resident
 # diagnostics may arrive after the `failed` line.
 # Parallelism: bodies/object take --threads
-# (default nproc; `build` defaulted the same,
-# bodies/object default to 1). Set
-# DUCK_RATTLE_THREADS=N only to cap it on a
-# shared box (S6 batch3: --threads 2 at load 4-8
-# measured ~12% less compile CPU, byte-identical;
-# on an idle box the default wins wall).
+# (default nproc-1, min 1, leaving a core for
+# the parallel cc compiles -- batch10 S6 above;
+# `build` defaults to nproc, bodies/object to
+# 1). Set DUCK_RATTLE_THREADS=N to override
+# exactly (S6 batch3: --threads 2 at load 4-8
+# measured ~12% less compile CPU, byte-identical).
 #
 # Two opt-in levers, both default OFF so plain
 # ./build.sh is a full compile (acceptance /
@@ -122,7 +183,18 @@ RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 CC="${DUCK_RATTLE_CC:-cc}"
 OUT="${1:-duck-rattle}"
-THREADS=(--threads "${DUCK_RATTLE_THREADS:-$(nproc 2>/dev/null || echo 1)}")
+if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
+  THREADS=(--threads "$DUCK_RATTLE_THREADS")
+else
+  _np="$(nproc 2>/dev/null || echo 2)"
+  case "$_np" in *[!0-9]*|"") _np=2 ;; esac
+  [ "$_np" -gt 1 ] && _np=$((_np - 1)) || _np=1
+  THREADS=(--threads "$_np")
+fi
+# cc compiles yield to the serial rattle chain
+# (batch10 S6 header); image link is not niced.
+CC_NICE=()
+command -v nice >/dev/null 2>&1 && CC_NICE=(nice -n 5)
 FUEL=()
 [ -n "${DUCK_RATTLE_FUEL:-}" ] && FUEL+=(--fuel "$DUCK_RATTLE_FUEL")
 LC=(--library-crates core,os,global,access,alloc,heap,std)
@@ -155,7 +227,7 @@ CC_VERSION=""
 cobj_key() {
   local hdrs=()
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  { printf '%s\n-O2 -fPIC\n' "$CC_VERSION"
+  { printf '%s\n-O2 -pipe -fPIC\n' "$CC_VERSION"
     sha256sum "$1" "${hdrs[@]}"
   } | sha256sum | cut -d' ' -f1
 }
@@ -198,7 +270,7 @@ build_once() {
     if cobj_fetch "$s" "$obj"; then
       pids+=(""); logs+=("")
     else
-      "$CC" -O2 -fPIC -c "$s" -o "$obj" \
+      "${CC_NICE[@]}" "$CC" -O2 -pipe -fPIC -c "$s" -o "$obj" \
           >"$tmp/cc-$(basename "$s" .c).log" 2>&1 &
       pids+=("$!"); logs+=("$tmp/cc-$(basename "$s" .c).log")
     fi

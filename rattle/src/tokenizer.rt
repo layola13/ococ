@@ -528,16 +528,18 @@ pub fn tok_utf8_encode(out: &mut Vec<u8>, cp: u32) {
 // byte-exact form is tok_tokenize_spans).
 pub fn tok_tokenize(text: &[u8]) -> Vec<String> {
     let spans = tok_tokenize_spans(text);
-    let mut tokens: Vec<String> = Vec::new();
-    let mut i: usize = 0;
-    while i < spans.len() {
-        tokens.push(
-            match String::from_utf8(spans[i].0.clone()) {
-                Ok(s) => s,
-                Err(_) => String::new(),
-            },
-        );
-        i += 1;
+    // Batch 10 S8: move each token Vec into
+    // the String instead of cloning it first
+    // (one allocation + copy per token saved;
+    // invalid UTF-8 still collapses to the
+    // empty token, from_utf8's Err arm).
+    let mut tokens: Vec<String> =
+        Vec::with_capacity(spans.len());
+    for (tok, _, _) in spans {
+        tokens.push(match String::from_utf8(tok) {
+            Ok(s) => s,
+            Err(_) => String::new(),
+        });
     }
     tokens
 }
@@ -2832,8 +2834,13 @@ fn tok_spans_u61_ascii_plain(
     text: &[u8],
 ) -> Option<Vec<(Vec<u8>, usize, usize)>> {
     let n = text.len();
+    // Batch 10 S8: reserve near the word-text
+    // token density (caps/rare/long_doc run
+    // 6-7 bytes per token incl. separator) so
+    // the tuple Vec does not double-copy its
+    // way up; capacity only, spans unchanged.
     let mut tokens: Vec<(Vec<u8>, usize, usize)> =
-        Vec::new();
+        Vec::with_capacity((n / 6 + 1).min(262144));
     let mut i: usize = 0;
     while i < n {
         let b = text[i];
@@ -3035,11 +3042,21 @@ pub fn tok_scan_rec(recs: &[u64], i: usize) -> TokScanRec {
 // Scan one column into caller-owned buffers, kept
 // at their high-water length across columns (the
 // build sink reuses one pair per column stream, so
-// sizing/zeroing is paid once, not per doc).
-// Capacities are grown to the kernel's sufficient
-// bounds (text_len + 1 records, text_len arena
-// bytes) only when short. None = kernel refused
-// or C disabled: caller runs the pure path.
+// sizing is paid once, not per doc). Capacities
+// are grown to the kernel's sufficient bounds
+// (text_len + 1 records, text_len arena bytes)
+// only when short, without zero-filling the new
+// tail (batch 10 S8: resize zeroed 32 bytes of
+// records per input byte on every fresh buffer,
+// ~0.3ms of the ~0.9ms fresh-buffer scan of a
+// 168KB ASCII column in the S8 micro; the kernel
+// writes every record/byte the caller may read,
+// count/arena_len bound the valid prefix, and
+// the tail past it is uninitialized scratch the
+// caller must not read, exactly as it must not
+// read stale records there). None = kernel
+// refused or C disabled: caller runs the pure
+// path.
 pub fn tok_scan_u61_plain_into(
     text: &[u8],
     cjk_seg_in: i64,
@@ -3051,10 +3068,18 @@ pub fn tok_scan_u61_plain_into(
     }
     let need_recs = 4 * (text.len() + 1);
     if recs.len() < need_recs {
-        recs.resize(need_recs, 0);
+        recs.reserve(need_recs - recs.len());
+        // SAFETY: capacity now covers need_recs;
+        // u64 has no drop or validity invariant,
+        // and the kernel overwrites the first
+        // count records before any read.
+        unsafe { recs.set_len(need_recs) };
     }
     if arena.len() < text.len() {
-        arena.resize(text.len(), 0);
+        arena.reserve(text.len() - arena.len());
+        // SAFETY: as above, for u8; the kernel
+        // overwrites the first arena_len bytes.
+        unsafe { arena.set_len(text.len()) };
     }
     let mut count: usize = 0;
     let mut arena_len: usize = 0;
@@ -3092,6 +3117,28 @@ pub fn tok_scan_u61_plain_into(
     })
 }
 
+// Any byte >= 128, eight at a time (the fts
+// build scan's has_non_ascii shape).
+fn tok_has_non_ascii(text: &[u8]) -> bool {
+    let mut i: usize = 0;
+    while i + 8 <= text.len() {
+        if tok_load_le64(text, i)
+            & 0x8080808080808080
+            != 0
+        {
+            return true;
+        }
+        i += 8;
+    }
+    while i < text.len() {
+        if text[i] >= 128 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 pub fn tok_tokenize_spans_u61(
     opts: &TokU61Options,
     text: &[u8],
@@ -3099,7 +3146,29 @@ pub fn tok_tokenize_spans_u61(
     if opts.categories.is_none()
         && opts.overrides.is_empty()
     {
-        // Fused C scan first; refusal (non-CJK
+        // Batch 10 S8: pure-ASCII text takes the
+        // pure SWAR span scan directly. On this
+        // materializing API it beats the fused C
+        // scan (S8 micro, 168KB caps column:
+        // ~1.5ms pure vs ~2.2ms via C records --
+        // fresh record/arena buffers plus the
+        // record-to-token materialization pass
+        // cost more than the scan saves; the
+        // build sink keeps the C scan, where
+        // buffers are reused and records feed
+        // the memo sink with no token Vec). The
+        // SWAR pre-check keeps mixed text off
+        // this arm, so an ASCII prefix before
+        // CJK is never tokenized twice; spans
+        // are identical on every arm.
+        if !tok_has_non_ascii(text) {
+            if let Some(tokens) =
+                tok_spans_u61_ascii_plain(text)
+            {
+                return tokens;
+            }
+        }
+        // Fused C scan next; refusal (non-CJK
         // non-ASCII, marks, invalid forms) or
         // DUCK_RATTLE_C=0 falls through to the
         // pure body, spans identical either way.
@@ -3143,7 +3212,10 @@ fn tok_tokenize_spans_u61_pure(
         }
     }
     let rd = opts.remove_diacritics;
-    let mut tokens: Vec<(Vec<u8>, usize, usize)> = Vec::new();
+    let mut tokens: Vec<(Vec<u8>, usize, usize)> =
+        Vec::with_capacity(
+            (text.len() / 6 + 1).min(262144),
+        );
     let mut word: Vec<u8> = Vec::new();
     // A token started by a standalone mark under rd>=1
     // emits nothing yet but is a token (the empty term)
@@ -3350,8 +3422,12 @@ pub fn tok_tokenize_spans_ascii(
     // this retained-buffer scan on the caps
     // shape (B/A ~1.1-1.8 under load); the
     // range compares branch-predict well on
-    // letter runs.
-    let mut tokens: Vec<(Vec<u8>, usize, usize)> = Vec::new();
+    // letter runs. Batch 10 S8: reserve only
+    // (see tok_spans_u61_ascii_plain).
+    let mut tokens: Vec<(Vec<u8>, usize, usize)> =
+        Vec::with_capacity(
+            (text.len() / 6 + 1).min(262144),
+        );
     let mut buf: Vec<u8> = Vec::new();
     let mut lo: usize = 0;
     let mut i: usize = 0;

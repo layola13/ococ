@@ -8,7 +8,13 @@
 # S6: a new kernel needs no script edit; an unused
 # kernel object rides the image as dead code) in
 # parallel with the rattle steps, joined before the
-# image link. DUCK_RATTLE_CACHE=1 additionally caches
+# image link. Batch10 S6: -pipe on the C compiles
+# (byte-identical .o, verified per c/*.c in
+# ../build.sh); unlike ../build.sh the cc jobs are
+# NOT niced and threads are not reserved here --
+# for these small test crates cc is most of the
+# wall and is the critical path, not the filler.
+# DUCK_RATTLE_CACHE=1 additionally caches
 # the C objects by content hash (sha-verified hit;
 # see ../build.sh header -- opt-in only, acceptance
 # builds compile everything).
@@ -36,7 +42,7 @@ fi
 cobj_key() {
   local hdrs=()
   shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
-  { printf '%s\n-O2 -fPIC\n' "$CC_VERSION"
+  { printf '%s\n-O2 -pipe -fPIC\n' "$CC_VERSION"
     sha256sum "$1" "${hdrs[@]}"
   } | sha256sum | cut -d' ' -f1
 }
@@ -72,7 +78,7 @@ for s in "${srcs[@]}"; do
   if cobj_fetch "$s" "$obj"; then
     pids+=(""); logs+=("")
   else
-    "$CC" -O2 -fPIC -c "$s" -o "$obj" \
+    "$CC" -O2 -pipe -fPIC -c "$s" -o "$obj" \
         >"$TMP/cc-$(basename "$s" .c).log" 2>&1 &
     pids+=("$!"); logs+=("$TMP/cc-$(basename "$s" .c).log")
   fi

@@ -409,9 +409,16 @@ pub fn encode_frame(fields: &[Vec<u8>]) -> Vec<u8> {
 // total across frames instead of one per ack.
 pub fn encode_frame_into(out: &mut Vec<u8>, fields: &[Vec<u8>]) {
     out.clear();
+    encode_frame_append(out, fields);
+}
+
+// Append form: read-ahead ack runs concatenate
+// their reply frames into one write; bytes are
+// exactly encode_frame_into's, frame after frame.
+pub fn encode_frame_append(out: &mut Vec<u8>, fields: &[Vec<u8>]) {
     let need = 4 + fields_payload_len(fields);
-    if out.capacity() < need {
-        out.reserve(need - out.len());
+    if out.capacity() < out.len() + need {
+        out.reserve(need);
     }
     put_u32(out, need - 4);
     let mut i: usize = 0;
@@ -435,10 +442,18 @@ pub fn encode_ok_frame_into(
     payload: &[Vec<u8>],
 ) {
     out.clear();
+    encode_ok_frame_append(out, id, payload);
+}
+
+pub fn encode_ok_frame_append(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    payload: &[Vec<u8>],
+) {
     let need = 4 + (4 + id.len()) + (4 + 2)
         + fields_payload_len(payload);
-    if out.capacity() < need {
-        out.reserve(need - out.len());
+    if out.capacity() < out.len() + need {
+        out.reserve(need);
     }
     put_u32(out, need - 4);
     put_u32(out, id.len());
@@ -10310,6 +10325,18 @@ pub fn group_write_owned(
     if lead_now {
         gc_lead(shared);
     }
+    gc_slot_wait(shared, &slot)
+}
+
+// Wait for one slot's ack: Done is the result
+// (delivered only after the covering commit
+// fsync, or the refusal / not-dirty decision);
+// Lead is a tenure handoff to claim and lead
+// before waiting again.
+fn gc_slot_wait(
+    shared: &std::sync::Arc<SharedServer>,
+    slot: &std::sync::Arc<GcSlot>,
+) -> Payload {
     loop {
         let mut inner = slot.inner.lock();
         match std::mem::replace(
@@ -10345,6 +10372,74 @@ pub fn group_write_owned(
             }
         }
     }
+}
+
+// Read-ahead run form (batch 10 S2): a whole
+// run of same-connection group-write frames
+// enqueues under ONE gc lock hold, in frame
+// order, before this thread leads or waits on
+// any ack. That is the fsync-merging shape for
+// pipelined clients: the leader's batch drains
+// the run (plus whatever other connections
+// queued around it) and one commit fsync covers
+// every ack in it, exactly as concurrent
+// connections already merge. Semantics are the
+// group commit's, unchanged: per-op undo guards
+// inside the batch (a refused op rolls back
+// alone), poisoned/vanished judged at apply,
+// commit failure fails the batch's applied-ok
+// ops with the commit error (never a false ok),
+// and no result is delivered before the fsync
+// covering it. Results come back in frame
+// order; the caller writes the acks in that
+// order. A tenure handoff can only name the
+// run's head slot (it is the queue head when
+// this thread is next to lead), and waiting on
+// the slots in order claims it there.
+pub fn group_write_many_owned(
+    shared: &std::sync::Arc<SharedServer>,
+    run: Vec<Vec<Vec<u8>>>,
+) -> Vec<Payload> {
+    let mut slots: Vec<std::sync::Arc<GcSlot>> =
+        Vec::with_capacity(run.len());
+    let (lead_now, gather_thread) = {
+        let mut gc = shared.gc.lock();
+        if gc.leader {
+            gc.contended_until_ms = gc_contended_until(
+                true,
+                now_ms(),
+                gc.contended_until_ms,
+            );
+        }
+        for fields in run.into_iter() {
+            let slot = GcSlot::new();
+            let seq = gc.next_seq;
+            gc.next_seq += 1;
+            gc.queue.push(GcRequest {
+                seq,
+                fields,
+                slot: slot.clone(),
+            });
+            slots.push(slot);
+        }
+        let lead_now = !gc.leader;
+        if lead_now {
+            gc.leader = true;
+        }
+        (lead_now, gc.gather_thread.clone())
+    };
+    if let Some(thread) = gather_thread {
+        thread.unpark();
+    }
+    if lead_now {
+        gc_lead(shared);
+    }
+    let mut results: Vec<Payload> =
+        Vec::with_capacity(slots.len());
+    for slot in slots.iter() {
+        results.push(gc_slot_wait(shared, slot));
+    }
+    results
 }
 
 // ---- deferred checkpoint thread (phases 252/253/255) ----
@@ -10954,6 +11049,39 @@ impl ConnBuf {
         true
     }
 
+    // Non-blocking fill for read-ahead: poll with
+    // a zero timeout (the accept loop's shape);
+    // only when the socket is readable does the
+    // ordinary fill run, and that read returns at
+    // once with the bytes already queued (or EOF)
+    // because this thread is the connection's only
+    // reader. False = nothing more is queued right
+    // now (or EOF): read-ahead stops and the
+    // collected run proceeds; a partial frame
+    // stays buffered for the blocking path, whose
+    // deadlines are unchanged. Never waits, so a
+    // synchronous client pays nothing here --
+    // read-ahead only arms once pipelined bytes
+    // are already buffered past the first frame.
+    fn try_fill(&mut self, stream: &mut UnixStream) -> bool {
+        use std::os::unix::io::AsRawFd;
+        let fd = stream.as_raw_fd();
+        let mut pfd = [0u8; 8];
+        pfd[0..4].copy_from_slice(&fd.to_le_bytes());
+        pfd[4..6].copy_from_slice(&1i16.to_le_bytes());
+        if std::os::linux::poll(&mut pfd, 1, 0) <= 0 {
+            return false;
+        }
+        // POLLIN | POLLERR | POLLHUP: data, or an
+        // EOF/error the fill read surfaces as false.
+        let revents =
+            i16::from_le_bytes([pfd[6], pfd[7]]);
+        if revents & 0x19 == 0 {
+            return false;
+        }
+        self.fill(stream, None)
+    }
+
     // Fill [out] exactly: buffered bytes first,
     // then read_exact_conn for the rest (large
     // frame paths). Pipelined bytes past [out]
@@ -11068,6 +11196,179 @@ fn run_batch_bytes(
         shared.rw_unlock_write();
     }
     write_reply(stream, &reply, reply_buf)
+}
+
+// ---- serve read-ahead (batch 10 S2) ----
+//
+// A pipelined client (client.rt pipeline window:
+// up to 64 ordinary frames in one write) used to
+// merge nothing on one connection: the conn
+// thread enqueued frame i, waited for its fsync
+// ack, then read frame i+1, so every op paid its
+// own commit. Read-ahead collects the run of
+// consecutive group-write frames already queued
+// on this connection and enqueues them all
+// before leading/waiting (group_write_many_owned),
+// so one batch fsync covers the run. Bounds
+// mirror the client window; a longer pipeline
+// simply runs in successive runs, each acked in
+// order before the next is read.
+pub const READ_AHEAD_MAX_FRAMES: usize = 64;
+pub const READ_AHEAD_MAX_BYTES: usize = 256 * 1024;
+
+// Pure run bound: stop collecting at the frame
+// cap, or when the next frame would cross the
+// byte cap (the first frame always rides, as a
+// lone oversize op does in the client window).
+pub fn read_ahead_stop(
+    run_len: usize,
+    run_bytes: usize,
+    next_frame_bytes: usize,
+) -> bool {
+    run_len >= READ_AHEAD_MAX_FRAMES
+        || (run_len > 0
+            && run_bytes + next_frame_bytes
+                > READ_AHEAD_MAX_BYTES)
+}
+
+// Allocation-free group-write peek over a whole
+// buffered payload: [id][op] field headers only.
+// True when the gate would dispatch the frame
+// as a group write on a greeted session (id
+// within bound, op a group-write name -- the
+// gate's hot-name arm; the self-test pins that
+// list against OP_TABLE), with one barrier:
+// create_table / create_table_qualified never
+// join a run. A schema create sharing a commit
+// generation with writes to the new table loses
+// those writes (the batch frame has the same
+// shape today: create+put in one batch acks ok
+// and the rows are gone), so a create always
+// takes the ordinary path and its own commit,
+// and the writes after it merge among
+// themselves in the next run. Anything else --
+// reads, batch, txn control, hello/close/
+// shutdown, unknown ops, malformed shapes --
+// likewise stops the run and stays buffered for
+// the ordinary path, which reproduces its reply
+// (and any close) byte for byte after the run's
+// acks. Later fields are not validated here;
+// decode_request_payload still judges the whole
+// frame before it is consumed.
+pub fn read_ahead_peek_group_write(payload: &[u8]) -> bool {
+    if payload.len() < 4 {
+        return false;
+    }
+    let id_len = u32_at(payload, 0);
+    if id_len > MAX_REQUEST_ID_BYTES
+        || 4 + id_len + 4 > payload.len()
+    {
+        return false;
+    }
+    let op_len = u32_at(payload, 4 + id_len);
+    if 4 + id_len + 4 + op_len > payload.len() {
+        return false;
+    }
+    let op =
+        &payload[4 + id_len + 4..4 + id_len + 4 + op_len];
+    is_group_write_name(op)
+        && op != b"create_table"
+        && op != b"create_table_qualified"
+}
+
+// Collect + execute one read-ahead run starting
+// at the frame already buffered in [cbuf].
+// Returns None when the first frame is not a
+// collectable group write (nothing consumed;
+// the ordinary path handles it). Collection
+// never waits: buffered frames first, then
+// try_fill drains what the client already wrote;
+// the first incomplete / non-group / oversize /
+// undecodable frame stops the run unconsumed.
+// Acks are written in frame order, concatenated
+// into one write, each only after the batch
+// fsync covering it (group_write_many_owned
+// delivers nothing earlier). The caller arms
+// this only on a greeted session outside a
+// transaction with bytes already buffered past
+// the first frame, so synchronous clients and
+// txn frames keep the exact old path; inside a
+// transaction group writes must apply under the
+// held admission in frame order, never merge
+// across the txn boundary.
+fn process_group_write_run(
+    shared: &std::sync::Arc<SharedServer>,
+    stream: &mut UnixStream,
+    cbuf: &mut ConnBuf,
+    reply_buf: &mut Vec<u8>,
+) -> Option<FrameOutcome> {
+    let mut ids: Vec<Vec<u8>> = Vec::new();
+    let mut run: Vec<Vec<Vec<u8>>> = Vec::new();
+    let mut run_bytes: usize = 0;
+    loop {
+        if cbuf.avail() < 4 {
+            if !cbuf.try_fill(stream) {
+                break;
+            }
+            continue;
+        }
+        let payload_len = u32_at(cbuf.slice(), 0);
+        if payload_len > FRAME_IN_MEMORY_BYTES
+            || read_ahead_stop(
+                run.len(),
+                run_bytes,
+                4 + payload_len,
+            )
+        {
+            break;
+        }
+        if cbuf.avail() < 4 + payload_len {
+            if !cbuf.try_fill(stream) {
+                break;
+            }
+            continue;
+        }
+        let mut fields = {
+            let payload =
+                &cbuf.slice()[4..4 + payload_len];
+            if !read_ahead_peek_group_write(payload) {
+                break;
+            }
+            match decode_request_payload(payload) {
+                Ok(f) => f,
+                Err(_) => break,
+            }
+        };
+        cbuf.consume(4 + payload_len);
+        run_bytes += 4 + payload_len;
+        ids.push(std::mem::take(&mut fields[0]));
+        run.push(fields);
+    }
+    if run.is_empty() {
+        return None;
+    }
+    let results = group_write_many_owned(shared, run);
+    reply_buf.clear();
+    let mut i: usize = 0;
+    for result in results.iter() {
+        match result {
+            Ok(payload) => encode_ok_frame_append(
+                reply_buf,
+                &ids[i],
+                payload,
+            ),
+            Err(e) => encode_frame_append(
+                reply_buf,
+                &err_reply(&ids[i], e),
+            ),
+        }
+        i += 1;
+    }
+    if write_encoded_reply(stream, reply_buf) {
+        Some(FrameOutcome::Continue)
+    } else {
+        Some(FrameOutcome::Closed)
+    }
 }
 
 // Common frame tail: decode, hello gate, poisoned
@@ -11608,6 +11909,41 @@ fn handle_client_frames(
         }
         if !cbuf.ensure(stream, 4 + payload_len, frame_deadline) {
             return ConnEnd::Closed;
+        }
+        // Read-ahead (batch 10 S2): pipelined bytes
+        // already buffered past this frame prove a
+        // pipeline; collect the consecutive
+        // group-write run and merge its fsyncs.
+        // Synchronous frames (nothing buffered past
+        // them), txn frames and the env rollback
+        // (OPENCODE_DUCK_SERVE_READ_AHEAD=off) keep
+        // the one-frame path below untouched -- the
+        // env is only read once pipelining is
+        // proven, never on the sync ack path.
+        if sess.gate.greeted
+            && sess.txn.is_none()
+            && payload_len <= FRAME_IN_MEMORY_BYTES
+            && cbuf.avail() > 4 + payload_len
+            && !db_persist::env_is_off(
+                "OPENCODE_DUCK_SERVE_READ_AHEAD",
+            )
+        {
+            if let Some(outcome) = process_group_write_run(
+                shared,
+                stream,
+                &mut cbuf,
+                &mut reply_buf,
+            ) {
+                match outcome {
+                    FrameOutcome::Continue => continue,
+                    FrameOutcome::Closed => {
+                        return ConnEnd::Closed;
+                    }
+                    FrameOutcome::Shutdown => {
+                        return ConnEnd::Shutdown;
+                    }
+                }
+            }
         }
         // Phase 221: greeted batch frames execute
         // raw by cursor over the payload bytes. The
@@ -14189,6 +14525,178 @@ fn selftest() -> usize {
         let _ = std::fs::remove_file(
             format!("{}.serve.lock", dbp),
         );
+    }
+
+    // Read-ahead (batch 10 S2): peek shapes, run
+    // bounds, append-encode byte identity, and a
+    // 32-op many-enqueue landing as one commit.
+    {
+        let payload = |list: &[&[u8]]| -> Vec<u8> {
+            let frame = encode_frame(&fields(list));
+            frame[4..].to_vec()
+        };
+        c.check(
+            "ra peek kv_set",
+            read_ahead_peek_group_write(&payload(&[
+                b"1", b"kv_set", b"k", b"v",
+            ])),
+        );
+        c.check(
+            "ra peek row_put_qualified",
+            read_ahead_peek_group_write(&payload(&[
+                b"9", b"row_put_qualified", b"t",
+            ])),
+        );
+        c.check(
+            "ra peek create_table is a barrier",
+            !read_ahead_peek_group_write(&payload(&[
+                b"1", b"create_table", b"t", b"k",
+            ])) && !read_ahead_peek_group_write(
+                &payload(&[
+                    b"1",
+                    b"create_table_qualified",
+                    b"aux.t",
+                    b"k",
+                ]),
+            ),
+        );
+        c.check(
+            "ra peek rejects read/batch/txn/close",
+            !read_ahead_peek_group_write(&payload(&[
+                b"1", b"kv_get", b"k",
+            ])) && !read_ahead_peek_group_write(
+                &payload(&[b"1", b"batch", b"0"]),
+            ) && !read_ahead_peek_group_write(
+                &payload(&[b"1", b"begin"]),
+            ) && !read_ahead_peek_group_write(
+                &payload(&[b"1", b"close"]),
+            ),
+        );
+        c.check(
+            "ra peek rejects truncated/id-only",
+            !read_ahead_peek_group_write(&payload(&[
+                b"1",
+            ])) && !read_ahead_peek_group_write(b"")
+                && !read_ahead_peek_group_write(
+                    &[0, 0, 0, 1, b'1', 0, 0],
+                ),
+        );
+        c.check(
+            "ra bounds frame/byte/first-rides",
+            !read_ahead_stop(0, 0, READ_AHEAD_MAX_BYTES + 1)
+                && read_ahead_stop(
+                    READ_AHEAD_MAX_FRAMES,
+                    0,
+                    1,
+                )
+                && read_ahead_stop(
+                    1,
+                    READ_AHEAD_MAX_BYTES - 4,
+                    8,
+                )
+                && !read_ahead_stop(63, 1000, 1000),
+        );
+        let mut appended: Vec<u8> = Vec::new();
+        encode_ok_frame_append(
+            &mut appended,
+            b"7",
+            &[b"1".to_vec(), b"v".to_vec()],
+        );
+        encode_frame_append(
+            &mut appended,
+            &fields(&[b"8", b"ok"]),
+        );
+        let mut want: Vec<u8> = Vec::new();
+        let mut one: Vec<u8> = Vec::new();
+        encode_ok_frame_into(
+            &mut one,
+            b"7",
+            &[b"1".to_vec(), b"v".to_vec()],
+        );
+        want.extend_from_slice(&one);
+        encode_frame_into(
+            &mut one,
+            &fields(&[b"8", b"ok"]),
+        );
+        want.extend_from_slice(&one);
+        c.check("ra append encode byte-identical", appended == want);
+        let dbp = format!(
+            "/tmp/s3-ra-{}.duck",
+            std::process::id()
+        );
+        let _ = std::fs::remove_file(&dbp);
+        let srv = open_server(dbp.as_bytes());
+        c.check("ra open persist server", srv.is_ok());
+        if let Ok(srv) = srv {
+            let shared = std::sync::Arc::new(
+                SharedServer::new(srv),
+            );
+            // Schema create takes its own commit
+            // first (the peek barrier); the run is
+            // 32 row_puts to the existing table.
+            let created = group_write(
+                &shared,
+                b"create_table",
+                &[b"rat".to_vec(), b"k".to_vec(), b"v".to_vec()],
+            );
+            c.check("ra setup create_table", created.is_ok());
+            let mut run: Vec<Vec<Vec<u8>>> = Vec::new();
+            let mut i: usize = 0;
+            while i < 32 {
+                run.push(vec![
+                    format!("{}", i + 1).into_bytes(),
+                    b"row_put".to_vec(),
+                    b"rat".to_vec(),
+                    format!("Trak{}", i).into_bytes(),
+                    format!("I{}", i).into_bytes(),
+                ]);
+                i += 1;
+            }
+            let results =
+                group_write_many_owned(&shared, run);
+            let mut all_ok = results.len() == 32;
+            let mut first_err: Vec<u8> = Vec::new();
+            for r in results.iter() {
+                all_ok = all_ok && r.is_ok();
+                if let Err(e) = r {
+                    if first_err.is_empty() {
+                        first_err = e.message.clone();
+                    }
+                }
+            }
+            if !first_err.is_empty() {
+                eprintln!(
+                    "ra many first err: {}",
+                    String::from_utf8_lossy(&first_err)
+                );
+            }
+            let (commits, gc_writes, max_batch) = {
+                let guard = shared.srv.lock();
+                (
+                    guard.stat_commits,
+                    guard.stat_gc_writes,
+                    guard.stat_gc_max_batch,
+                )
+            };
+            eprintln!(
+                "ra many: commits={} gc_writes={} max_batch={}",
+                commits, gc_writes, max_batch
+            );
+            c.check("ra many all acked ok", all_ok);
+            c.check(
+                "ra many one commit one batch",
+                commits == 2
+                    && gc_writes == 33
+                    && max_batch == 32,
+            );
+            drop(shared);
+        }
+        for suffix in ["", ".ftsidx", ".serve.lock"] {
+            let _ = std::fs::remove_file(format!(
+                "{}{}",
+                dbp, suffix
+            ));
+        }
     }
 
     println!(

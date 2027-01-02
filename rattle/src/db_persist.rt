@@ -760,18 +760,50 @@ fn parse_segment_slice(
     expected_rows: usize,
     want_spans: bool,
 ) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let spans = parse_segment_slice_into(
+        payload,
+        n_cols,
+        expected_rows,
+        want_spans,
+        &mut rows,
+    )?;
+    Ok((rows, spans))
+}
+
+// Into form (batch 10 S3): the fold decodes each
+// segment straight into the table's row vec (already
+// reserved to the table row count) instead of a
+// per-segment vec plus an append copy of every row
+// header. On error rows_out may hold the rows decoded
+// before the error; every caller drops it on Err.
+fn parse_segment_slice_into(
+    payload: &[u8],
+    n_cols: usize,
+    expected_rows: usize,
+    want_spans: bool,
+    rows_out: &mut Vec<Vec<Cell>>,
+) -> Result<Vec<(usize, usize)>, String> {
     if payload.is_empty() || (payload[0] != b'T' && payload[0] != b'S') {
         return Err(String::from("bad segment record type"));
     }
     if payload[0] == b'S' {
-        parse_segment_compact(payload, n_cols, expected_rows, want_spans)
+        parse_segment_compact_into(
+            payload,
+            n_cols,
+            expected_rows,
+            want_spans,
+            rows_out,
+        )
     } else {
-        parse_segment_payload_owned(
+        let (mut rows, spans) = parse_segment_payload_owned(
             payload.to_vec(),
             n_cols,
             expected_rows,
             want_spans,
-        )
+        )?;
+        rows_out.append(&mut rows);
+        Ok(spans)
     }
 }
 
@@ -830,6 +862,48 @@ fn parse_segment_compact(
     expected_rows: usize,
     want_spans: bool,
 ) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), String> {
+    let mut rows: Vec<Vec<Cell>> = Vec::new();
+    let spans = parse_segment_compact_into(
+        data,
+        n_cols,
+        expected_rows,
+        want_spans,
+        &mut rows,
+    )?;
+    Ok((rows, spans))
+}
+
+// Owned copy of data[pos..pos + w]; the caller has
+// already bounds-checked pos + w <= data.len() with
+// the decoder's own truncated check, so the copy
+// skips the slice bounds check and extend dispatch
+// to_vec pays per text cell (batch 10 S3).
+fn compact_text_bytes(data: &[u8], pos: usize, w: usize) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(w);
+    if w > 0 {
+        // SAFETY: pos + w <= data.len() (caller check)
+        // and out has capacity w, so both spans are
+        // valid for w bytes and do not overlap (out is
+        // a fresh allocation).
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                data.as_ptr().add(pos),
+                out.as_mut_ptr(),
+                w,
+            );
+            out.set_len(w);
+        }
+    }
+    out
+}
+
+fn parse_segment_compact_into(
+    data: &[u8],
+    n_cols: usize,
+    expected_rows: usize,
+    want_spans: bool,
+    rows_out: &mut Vec<Vec<Cell>>,
+) -> Result<Vec<(usize, usize)>, String> {
     let payload_len = data.len();
     if payload_len < 5 {
         return Err(String::from("truncated"));
@@ -841,7 +915,15 @@ fn parse_segment_compact(
     if n != expected_rows {
         return Err(String::from("segment row count mismatch"));
     }
-    let mut rows: Vec<Vec<Cell>> = Vec::with_capacity(n);
+    // Reserve only when short: the fold's rows vec is
+    // already sized to the table, and an unconditional
+    // reserve(n) on the last segments would double it
+    // (reserve growth) for no need.
+    if rows_out.capacity() - rows_out.len() < n {
+        rows_out.reserve(n);
+    }
+    let rows_base = rows_out.len();
+    let rows_ptr = rows_out.as_mut_ptr();
     let mut spans: Vec<(usize, usize)> = if want_spans {
         Vec::with_capacity(n)
     } else {
@@ -850,8 +932,23 @@ fn parse_segment_compact(
     let mut pos: usize = 5;
     let mut r: usize = 0;
     while r < n {
-        let (v, next) =
-            uvarint_at(data, pos, payload_len).map_err(String::from)?;
+        // Row-length uvarint, one/two-byte forms
+        // inline (batch 10 S3): uvarint_at's exact
+        // values for these bytes; anything else
+        // (truncated, longer, overflow) goes through
+        // uvarint_at and keeps its errors.
+        let (v, next) = if pos < payload_len && data[pos] < 0x80 {
+            (data[pos] as u64, pos + 1)
+        } else if pos + 1 < payload_len && data[pos + 1] < 0x80 {
+            (
+                ((data[pos] & 0x7f) as u64)
+                    | ((data[pos + 1] as u64) << 7),
+                pos + 2,
+            )
+        } else {
+            uvarint_at(data, pos, payload_len)
+                .map_err(String::from)?
+        };
         if v > MAX_RECORD_BYTES as u64 {
             return Err(String::from(
                 "segment row length out of range",
@@ -864,38 +961,100 @@ fn parse_segment_compact(
         }
         pos = start;
         let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
+        // Cells are written through the spare capacity
+        // and published with set_len per cell (batch 10
+        // S3): push's length/capacity check per cell is
+        // gone, and an error return still drops exactly
+        // the cells written so far. row never reallocates
+        // during the loop (capacity is n_cols up front).
+        let row_ptr = row.as_mut_ptr();
         let mut j: usize = 0;
         while j < n_cols {
+            let cell: Cell;
             if pos >= payload_len {
                 return Err(String::from("truncated"));
             }
-            let tag = data[pos];
+            // SAFETY: pos < payload_len, checked above.
+            let tag = unsafe { *data.get_unchecked(pos) };
             pos += 1;
             if tag == 0 {
-                row.push(Cell::Null);
+                cell = Cell::Null;
             } else if tag <= 8 {
                 let w = tag as usize;
                 if pos + w > payload_len {
                     return Err(String::from("truncated"));
                 }
                 // compact_int_at inlined: sign-extend
-                // from the first byte.
-                let mut acc: u64 = 0;
-                let mut k: usize = 0;
-                while k < w {
-                    acc = (acc << 8) | (data[pos + k] as u64);
-                    k += 1;
-                }
-                let val = if w < 8 && data[pos] >= 128 {
-                    (acc as i64) - (1i64 << (8 * (w as u32)))
+                // from the first byte. Widths 1-4 (the
+                // fold corpus) read unchecked -- the
+                // truncated check above is the bound
+                // proof -- wider ints keep the loop.
+                let val = if w <= 4 {
+                    // SAFETY: pos + w <= payload_len.
+                    let b0 = unsafe {
+                        *data.get_unchecked(pos)
+                    } as u64;
+                    let mut acc: u64 = b0;
+                    if w >= 2 {
+                        acc = (acc << 8)
+                            | (unsafe {
+                                *data.get_unchecked(pos + 1)
+                            } as u64);
+                    }
+                    if w >= 3 {
+                        acc = (acc << 8)
+                            | (unsafe {
+                                *data.get_unchecked(pos + 2)
+                            } as u64);
+                    }
+                    if w >= 4 {
+                        acc = (acc << 8)
+                            | (unsafe {
+                                *data.get_unchecked(pos + 3)
+                            } as u64);
+                    }
+                    if b0 >= 128 {
+                        (acc as i64)
+                            - (1i64 << (8 * (w as u32)))
+                    } else {
+                        acc as i64
+                    }
                 } else {
-                    acc as i64
+                    let mut acc: u64 = 0;
+                    let mut k: usize = 0;
+                    while k < w {
+                        acc = (acc << 8)
+                            | (data[pos + k] as u64);
+                        k += 1;
+                    }
+                    if w < 8 && data[pos] >= 128 {
+                        (acc as i64)
+                            - (1i64 << (8 * (w as u32)))
+                    } else {
+                        acc as i64
+                    }
                 };
                 pos += w;
-                row.push(Cell::Int(val));
+                cell = Cell::Int(val);
             } else if tag == 9 {
-                let (nv, next) = uvarint_at(data, pos, payload_len)
-                    .map_err(String::from)?;
+                // Cell-length uvarint inline, same
+                // one/two-byte forms as the row length.
+                let (nv, next) =
+                    if pos < payload_len && data[pos] < 0x80 {
+                        (data[pos] as u64, pos + 1)
+                    } else if pos + 1 < payload_len
+                        && data[pos + 1] < 0x80
+                    {
+                        (
+                            ((data[pos] & 0x7f) as u64)
+                                | ((data[pos + 1] as u64)
+                                    << 7),
+                            pos + 2,
+                        )
+                    } else {
+                        uvarint_at(data, pos, payload_len)
+                            .map_err(String::from)?
+                    };
                 if nv > MAX_CELL_BYTES as u64 {
                     return Err(String::from("cell over bound"));
                 }
@@ -903,24 +1062,45 @@ fn parse_segment_compact(
                 if next + w > payload_len {
                     return Err(String::from("truncated"));
                 }
-                row.push(Cell::Text(data[next..next + w].to_vec()));
+                cell = Cell::Text(compact_text_bytes(
+                    data, next, w,
+                ));
                 pos = next + w;
             } else if tag >= 16 {
                 let w = (tag - 16) as usize;
                 if pos + w > payload_len {
                     return Err(String::from("truncated"));
                 }
-                row.push(Cell::Text(data[pos..pos + w].to_vec()));
+                cell = Cell::Text(compact_text_bytes(
+                    data, pos, w,
+                ));
                 pos += w;
             } else {
                 return Err(String::from("bad compact cell tag"));
+            }
+            // SAFETY: j < n_cols == row capacity, and
+            // row_ptr is row's allocation, unmoved since
+            // it was taken (no row mutation in the loop
+            // except set_len below).
+            unsafe {
+                std::ptr::write(row_ptr.add(j), cell);
+                row.set_len(j + 1);
             }
             j += 1;
         }
         if pos != start + len {
             return Err(String::from("segment row length mismatch"));
         }
-        rows.push(row);
+        // SAFETY: capacity covers rows_base + n (the
+        // reserve above) and r < n; rows_out is not
+        // mutated during the loop except set_len here,
+        // so rows_ptr stays valid. On an error return
+        // rows_out holds the rows decoded so far, which
+        // the caller drops.
+        unsafe {
+            std::ptr::write(rows_ptr.add(rows_base + r), row);
+            rows_out.set_len(rows_base + r + 1);
+        }
         if want_spans {
             spans.push((start, len));
         }
@@ -929,7 +1109,7 @@ fn parse_segment_compact(
     if pos != payload_len {
         return Err(String::from("trailing bytes in segment"));
     }
-    Ok((rows, spans))
+    Ok(spans)
 }
 
 // Owned-payload form (batch 7 S3): the fold already
@@ -2556,7 +2736,7 @@ fn read_base_frame(
     payload_len: usize,
 ) -> Result<Vec<u8>, ClassifiedError> {
     let mut buf: Vec<u8> = Vec::new();
-    read_base_frame_into(
+    let payload_off = read_base_frame_into(
         file,
         file_size,
         format,
@@ -2566,6 +2746,8 @@ fn read_base_frame(
         &[],
         0,
     )?;
+    buf.drain(..payload_off);
+    buf.truncate(payload_len);
     Ok(buf)
 }
 
@@ -2573,8 +2755,15 @@ fn read_base_frame(
 // every segment through one scratch buffer instead
 // of a fresh payload allocation per segment (each
 // ~185KiB segment buffer was an mmap + zero-fill +
-// munmap cycle). On Ok, buf holds exactly the
-// payload. When [chunk_table] is non-empty (packed
+// munmap cycle). Batch 10 S3: the whole frame
+// (length word + payload + trailer) is one ranged
+// read instead of two; on Ok the payload is
+// buf[4..4 + payload_len] and the returned offset
+// is 4. Check order on a static file is unchanged:
+// length range, bounds against file_size, stored
+// length, checksum -- the bounds check already
+// rejects any frame the single read could not
+// complete. When [chunk_table] is non-empty (packed
 // segment, format >= 4), the frame trailer lane64
 // and the per-chunk lane64 table are verified in
 // one fused pass over the payload; the frame
@@ -2591,7 +2780,7 @@ fn read_base_frame_into(
     buf: &mut Vec<u8>,
     chunk_table: &[u8],
     chunk_bytes: usize,
-) -> Result<(), ClassifiedError> {
+) -> Result<usize, ClassifiedError> {
     if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
         return Err(corrupt_db("frame length out of range"));
     }
@@ -2599,52 +2788,30 @@ fn read_base_frame_into(
     if offset + 4 + payload_len + trailer > file_size {
         return Err(corrupt_db("truncated"));
     }
-    // Length word into a stack buffer: no allocation
-    // per segment frame.
-    let mut len_bytes: [u8; 4] = [0; 4];
-    {
-        let mut got: usize = 0;
-        while got < 4 {
-            match file.read_at(&mut len_bytes[got..], (offset + got) as u64) {
-                Ok(0) => return Err(corrupt_db("truncated")),
-                Ok(n) => got += n,
-                Err(e)
-                    if e.kind() == std::io::ErrorKind::Interrupted =>
-                {
-                    continue;
-                }
-                Err(e) => {
-                    return Err(classified(
-                        ErrorKind::IoError,
-                        format!("load: {}", e),
-                    ))
-                }
-            }
-        }
-    }
-    let stored_len = ((len_bytes[0] as usize) << 24)
-        | ((len_bytes[1] as usize) << 16)
-        | ((len_bytes[2] as usize) << 8)
-        | (len_bytes[3] as usize);
+    read_base_range_into(
+        file,
+        offset,
+        4 + payload_len + trailer,
+        buf,
+    )?;
+    let stored_len = ((buf[0] as usize) << 24)
+        | ((buf[1] as usize) << 16)
+        | ((buf[2] as usize) << 8)
+        | (buf[3] as usize);
     if stored_len != payload_len {
         return Err(corrupt_db("frame length mismatch"));
     }
-    read_base_range_into(
-        file,
-        offset + 4,
-        payload_len + trailer,
-        buf,
-    )?;
     if format >= 4 {
         let mut stored: u64 = 0;
         let mut i: usize = 0;
         while i < 8 {
-            stored = (stored << 8) | (buf[payload_len + i] as u64);
+            stored =
+                (stored << 8) | (buf[4 + payload_len + i] as u64);
             i += 1;
         }
         if !chunk_table.is_empty() && chunk_bytes > 0 && chunk_bytes % 32 == 0 {
             let (frame_hash, chunk_ok) = lane64_frame_chunks(
-                &buf[..payload_len],
+                &buf[4..4 + payload_len],
                 chunk_bytes,
                 chunk_table,
             );
@@ -2656,16 +2823,15 @@ fn read_base_frame_into(
                     "segment chunk checksum mismatch",
                 ));
             }
-        } else if lane64_fold(buf, 0, payload_len) != stored {
+        } else if lane64_fold(buf, 4, payload_len) != stored {
             return Err(corrupt_db("frame checksum mismatch"));
         }
-    } else if md5(&buf[..payload_len]).as_slice()
-        != &buf[payload_len..payload_len + 16]
+    } else if md5(&buf[4..4 + payload_len]).as_slice()
+        != &buf[4 + payload_len..4 + payload_len + 16]
     {
         return Err(corrupt_db("frame checksum mismatch"));
     }
-    buf.truncate(payload_len);
-    Ok(())
+    Ok(4)
 }
 
 // Unchecked 8-byte load for the fold lane64 passes
@@ -2699,6 +2865,27 @@ fn lane64_fold(data: &[u8], pos: usize, len: usize) -> u64 {
     let mut h2: u64 = 0xc2b2ae3d27d4eb4f;
     let mut h3: u64 = 0x165667b19e3779f9;
     let mut i: usize = 0;
+    // 64-byte rounds (batch 10 S3): same lane
+    // assignment and values, half the loop turns.
+    while i + 64 <= len {
+        h0 = (h0 ^ load64_fold(data, pos + i))
+            .wrapping_mul(PRIME);
+        h1 = (h1 ^ load64_fold(data, pos + i + 8))
+            .wrapping_mul(PRIME);
+        h2 = (h2 ^ load64_fold(data, pos + i + 16))
+            .wrapping_mul(PRIME);
+        h3 = (h3 ^ load64_fold(data, pos + i + 24))
+            .wrapping_mul(PRIME);
+        h0 = (h0 ^ load64_fold(data, pos + i + 32))
+            .wrapping_mul(PRIME);
+        h1 = (h1 ^ load64_fold(data, pos + i + 40))
+            .wrapping_mul(PRIME);
+        h2 = (h2 ^ load64_fold(data, pos + i + 48))
+            .wrapping_mul(PRIME);
+        h3 = (h3 ^ load64_fold(data, pos + i + 56))
+            .wrapping_mul(PRIME);
+        i += 64;
+    }
     while i + 32 <= len {
         h0 = (h0
             ^ load64_fold(data, pos + i))
@@ -2769,6 +2956,37 @@ fn lane64_frame_chunks(
         let mut ch2: u64 = 0xc2b2ae3d27d4eb4f;
         let mut ch3: u64 = 0x165667b19e3779f9;
         let mut i: usize = 0;
+        // 64-byte rounds (batch 10 S3): chunk_bytes
+        // is a multiple of 256, so every full chunk
+        // takes this loop; lane assignment and both
+        // hash values are the 32-byte loop's exactly.
+        while i + 64 <= clen {
+            let w0 = load64_fold(data, start + i);
+            let w1 = load64_fold(data, start + i + 8);
+            let w2 = load64_fold(data, start + i + 16);
+            let w3 = load64_fold(data, start + i + 24);
+            let w4 = load64_fold(data, start + i + 32);
+            let w5 = load64_fold(data, start + i + 40);
+            let w6 = load64_fold(data, start + i + 48);
+            let w7 = load64_fold(data, start + i + 56);
+            fh0 = (fh0 ^ w0).wrapping_mul(PRIME);
+            fh1 = (fh1 ^ w1).wrapping_mul(PRIME);
+            fh2 = (fh2 ^ w2).wrapping_mul(PRIME);
+            fh3 = (fh3 ^ w3).wrapping_mul(PRIME);
+            ch0 = (ch0 ^ w0).wrapping_mul(PRIME);
+            ch1 = (ch1 ^ w1).wrapping_mul(PRIME);
+            ch2 = (ch2 ^ w2).wrapping_mul(PRIME);
+            ch3 = (ch3 ^ w3).wrapping_mul(PRIME);
+            fh0 = (fh0 ^ w4).wrapping_mul(PRIME);
+            fh1 = (fh1 ^ w5).wrapping_mul(PRIME);
+            fh2 = (fh2 ^ w6).wrapping_mul(PRIME);
+            fh3 = (fh3 ^ w7).wrapping_mul(PRIME);
+            ch0 = (ch0 ^ w4).wrapping_mul(PRIME);
+            ch1 = (ch1 ^ w5).wrapping_mul(PRIME);
+            ch2 = (ch2 ^ w6).wrapping_mul(PRIME);
+            ch3 = (ch3 ^ w7).wrapping_mul(PRIME);
+            i += 64;
+        }
         while i + 32 <= clen {
             let w0 = load64_fold(data, start + i);
             let w1 = load64_fold(data, start + i + 8);
@@ -2955,7 +3173,8 @@ fn fold_segment(
     n_cols: usize,
     want_spans: bool,
     scratch: &mut Vec<u8>,
-) -> Result<(Vec<Vec<Cell>>, Vec<(usize, usize)>), ClassifiedError> {
+    rows_out: &mut Vec<Vec<Cell>>,
+) -> Result<Vec<(usize, usize)>, ClassifiedError> {
     // Packed segments (format >= 4 with a chunk
     // table) verify frame + chunk lane64 in the
     // fused single pass inside read_base_frame_into;
@@ -2966,7 +3185,7 @@ fn fold_segment(
     } else {
         &[]
     };
-    read_base_frame_into(
+    let payload_off = read_base_frame_into(
         base_file,
         base_size,
         format,
@@ -2976,10 +3195,11 @@ fn fold_segment(
         fused_chunks,
         chunk_bytes_for_format(format),
     )?;
+    let payload = &scratch[payload_off..payload_off + seg.payload_len];
     if format < 4
         && !seg.chunk_table.is_empty()
         && !segment_chunk_table_matches(
-            scratch,
+            payload,
             chunk_bytes_for_format(format),
             &seg.chunk_table,
         )
@@ -2988,8 +3208,14 @@ fn fold_segment(
             "segment chunk checksum mismatch",
         ));
     }
-    parse_segment_slice(scratch, n_cols, seg.rows, want_spans)
-        .map_err(|e| corrupt_db(&e))
+    parse_segment_slice_into(
+        payload,
+        n_cols,
+        seg.rows,
+        want_spans,
+        rows_out,
+    )
+    .map_err(|e| corrupt_db(&e))
 }
 
 // Fold a lazy table's segments + overlay into rows
@@ -3024,7 +3250,12 @@ pub fn lazy_rows(
         let mut si: usize = 0;
         while si < lt.segments.len() {
             let seg = &lt.segments[si];
-            let (mut seg_rows, spans) = fold_segment(
+            // Batch 10 S3: without overlay replacements
+            // to locate, decode straight into rows; the
+            // spans form keeps a per-segment temp so
+            // replaced rows can be dropped/swapped.
+            let mut seg_rows: Vec<Vec<Cell>> = Vec::new();
+            let spans = fold_segment(
                 &base_file,
                 base_size,
                 lt.format,
@@ -3032,6 +3263,11 @@ pub fn lazy_rows(
                 n_cols,
                 want_spans,
                 &mut scratch,
+                if want_spans {
+                    &mut seg_rows
+                } else {
+                    &mut rows
+                },
             )?;
             if want_spans {
                 let mut r: usize = 0;
@@ -3056,8 +3292,6 @@ pub fn lazy_rows(
                     }
                     r += 1;
                 }
-            } else {
-                rows.append(&mut seg_rows);
             }
             si += 1;
         }

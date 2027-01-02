@@ -45,6 +45,29 @@ envelope bytes do not change.
 by build.sh) forces the portable AES-GCM path
 for differential testing on an AES-NI machine.
 
+Batch 9 also adds `duck_scan.c`: a fused C
+column scan for plain-u61 FTS tokenization
+(flat 4xu64 sink records; refusal or
+`DUCK_RATTLE_C=0` falls back to the pure
+stream; token stream/sidecar identical).
+
+Batch 10 adds two kernel families.
+`duck_deflate.c`: `duck_c_zlib_deflate1`, a
+line-for-line C translation of the pure-Rattle
+deflate body (same deflate_fast search and
+trees.c block choice), so output stays
+byte-identical to libz level 1 and envelope
+bytes do not change; no malloc/libm/IO, state
+in caller scratch, reentrant. `duck_sink.c`:
+FTS build sink phase A (whole-column memo
+consume), flush phase B (direct Posting
+writes), and sidecar entries encode, all i32
+refusal-shaped with the pure-Rattle bodies
+retained; a per-process layout self-check
+disables the layout-reading kernels if the
+toolchain layout ever changes. Rollback for
+both is the same `DUCK_RATTLE_C=0`.
+
 ## How Rattle FFI links (probed 2027-01-02)
 
 Declaration is Rust-shaped and accepted in a user

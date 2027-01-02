@@ -133,6 +133,29 @@ pub enum Cell {
     Text(String),
 }
 
+// Borrowed byte cell (perf batch 10, S7 wiring):
+// the direct apply executors' zero-copy input
+// shape for callers whose text cells already live
+// as bytes (backend/db_format Text(Vec<u8>)).
+// Converting those to Cell::Text(String) copied
+// every text cell once before the frame encode
+// copied it again, and forced a UTF-8 eligibility
+// gate (a non-UTF-8 cell could not ride
+// Text(String) losslessly, so it kept the legacy
+// batch path). The wire field is T<raw bytes> and
+// the daemon decodes it back to Text(Vec<u8>)
+// verbatim, so ByteCell::Text encodes the identical
+// frame for any bytes, UTF-8 or not -- no copy, no
+// eligibility gate. Tagging a backend row is
+// O(cells) pointer/length pairs, no allocation
+// beyond the caller's own op/cell arrays.
+#[derive(Drop)]
+pub enum ByteCell<'a> {
+    Null,
+    Int(i64),
+    Text(&'a [u8]),
+}
+
 pub fn cell_to_field(cell: &Cell) -> String {
     match cell {
         Cell::Null => "N".to_string(),
@@ -3734,18 +3757,77 @@ pub fn wire_call_batch(
 // wire_call_plain's, shared through
 // wire_call_count. The Request constructors and
 // apply path are unchanged for existing callers.
-fn cell_field_len(cell: &Cell) -> usize {
-    match cell {
-        Cell::Null => 1,
-        Cell::Int(i) => {
-            let mag = if *i < 0 {
-                (*i as i128).unsigned_abs() as u64
-            } else {
-                *i as u64
-            };
-            1 + decimal_len(mag) + if *i < 0 { 1 } else { 0 }
+// One direct-encode cell shape, any input
+// (batch 10): the encoder only needs a borrowed
+// view of each cell, so owned Cell, borrowed
+// ByteCell, and the integration layer's own cell
+// type (backend/db_format Text(Vec<u8>)) all ride
+// the same direct frames with no conversion and
+// no per-row tagging array -- the integration
+// impl is one match returning the view. The
+// encoded field is identical either way
+// (N / I<dec> / T<raw bytes>).
+#[derive(Drop)]
+pub enum DirectCellView<'a> {
+    Null,
+    Int(i64),
+    Text(&'a [u8]),
+}
+
+pub trait DirectCell {
+    fn direct_view(&self) -> DirectCellView<'_>;
+}
+
+fn int_field_len(i: i64) -> usize {
+    let mag = if i < 0 {
+        (i as i128).unsigned_abs() as u64
+    } else {
+        i as u64
+    };
+    1 + decimal_len(mag) + if i < 0 { 1 } else { 0 }
+}
+
+fn put_int_field(out: &mut Vec<u8>, i: i64) {
+    put_u32(out, int_field_len(i));
+    out.push(b'I');
+    if i < 0 {
+        out.push(b'-');
+    }
+    let mag = if i < 0 {
+        (i as i128).unsigned_abs() as u64
+    } else {
+        i as u64
+    };
+    let mut buf = [0u8; 20];
+    let w = decimal_into(&mut buf, mag);
+    out.extend_from_slice(&buf[..w]);
+}
+
+impl DirectCell for Cell {
+    fn direct_view(&self) -> DirectCellView<'_> {
+        match self {
+            Cell::Null => DirectCellView::Null,
+            Cell::Int(i) => DirectCellView::Int(*i),
+            Cell::Text(s) => DirectCellView::Text(s.as_bytes()),
         }
-        Cell::Text(s) => 1 + s.len(),
+    }
+}
+
+impl<'a> DirectCell for ByteCell<'a> {
+    fn direct_view(&self) -> DirectCellView<'_> {
+        match self {
+            ByteCell::Null => DirectCellView::Null,
+            ByteCell::Int(i) => DirectCellView::Int(*i),
+            ByteCell::Text(b) => DirectCellView::Text(b),
+        }
+    }
+}
+
+fn cell_field_len<C: DirectCell>(cell: &C) -> usize {
+    match cell.direct_view() {
+        DirectCellView::Null => 1,
+        DirectCellView::Int(i) => int_field_len(i),
+        DirectCellView::Text(b) => 1 + b.len(),
     }
 }
 
@@ -3754,36 +3836,26 @@ fn put_field_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
-fn put_cell_field(out: &mut Vec<u8>, cell: &Cell) {
-    put_u32(out, cell_field_len(cell));
-    match cell {
-        Cell::Null => out.push(b'N'),
-        Cell::Int(i) => {
-            out.push(b'I');
-            if *i < 0 {
-                out.push(b'-');
-            }
-            let mag = if *i < 0 {
-                (*i as i128).unsigned_abs() as u64
-            } else {
-                *i as u64
-            };
-            let mut buf = [0u8; 20];
-            let w = decimal_into(&mut buf, mag);
-            out.extend_from_slice(&buf[..w]);
+fn put_cell_field<C: DirectCell>(out: &mut Vec<u8>, cell: &C) {
+    match cell.direct_view() {
+        DirectCellView::Null => {
+            put_u32(out, 1);
+            out.push(b'N');
         }
-        Cell::Text(s) => {
+        DirectCellView::Int(i) => put_int_field(out, i),
+        DirectCellView::Text(b) => {
+            put_u32(out, 1 + b.len());
             out.push(b'T');
-            out.extend_from_slice(s.as_bytes());
+            out.extend_from_slice(b);
         }
     }
 }
 
-fn encode_put_append(
+fn encode_put_append<C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
-    cells: &[Cell],
+    cells: &[C],
 ) {
     let mut payload_len = 8 + id.len() + 7 + 4 + table.len();
     for cell in cells.iter() {
@@ -3800,12 +3872,12 @@ fn encode_put_append(
     }
 }
 
-fn encode_replace_append(
+fn encode_replace_append<C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
     key_cols: &[String],
-    cells: &[Cell],
+    cells: &[C],
 ) {
     let mut payload_len = 8 + id.len() + 11 + 4 + table.len()
         + 4 + decimal_len(key_cols.len() as u64);
@@ -3833,16 +3905,36 @@ fn encode_replace_append(
     }
 }
 
-fn encode_delete_keys_append(
+// Delete-keys column name: owned String in the
+// Cell op shape, borrowed &str in the byte shape
+// (backend pairs are (String, Cell); tagging them
+// must not clone the column names either).
+pub trait DirectKey {
+    fn key_str(&self) -> &str;
+}
+
+impl DirectKey for String {
+    fn key_str(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl<'a> DirectKey for &'a str {
+    fn key_str(&self) -> &str {
+        self
+    }
+}
+
+fn encode_delete_keys_append<K: DirectKey, C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
-    pairs: &[(String, Cell)],
+    pairs: &[(K, C)],
 ) {
     let mut payload_len = 8 + id.len() + 15 + 4 + table.len()
         + 4 + decimal_len(pairs.len() as u64);
     for (col, cell) in pairs.iter() {
-        payload_len += 4 + col.len() + 4 + cell_field_len(cell);
+        payload_len += 4 + col.key_str().len() + 4 + cell_field_len(cell);
     }
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
@@ -3855,7 +3947,7 @@ fn encode_delete_keys_append(
     put_u32(out, nlen);
     out.extend_from_slice(&num[..nlen]);
     for (col, cell) in pairs.iter() {
-        put_field_str(out, col);
+        put_field_str(out, col.key_str());
         put_cell_field(out, cell);
     }
 }
@@ -3863,32 +3955,32 @@ fn encode_delete_keys_append(
 // Clearing wrappers: the single-op wire calls own
 // the whole wbuf; the batch/pipeline encoders below
 // append frame after frame into one wbuf instead.
-fn encode_put_into(
+fn encode_put_into<C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
-    cells: &[Cell],
+    cells: &[C],
 ) {
     out.clear();
     encode_put_append(out, id, table, cells);
 }
 
-fn encode_replace_into(
+fn encode_replace_into<C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
     key_cols: &[String],
-    cells: &[Cell],
+    cells: &[C],
 ) {
     out.clear();
     encode_replace_append(out, id, table, key_cols, cells);
 }
 
-fn encode_delete_keys_into(
+fn encode_delete_keys_into<K: DirectKey, C: DirectCell>(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
-    pairs: &[(String, Cell)],
+    pairs: &[(K, C)],
 ) {
     out.clear();
     encode_delete_keys_append(out, id, table, pairs);
@@ -3983,6 +4075,47 @@ pub fn wire_call_delete_keys_count(
     }
 }
 
+// Byte-cell twins of the three wire calls above
+// (perf batch 10): identical frames and ack
+// shapes, text bytes borrowed instead of owned
+// Strings (see ByteCell).
+pub fn wire_call_put_bytes(
+    client: &mut WireClient,
+    table: &str,
+    cells: &[ByteCell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_put_into(out, id, table, cells)
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_replace_bytes(
+    client: &mut WireClient,
+    table: &str,
+    key_cols: &[String],
+    cells: &[ByteCell],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_replace_into(out, id, table, key_cols, cells)
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_delete_keys_count_bytes(
+    client: &mut WireClient,
+    table: &str,
+    pairs: &[(&str, ByteCell)],
+) -> Result<i64, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_delete_keys_into(out, id, table, pairs)
+    };
+    match wire_call_count(client, &mut encode) {
+        Ok(inner) => inner,
+        Err(e) => Err(e),
+    }
+}
+
 
 // ---- bulk apply: batch frame + pipelined acks ----
 // (perf batch 9, S7 IPC design knife)
@@ -4061,6 +4194,62 @@ pub enum DirectApplyOp<'a> {
     },
 }
 
+// Byte-cell twin of DirectApplyOp (perf batch 10):
+// same three ops, same frames, but text cells and
+// delete column names are borrowed slices, so a
+// caller holding backend-shaped rows
+// (Text(Vec<u8>) cells, (String, cell) pairs) tags
+// views instead of converting -- no String copy
+// per text cell, no column-name clone, and no
+// UTF-8 eligibility gate (see ByteCell). This is
+// the shape the store/backend transport supply
+// rides: backend::DirectApplyTransport /
+// BulkApplyTransport implementations forward to
+// DirectTransport's *_bytes methods below after
+// O(cells) tagging, instead of materializing
+// client Cells (the batch 8 "integration-layer
+// supply not wired" gap).
+#[derive(Drop)]
+pub enum DirectApplyOpBytes<'a> {
+    Put {
+        table: &'a str,
+        cells: &'a [ByteCell<'a>],
+    },
+    Replace {
+        table: &'a str,
+        key_cols: &'a [String],
+        cells: &'a [ByteCell<'a>],
+    },
+    DeleteKeys {
+        table: &'a str,
+        pairs: &'a [(&'a str, ByteCell<'a>)],
+    },
+}
+
+// Generic-cell twin (batch 10): ops over the
+// caller's own cell type C (any DirectCell), so
+// backend rows ride batch/pipeline frames with
+// neither conversion nor a tagging array -- the
+// op array is the only allocation, as it already
+// was for DirectApplyOp. Delete pairs keep the
+// backend (String, C) shape.
+#[derive(Drop)]
+pub enum DirectApplyOpG<'a, C> {
+    Put {
+        table: &'a str,
+        cells: &'a [C],
+    },
+    Replace {
+        table: &'a str,
+        key_cols: &'a [String],
+        cells: &'a [C],
+    },
+    DeleteKeys {
+        table: &'a str,
+        pairs: &'a [(String, C)],
+    },
+}
+
 // Pipeline window bounds: ops per write_all and
 // encoded bytes per write_all (a single op larger
 // than the byte bound still rides alone). The
@@ -4069,91 +4258,341 @@ pub enum DirectApplyOp<'a> {
 pub const PIPELINE_WINDOW_OPS: usize = 64;
 pub const PIPELINE_WINDOW_BYTES: usize = 256 * 1024;
 
-fn direct_op_name(op: &DirectApplyOp) -> &'static str {
-    match op {
-        DirectApplyOp::Put { .. } => "row_put",
-        DirectApplyOp::Replace { .. } => "row_replace",
-        DirectApplyOp::DeleteKeys { .. } => "row_delete_keys",
+// One bulk op shape, two cell inputs (batch 10):
+// batch-frame encode, pipeline window planning
+// and ack counting are written once over this
+// trait; DirectApplyOp and DirectApplyOpBytes
+// differ only in how a cell/key is borrowed.
+trait DirectOp {
+    fn name(&self) -> &'static str;
+    // Arg-field count in batch shape; O(1), unlike
+    // args_shape's byte count (batch encode used to
+    // re-run the full cell scan just for this).
+    fn nargs(&self) -> usize;
+    // (nargs, encoded arg bytes), op name excluded:
+    // mirrors put_op/replace_op/delete_keys_op args.
+    fn args_shape(&self) -> (usize, usize);
+    fn put_args(&self, out: &mut Vec<u8>);
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]);
+    fn is_delete(&self) -> bool;
+}
+
+fn put_args_shape<C: DirectCell>(
+    table: &str,
+    cells: &[C],
+) -> (usize, usize) {
+    let mut bytes = 4 + table.len();
+    for cell in cells.iter() {
+        bytes += 4 + cell_field_len(cell);
+    }
+    (1 + cells.len(), bytes)
+}
+
+fn replace_args_shape<C: DirectCell>(
+    table: &str,
+    key_cols: &[String],
+    cells: &[C],
+) -> (usize, usize) {
+    let mut bytes = 4 + table.len()
+        + 4
+        + decimal_len(key_cols.len() as u64);
+    for col in key_cols.iter() {
+        bytes += 4 + col.len();
+    }
+    for cell in cells.iter() {
+        bytes += 4 + cell_field_len(cell);
+    }
+    (2 + key_cols.len() + cells.len(), bytes)
+}
+
+fn delete_args_shape<K: DirectKey, C: DirectCell>(
+    table: &str,
+    pairs: &[(K, C)],
+) -> (usize, usize) {
+    let mut bytes = 4 + table.len()
+        + 4
+        + decimal_len(pairs.len() as u64);
+    for (col, cell) in pairs.iter() {
+        bytes += 4 + col.key_str().len() + 4 + cell_field_len(cell);
+    }
+    (2 + 2 * pairs.len(), bytes)
+}
+
+fn put_put_args<C: DirectCell>(
+    out: &mut Vec<u8>,
+    table: &str,
+    cells: &[C],
+) {
+    put_field_str(out, table);
+    for cell in cells.iter() {
+        put_cell_field(out, cell);
     }
 }
 
-// Arg-field count + encoded arg bytes of one op in
-// batch shape (op name field excluded): mirrors
-// put_op/replace_op/delete_keys_op args exactly.
-fn direct_op_args_shape(op: &DirectApplyOp) -> (usize, usize) {
-    match op {
-        DirectApplyOp::Put { table, cells } => {
-            let mut bytes = 4 + table.len();
-            for cell in cells.iter() {
-                bytes += 4 + cell_field_len(cell);
-            }
-            (1 + cells.len(), bytes)
-        }
-        DirectApplyOp::Replace {
-            table,
-            key_cols,
-            cells,
-        } => {
-            let mut bytes = 4 + table.len()
-                + 4
-                + decimal_len(key_cols.len() as u64);
-            for col in key_cols.iter() {
-                bytes += 4 + col.len();
-            }
-            for cell in cells.iter() {
-                bytes += 4 + cell_field_len(cell);
-            }
-            (2 + key_cols.len() + cells.len(), bytes)
-        }
-        DirectApplyOp::DeleteKeys { table, pairs } => {
-            let mut bytes = 4 + table.len()
-                + 4
-                + decimal_len(pairs.len() as u64);
-            for (col, cell) in pairs.iter() {
-                bytes += 4 + col.len() + 4 + cell_field_len(cell);
-            }
-            (2 + 2 * pairs.len(), bytes)
-        }
+fn put_replace_args<C: DirectCell>(
+    out: &mut Vec<u8>,
+    table: &str,
+    key_cols: &[String],
+    cells: &[C],
+) {
+    put_field_str(out, table);
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, key_cols.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for col in key_cols.iter() {
+        put_field_str(out, col);
+    }
+    for cell in cells.iter() {
+        put_cell_field(out, cell);
     }
 }
 
-fn put_direct_op_args(out: &mut Vec<u8>, op: &DirectApplyOp) {
-    match op {
-        DirectApplyOp::Put { table, cells } => {
-            put_field_str(out, table);
-            for cell in cells.iter() {
-                put_cell_field(out, cell);
+fn put_delete_args<K: DirectKey, C: DirectCell>(
+    out: &mut Vec<u8>,
+    table: &str,
+    pairs: &[(K, C)],
+) {
+    put_field_str(out, table);
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, pairs.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for (col, cell) in pairs.iter() {
+        put_field_str(out, col.key_str());
+        put_cell_field(out, cell);
+    }
+}
+
+impl<'a> DirectOp for DirectApplyOp<'a> {
+    fn name(&self) -> &'static str {
+        match self {
+            DirectApplyOp::Put { .. } => "row_put",
+            DirectApplyOp::Replace { .. } => "row_replace",
+            DirectApplyOp::DeleteKeys { .. } => "row_delete_keys",
+        }
+    }
+
+    fn nargs(&self) -> usize {
+        match self {
+            DirectApplyOp::Put { cells, .. } => 1 + cells.len(),
+            DirectApplyOp::Replace {
+                key_cols, cells, ..
+            } => 2 + key_cols.len() + cells.len(),
+            DirectApplyOp::DeleteKeys { pairs, .. } => {
+                2 + 2 * pairs.len()
             }
         }
-        DirectApplyOp::Replace {
-            table,
-            key_cols,
-            cells,
-        } => {
-            put_field_str(out, table);
-            let mut num = [0u8; 20];
-            let nlen =
-                decimal_into(&mut num, key_cols.len() as u64);
-            put_u32(out, nlen);
-            out.extend_from_slice(&num[..nlen]);
-            for col in key_cols.iter() {
-                put_field_str(out, col);
+    }
+
+    fn args_shape(&self) -> (usize, usize) {
+        match self {
+            DirectApplyOp::Put { table, cells } => {
+                put_args_shape(table, cells)
             }
-            for cell in cells.iter() {
-                put_cell_field(out, cell);
+            DirectApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => replace_args_shape(table, key_cols, cells),
+            DirectApplyOp::DeleteKeys { table, pairs } => {
+                delete_args_shape(table, pairs)
             }
         }
-        DirectApplyOp::DeleteKeys { table, pairs } => {
-            put_field_str(out, table);
-            let mut num = [0u8; 20];
-            let nlen = decimal_into(&mut num, pairs.len() as u64);
-            put_u32(out, nlen);
-            out.extend_from_slice(&num[..nlen]);
-            for (col, cell) in pairs.iter() {
-                put_field_str(out, col);
-                put_cell_field(out, cell);
+    }
+
+    fn put_args(&self, out: &mut Vec<u8>) {
+        match self {
+            DirectApplyOp::Put { table, cells } => {
+                put_put_args(out, table, cells)
+            }
+            DirectApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => put_replace_args(out, table, key_cols, cells),
+            DirectApplyOp::DeleteKeys { table, pairs } => {
+                put_delete_args(out, table, pairs)
             }
         }
+    }
+
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]) {
+        match self {
+            DirectApplyOp::Put { table, cells } => {
+                encode_put_append(out, id, table, cells)
+            }
+            DirectApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => encode_replace_append(
+                out, id, table, key_cols, cells,
+            ),
+            DirectApplyOp::DeleteKeys { table, pairs } => {
+                encode_delete_keys_append(out, id, table, pairs)
+            }
+        }
+    }
+
+    fn is_delete(&self) -> bool {
+        matches!(self, DirectApplyOp::DeleteKeys { .. })
+    }
+}
+
+impl<'a> DirectOp for DirectApplyOpBytes<'a> {
+    fn name(&self) -> &'static str {
+        match self {
+            DirectApplyOpBytes::Put { .. } => "row_put",
+            DirectApplyOpBytes::Replace { .. } => "row_replace",
+            DirectApplyOpBytes::DeleteKeys { .. } => {
+                "row_delete_keys"
+            }
+        }
+    }
+
+    fn nargs(&self) -> usize {
+        match self {
+            DirectApplyOpBytes::Put { cells, .. } => {
+                1 + cells.len()
+            }
+            DirectApplyOpBytes::Replace {
+                key_cols, cells, ..
+            } => 2 + key_cols.len() + cells.len(),
+            DirectApplyOpBytes::DeleteKeys { pairs, .. } => {
+                2 + 2 * pairs.len()
+            }
+        }
+    }
+
+    fn args_shape(&self) -> (usize, usize) {
+        match self {
+            DirectApplyOpBytes::Put { table, cells } => {
+                put_args_shape(table, cells)
+            }
+            DirectApplyOpBytes::Replace {
+                table,
+                key_cols,
+                cells,
+            } => replace_args_shape(table, key_cols, cells),
+            DirectApplyOpBytes::DeleteKeys { table, pairs } => {
+                delete_args_shape(table, pairs)
+            }
+        }
+    }
+
+    fn put_args(&self, out: &mut Vec<u8>) {
+        match self {
+            DirectApplyOpBytes::Put { table, cells } => {
+                put_put_args(out, table, cells)
+            }
+            DirectApplyOpBytes::Replace {
+                table,
+                key_cols,
+                cells,
+            } => put_replace_args(out, table, key_cols, cells),
+            DirectApplyOpBytes::DeleteKeys { table, pairs } => {
+                put_delete_args(out, table, pairs)
+            }
+        }
+    }
+
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]) {
+        match self {
+            DirectApplyOpBytes::Put { table, cells } => {
+                encode_put_append(out, id, table, cells)
+            }
+            DirectApplyOpBytes::Replace {
+                table,
+                key_cols,
+                cells,
+            } => encode_replace_append(
+                out, id, table, key_cols, cells,
+            ),
+            DirectApplyOpBytes::DeleteKeys { table, pairs } => {
+                encode_delete_keys_append(out, id, table, pairs)
+            }
+        }
+    }
+
+    fn is_delete(&self) -> bool {
+        matches!(self, DirectApplyOpBytes::DeleteKeys { .. })
+    }
+}
+
+impl<'a, C: DirectCell> DirectOp for DirectApplyOpG<'a, C> {
+    fn name(&self) -> &'static str {
+        match self {
+            DirectApplyOpG::Put { .. } => "row_put",
+            DirectApplyOpG::Replace { .. } => "row_replace",
+            DirectApplyOpG::DeleteKeys { .. } => "row_delete_keys",
+        }
+    }
+
+    fn nargs(&self) -> usize {
+        match self {
+            DirectApplyOpG::Put { cells, .. } => 1 + cells.len(),
+            DirectApplyOpG::Replace {
+                key_cols, cells, ..
+            } => 2 + key_cols.len() + cells.len(),
+            DirectApplyOpG::DeleteKeys { pairs, .. } => {
+                2 + 2 * pairs.len()
+            }
+        }
+    }
+
+    fn args_shape(&self) -> (usize, usize) {
+        match self {
+            DirectApplyOpG::Put { table, cells } => {
+                put_args_shape(table, cells)
+            }
+            DirectApplyOpG::Replace {
+                table,
+                key_cols,
+                cells,
+            } => replace_args_shape(table, key_cols, cells),
+            DirectApplyOpG::DeleteKeys { table, pairs } => {
+                delete_args_shape(table, pairs)
+            }
+        }
+    }
+
+    fn put_args(&self, out: &mut Vec<u8>) {
+        match self {
+            DirectApplyOpG::Put { table, cells } => {
+                put_put_args(out, table, cells)
+            }
+            DirectApplyOpG::Replace {
+                table,
+                key_cols,
+                cells,
+            } => put_replace_args(out, table, key_cols, cells),
+            DirectApplyOpG::DeleteKeys { table, pairs } => {
+                put_delete_args(out, table, pairs)
+            }
+        }
+    }
+
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]) {
+        match self {
+            DirectApplyOpG::Put { table, cells } => {
+                encode_put_append(out, id, table, cells)
+            }
+            DirectApplyOpG::Replace {
+                table,
+                key_cols,
+                cells,
+            } => encode_replace_append(
+                out, id, table, key_cols, cells,
+            ),
+            DirectApplyOpG::DeleteKeys { table, pairs } => {
+                encode_delete_keys_append(out, id, table, pairs)
+            }
+        }
+    }
+
+    fn is_delete(&self) -> bool {
+        matches!(self, DirectApplyOpG::DeleteKeys { .. })
     }
 }
 
@@ -4162,17 +4601,17 @@ fn put_direct_op_args(out: &mut Vec<u8>, op: &DirectApplyOp) {
 // byte-identical to encode_batch_into over the
 // Requests put_op/replace_op/delete_keys_op build
 // (pinned by the synthetic harness frame compare).
-fn encode_direct_batch_into(
+fn encode_direct_batch_into<O: DirectOp>(
     out: &mut Vec<u8>,
     id: &[u8],
-    ops: &[DirectApplyOp],
+    ops: &[O],
 ) {
     let mut payload_len =
         8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
     for op in ops.iter() {
-        let (nargs, arg_bytes) = direct_op_args_shape(op);
+        let (nargs, arg_bytes) = op.args_shape();
         payload_len += 4
-            + direct_op_name(op).len()
+            + op.name().len()
             + 4
             + decimal_len(nargs as u64)
             + arg_bytes;
@@ -4188,12 +4627,13 @@ fn encode_direct_batch_into(
     put_u32(out, nlen);
     out.extend_from_slice(&num[..nlen]);
     for op in ops.iter() {
-        put_field_str(out, direct_op_name(op));
-        let (nargs, _) = direct_op_args_shape(op);
-        let nlen = decimal_into(&mut num, nargs as u64);
+        put_field_str(out, op.name());
+        // nargs is O(1); args_shape here re-scanned
+        // every cell of every op a second time.
+        let nlen = decimal_into(&mut num, op.nargs() as u64);
         put_u32(out, nlen);
         out.extend_from_slice(&num[..nlen]);
-        put_direct_op_args(out, op);
+        op.put_args(out);
     }
 }
 
@@ -4210,10 +4650,10 @@ fn encode_direct_batch_into(
 // read_reply_count: inner Err = daemon acked ok
 // (the write landed, note it) but the ack shape
 // is malformed; outer Err = transport/err/idle.
-fn read_reply_batch_count(
+fn read_reply_batch_count<O: DirectOp>(
     client: &mut WireClient,
     id: &[u8],
-    ops: &[DirectApplyOp],
+    ops: &[O],
 ) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
     let reply = scan_reply(client, id)?;
     let mut total: i64 = 0;
@@ -4251,12 +4691,11 @@ fn read_reply_batch_count(
             Err(_) => None,
         };
         pos += 4 + flen;
-        match (sub_len, &ops[idx]) {
-            (Some(0), DirectApplyOp::Put { .. })
-            | (Some(0), DirectApplyOp::Replace { .. }) => {
+        match (sub_len, ops[idx].is_delete()) {
+            (Some(0), false) => {
                 total += 1;
             }
-            (Some(1), DirectApplyOp::DeleteKeys { .. }) => {
+            (Some(1), true) => {
                 if pos + 4 > reply.end {
                     ok_shape = false;
                     break;
@@ -4295,9 +4734,9 @@ fn read_reply_batch_count(
 // Nested Result as read_reply_count: outer Ok =
 // daemon acked ok (write landed; caller notes it
 // even when the inner count shape is malformed).
-pub fn wire_call_direct_batch(
+fn wire_call_direct_batch_g<O: DirectOp>(
     client: &mut WireClient,
-    ops: &[DirectApplyOp],
+    ops: &[O],
 ) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
     let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
         encode_direct_batch_into(out, id, ops)
@@ -4308,6 +4747,22 @@ pub fn wire_call_direct_batch(
     wire_call_direct(client, &mut encode, &mut read)
 }
 
+pub fn wire_call_direct_batch(
+    client: &mut WireClient,
+    ops: &[DirectApplyOp],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    wire_call_direct_batch_g(client, ops)
+}
+
+// Byte-cell twin: identical batch frame, no cell
+// conversion (see DirectApplyOpBytes).
+pub fn wire_call_direct_batch_bytes(
+    client: &mut WireClient,
+    ops: &[DirectApplyOpBytes],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    wire_call_direct_batch_g(client, ops)
+}
+
 // Encoded frame size estimate for window planning:
 // exact for put/replace/delete frame shapes
 // (id rendered at its current digit width; ids
@@ -4315,9 +4770,12 @@ pub fn wire_call_direct_batch(
 // can exceed the byte bound by a few bytes when
 // ids cross a power of ten -- the bound is a
 // planning cap, not a wire limit).
-fn direct_frame_bytes(id_len: usize, op: &DirectApplyOp) -> usize {
-    let (_, arg_bytes) = direct_op_args_shape(op);
-    4 + 4 + id_len + 4 + direct_op_name(op).len() + arg_bytes
+fn direct_frame_bytes<O: DirectOp>(
+    id_len: usize,
+    op: &O,
+) -> usize {
+    let (_, arg_bytes) = op.args_shape();
+    4 + 4 + id_len + 4 + op.name().len() + arg_bytes
 }
 
 // Ops in the next pipeline window starting at
@@ -4325,8 +4783,8 @@ fn direct_frame_bytes(id_len: usize, op: &DirectApplyOp) -> usize {
 // PIPELINE_WINDOW_BYTES encoded bytes, always at
 // least one op (an oversize op rides alone, as it
 // would sequentially). Pure; pinned in harness.
-pub fn pipeline_window_len(
-    ops: &[DirectApplyOp],
+fn pipeline_window_len_g<O: DirectOp>(
+    ops: &[O],
     start: usize,
     first_id: i64,
 ) -> usize {
@@ -4345,26 +4803,20 @@ pub fn pipeline_window_len(
     n
 }
 
-fn encode_direct_frame_append(
-    out: &mut Vec<u8>,
-    id: &[u8],
-    op: &DirectApplyOp,
-) {
-    match op {
-        DirectApplyOp::Put { table, cells } => {
-            encode_put_append(out, id, table, cells)
-        }
-        DirectApplyOp::Replace {
-            table,
-            key_cols,
-            cells,
-        } => encode_replace_append(
-            out, id, table, key_cols, cells,
-        ),
-        DirectApplyOp::DeleteKeys { table, pairs } => {
-            encode_delete_keys_append(out, id, table, pairs)
-        }
-    }
+pub fn pipeline_window_len(
+    ops: &[DirectApplyOp],
+    start: usize,
+    first_id: i64,
+) -> usize {
+    pipeline_window_len_g(ops, start, first_id)
+}
+
+pub fn pipeline_window_len_bytes(
+    ops: &[DirectApplyOpBytes],
+    start: usize,
+    first_id: i64,
+) -> usize {
+    pipeline_window_len_g(ops, start, first_id)
 }
 
 // Per-op pipeline outcome. results.len() == ops
@@ -4415,9 +4867,9 @@ fn not_sent_error() -> ClassifiedError {
 // in all three the daemon never applied these
 // frames, the same guarantee the single-op retry
 // already relies on).
-fn wire_pipeline_window(
+fn wire_pipeline_window<O: DirectOp>(
     client: &mut WireClient,
-    ops: &[DirectApplyOp],
+    ops: &[O],
     base: usize,
     results: &mut Vec<Result<i64, ClassifiedError>>,
 ) -> Result<Option<usize>, ClassifiedError> {
@@ -4426,19 +4878,15 @@ fn wire_pipeline_window(
     }
     let first_id = client.next_id;
     client.wbuf.clear();
-    let mut ids: Vec<([u8; 20], usize)> =
-        Vec::with_capacity(ops.len());
     for op in ops.iter() {
         let mut id_buf = [0u8; 20];
         let id_len =
             decimal_into(&mut id_buf, client.next_id as u64);
         client.next_id += 1;
-        encode_direct_frame_append(
+        op.encode_frame_append(
             &mut client.wbuf,
             &id_buf[..id_len],
-            op,
         );
-        ids.push((id_buf, id_len));
     }
     if let Err(e) = client.stream.write_all(&client.wbuf) {
         if pending_idle_close(client) {
@@ -4461,22 +4909,25 @@ fn wire_pipeline_window(
     }
     let mut i = 0usize;
     while i < ops.len() {
-        let (id_buf, id_len) = ids[i];
-        let ack = match &ops[i] {
-            DirectApplyOp::DeleteKeys { .. } => {
-                match read_reply_count(
-                    client,
-                    &id_buf[..id_len],
-                ) {
-                    Ok(inner) => inner,
-                    Err(e) => Err(e),
-                }
+        // Ids are consecutive from first_id; render
+        // each ack's id on the stack instead of
+        // retaining a Vec of id buffers per window
+        // (one allocation per window, batch 10).
+        let mut id_buf = [0u8; 20];
+        let id_len = decimal_into(
+            &mut id_buf,
+            (first_id + i as i64) as u64,
+        );
+        let ack = if ops[i].is_delete() {
+            match read_reply_count(client, &id_buf[..id_len]) {
+                Ok(inner) => inner,
+                Err(e) => Err(e),
             }
-            _ => match read_reply_unit(client, &id_buf[..id_len])
-            {
+        } else {
+            match read_reply_unit(client, &id_buf[..id_len]) {
                 Ok(()) => Ok(1),
                 Err(e) => Err(e),
-            },
+            }
         };
         match ack {
             Ok(n) => results.push(Ok(n)),
@@ -6553,6 +7004,26 @@ pub fn apply_count_exec<F: CallFn>(
 // connection, and an Ok notes a write exactly as
 // call_exec/batch_exec do. No table-creation
 // retry: the apply path never had one.
+fn apply_put_cells<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    cells: &[C],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_put_into(out, id, table, cells)
+    };
+    let mut f = |client: &mut WireClient| {
+        wire_call_unit(client, &mut encode)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
 pub fn apply_put_exec(
     exec: &mut ExecSession,
     file: Option<&str>,
@@ -6560,8 +7031,31 @@ pub fn apply_put_exec(
     table: &str,
     cells: &[Cell],
 ) -> Result<(), ClassifiedError> {
+    apply_put_cells(exec, file, sock, table, cells)
+}
+
+// Byte-cell twin (batch 10): identical frame/ack/
+// retry/write-note, no String conversion.
+pub fn apply_put_bytes_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    cells: &[ByteCell],
+) -> Result<(), ClassifiedError> {
+    apply_put_cells(exec, file, sock, table, cells)
+}
+
+fn apply_replace_cells<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    key_cols: &[String],
+    cells: &[C],
+) -> Result<(), ClassifiedError> {
     let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
-        encode_put_into(out, id, table, cells)
+        encode_replace_into(out, id, table, key_cols, cells)
     };
     let mut f = |client: &mut WireClient| {
         wire_call_unit(client, &mut encode)
@@ -6581,25 +7075,26 @@ pub fn apply_replace_exec(
     key_cols: &[String],
     cells: &[Cell],
 ) -> Result<(), ClassifiedError> {
-    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
-        encode_replace_into(out, id, table, key_cols, cells)
-    };
-    let mut f = |client: &mut WireClient| {
-        wire_call_unit(client, &mut encode)
-    };
-    let result = with_client_core(exec, file, sock, &mut f);
-    if result.is_ok() {
-        note_write(&mut exec.session);
-    }
-    result
+    apply_replace_cells(exec, file, sock, table, key_cols, cells)
 }
 
-pub fn apply_delete_keys_count_exec(
+pub fn apply_replace_bytes_exec(
     exec: &mut ExecSession,
     file: Option<&str>,
     sock: &str,
     table: &str,
-    pairs: &[(String, Cell)],
+    key_cols: &[String],
+    cells: &[ByteCell],
+) -> Result<(), ClassifiedError> {
+    apply_replace_cells(exec, file, sock, table, key_cols, cells)
+}
+
+fn apply_delete_keys_cells<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    pairs: &[(K, C)],
 ) -> Result<i64, ClassifiedError> {
     let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
         encode_delete_keys_into(out, id, table, pairs)
@@ -6615,6 +7110,61 @@ pub fn apply_delete_keys_count_exec(
         Ok(inner) => inner,
         Err(e) => Err(e),
     }
+}
+
+pub fn apply_delete_keys_count_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    pairs: &[(String, Cell)],
+) -> Result<i64, ClassifiedError> {
+    apply_delete_keys_cells(exec, file, sock, table, pairs)
+}
+
+pub fn apply_delete_keys_count_bytes_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    pairs: &[(&str, ByteCell)],
+) -> Result<i64, ClassifiedError> {
+    apply_delete_keys_cells(exec, file, sock, table, pairs)
+}
+
+// Generic-cell single-op executors (batch 10):
+// the caller's own DirectCell rows ride directly,
+// no conversion, no tagging array. Identical
+// frames/acks/retry/write-note as above.
+pub fn apply_put_direct<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    cells: &[C],
+) -> Result<(), ClassifiedError> {
+    apply_put_cells(exec, file, sock, table, cells)
+}
+
+pub fn apply_replace_direct<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    key_cols: &[String],
+    cells: &[C],
+) -> Result<(), ClassifiedError> {
+    apply_replace_cells(exec, file, sock, table, key_cols, cells)
+}
+
+pub fn apply_delete_keys_count_direct<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    pairs: &[(K, C)],
+) -> Result<i64, ClassifiedError> {
+    apply_delete_keys_cells(exec, file, sock, table, pairs)
 }
 
 
@@ -6662,8 +7212,21 @@ pub fn apply_batch_direct_exec(
             }
         };
     }
+    apply_batch_many(exec, file, sock, ops)
+}
+
+// Many-op batch frame over either op shape; the
+// wrappers above/below own the empty and one-op
+// shapes (plain direct frame, as the single-op
+// executors).
+fn apply_batch_many<O: DirectOp>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[O],
+) -> Result<i64, ClassifiedError> {
     let mut f = |client: &mut WireClient| {
-        wire_call_direct_batch(client, ops)
+        wire_call_direct_batch_g(client, ops)
     };
     let result = with_client_core(exec, file, sock, &mut f);
     if result.is_ok() {
@@ -6673,6 +7236,41 @@ pub fn apply_batch_direct_exec(
         Ok(inner) => inner,
         Err(e) => Err(e),
     }
+}
+
+// Byte-cell twin of apply_batch_direct_exec:
+// identical batch frame and count, no conversion.
+pub fn apply_batch_direct_bytes_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpBytes],
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 {
+        return match &ops[0] {
+            DirectApplyOpBytes::Put { table, cells } => {
+                apply_put_bytes_exec(exec, file, sock, table, cells)
+                    .map(|()| 1)
+            }
+            DirectApplyOpBytes::Replace {
+                table,
+                key_cols,
+                cells,
+            } => apply_replace_bytes_exec(
+                exec, file, sock, table, key_cols, cells,
+            )
+            .map(|()| 1),
+            DirectApplyOpBytes::DeleteKeys { table, pairs } => {
+                apply_delete_keys_count_bytes_exec(
+                    exec, file, sock, table, pairs,
+                )
+            }
+        };
+    }
+    apply_batch_many(exec, file, sock, ops)
 }
 
 // Pipelined bulk: windows of PIPELINE_WINDOW_OPS /
@@ -6686,11 +7284,11 @@ pub fn apply_batch_direct_exec(
 // when any op acked ok or any ack was lost (a
 // prefix may be durable; the reader must not serve
 // a stale snapshot).
-pub fn apply_pipeline_exec(
+fn apply_pipeline_g<O: DirectOp>(
     exec: &mut ExecSession,
     file: Option<&str>,
     sock: &str,
-    ops: &[DirectApplyOp],
+    ops: &[O],
 ) -> Result<PipelineOutcome, ClassifiedError> {
     if ops.is_empty() {
         return Ok(PipelineOutcome {
@@ -6713,7 +7311,7 @@ pub fn apply_pipeline_exec(
                 continue;
             }
             let wlen =
-                pipeline_window_len(ops, start, client.next_id);
+                pipeline_window_len_g(ops, start, client.next_id);
             let before = results.len();
             match wire_pipeline_window(
                 client,
@@ -6806,6 +7404,395 @@ pub fn apply_pipeline_exec(
         }
     }
     result
+}
+
+
+pub fn apply_pipeline_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOp],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    apply_pipeline_g(exec, file, sock, ops)
+}
+
+// Byte-cell twin of apply_pipeline_exec: identical
+// window frames, ack order and outcome shapes, no
+// conversion.
+pub fn apply_pipeline_bytes_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpBytes],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    apply_pipeline_g(exec, file, sock, ops)
+}
+
+// Generic-cell bulk executors (batch 10): same
+// empty/one-op/many dispatch and outcome shapes
+// as the Cell and byte forms, over the caller's
+// own cell type.
+pub fn apply_batch_direct_cells<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpG<C>],
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 {
+        return match &ops[0] {
+            DirectApplyOpG::Put { table, cells } => {
+                apply_put_direct(exec, file, sock, table, cells)
+                    .map(|()| 1)
+            }
+            DirectApplyOpG::Replace {
+                table,
+                key_cols,
+                cells,
+            } => apply_replace_direct(
+                exec, file, sock, table, key_cols, cells,
+            )
+            .map(|()| 1),
+            DirectApplyOpG::DeleteKeys { table, pairs } => {
+                apply_delete_keys_count_direct(
+                    exec, file, sock, table, pairs,
+                )
+            }
+        };
+    }
+    apply_batch_many(exec, file, sock, ops)
+}
+
+pub fn apply_pipeline_cells<C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOpG<C>],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    apply_pipeline_g(exec, file, sock, ops)
+}
+
+
+
+// ---- direct transport supply (perf batch 10) ----
+// The integration-layer supply backend/store have
+// been waiting on since batch 8: backend owns the
+// DirectApplyTransport / BulkApplyTransport trait
+// shapes and the dispatch rules, store forwards to
+// them, but nothing supplied the executors, so the
+// daemon apply path still materialized Requests
+// (or converted cells to client Strings) instead
+// of riding the direct frames. client cannot
+// depend on backend (crate graph: backend+store
+// sit below cli+client), so the supply lives here
+// as a concrete transport over one ExecSession,
+// with method shapes mirroring those traits:
+// put / replace / delete_keys / batch_direct /
+// pipeline, each in Cell and byte-cell form. The
+// coordinator's wiring is then a forwarding impl
+// in the integration layer: one DirectCell impl
+// for the backend cell type (a match returning
+// DirectCellView::Text(bytes)) and calls to the
+// *_direct / *_cells methods -- backend rows ride
+// with no copy, no tagging array and no UTF-8
+// eligibility gate (see ByteCell; the *_bytes
+// forms remain for slice-shaped callers). Error
+// kinds collapse onto
+// backend kinds exactly as backend's dispatch
+// comment already specifies (incomplete-tail ->
+// Corrupt, out-of-memory -> Io, rest by name,
+// message verbatim), and counts are
+// apply_ops_exec's (put/replace 1, delete_keys the
+// acked count). backend's legacy batch() slot can
+// forward to batch_direct_bytes too: multi-op and
+// non-UTF-8 shapes both ride the one atomic batch
+// frame byte-identically, so no shape needs the
+// Request-materializing path any more. Unknown /
+// non-apply ops keep call_exec / batch_exec.
+//
+// BulkMode mirrors backend::BulkMode: the caller's
+// explicit choice, never inferred. Batch is
+// atomic (one frame, one daemon fsync before the
+// ack); Pipeline is not (windowed single-op
+// frames, each ack after its own fsync, in order;
+// ops after a failing op in a window may already
+// have applied). apply/apply_bytes dispatch:
+// empty ops Ok(0) with no daemon contact; one op
+// rides the plain direct frame either mode; many
+// ops ride the chosen bulk shape. Pipeline count
+// is the sum of acked counts with the first per-op
+// error surfacing in op order (backend's rule).
+#[derive(Drop, Clone, Copy)]
+pub enum BulkMode {
+    Batch,
+    Pipeline,
+}
+
+#[derive(Drop)]
+pub struct DirectTransport<'a> {
+    exec: &'a mut ExecSession,
+    file: Option<&'a str>,
+    sock: &'a str,
+}
+
+impl<'a> DirectTransport<'a> {
+    pub fn new(
+        exec: &'a mut ExecSession,
+        file: Option<&'a str>,
+        sock: &'a str,
+    ) -> DirectTransport<'a> {
+        DirectTransport { exec, file, sock }
+    }
+
+    pub fn put(
+        &mut self,
+        table: &str,
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError> {
+        apply_put_exec(&mut *self.exec, self.file, self.sock, table, cells)
+    }
+
+    pub fn replace(
+        &mut self,
+        table: &str,
+        key_cols: &[String],
+        cells: &[Cell],
+    ) -> Result<(), ClassifiedError> {
+        apply_replace_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            key_cols,
+            cells,
+        )
+    }
+
+    pub fn delete_keys(
+        &mut self,
+        table: &str,
+        pairs: &[(String, Cell)],
+    ) -> Result<i64, ClassifiedError> {
+        apply_delete_keys_count_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            pairs,
+        )
+    }
+
+    pub fn batch_direct(
+        &mut self,
+        ops: &[DirectApplyOp],
+    ) -> Result<i64, ClassifiedError> {
+        apply_batch_direct_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    pub fn pipeline(
+        &mut self,
+        ops: &[DirectApplyOp],
+    ) -> Result<PipelineOutcome, ClassifiedError> {
+        apply_pipeline_exec(&mut *self.exec, self.file, self.sock, ops)
+    }
+
+    pub fn put_bytes(
+        &mut self,
+        table: &str,
+        cells: &[ByteCell],
+    ) -> Result<(), ClassifiedError> {
+        apply_put_bytes_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            cells,
+        )
+    }
+
+    pub fn replace_bytes(
+        &mut self,
+        table: &str,
+        key_cols: &[String],
+        cells: &[ByteCell],
+    ) -> Result<(), ClassifiedError> {
+        apply_replace_bytes_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            key_cols,
+            cells,
+        )
+    }
+
+    pub fn delete_keys_bytes(
+        &mut self,
+        table: &str,
+        pairs: &[(&str, ByteCell)],
+    ) -> Result<i64, ClassifiedError> {
+        apply_delete_keys_count_bytes_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            pairs,
+        )
+    }
+
+    pub fn batch_direct_bytes(
+        &mut self,
+        ops: &[DirectApplyOpBytes],
+    ) -> Result<i64, ClassifiedError> {
+        apply_batch_direct_bytes_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    pub fn pipeline_bytes(
+        &mut self,
+        ops: &[DirectApplyOpBytes],
+    ) -> Result<PipelineOutcome, ClassifiedError> {
+        apply_pipeline_bytes_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    // Generic-cell supply: backend rows ride with
+    // no conversion and no tagging array (one
+    // DirectCell impl in the integration layer).
+    pub fn put_direct<C: DirectCell>(
+        &mut self,
+        table: &str,
+        cells: &[C],
+    ) -> Result<(), ClassifiedError> {
+        apply_put_direct(&mut *self.exec, self.file, self.sock, table, cells)
+    }
+
+    pub fn replace_direct<C: DirectCell>(
+        &mut self,
+        table: &str,
+        key_cols: &[String],
+        cells: &[C],
+    ) -> Result<(), ClassifiedError> {
+        apply_replace_direct(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            key_cols,
+            cells,
+        )
+    }
+
+    pub fn delete_keys_direct<K: DirectKey, C: DirectCell>(
+        &mut self,
+        table: &str,
+        pairs: &[(K, C)],
+    ) -> Result<i64, ClassifiedError> {
+        apply_delete_keys_count_direct(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            table,
+            pairs,
+        )
+    }
+
+    pub fn batch_direct_cells<C: DirectCell>(
+        &mut self,
+        ops: &[DirectApplyOpG<C>],
+    ) -> Result<i64, ClassifiedError> {
+        apply_batch_direct_cells(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    pub fn pipeline_cells<C: DirectCell>(
+        &mut self,
+        ops: &[DirectApplyOpG<C>],
+    ) -> Result<PipelineOutcome, ClassifiedError> {
+        apply_pipeline_cells(&mut *self.exec, self.file, self.sock, ops)
+    }
+
+    pub fn apply_cells<C: DirectCell>(
+        &mut self,
+        ops: &[DirectApplyOpG<C>],
+        mode: BulkMode,
+    ) -> Result<i64, ClassifiedError> {
+        match mode {
+            BulkMode::Batch => self.batch_direct_cells(ops),
+            BulkMode::Pipeline => {
+                if ops.len() <= 1 {
+                    return self.batch_direct_cells(ops);
+                }
+                let outcome = self.pipeline_cells(ops)?;
+                let mut count: i64 = 0;
+                for result in outcome.results.into_iter() {
+                    count += result?;
+                }
+                Ok(count)
+            }
+        }
+    }
+
+    pub fn apply(
+        &mut self,
+        ops: &[DirectApplyOp],
+        mode: BulkMode,
+    ) -> Result<i64, ClassifiedError> {
+        match mode {
+            BulkMode::Batch => self.batch_direct(ops),
+            BulkMode::Pipeline => {
+                if ops.len() <= 1 {
+                    return self.batch_direct(ops);
+                }
+                let outcome = self.pipeline(ops)?;
+                let mut count: i64 = 0;
+                for result in outcome.results.into_iter() {
+                    count += result?;
+                }
+                Ok(count)
+            }
+        }
+    }
+
+    pub fn apply_bytes(
+        &mut self,
+        ops: &[DirectApplyOpBytes],
+        mode: BulkMode,
+    ) -> Result<i64, ClassifiedError> {
+        match mode {
+            BulkMode::Batch => self.batch_direct_bytes(ops),
+            BulkMode::Pipeline => {
+                if ops.len() <= 1 {
+                    return self.batch_direct_bytes(ops);
+                }
+                let outcome = self.pipeline_bytes(ops)?;
+                let mut count: i64 = 0;
+                for result in outcome.results.into_iter() {
+                    count += result?;
+                }
+                Ok(count)
+            }
+        }
+    }
 }
 
 

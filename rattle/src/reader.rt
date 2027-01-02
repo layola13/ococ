@@ -286,6 +286,19 @@
 // loaded generation after the file vanishes/changes
 // (batch 7 option A), so table data is not evicted
 // to a file re-read. Stats shape unchanged.
+// Batch 10 S4 (idle Pss): SegDir chunk tables are no
+// longer copied out of the directory frame (offset
+// into data instead), and after the same idle bound
+// with no op the serve loop losslessly LZ-packs the
+// snapshot bytes in place (verified at pack time,
+// lane64-checked at restore; incompressible snapshots
+// decline and stay resident; the evict knob at 0
+// disables packing too). The loaded generation is
+// still served after the file vanishes/changes --
+// packed bytes restore exactly, never a file re-read.
+// hello/ping/identify/reload do not unpack; the first
+// stats/row op pays the restore. Materialized mat
+// rows still stay resident unpacked.
 //
 // Gaps (later batches / other shards, recorded honestly,
 // never silently approximated):
@@ -1363,10 +1376,14 @@ struct SegDir {
     payload_len: u32,
     rows: u32,
     chunk_count: u32,
-    // DUCKDB6/7 chunk checksum table bytes (8 per chunk),
-    // empty below format 6 or when chunk_count is 0. The
-    // packed ('P') index probe verifies row chunks here.
-    chunks: Vec<u8>,
+    // Absolute offset in Snapshot::data of the DUCKDB6/7
+    // chunk checksum table (8 bytes per chunk), 0 when
+    // chunk_count is 0 (below format 6 or no table). The
+    // table bytes already live in the directory frame
+    // inside data; batch 10 S4 stopped copying them out
+    // (~3% of file size resident twice). The packed ('P')
+    // index probe verifies row chunks against them.
+    chunks_off: u64,
 }
 
 #[derive(Drop, Clone)]
@@ -1433,6 +1450,28 @@ struct MatTable {
     overlay: Vec<Vec<Cell>>,
 }
 
+// Losslessly idle-packed snapshot bytes (batch 10 S4):
+// after the derived-probe idle bound with no op, the
+// serve loop replaces Snapshot::data with this LZ stream
+// and hands the pages back; the first data-touching op
+// restores the exact bytes (length + lane64 verified, and
+// the pack itself is verified by a decompress-compare
+// before the original is dropped). Snapshot semantics
+// are unchanged -- the loaded generation is still served
+// after the file vanishes/changes, never re-read -- only
+// its idle residency shrinks. Incompressible snapshots
+// (under 5% saving) decline once and stay resident.
+#[derive(Drop)]
+struct IdlePacked {
+    bytes: Vec<u8>,
+    raw_len: usize,
+    // lane64 of the raw bytes (the pack-time verify is
+    // an exact decompress-compare; this is the cheap
+    // restore-time tripwire, MD5 over megabytes in
+    // Rattle cost more than the decompress itself).
+    check: u64,
+}
+
 #[derive(Drop)]
 struct Snapshot {
     format: u8,
@@ -1445,7 +1484,12 @@ struct Snapshot {
     tables: Vec<TableSnap>,
     indexes: Vec<IndexSnap>,
     journal: JournalTail,
+    // File bytes; empty while idle_packed holds them
+    // (reader serve loop only -- snapshot_open never
+    // packs, and serve unpacks before any data op).
     data: Vec<u8>,
+    idle_packed: Option<IdlePacked>,
+    idle_pack_declined: bool,
     // Some after journal replay, schema migration, or a
     // DUCKDB1/2 load: the logical table list reads use.
     mat: Option<Vec<MatTable>>,
@@ -1481,6 +1525,7 @@ fn chunk_bytes_of_format(format: u8) -> usize {
 // parse_directory_whole validations/messages, in-memory.
 fn parse_directory(
     payload: &[u8],
+    payload_start: usize,
     format: u8,
     dir_end: u64,
     file_size: u64,
@@ -1540,7 +1585,7 @@ fn parse_directory(
                 return Err(corrupt("segment out of range"));
             }
             let mut chunk_count: u32 = 0;
-            let mut chunks: Vec<u8> = Vec::new();
+            let mut chunks_off: u64 = 0;
             if format >= 6 {
                 chunk_count = cur.get_u32().map_err(corrupt)?;
                 let chunk_bytes = chunk_bytes_of_format(format);
@@ -1550,9 +1595,9 @@ fn parse_directory(
                     return Err(corrupt("segment chunk count mismatch"));
                 }
                 cur.need((chunk_count as usize) * 8).map_err(corrupt)?;
-                chunks = cur.data
-                    [cur.pos..cur.pos + (chunk_count as usize) * 8]
-                    .to_vec();
+                if chunk_count != 0 {
+                    chunks_off = (payload_start + cur.pos) as u64;
+                }
                 cur.pos += (chunk_count as usize) * 8;
             }
             seg_total += seg_rows as u64;
@@ -1561,7 +1606,7 @@ fn parse_directory(
                 payload_len: seg_len,
                 rows: seg_rows,
                 chunk_count,
-                chunks,
+                chunks_off,
             });
             si += 1;
         }
@@ -2226,6 +2271,7 @@ fn parse_snapshot(
     let (dstart, dlen, dir_end) = verify_frame_seq(format, &data, pos)?;
     let (snapshot_end, tables, indexes) = parse_directory(
         &data[dstart..dstart + dlen],
+        dstart,
         format,
         dir_end as u64,
         file_size,
@@ -2243,6 +2289,8 @@ fn parse_snapshot(
         indexes,
         journal,
         data,
+        idle_packed: None,
+        idle_pack_declined: false,
         mat: None,
         migrated_from: None,
         probe_cache: RefCell::new(ProbeCache::new()),
@@ -2348,6 +2396,8 @@ fn legacy_snapshot(
         indexes: Vec::new(),
         journal,
         data,
+        idle_packed: None,
+        idle_pack_declined: false,
         mat: Some(mat),
         migrated_from: None,
         probe_cache: RefCell::new(ProbeCache::new()),
@@ -3373,6 +3423,16 @@ impl ProbeCache {
             self.chunks = HashMap::new();
             freed = true;
         }
+        if freed {
+            // Do not keep the index/shell Vec capacities
+            // resident for the idle life (batch 10 S4).
+            if self.indexes.capacity() > self.indexes.len() {
+                self.indexes.shrink_to_fit();
+            }
+            if self.hidden.capacity() > self.hidden.len() {
+                self.hidden.shrink_to_fit();
+            }
+        }
         freed
     }
 
@@ -4337,7 +4397,7 @@ fn verify_row_chunks(
         Some(s) => s,
         None => return Err(corrupt("packed row outside segments")),
     };
-    if seg.chunks.is_empty() {
+    if seg.chunk_count == 0 {
         return Err(corrupt("packed row without chunk table"));
     }
     let payload_start = seg.offset as usize + 4;
@@ -4349,7 +4409,7 @@ fn verify_row_chunks(
         let start = idx * chunk_bytes;
         let clen = chunk_bytes
             .min((seg.payload_len as usize).saturating_sub(start));
-        if clen < 1 || idx * 8 + 8 > seg.chunks.len() {
+        if clen < 1 || idx * 8 + 8 > (seg.chunk_count as usize) * 8 {
             return Err(corrupt("segment chunk out of range"));
         }
         // Same immutable-snapshot verdict cache as the
@@ -4367,7 +4427,9 @@ fn verify_row_chunks(
             .unwrap_or(false);
         if !cached {
             let actual = lane64_sub(&snap.data, abs_start, clen);
-            if actual != u64_be_at(&seg.chunks, idx * 8) {
+            if actual
+                != u64_be_at(&snap.data, seg.chunks_off as usize + idx * 8)
+            {
                 return Err(corrupt("segment chunk checksum mismatch"));
             }
             let mut cache = snap.probe_cache.borrow_mut();
@@ -5201,29 +5263,302 @@ fn hidden_probe(
     )?))
 }
 
+// ---- idle-packed snapshot bytes (batch 10 S4) ----
+//
+// Token stream: tag 0 = literal run (uvarint len, then
+// the bytes), tag 1 = match (uvarint offset back from
+// the current output position, uvarint len >= 4).
+// Greedy single-candidate hash table over 4-byte
+// sequences; no window limit (offsets are varints), so
+// repeated table bodies pack to a few percent. This is
+// residency only: bytes restore exactly, replies and
+// stats are unchanged, and the file is never re-read.
+const IDLE_PACK_MIN_BYTES: usize = 65_536;
+
+fn idle_put_uvarint(out: &mut Vec<u8>, mut v: usize) {
+    loop {
+        let b = (v & 0x7f) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn idle_get_uvarint(
+    data: &[u8],
+    pos: &mut usize,
+) -> Option<usize> {
+    let mut acc: usize = 0;
+    let mut shift: u32 = 0;
+    loop {
+        if *pos >= data.len() || shift >= 64 {
+            return None;
+        }
+        let b = data[*pos];
+        *pos += 1;
+        acc |= ((b & 0x7f) as usize) << shift;
+        if b & 0x80 == 0 {
+            return Some(acc);
+        }
+        shift += 7;
+    }
+}
+
+fn idle_lz_compress(data: &[u8]) -> Vec<u8> {
+    let n = data.len();
+    let mut out: Vec<u8> = Vec::with_capacity(n / 4 + 64);
+    // Hash table of latest position per 4-byte sequence,
+    // -1 = none. 32768 entries = 128 KiB transient.
+    let mut table: Vec<i32> = vec![-1i32; 32_768];
+    let hash_at = |pos: usize| -> usize {
+        let v = (data[pos] as u32)
+            | ((data[pos + 1] as u32) << 8)
+            | ((data[pos + 2] as u32) << 16)
+            | ((data[pos + 3] as u32) << 24);
+        ((v.wrapping_mul(0x9e37_79b1)) >> 17) as usize & 32_767
+    };
+    let mut lit_start: usize = 0;
+    let mut pos: usize = 0;
+    while pos + 4 <= n {
+        let h = hash_at(pos);
+        let cand = table[h];
+        table[h] = pos as i32;
+        if cand >= 0 {
+            let c = cand as usize;
+            if c < pos
+                && data[c] == data[pos]
+                && data[c + 1] == data[pos + 1]
+                && data[c + 2] == data[pos + 2]
+                && data[c + 3] == data[pos + 3]
+            {
+                let mut len: usize = 4;
+                while pos + len < n
+                    && data[c + len] == data[pos + len]
+                {
+                    len += 1;
+                }
+                if lit_start < pos {
+                    out.push(0);
+                    idle_put_uvarint(&mut out, pos - lit_start);
+                    out.extend_from_slice(&data[lit_start..pos]);
+                }
+                out.push(1);
+                idle_put_uvarint(&mut out, pos - c);
+                idle_put_uvarint(&mut out, len);
+                // Seed the table inside the match so the
+                // next repeat finds a near candidate.
+                let mut seed = pos + 1;
+                while seed + 4 <= pos + len && seed + 4 <= n {
+                    table[hash_at(seed)] = seed as i32;
+                    seed += 4;
+                }
+                pos += len;
+                lit_start = pos;
+                continue;
+            }
+        }
+        pos += 1;
+    }
+    if lit_start < n {
+        out.push(0);
+        idle_put_uvarint(&mut out, n - lit_start);
+        out.extend_from_slice(&data[lit_start..n]);
+    }
+    out
+}
+
+fn idle_lz_decompress(
+    packed: &[u8],
+    raw_len: usize,
+) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::with_capacity(raw_len);
+    let mut pos: usize = 0;
+    while out.len() < raw_len {
+        if pos >= packed.len() {
+            return None;
+        }
+        let tag = packed[pos];
+        pos += 1;
+        if tag == 0 {
+            let len = idle_get_uvarint(packed, &mut pos)?;
+            if len == 0
+                || pos + len > packed.len()
+                || out.len() + len > raw_len
+            {
+                return None;
+            }
+            out.extend_from_slice(&packed[pos..pos + len]);
+            pos += len;
+        } else if tag == 1 {
+            let off = idle_get_uvarint(packed, &mut pos)?;
+            let len = idle_get_uvarint(packed, &mut pos)?;
+            if off == 0
+                || off > out.len()
+                || len < 4
+                || out.len() + len > raw_len
+            {
+                return None;
+            }
+            let mut done: usize = 0;
+            while done < len {
+                let src = out.len() - off;
+                let avail = out.len() - src;
+                let take = if avail < len - done {
+                    avail
+                } else {
+                    len - done
+                };
+                let dst = out.len();
+                out.resize(dst + take, 0);
+                out.copy_within(src..src + take, dst);
+                done += take;
+            }
+        } else {
+            return None;
+        }
+    }
+    if pos != packed.len() {
+        return None;
+    }
+    Some(out)
+}
+
+// Pack snap.data if it is large and compresses by at
+// least 5%; the packed form is verified by decompress-
+// compare before the original bytes are dropped, so a
+// codec bug declines the pack instead of losing the
+// snapshot. Returns true when packed now.
+fn snapshot_idle_pack(snap: &mut Snapshot) -> bool {
+    if snap.idle_packed.is_some()
+        || snap.idle_pack_declined
+        || snap.data.len() < IDLE_PACK_MIN_BYTES
+    {
+        return false;
+    }
+    let packed = idle_lz_compress(&snap.data);
+    if packed.len() * 20 >= snap.data.len() * 19 {
+        snap.idle_pack_declined = true;
+        return false;
+    }
+    match idle_lz_decompress(&packed, snap.data.len()) {
+        Some(raw) if raw == snap.data => {}
+        _ => {
+            snap.idle_pack_declined = true;
+            return false;
+        }
+    }
+    let check = lane64_sub(&snap.data, 0, snap.data.len());
+    let raw_len = snap.data.len();
+    snap.idle_packed = Some(IdlePacked {
+        bytes: packed,
+        raw_len,
+        check,
+    });
+    snap.data = Vec::new();
+    true
+}
+
+// Restore snap.data from the idle pack. False only on
+// a codec/checksum failure the pack-time verify should
+// have made unreachable; the caller answers an error
+// frame rather than serving wrong bytes.
+fn snapshot_idle_unpack(snap: &mut Snapshot) -> bool {
+    let packed = match snap.idle_packed.take() {
+        Some(p) => p,
+        None => return true,
+    };
+    match idle_lz_decompress(&packed.bytes, packed.raw_len) {
+        Some(raw)
+            if raw.len() == packed.raw_len
+                && lane64_sub(&raw, 0, raw.len()) == packed.check =>
+        {
+            snap.data = raw;
+            drop(packed);
+            // The packed stream just freed; do not keep
+            // its pages resident for the active life.
+            std::alloc::release_kept();
+            true
+        }
+        _ => {
+            snap.idle_packed = Some(packed);
+            false
+        }
+    }
+}
+
+fn loaded_idle_unpack(loaded: &mut Loaded) -> bool {
+    match loaded {
+        Loaded::Empty => true,
+        Loaded::Snap(snap) => snapshot_idle_unpack(snap),
+    }
+}
+
 // Idle release for the serve loops: drop derived
 // probe state (hidden/declared indexes, chunk
 // verdicts) past the idle bound even when no lookup
-// is arriving to notice, and hand the freed pages
-// back to the OS (perf batch 8: freeing without
-// release_kept left idle Pss at the peak).
-fn loaded_evict_idle(loaded: &Loaded) {
+// is arriving to notice, idle-pack the snapshot bytes
+// once no op has run for the bound (batch 10 S4), and
+// hand the freed pages back to the OS (perf batch 8:
+// freeing without release_kept left idle Pss at the
+// peak). force_release is the frame-wait wakeup: the
+// wait already slept to the deadline, so hand back
+// allocator-kept transient pages even when nothing
+// above freed -- once per idle period, never per op.
+// The knob OPENCODE_DUCK_READER_EVICT_IDLE_MS=0 (never
+// evict) also disables packing: the rollback shape.
+fn loaded_idle_release(
+    loaded: &mut Loaded,
+    last_op: Instant,
+    force_release: bool,
+) {
     if let Loaded::Snap(snap) = loaded {
-        let freed = snap
+        let now = Instant::now();
+        let mut freed = snap
             .probe_cache
             .borrow_mut()
-            .evict_idle(Instant::now());
-        if freed {
+            .evict_idle(now);
+        let bound = snap.probe_cache.borrow().evict_bound;
+        if let Some(b) = bound {
+            if now.duration_since(last_op) >= b
+                && snapshot_idle_pack(snap)
+            {
+                freed = true;
+            }
+        }
+        if freed || force_release {
             std::alloc::release_kept();
         }
     }
 }
 
-fn loaded_evict_deadline(loaded: &Loaded) -> Option<Instant> {
+fn loaded_idle_deadline(
+    loaded: &Loaded,
+    last_op: Instant,
+) -> Option<Instant> {
     match loaded {
         Loaded::Empty => None,
         Loaded::Snap(snap) => {
-            snap.probe_cache.borrow().evict_deadline()
+            let mut out = snap.probe_cache.borrow().evict_deadline();
+            let packable = snap.idle_packed.is_none()
+                && !snap.idle_pack_declined
+                && snap.data.len() >= IDLE_PACK_MIN_BYTES;
+            if packable {
+                if let Some(b) =
+                    snap.probe_cache.borrow().evict_bound
+                {
+                    let d = last_op + b;
+                    out = Some(match out {
+                        None => d,
+                        Some(prev) => {
+                            if d < prev { d } else { prev }
+                        }
+                    });
+                }
+            }
+            out
         }
     }
 }
@@ -6550,6 +6885,9 @@ enum Dispatch {
 struct ServeState {
     db_path: String,
     loaded: Loaded,
+    // Last completed op (batch 10 S4): the snapshot
+    // idle-pack bound runs from here.
+    last_op: Instant,
 }
 
 // Reply frame fields, OCaml shape: id :: "ok" :: payload,
@@ -6630,6 +6968,25 @@ impl ServeState {
                 Err(classified(
                     ErrorKind::UnsupportedFile,
                     "hello required before other ops".to_string(),
+                )),
+            );
+        }
+        // Idle-packed snapshot (batch 10 S4): restore the
+        // exact bytes before a data-touching op with the
+        // dispatch arity. hello/ping/identify/close/
+        // shutdown and reload (which replaces the load)
+        // never unpack, so an idle worker stays packed
+        // through them; wrong-arity shapes keep the
+        // unsupported refusal without unpacking.
+        let needs_data = (op == "stats" && args.is_empty())
+            || (op == "row_get" && args.len() >= 2)
+            || (op == "row_list" && args.len() == 1)
+            || (op == "row_list_stream" && args.len() == 1);
+        if needs_data && !loaded_idle_unpack(&mut self.loaded) {
+            return one_frame(
+                id,
+                Err(other(
+                    "idle snapshot restore failed".to_string(),
                 )),
             );
         }
@@ -7053,7 +7410,11 @@ fn serve_conn(
             if end == start {
                 if wait_since.is_none() {
                     wait_since = Some(Instant::now());
-                    loaded_evict_idle(&state.loaded);
+                    loaded_idle_release(
+                        &mut state.loaded,
+                        state.last_op,
+                        false,
+                    );
                 }
             } else {
                 wait_since = None;
@@ -7066,7 +7427,7 @@ fn serve_conn(
                             .saturating_sub(since.elapsed())
                     });
                     let evict_left =
-                        loaded_evict_deadline(&state.loaded)
+                        loaded_idle_deadline(&state.loaded, state.last_op)
                             .map(|d| {
                                 let now = Instant::now();
                                 if d > now {
@@ -7120,7 +7481,23 @@ fn serve_conn(
                                 return ConnOutcome::Shutdown;
                             }
                         }
-                        loaded_evict_idle(&state.loaded);
+                        // Wakeup: release derived state,
+                        // idle-pack the snapshot, shrink
+                        // the connection buffers, and hand
+                        // kept pages back (batch 10 S4).
+                        loaded_idle_release(
+                            &mut state.loaded,
+                            state.last_op,
+                            true,
+                        );
+                        if out.capacity() > 0 {
+                            out = Vec::new();
+                        }
+                        if buf.len() > 8192 && end == start {
+                            buf = vec![0u8; 8192];
+                            start = 0;
+                            end = 0;
+                        }
                         continue;
                     }
                     return ConnOutcome::Next;
@@ -7192,6 +7569,7 @@ fn serve_conn(
                 return ConnOutcome::Shutdown;
             }
         }
+        state.last_op = Instant::now();
         if out.capacity() > 262144 {
             out = Vec::new();
         }
@@ -7265,6 +7643,7 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
     let mut state = ServeState {
         db_path: plan.db_path.clone(),
         loaded,
+        last_op: Instant::now(),
     };
     // Load transient is freed by now; the worker floor
     // is the snapshot shape, not the load peak.
@@ -7287,9 +7666,14 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::WouldBlock {
                     // No connection: still evict derived
-                    // probe state past its idle bound
-                    // (and hand the pages back).
-                    loaded_evict_idle(&state.loaded);
+                    // probe state / idle-pack the
+                    // snapshot past the idle bound (and
+                    // hand the pages back).
+                    loaded_idle_release(
+                        &mut state.loaded,
+                        state.last_op,
+                        false,
+                    );
                     if let Some(idle) = plan.idle_ms {
                         if last_activity.elapsed()
                             >= Duration::from_millis(idle)

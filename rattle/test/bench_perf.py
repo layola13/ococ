@@ -72,9 +72,21 @@
 #   --idle-reps N (default 3, no warmup: idle waits
 #     dominate; rep0 is printed raw like the rest).
 # --hardened/--ab cannot combine with --disk.
+# --decomp (batch10 S8, opt-in): caps/long_doc/rare
+# build decomposition. One-dimension variants of the
+# three 1.19-1.20x shapes (drop the unique row<i>
+# term, all-lower, same tokens over 20k docs, doc
+# floors, memo/C-kernel env off) interleaved
+# round-robin on pristine copies, warmup2 + --reps,
+# duck wall + daemon CPU (sum of thread schedstat,
+# contention-resistant when sibling shards share the
+# box) and same-shape sqlite wall + process CPU,
+# paired ratios vs rare_term. Alone it skips the
+# default bench; cannot combine with --disk.
 import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading,hashlib,math
 BIN=sys.argv[1]
-_FLAGS=("--disk","--extended","--extended-only","--hardened")
+_FLAGS=("--disk","--extended","--extended-only","--hardened",
+        "--decomp")
 _VALUE_FLAGS=("--ab","--ab-shape","--reps","--idle-secs",
               "--idle-reps","--only")
 _opts={};_rest=[];_argv=list(sys.argv[2:]);_i=0
@@ -100,6 +112,7 @@ AB_SHAPE=_opts.get("ab_shape","long_doc")
 ONLY=_opts.get("only","all")
 HARDENED=("--hardened" in _rest or AB_BIN is not None
           or "only" in _opts)
+DECOMP="--decomp" in _rest
 if ONLY not in ("all","variance","reload","idle","ab"):
     print("--only must be variance|reload|idle|ab",
           file=sys.stderr);sys.exit(2)
@@ -123,6 +136,9 @@ if DISK and EXTENDED:
           "--extended-only",file=sys.stderr);sys.exit(2)
 if DISK and HARDENED:
     print("--disk cannot combine with --hardened/--ab",
+          file=sys.stderr);sys.exit(2)
+if DISK and DECOMP:
+    print("--disk cannot combine with --decomp",
           file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
@@ -155,14 +171,18 @@ def pss(pid):
     for line in open(f"/proc/{pid}/smaps_rollup"):
         if line.startswith("Pss:"):return int(line.split()[1])
     return -1
-def spawn_daemon(d,duck,sock,binary=None):
+def spawn_daemon(d,duck,sock,binary=None,env=None):
     # Daemon stdout/stderr go to a real log file in the
     # scratch dir, never /dev/null (see header). Returns
     # (proc, logfile); caller kills, waits, closes.
+    # env (decomp section): extra daemon env vars.
     if os.path.exists(sock):os.remove(sock)
     log=open(os.path.join(d,"daemon.log"),"ab")
+    full_env=None
+    if env:
+        full_env=dict(os.environ);full_env.update(env)
     proc=subprocess.Popen([binary or BIN,"serve",duck,sock],
-        stdout=log,stderr=log)
+        stdout=log,stderr=log,env=full_env)
     return proc,log
 def stop_daemon(proc,log):
     proc.kill();proc.wait();log.close()
@@ -471,9 +491,9 @@ def shape_corpus(path,docs,body):
     c.executemany("insert into t values(?,?,?)",
         [(f"id{i}",body(i),i) for i in range(docs)])
     c.commit();c.close()
-def spawn_timed(d,duck,sock,binary=None):
+def spawn_timed(d,duck,sock,binary=None,env=None):
     t0=time.perf_counter()
-    proc,log=spawn_daemon(d,duck,sock,binary=binary)
+    proc,log=spawn_daemon(d,duck,sock,binary=binary,env=env)
     try:
         while not os.path.exists(sock):
             if proc.poll() is not None:
@@ -1153,9 +1173,211 @@ def hardened_main():
     if ONLY in ("all","ab") and AB_BIN:ab_main()
     if ONLY in ("all","reload"):reload_main()
     if ONLY in ("all","idle"):idle_main()
+# ---- decomp sections (opt-in: --decomp) ----
+# Batch10 S8 decomposition of the caps/long_doc/rare
+# 1.19-1.20x build gap. The three shapes are pure
+# ASCII, so the build never reaches tokenizer.rt:
+# fts.rt's inline SWAR scan sinks through the
+# fresh-build memo (batch9 S3). Each variant below
+# moves one dimension off a base shape so the next
+# fts-side change can be priced before it lands:
+#   *_norow: drop the unique row<i> term (distinct
+#     20010 -> 10 at 20k docs; posting-entry and
+#     sidecar-directory cost of the unique stream)
+#   lower_norow vs caps_norow: case-fold cost alone
+#   long_20kx51: long_doc's ~1.03M tokens spread
+#     over 20k docs (per-doc + unique-term cost)
+#   floor_*: per-doc fixed cost + sidecar floor
+#   *_memooff / *_coff: memo grouping and C-kernel
+#     contribution (coff must be ~1.0 on ASCII
+#     shapes: the C column scan is not on this path)
+# Duck CPU is the daemon's summed thread schedstat
+# around the fts_create ack; sqlite CPU is process
+# time around create+rebuild+commit. CPU survives
+# sibling-shard contention that ruins wall medians;
+# both are printed, paired ratios use CPU.
+def _decomp_lower(i,ntok=24,row=True):
+    return " ".join(WORDS[(i+j)%10]
+                    for j in range(ntok))+\
+        (f" row{i}" if row else "")
+def _decomp_caps_norow(i):
+    return " ".join(
+        WORDS[(i+j)%10].upper() if j%3==0 else
+        WORDS[(i+j)%10].capitalize() if j%3==1 else
+        WORDS[(i+j)%10] for j in range(24))
+# name, docs, body, daemon env, sqlite counterpart
+DECOMP_VARIANTS=[
+    ("caps",20000,_caps_body,None,True),
+    ("caps_memooff",20000,_caps_body,
+     {"OPENCODE_DUCK_FTS_BUILD_MEMO":"off"},False),
+    ("caps_coff",20000,_caps_body,
+     {"DUCK_RATTLE_C":"0"},False),
+    ("rare_term",20000,_rare_body,None,True),
+    ("rare_memooff",20000,_rare_body,
+     {"OPENCODE_DUCK_FTS_BUILD_MEMO":"off"},False),
+    ("caps_norow",20000,_decomp_caps_norow,None,True),
+    ("lower_norow",20000,
+     lambda i:_decomp_lower(i,row=False),None,False),
+    ("long_doc",2000,lambda i:_decomp_lower(i,512),
+     None,True),
+    ("long_memooff",2000,lambda i:_decomp_lower(i,512),
+     {"OPENCODE_DUCK_FTS_BUILD_MEMO":"off"},False),
+    ("long_coff",2000,lambda i:_decomp_lower(i,512),
+     {"DUCK_RATTLE_C":"0"},False),
+    ("long_norow",2000,
+     lambda i:_decomp_lower(i,512,row=False),None,False),
+    ("long_20kx51",20000,lambda i:_decomp_lower(i,51),
+     None,True),
+    ("floor_20kx1",20000,lambda i:"database",None,True),
+    ("floor_20k_empty",20000,lambda i:"",None,False),
+]
+def _daemon_cpu_ms(pid):
+    tot=0
+    try:tids=os.listdir(f"/proc/{pid}/task")
+    except OSError:return 0.0
+    for tid in tids:
+        try:
+            tot+=int(open(f"/proc/{pid}/task/{tid}"
+                          "/schedstat").read().split()[0])
+        except Exception:pass
+    return tot/1e6
+def _decomp_stats(docs,body):
+    toks=byt=per_doc=0;distinct=set()
+    for i in range(docs):
+        b=body(i);byt+=len(b)
+        ts=b.lower().split();toks+=len(ts)
+        distinct.update(ts);per_doc+=len(set(ts))
+    return (f"docs={docs} tokens={toks} bytes={byt} "
+            f"distinct={len(distinct)} "
+            f"distinct_per_doc={per_doc/docs:.2f}")
+def _decomp_duck_once(sd,pristine,env):
+    duck=f"{sd}/work.duck";sock=f"{sd}/work.sock"
+    for suffix in ("",".ftsidx",".serve.lock"):
+        if os.path.exists(duck+suffix):
+            os.remove(duck+suffix)
+    shutil.copyfile(pristine,duck)
+    proc,log,c,_,_,_=spawn_timed(sd,duck,sock,env=env)
+    try:
+        cpu0=_daemon_cpu_ms(proc.pid)
+        t=time.perf_counter()
+        r=c.call("fts_create","ft","t","body")
+        wall=(time.perf_counter()-t)*1000
+        cpu=_daemon_cpu_ms(proc.pid)-cpu0
+        assert r[1]==b"ok",r[:4]
+    finally:
+        stop_daemon(proc,log)
+    return wall,cpu,os.path.getsize(duck+".ftsidx")
+def _decomp_sqlite_once(sd):
+    path=f"{sd}/sq.db"
+    shutil.copyfile(f"{sd}/s.db",path)
+    before=os.path.getsize(path)
+    c=sqlite3.connect(path)
+    try:
+        t=time.perf_counter();cpu0=time.process_time()
+        c.execute("create virtual table ft using fts5("
+                  "body, content='t',"
+                  " content_rowid='rowid',"
+                  " tokenize='unicode61"
+                  " remove_diacritics 1')")
+        c.execute("insert into ft(ft) values('rebuild')")
+        c.commit()
+        wall=(time.perf_counter()-t)*1000
+        cpu=(time.process_time()-cpu0)*1000
+        delta=os.path.getsize(path)-before
+        c.execute("create virtual table ftvocab using"
+                  " fts5vocab(ft,'row')")
+        vocab=c.execute("select count(*) from"
+                        " ftvocab").fetchone()[0]
+        return wall,cpu,delta,vocab
+    finally:
+        c.close()
+def decomp_main():
+    print("decomp sections (opt-in) warmup2 +",REPS,
+          "measured, round-robin interleaved,",
+          "pristine copy per rep")
+    print("base",BASE,"mount",
+          mount_info(os.path.realpath(BASE)))
+    print("loadavg_start",
+          [round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"decomp")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    try:
+        prep={}
+        for name,docs,body,env,sq in DECOMP_VARIANTS:
+            sd=os.path.join(d,name);os.makedirs(sd)
+            shape_corpus(f"{sd}/s.db",docs,body)
+            subprocess.run([BIN,"import-sqlite",
+                            f"{sd}/s.db",
+                            f"{sd}/pristine.duck"],
+                check=True,capture_output=True)
+            prep[name]=(sd,f"{sd}/pristine.duck")
+            print(f"decomp shape {name}: "
+                  f"{_decomp_stats(docs,body)} "
+                  f"duck_bytes="
+                  f"{os.path.getsize(prep[name][1])}"
+                  +(f" env={env}" if env else ""))
+        duck={v[0]:[] for v in DECOMP_VARIANTS}
+        sqv={v[0]:[] for v in DECOMP_VARIANTS}
+        side={}
+        for rep in range(2+REPS):
+            order=[DECOMP_VARIANTS[(rep+k)
+                     %len(DECOMP_VARIANTS)]
+                   for k in range(len(DECOMP_VARIANTS))]
+            if rep%2:order.reverse()
+            for name,docs,body,env,sq in order:
+                sd,pristine=prep[name]
+                wall,cpu,sz=_decomp_duck_once(
+                    sd,pristine,env)
+                side[name]=sz
+                if rep>=2:duck[name].append((wall,cpu))
+                if sq:
+                    sw,sc,delta,vocab=\
+                        _decomp_sqlite_once(sd)
+                    side[name+"|sqlite"]=(delta,vocab)
+                    if rep>=2:sqv[name].append((sw,sc))
+            print("decomp rep",rep,
+                  "warmup" if rep<2 else "",
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        ref=[c for _,c in duck["rare_term"]]
+        for name,docs,body,env,sq in DECOMP_VARIANTS:
+            vals=duck[name]
+            wmed=statistics.median([w for w,_ in vals])
+            cmed=statistics.median([c for _,c in vals])
+            cmin=min(c for _,c in vals)
+            paired=statistics.median(
+                [c/r for (_,c),r in zip(vals,ref)])
+            line=(f"decomp {name}: duck wall_med "
+                  f"{wmed:.1f}ms cpu_med {cmed:.1f}ms "
+                  f"cpu_min {cmin:.1f} "
+                  f"cpu_paired_vs_rare {paired:.3f} "
+                  f"sidecar {side[name]}B "
+                  f"cpu_vals="
+                  f"{[round(c,1) for _,c in vals]}")
+            if sqv[name]:
+                swmed=statistics.median(
+                    [w for w,_ in sqv[name]])
+                scmed=statistics.median(
+                    [c for _,c in sqv[name]])
+                spaired=statistics.median(
+                    [c/s for (_,c),(_,s)
+                     in zip(vals,sqv[name])])
+                line+=(f" | sqlite wall_med {swmed:.1f}ms "
+                       f"cpu_med {scmed:.1f}ms "
+                       f"cpu_ratio_med {cmed/scmed:.3f} "
+                       f"cpu_ratio_paired {spaired:.3f} "
+                       f"idx_delta "
+                       f"{side[name+'|sqlite'][0]}B "
+                       f"vocab {side[name+'|sqlite'][1]}")
+            print(line)
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",
+          [round(x,2) for x in os.getloadavg()])
 if DISK:
     disk_main();sys.exit(0)
-if not EXTENDED_ONLY and not (HARDENED and not EXTENDED):
+if not EXTENDED_ONLY and not (HARDENED and not EXTENDED) \
+        and not (DECOMP and not EXTENDED):
     res=[run_once(f"r{i}") for i in range(7)]
     for k in res[0]:
         if isinstance(res[0][k],(int,float)):
@@ -1176,4 +1398,6 @@ if EXTENDED:
     extended_main()
 if HARDENED:
     hardened_main()
+if DECOMP:
+    decomp_main()
 shutil.rmtree(BASE,ignore_errors=True)

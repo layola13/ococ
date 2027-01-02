@@ -2702,6 +2702,26 @@ pub struct Index {
     // Not encoded, not observable.
     pub scan_recs: Vec<u64>,
     pub scan_arena: Vec<u8>,
+    // C sink scratch (batch 10 S1, duck_sink.h):
+    // flat memo/stamp/touched/spill/misses/
+    // pending for the scanned-column sink,
+    // kept at high-water capacity across
+    // columns, dropped by shrink_index, memo
+    // cleared by remove_doc (swap-remove moves
+    // slots). sink_touched_len/spill_len are
+    // the live counts between the stream's
+    // phase A and flush_build_touched's phase
+    // B. Not encoded, not observable.
+    pub sink_memo: Vec<u64>,
+    pub sink_l1: Vec<u64>,
+    pub sink_stamp: Vec<u64>,
+    pub sink_touched: Vec<u64>,
+    pub sink_touched_len: usize,
+    pub sink_spill: Vec<u64>,
+    pub sink_spill_len: usize,
+    pub sink_misses: Vec<u64>,
+    pub sink_pending: Vec<u64>,
+    pub sink_seq: u32,
 }
 
 pub fn empty_index(
@@ -2745,6 +2765,16 @@ pub fn empty_index(
         build_fast: false,
         scan_recs: Vec::new(),
         scan_arena: Vec::new(),
+        sink_memo: Vec::new(),
+        sink_l1: Vec::new(),
+        sink_stamp: Vec::new(),
+        sink_touched: Vec::new(),
+        sink_touched_len: 0,
+        sink_spill: Vec::new(),
+        sink_spill_len: 0,
+        sink_misses: Vec::new(),
+        sink_pending: Vec::new(),
+        sink_seq: 1,
     }
 }
 
@@ -3499,6 +3529,16 @@ fn flush_build_touched(
     did: u32,
     col: usize,
 ) {
+    if idx.build_touched.is_empty()
+        && idx.sink_touched_len == 0
+    {
+        return;
+    }
+    // C sink arm (batch 10 S1): a scanned column
+    // sunk by duck_c_sink_column appends here;
+    // a column takes exactly one arm, so the
+    // order between them is unobservable.
+    flush_sink_touched(idx, did, col);
     if idx.build_touched.is_empty() {
         return;
     }
@@ -3532,6 +3572,533 @@ fn flush_build_touched(
     } else {
         idx.build_seq += 1;
     }
+}
+
+
+// ---- batch 10 S1: C build sink + entries encode ----
+// rattle/c/duck_sink.c takes the scanned-column
+// sink (memo probe + stamp/positions accumulate),
+// the per-column posting flush and the sidecar
+// token-entries encode whole. The pure bodies
+// stay as the fallback: DUCK_RATTLE_C=0 (the
+// scan kernel's switch; the sink is unreachable
+// then and the encode checks it itself), a
+// column with a token past eight bytes (key +
+// length stops being exact identity), porter
+// columns (stemming stays in the Rattle sink),
+// non-monotonic/crafted entries at encode, or
+// any nonzero kernel return before state commits
+// runs the old loop with identical grouping,
+// slot order, posting order and sidecar bytes.
+// The flush/encode kernels read and write the
+// Posting/Positions/slot/Vec layouts directly,
+// so sink_layout_ok verifies those layouts once
+// per process against constructed values and
+// disables both kernels on any mismatch -- a
+// toolchain layout change degrades to the pure
+// path, never to corrupt postings.
+unsafe extern "C" {
+    fn duck_c_sink_column(
+        recs: *const u64,
+        rec_count: usize,
+        pos_base: u32,
+        seq: u32,
+        memo: *mut u64,
+        memo_slots: usize,
+        l1: *mut u64,
+        l1_slots: usize,
+        stamp: *mut u64,
+        stamp_len: usize,
+        touched: *mut u64,
+        touched_cap: usize,
+        spill: *mut u64,
+        spill_cap: usize,
+        misses: *mut u64,
+        misses_cap: usize,
+        out_touched: *mut usize,
+        out_spill: *mut usize,
+        out_misses: *mut usize,
+    ) -> i32;
+    fn duck_c_sink_flush(
+        touched: *mut u64,
+        touched_count: usize,
+        spill: *const u64,
+        spill_len: usize,
+        slots: *mut u8,
+        slot_count: usize,
+        slot_stride: usize,
+        entries_off: usize,
+        did: u32,
+        col: u32,
+        pending: *mut u64,
+        pending_cap: usize,
+        out_pending: *mut usize,
+    ) -> i32;
+    fn duck_c_encode_entries(
+        directory: *mut u64,
+        token_count: usize,
+        out: *mut u8,
+        out_cap: usize,
+        out_start: usize,
+        out_len: *mut usize,
+    ) -> i32;
+}
+
+// Sink memo entries: four times the Rattle build
+// memo. An eviction miss costs a postings bucket
+// probe in miss resolution (~4 per doc on the cjk
+// shape at 16384, the unique row term streaming
+// through evicting hot uni/bi entries); 65536
+// entries (1MiB scratch, dropped by shrink) hold
+// the hot vocabulary with room for the stream.
+const SINK_MEMO_SLOTS: usize = 65536;
+const SINK_L1_SLOTS: usize = 1024;
+
+fn sink_c_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_C") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
+fn sink_layout_ok() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if std::mem::size_of::<Posting>() != 32
+            || std::mem::size_of::<Positions>() != 24
+            || std::mem::size_of::<(String, Vec<Posting>)>()
+                != 48
+        {
+            return false;
+        }
+        let read_u32 = |base: *const u8, off: usize| -> u32 {
+            unsafe {
+                std::ptr::read_unaligned(
+                    base.add(off) as *const u32,
+                )
+            }
+        };
+        let read_u64 = |base: *const u8, off: usize| -> u64 {
+            unsafe {
+                std::ptr::read_unaligned(
+                    base.add(off) as *const u64,
+                )
+            }
+        };
+        let posting = Posting {
+            did: 0x11223344,
+            col: 0x55667788,
+            positions: Positions::Two([3, 4]),
+        };
+        let base = &posting as *const Posting as *const u8;
+        if read_u32(base, 0) != 0x11223344
+            || read_u32(base, 4) != 0x55667788
+            || read_u32(base, 8) != 2
+            || read_u32(base, 12) != 3
+            || read_u32(base, 16) != 4
+        {
+            return false;
+        }
+        let four = Positions::Four([5, 6, 7, 8]);
+        let base = &four as *const Positions as *const u8;
+        if read_u32(base, 0) != 4
+            || read_u32(base, 4) != 5
+            || read_u32(base, 8) != 6
+            || read_u32(base, 12) != 7
+            || read_u32(base, 16) != 8
+        {
+            return false;
+        }
+        let many =
+            Positions::Many(Box::new(vec![9u32, 8, 7, 6, 5]));
+        let base = &many as *const Positions as *const u8;
+        if read_u32(base, 0) != 5 {
+            return false;
+        }
+        let boxed = read_u64(base, 8) as *const u8;
+        if boxed.is_null()
+            || read_u64(boxed, 16) != 5
+            || read_u32(read_u64(boxed, 0) as *const u8, 0)
+                != 9
+            || read_u32(read_u64(boxed, 0) as *const u8, 16)
+                != 5
+        {
+            return false;
+        }
+        let mut entries: Vec<Posting> =
+            Vec::with_capacity(4);
+        entries.push(Posting {
+            did: 7,
+            col: 1,
+            positions: Positions::One(42),
+        });
+        let want_ptr = entries.as_ptr() as u64;
+        let slot: (String, Vec<Posting>) =
+            ("term".to_string(), entries);
+        let base =
+            &slot as *const (String, Vec<Posting>)
+                as *const u8;
+        read_u64(base, 24) == want_ptr
+            && read_u64(base, 32) == 4
+            && read_u64(base, 40) == 1
+    })
+}
+
+// Phase A for one scanned column (fast arm,
+// non-porter): the C kernel accumulates the
+// column's distinct terms into the sink touched
+// table; misses come back in first-seen order
+// and create/find their postings slot here, in
+// that order, exactly where the Rattle memo sink
+// created it. True when the column is fully
+// sunk (flush_build_touched appends the
+// postings); false leaves every sink state as it
+// was before the column -- refusal is decided
+// before any memo/stamp write -- and the caller
+// runs the per-record Rattle loop.
+fn sink_column_c(
+    idx: &mut Index,
+    recs: &[u64],
+    count: usize,
+    text: &[u8],
+    arena: &[u8],
+    pos_base: u32,
+) -> bool {
+    if !sink_c_enabled() || !sink_layout_ok() {
+        return false;
+    }
+    if idx.sink_memo.len() != 2 * SINK_MEMO_SLOTS {
+        idx.sink_memo = vec![0; 2 * SINK_MEMO_SLOTS];
+    }
+    if idx.sink_l1.len() != 2 * SINK_L1_SLOTS {
+        idx.sink_l1 = vec![0; 2 * SINK_L1_SLOTS];
+    }
+    if idx.sink_stamp.len() < idx.postings.len() {
+        idx.sink_stamp.resize(idx.postings.len(), 0);
+    }
+    // sufficient scratch: at most one touched /
+    // miss per record, at most one spill position
+    // per record past the inline four
+    if idx.sink_touched.len() < 4 * count {
+        idx.sink_touched.resize(4 * count, 0);
+    }
+    if idx.sink_spill.len() < count {
+        idx.sink_spill.resize(count, 0);
+    }
+    if idx.sink_misses.len() < 3 * count {
+        idx.sink_misses.resize(3 * count, 0);
+    }
+    if idx.sink_seq == u32::MAX {
+        for stamp in idx.sink_stamp.iter_mut() {
+            *stamp = 0;
+        }
+        idx.sink_seq = 1;
+    }
+    let seq = idx.sink_seq;
+    let mut n_touched: usize = 0;
+    let mut n_spill: usize = 0;
+    let mut n_misses: usize = 0;
+    // SAFETY: every pointer/length pair names a
+    // live Vec buffer sized as passed (recs holds
+    // 4*count u64 from the scan kernel, memo is
+    // 2*BUILD_MEMO_SLOTS, stamp covers every slot
+    // the memo can name, touched/spill/misses are
+    // sized to the sufficient bounds above); the
+    // kernel writes only within those bounds and
+    // the three out pointers are live locals.
+    let rc = unsafe {
+        duck_c_sink_column(
+            recs.as_ptr(),
+            count,
+            pos_base,
+            seq,
+            idx.sink_memo.as_mut_ptr(),
+            SINK_MEMO_SLOTS,
+            idx.sink_l1.as_mut_ptr(),
+            SINK_L1_SLOTS,
+            idx.sink_stamp.as_mut_ptr(),
+            idx.sink_stamp.len(),
+            idx.sink_touched.as_mut_ptr(),
+            idx.sink_touched.len() / 4,
+            idx.sink_spill.as_mut_ptr(),
+            idx.sink_spill.len(),
+            idx.sink_misses.as_mut_ptr(),
+            idx.sink_misses.len() / 3,
+            &mut n_touched,
+            &mut n_spill,
+            &mut n_misses,
+        )
+    };
+    if rc != 0 {
+        // Refusal decided before any state commit
+        // (long token) or a capacity the sizing
+        // above excludes; either way the Rattle
+        // loop re-sinks the column from scratch.
+        // A capacity return mid-column would have
+        // committed memo/stamp state, so treat it
+        // as unreachable-by-construction and still
+        // fall back: memo entries then name real
+        // or tentative touched indices of a column
+        // that never flushed, which the next sink
+        // column must not trust -- clear them.
+        if rc != -1 {
+            for entry in idx.sink_memo.iter_mut() {
+                *entry = 0;
+            }
+            for entry in idx.sink_l1.iter_mut() {
+                *entry = 0;
+            }
+            for stamp in idx.sink_stamp.iter_mut() {
+                *stamp = 0;
+            }
+        }
+        return false;
+    }
+    idx.sink_seq = seq + 1;
+    idx.sink_touched_len = n_touched;
+    idx.sink_spill_len = n_spill;
+    // Resolve misses in first-seen order: create
+    // or find the slot, patch the memo entry and
+    // the touched entry from tentative to real,
+    // and stamp the slot for this column so a
+    // later column's hit accumulates in place.
+    let mut mi: usize = 0;
+    while mi < n_misses {
+        let rec_i = idx.sink_misses[3 * mi] as usize;
+        let ti = idx.sink_misses[3 * mi + 1] as usize;
+        let memo_at = idx.sink_misses[3 * mi + 2] as usize;
+        let rec = crate::tokenizer::tok_scan_rec(recs, rec_i);
+        let bytes: &[u8] = if rec.arena {
+            &arena[rec.lo..rec.lo + rec.len]
+        } else {
+            &text[rec.lo..rec.lo + rec.len]
+        };
+        let hash = hash_key_len(rec.key, rec.len);
+        let slot = build_slot_of(idx, bytes, rec.key, hash, None);
+        idx.sink_memo[2 * memo_at + 1] =
+            (rec.len as u64) | (((slot + 1) as u64) << 32);
+        idx.sink_touched[4 * ti] =
+            (idx.sink_touched[4 * ti]
+                & 0xffffffff00000000)
+                | ((slot + 1) as u64);
+        if idx.sink_stamp.len() <= slot {
+            idx.sink_stamp.resize(slot + 1, 0);
+        }
+        if (idx.sink_stamp[slot] & 0xffffffff) as u32
+            == seq
+        {
+            // The term was already touched this
+            // column and its memo entry was evicted
+            // by a colliding miss before it recurred
+            // (the Rattle sink's stamp check covers
+            // this on its hit path): merge this
+            // touched entry's positions into the
+            // earlier one -- every position here
+            // follows every position there, since
+            // the memo stopped naming the earlier
+            // entry at the eviction -- and mark
+            // this entry done so flush appends one
+            // posting for the term, as before.
+            let dst =
+                (idx.sink_stamp[slot] >> 32) as usize;
+            if dst != ti {
+                let src_count =
+                    (idx.sink_touched[4 * ti] >> 32)
+                        as usize;
+                let mut poss: Vec<u32> = Vec::new();
+                let inline = src_count.min(4);
+                let mut k: usize = 0;
+                while k < inline {
+                    let word = idx.sink_touched
+                        [4 * ti + 1 + k / 2];
+                    poss.push(
+                        (word >> (32 * (k % 2))) as u32,
+                    );
+                    k += 1;
+                }
+                let mut tail: Vec<u32> = Vec::new();
+                let mut head = (idx.sink_touched[4 * ti + 3]
+                    & 0xffffffff) as usize;
+                while head != 0 {
+                    let entry = idx.sink_spill[head - 1];
+                    tail.push(entry as u32);
+                    head = (entry >> 32) as usize;
+                }
+                while let Some(pos) = tail.pop() {
+                    poss.push(pos);
+                }
+                for pos in poss {
+                    let dst_count =
+                        (idx.sink_touched[4 * dst] >> 32)
+                            as usize;
+                    if dst_count < 2 {
+                        idx.sink_touched[4 * dst + 1] |=
+                            (pos as u64)
+                                << (32 * dst_count);
+                    } else if dst_count < 4 {
+                        idx.sink_touched[4 * dst + 2] |=
+                            (pos as u64)
+                                << (32 * (dst_count - 2));
+                    } else {
+                        if idx.sink_spill.len()
+                            <= idx.sink_spill_len
+                        {
+                            idx.sink_spill
+                                .resize(
+                                    idx.sink_spill_len + 1,
+                                    0,
+                                );
+                        }
+                        let at = idx.sink_spill_len;
+                        idx.sink_spill[at] = (pos as u64)
+                            | ((idx.sink_touched[4 * dst + 3]
+                                & 0xffffffff)
+                                << 32);
+                        idx.sink_touched[4 * dst + 3] =
+                            (idx.sink_touched[4 * dst + 3]
+                                & 0xffffffff00000000)
+                                | ((at + 1) as u64);
+                        idx.sink_spill_len += 1;
+                    }
+                    idx.sink_touched[4 * dst] +=
+                        1u64 << 32;
+                }
+                idx.sink_touched[4 * ti + 3] |= 1u64 << 32;
+            }
+        } else {
+            idx.sink_stamp[slot] =
+                (seq as u64) | ((ti as u64) << 32);
+        }
+        mi += 1;
+    }
+    true
+}
+
+// Phase B, from flush_build_touched: append one
+// posting per sink-touched term. The kernel
+// appends every term whose entries Vec has room
+// and whose positions fit inline; growth and
+// Many terms come back pending and are handled
+// here (reserve / materialize + push, the old
+// flush's exact posting), then the kernel runs
+// again for the remainder.
+fn flush_sink_touched(
+    idx: &mut Index,
+    did: u32,
+    col: usize,
+) {
+    let n_touched = idx.sink_touched_len;
+    if n_touched == 0 {
+        return;
+    }
+    idx.sink_touched_len = 0;
+    if idx.sink_pending.len() < n_touched {
+        idx.sink_pending.resize(n_touched, 0);
+    }
+    loop {
+        let mut n_pending: usize = 0;
+        // SAFETY: touched/spill/pending are the
+        // live sink scratch sized above; slots is
+        // the postings slot array (48-byte slots,
+        // entries Vec header at +24, verified by
+        // sink_layout_ok before phase A ran); the
+        // kernel appends only within each entries
+        // Vec's capacity and updates its length.
+        let rc = unsafe {
+            duck_c_sink_flush(
+                idx.sink_touched.as_mut_ptr(),
+                n_touched,
+                idx.sink_spill.as_ptr(),
+                idx.sink_spill_len,
+                idx.postings.slots_mut().as_mut_ptr()
+                    as *mut u8,
+                idx.postings.len(),
+                48,
+                24,
+                did,
+                col as u32,
+                idx.sink_pending.as_mut_ptr(),
+                idx.sink_pending.len(),
+                &mut n_pending,
+            )
+        };
+        if rc != 0 || n_pending == 0 {
+            // rc != 0 is excluded by phase A's
+            // construction (every touched entry
+            // patched to a real slot, count >= 1);
+            // if it ever fired, appended postings
+            // stand and the rest are dropped rather
+            // than double-appended by a fallback.
+            break;
+        }
+        let mut pi: usize = 0;
+        while pi < n_pending {
+            let pending = idx.sink_pending[pi];
+            let ti = (pending & 0xffffffff) as usize;
+            let reason = (pending >> 32) as u32;
+            let acc0 = idx.sink_touched[4 * ti];
+            let slot = ((acc0 & 0xffffffff) as usize) - 1;
+            if reason == 1 {
+                let entries =
+                    &mut idx.postings.slots_mut()[slot].1;
+                // triple the capacity: doubling
+                // paid ~900 growth reallocs (copy +
+                // free) per cjk build; the slack is
+                // shrink_index's to return, and
+                // capacity is unobservable
+                let grow = entries.len().max(4) * 2;
+                entries.reserve(grow);
+            } else {
+                // Many positions: inline four plus
+                // the spill list (head is latest),
+                // materialized in occurrence order.
+                let count = (acc0 >> 32) as usize;
+                let mut poss: Vec<u32> =
+                    Vec::with_capacity(count);
+                poss.push(idx.sink_touched[4 * ti + 1] as u32);
+                poss.push(
+                    (idx.sink_touched[4 * ti + 1] >> 32)
+                        as u32,
+                );
+                poss.push(idx.sink_touched[4 * ti + 2] as u32);
+                poss.push(
+                    (idx.sink_touched[4 * ti + 2] >> 32)
+                        as u32,
+                );
+                let mut tail: Vec<u32> = Vec::new();
+                let mut head =
+                    (idx.sink_touched[4 * ti + 3]
+                        & 0xffffffff) as usize;
+                while head != 0 {
+                    let entry = idx.sink_spill[head - 1];
+                    tail.push(entry as u32);
+                    head = (entry >> 32) as usize;
+                }
+                while let Some(pos) = tail.pop() {
+                    poss.push(pos);
+                }
+                idx.postings.slots_mut()[slot].1.push(
+                    Posting {
+                        did,
+                        col: col as u32,
+                        positions: Positions::from_vec(poss),
+                    },
+                );
+                idx.sink_touched[4 * ti + 3] |= 1u64 << 32;
+            }
+            pi += 1;
+        }
+    }
+    idx.sink_spill_len = 0;
 }
 
 // Porter stem memo over the folded token
@@ -4274,6 +4841,31 @@ fn stream_u61_plain<'a>(
             &mut arena,
         );
         if let Some(out) = scanned {
+            // Batch 10 S1: C sink for the fast
+            // non-porter arm (memo/stamp/positions
+            // accumulate in duck_c_sink_column,
+            // postings append at flush_build_
+            // touched). Refusal (a token past
+            // eight bytes, layout/env off) runs
+            // the per-record loop below exactly.
+            if fast
+                && !porter
+                && sink_column_c(
+                    idx,
+                    &recs,
+                    out.count,
+                    text.as_bytes(),
+                    &arena,
+                    *pos,
+                )
+            {
+                *pos += out.count as u32;
+                *len_units += out.len_units_delta;
+                *cjk_seg = out.cjk_seg;
+                idx.scan_recs = recs;
+                idx.scan_arena = arena;
+                return;
+            }
             let bytes = text.as_bytes();
             let mut i: usize = 0;
             while i < out.count {
@@ -5748,6 +6340,12 @@ pub fn remove_doc(idx: &mut Index, did: u32) -> bool {
     idx.build_pos_cap.clear();
     idx.build_touched.clear();
     idx.build_seq = 1;
+    idx.sink_memo.clear();
+    idx.sink_l1.clear();
+    idx.sink_stamp.clear();
+    idx.sink_touched_len = 0;
+    idx.sink_spill_len = 0;
+    idx.sink_seq = 1;
     for term in doc.terms() {
         let now_empty = match idx.postings.get_mut(term) {
             Some(entries) => {
@@ -8813,6 +9411,16 @@ pub fn shrink_index(idx: &mut Index) {
     idx.build_pos_cap = Vec::new();
     idx.build_touched = Vec::new();
     idx.build_seq = 1;
+    idx.sink_memo = Vec::new();
+    idx.sink_l1 = Vec::new();
+    idx.sink_stamp = Vec::new();
+    idx.sink_touched = Vec::new();
+    idx.sink_touched_len = 0;
+    idx.sink_spill = Vec::new();
+    idx.sink_spill_len = 0;
+    idx.sink_misses = Vec::new();
+    idx.sink_pending = Vec::new();
+    idx.sink_seq = 1;
     // the stem memo is build scratch; return
     // its memory with the other slack (a later
     // porter add rebuilds it)
@@ -9734,6 +10342,76 @@ pub fn encode_index_blob_gen(
         tokens.sort_by(|a, b| {
             a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1))
         });
+    }
+    // Batch 10 S1: C entries encode for the
+    // materialized-only shape (no lazy tokens to
+    // copy verbatim, no duplicate token to dedup:
+    // postings slots are unique). Non-monotonic
+    // dids / crafted deltas refuse the whole
+    // encode (partial bytes past out.len() are
+    // discarded) and fall into the loop below; a
+    // short buffer grows and retries once, then
+    // likewise falls through. Blob bytes are the
+    // loop's exact ones either way.
+    if idx.lazy.is_none()
+        && tokens.len() >= 64
+        && sink_c_enabled()
+        && sink_layout_ok()
+    {
+        let mut directory: Vec<u64> =
+            vec![0; 6 * tokens.len()];
+        for (ti, (_, token, entries_opt)) in
+            tokens.iter().enumerate()
+        {
+            let entries = entries_opt.unwrap();
+            directory[6 * ti] = token.as_ptr() as u64;
+            directory[6 * ti + 1] = token.len() as u64;
+            directory[6 * ti + 2] =
+                entries.as_ptr() as u64;
+            directory[6 * ti + 3] = entries.len() as u64;
+        }
+        let start = out.len();
+        let mut out_len: usize = 0;
+        // SAFETY: directory names live token/entry
+        // buffers borrowed from idx for the call;
+        // out's capacity is passed as the write
+        // bound and the kernel writes only within
+        // it, reporting the needed capacity instead
+        // of overrunning; out_len is a live local.
+        let mut rc = unsafe {
+            duck_c_encode_entries(
+                directory.as_mut_ptr(),
+                tokens.len(),
+                out.as_mut_ptr(),
+                out.capacity(),
+                start,
+                &mut out_len,
+            )
+        };
+        if rc == -2 {
+            out.reserve(out_len - out.len());
+            rc = unsafe {
+                duck_c_encode_entries(
+                    directory.as_mut_ptr(),
+                    tokens.len(),
+                    out.as_mut_ptr(),
+                    out.capacity(),
+                    start,
+                    &mut out_len,
+                )
+            };
+        }
+        if rc == 0 {
+            // SAFETY: the kernel wrote
+            // out[start..out_len] within capacity
+            // and out_len <= capacity by its
+            // contract; publishing that length is
+            // the Vec set_len obligation.
+            unsafe {
+                out.set_len(out_len);
+            }
+            return (out, trust_off, trust_len);
+        }
     }
     let mut n_tokens: u64 = 0;
     let mut prev_token: Option<&[u8]> = None;
