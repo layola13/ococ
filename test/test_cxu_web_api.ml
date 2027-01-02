@@ -1855,6 +1855,183 @@ let () =
       ~body:{|{"requestId":"r1","text":"@甲 你好"}|} ()
   in
   assert_true "group message" (status = 200 && contains body "sequence");
+  (* Command Center residuals: canBroadcast server gate,
+     requestId idempotency, groupUpdated push. 甲 is the
+     only member here and starts without canBroadcast. *)
+  let group_json () =
+    let _, body =
+      http "GET" "/api/codex/command-center/group" ()
+    in
+    match Json.find "data" (parse body) with
+    | Some data -> data
+    | None -> failwith "group snapshot has no data"
+  in
+  let group_member_id name =
+    match Json.find "members" (group_json ()) with
+    | Some (Json.Array members) -> (
+        match
+          List.find_opt
+            (fun member ->
+              Json.find "name" member
+              = Some (Json.String name))
+            members
+        with
+        | Some member -> (
+            match Json.find "id" member with
+            | Some (Json.String id) -> id
+            | _ -> failwith "group member has no id")
+        | None -> failwith ("group member missing: " ^ name))
+    | _ -> failwith "group snapshot has no members"
+  in
+  let group_message_count () =
+    match Json.find "messages" (group_json ()) with
+    | Some (Json.Array messages) -> List.length messages
+    | _ -> failwith "group snapshot has no messages"
+  in
+  let post_group_message body =
+    http "POST" "/api/codex/command-center/group/messages"
+      ~body ()
+  in
+  (* let the @甲 delivery reply land before counting *)
+  let rec wait_member_reply attempts =
+    let _, body =
+      http "GET" "/api/codex/command-center/group" ()
+    in
+    if contains body {|"senderName":"甲"|} then ()
+    else if attempts <= 0 then
+      failwith "group member reply never landed"
+    else begin
+      Thread.delay 0.2;
+      wait_member_reply (attempts - 1)
+    end
+  in
+  wait_member_reply 25;
+  let jia_id = group_member_id "甲" in
+  let from_jia text =
+    Printf.sprintf {|{"senderMemberId":%S,"text":"%s"}|}
+      jia_id text
+  in
+  let status, body = post_group_message (from_jia "@all 开会") in
+  assert_true "unauthorized member @all 403"
+    (status = 403
+    && contains body "not allowed to broadcast with @all/@steer");
+  let status, _ = post_group_message (from_jia "@ALL 开会") in
+  assert_true "unauthorized member @ALL 403" (status = 403);
+  let status, _ = post_group_message (from_jia "@steer 开会") in
+  assert_true "unauthorized member @steer 403" (status = 403);
+  let status, _ =
+    post_group_message
+      (Printf.sprintf
+         {|{"senderMemberId":%S,"broadcast":true,"text":"开会"}|}
+         jia_id)
+  in
+  assert_true "unauthorized member broadcast flag 403"
+    (status = 403);
+  let status, body = post_group_message (from_jia "大家好") in
+  assert_true "unauthorized member no mention 403"
+    (status = 403
+    && contains body
+         "not allowed to address the whole group");
+  let status, body =
+    post_group_message
+      {|{"senderMemberId":"member-nope","text":"@甲 你好"}|}
+  in
+  assert_true "unknown sender 404"
+    (status = 404
+    && contains body "Sender is not a group member");
+  let status, body =
+    post_group_message {|{"text":"@nobody 你好"}|}
+  in
+  assert_true "unknown @name 400"
+    (status = 400
+    && contains body "One or more @names are not group members");
+  let status, _ = post_group_message {|{"text":"@allx 你好"}|} in
+  assert_true "@allx is not @all" (status = 400);
+  let status, _ =
+    post_group_message
+      (Printf.sprintf {|{"text":%S}|}
+         (String.make 20001 'a'))
+  in
+  assert_true "group text over 20000 rejected" (status = 400);
+  (* @name targeted from a member passes; the sender is
+     excluded from recipients, so this delivers nowhere *)
+  let status, _ = post_group_message (from_jia "@甲 自言自语") in
+  assert_true "member @name targeted 200" (status = 200);
+  (* canBroadcast member may @all *)
+  let status, _ =
+    http "PATCH"
+      ("/api/codex/command-center/group/members/" ^ jia_id)
+      ~body:{|{"canBroadcast":true}|} ()
+  in
+  assert_true "grant canBroadcast" (status = 200);
+  let status, _ = post_group_message (from_jia "@all 开会") in
+  assert_true "canBroadcast member @all 200" (status = 200);
+  let status, _ =
+    http "PATCH"
+      ("/api/codex/command-center/group/members/" ^ jia_id)
+      ~body:{|{"canBroadcast":false}|} ()
+  in
+  assert_true "revoke canBroadcast" (status = 200);
+  (* requestId idempotency: replay returns the same
+     message id and appends/delivers nothing new *)
+  let dup_body =
+    Printf.sprintf
+      {|{"requestId":"dup-1","senderMemberId":%S,"text":"@甲 第一次"}|}
+      jia_id
+  in
+  let status, body = post_group_message dup_body in
+  assert_true "requestId becomes message id"
+    (status = 200 && contains body {|"id":"dup-1"|});
+  let count_after_first = group_message_count () in
+  let status, body = post_group_message dup_body in
+  assert_true "requestId replay same id"
+    (status = 200 && contains body {|"id":"dup-1"|});
+  assert_true "requestId replay appends nothing"
+    (group_message_count () = count_after_first);
+  (* groupUpdated push: 300ms trailing coalesce, one
+     envelope for a burst of member updates, then a
+     message creation pushes again *)
+  let group_state = Web_api.make_conn_state () in
+  let group_envelopes = ref [] in
+  Web_api.handle_ws_message dispatch group_state
+    ~send:(fun envelope ->
+      group_envelopes :=
+        Json.to_string envelope :: !group_envelopes)
+    {|{"type":"ping"}|};
+  Thread.delay 0.45;
+  group_envelopes := [];
+  for _ = 1 to 3 do
+    ignore
+      (http "PATCH"
+         ("/api/codex/command-center/group/members/" ^ jia_id)
+         ~body:{|{"name":"甲"}|} ())
+  done;
+  Thread.delay 0.7;
+  let group_updates () =
+    List.filter
+      (fun envelope ->
+        contains envelope "thread/commandCenter/groupUpdated")
+      !group_envelopes
+  in
+  assert_true "groupUpdated coalesced to one"
+    (List.length (group_updates ()) = 1
+    && contains (List.hd (group_updates ()))
+         {|"ownerId":"local"|});
+  let status, _ =
+    post_group_message {|{"text":"@甲 通知测试"}|}
+  in
+  assert_true "group notify message 200" (status = 200);
+  let rec wait_group_update attempts =
+    if List.length (group_updates ()) >= 2 then ()
+    else if attempts <= 0 then
+      failwith "groupUpdated not pushed on message creation"
+    else begin
+      Thread.delay 0.2;
+      wait_group_update (attempts - 1)
+    end
+  in
+  wait_group_update 25;
+  Web_api.conn_closed group_state;
   let status, _ = http "PATCH" "/api/codex/settings/codex-cli" ~body:{|{"enabled":true}|} () in
   assert_true "toggle cli patch" (status = 200);
   let _, body = http "GET" "/api/codex/settings/codex-cli" () in

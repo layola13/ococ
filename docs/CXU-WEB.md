@@ -2264,7 +2264,7 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
     installedExternalClis，提示词据此选型。
 - 明示未做（不假执行）：schedule_task/cancel_schedule/
   chain_threads/open_preview/cancel_watch action 明示
-  未实现；receipt/openPreview/groupUpdated 下行通知
+  未实现；receipt/openPreview 下行通知
   未发（前端靠轮询 status/group）；SSH 工作区全套未
   做；Explorer 全仓搜索未做；终端图片粘贴上传端点未
   做。外部 CLI 残留：agy/auggie/grok/cline/
@@ -2299,15 +2299,29 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   外部 CLI 或不完整在创建时明示报错（原版静默回退）。
 - 明示未做（不假执行）：外部 CLI 后端真执行（codex/claude
   等派工 action 明示报错，mini/opencode 系走 ococ store）；
-  groupUpdated 下行通知未发（前端靠轮询 status/group）；
   SSH 工作区全套未做；Explorer 全仓搜索未做；终端图片
   粘贴上传端点未做。
+- Command Center 三残留补齐（对版原版 index.ts
+  group/messages + notifyCommandCenterGroupChanged）：
+  groupUpdated 下行通知已发
+  （`thread/commandCenter/groupUpdated {ownerId:"local",at}`，
+  成员增/改/删、消息创建、成员回复落时间线时触发，
+  300ms 合并节流尾随一次）；canBroadcast 服务端强制
+  （@all/@steer 或 broadcast/steer 旗须 canBroadcast，
+  无权限成员无 @提及不得对全群发言，未知 @name 400、
+  sender 非成员 404、空群 409、text 1–20000，收件人
+  排除发送者，投递文本去掉 @all；无 senderMemberId
+  的协调者按单用户管理员放行）；requestId 幂等
+  （作 message id 截 128，重放返回既有消息不新建
+  不重复投递）。
 - 验证：`test_cxu_web_api`（git status→stage→commit→
   history、explorer 读/写落盘、board 写读、group 成员/
   消息、toggle 回读、assistant 路由/空消息 400、mock
   CLI 二进制真跑派工 argv/cwd、未装明示、失败 stderr
   回 board、relay launcher 优先、group 外部成员回复/
-  未装明示、assistant create/race/split 外部派工）+
+  未装明示、assistant create/race/split 外部派工、
+  canBroadcast 403/404/400、requestId 重放、
+  groupUpdated 合并推送）+
   `bench/cxu_web_panel_check.py` 真 Chromium（mock 上游
   127.0.0.1 助手派工 + 五 tab 点击截图）+
   `bench/cxu_web_cmdcenter_check.py` serve 活体

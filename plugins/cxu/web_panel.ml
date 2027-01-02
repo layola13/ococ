@@ -2142,38 +2142,71 @@ let group_remove_member ~id =
 let group_members () =
   with_store group_name (fun store -> arr_field "members" store)
 
-let group_append_message ~sender_type ~sender_member_id
-    ~sender_name ~thread_id ~text =
+(* Original createCoordinatorMessage idempotency: the
+   client's requestId becomes the message id (truncated to
+   128 chars); a replay with the same id returns the
+   existing message with created=false so the caller must
+   not deliver again. Member replies pass no id and mint
+   as before. *)
+let group_append_message_idempotent ?id ~sender_type
+    ~sender_member_id ~sender_name ~thread_id ~text () =
+  let requested_id =
+    match id with
+    | Some id when String.trim id <> "" ->
+        let id = String.trim id in
+        Some
+          (if String.length id > 128 then String.sub id 0 128
+           else id)
+    | _ -> None
+  in
   update_store group_name (fun store ->
       let messages = arr_field "messages" store in
-      let sequence =
-        (match List.rev messages with
-         | last :: _ ->
-             Option.value (int_field "sequence" last) ~default:0
-         | [] -> 0)
-        + 1
-      in
-      let message =
-        obj
-          [ ("id", s (mint_id "gmsg"));
-            ("sequence", int_num sequence);
-            ("senderType", s sender_type);
-            ( "senderMemberId",
-              match sender_member_id with
-              | Some id -> s id
-              | None -> Json.Null );
-            ("senderName", s sender_name);
-            ( "threadId",
-              match thread_id with
-              | Some id -> s id
-              | None -> Json.Null );
-            ("turnId", Json.Null); ("itemId", Json.Null);
-            ("text", s text); ("status", s "completed");
-            ("deliveries", Json.Array []);
-            ("createdAt", num (now_ms ()));
-            ("updatedAt", num (now_ms ())) ]
-      in
-      ( set_field "messages"
-          (Json.Array (messages @ [ message ]))
-          store,
-        message ))
+      match
+        Option.bind requested_id (fun id ->
+            List.find_opt
+              (fun message -> str_field "id" message = Some id)
+              messages)
+      with
+      | Some existing -> (store, (existing, false))
+      | None ->
+          let sequence =
+            (match List.rev messages with
+             | last :: _ ->
+                 Option.value (int_field "sequence" last)
+                   ~default:0
+             | [] -> 0)
+            + 1
+          in
+          let message =
+            obj
+              [ ( "id",
+                  s
+                    (Option.value requested_id
+                       ~default:(mint_id "gmsg")) );
+                ("sequence", int_num sequence);
+                ("senderType", s sender_type);
+                ( "senderMemberId",
+                  match sender_member_id with
+                  | Some id -> s id
+                  | None -> Json.Null );
+                ("senderName", s sender_name);
+                ( "threadId",
+                  match thread_id with
+                  | Some id -> s id
+                  | None -> Json.Null );
+                ("turnId", Json.Null); ("itemId", Json.Null);
+                ("text", s text); ("status", s "completed");
+                ("deliveries", Json.Array []);
+                ("createdAt", num (now_ms ()));
+                ("updatedAt", num (now_ms ())) ]
+          in
+          ( set_field "messages"
+              (Json.Array (messages @ [ message ]))
+              store,
+            (message, true) ))
+
+let group_append_message ~sender_type ~sender_member_id
+    ~sender_name ~thread_id ~text =
+  fst
+    (group_append_message_idempotent ~sender_type
+       ~sender_member_id ~sender_name ~thread_id ~text ())

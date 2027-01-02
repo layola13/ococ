@@ -1599,6 +1599,52 @@ let broadcast_notification method_ params =
         count + 1
       with _ -> count)
     0 sends
+
+(* Original notifyCommandCenterGroupChanged: member
+   add/update/remove, message creation and delivery-state
+   changes push thread/commandCenter/groupUpdated
+   {ownerId, at} to the owner's clients, coalesced with a
+   300ms trailing throttle (a burst collapses into one
+   notification 300ms after the last change). ococ web is
+   single-owner, so ownerId is "local". The front-end
+   (useSocketPipeline / useCommandCenterGroup) refetches
+   the group snapshot on this event. *)
+let group_notify_mutex = Mutex.create ()
+let group_notify_deadline = ref 0.
+let group_notify_pending = ref false
+
+let notify_group_changed () =
+  Mutex.lock group_notify_mutex;
+  group_notify_deadline := now_s () +. 0.3;
+  let spawn = not !group_notify_pending in
+  if spawn then group_notify_pending := true;
+  Mutex.unlock group_notify_mutex;
+  if spawn then
+    ignore
+      (Thread.create
+         (fun () ->
+           let rec wait () =
+             Mutex.lock group_notify_mutex;
+             let remaining = !group_notify_deadline -. now_s () in
+             if remaining <= 0. then begin
+               group_notify_pending := false;
+               Mutex.unlock group_notify_mutex
+             end
+             else begin
+               Mutex.unlock group_notify_mutex;
+               Thread.delay (min remaining 0.05);
+               wait ()
+             end
+           in
+           wait ();
+           ignore
+             (broadcast_notification
+                "thread/commandCenter/groupUpdated"
+                (obj
+                   [ ("ownerId", s "local");
+                     ("at", num (now_s () *. 1000.)) ])))
+         ())
+
 (* --- permission presets + approval cards (cxu 节4) ---
 
    The copied front-end sends a permission preset on every
@@ -7584,6 +7630,165 @@ let handle_raw ~method_ ~path ~body =
           (200, "application/pdf", Web_panel.read_file_bytes path)
   | _ -> None
 
+(* --- Command Center group message addressing ---
+   Original index.ts group/messages semantics: @all /
+   broadcast and @steer / steer are explicit broadcast,
+   @name mentions (case-insensitive, all/steer excluded)
+   target members, unknown @names are a 400 outside
+   broadcast, and canBroadcast gates who may address the
+   whole group. *)
+
+let group_is_word_char c =
+  (c >= 'a' && c <= 'z')
+  || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+  || c = '_'
+
+(* Does [text] contain "@word" (case-insensitive) ending
+   on a word boundary, the original /@word\b/i test? *)
+let group_contains_at_word text word =
+  let lower = String.lowercase_ascii text in
+  let needle = "@" ^ String.lowercase_ascii word in
+  let text_len = String.length lower in
+  let needle_len = String.length needle in
+  let rec go index =
+    if index + needle_len > text_len then false
+    else if
+      String.sub lower index needle_len = needle
+      && (index + needle_len = text_len
+         || not (group_is_word_char lower.[index + needle_len]))
+    then true
+    else go (index + 1)
+  in
+  go 0
+
+(* Delivery text drops the @all marker (original
+   outgoingText); the stored message keeps the original. *)
+let group_strip_at_all text =
+  let lower = String.lowercase_ascii text in
+  let text_len = String.length text in
+  let buffer = Buffer.create text_len in
+  let rec go index =
+    if index < text_len then
+      if
+        index + 4 <= text_len
+        && String.sub lower index 4 = "@all"
+        && (index + 4 = text_len
+           || not (group_is_word_char text.[index + 4]))
+      then go (index + 4)
+      else begin
+        Buffer.add_char buffer text.[index];
+        go (index + 1)
+      end
+  in
+  go 0;
+  String.trim (Buffer.contents buffer)
+
+(* UTF-8 codepoint count, for the original 1-20000 text
+   limit (JS string length counts UTF-16 units; codepoints
+   are the closest server-side reading). *)
+let group_text_length text =
+  let count = ref 0 in
+  String.iter
+    (fun c ->
+      let code = Char.code c in
+      if code < 0x80 || code >= 0xc0 then incr count)
+    text;
+  !count
+
+let group_member_name member =
+  String.trim (str_field_default "name" "" member)
+
+let group_member_can_broadcast member =
+  Json.find "canBroadcast" member = Some (Json.Bool true)
+
+(* Members mentioned by @name in [text]: case-insensitive
+   "@name" ending on a word boundary (a following CJK
+   character is a boundary, so @甲你好 still targets 甲). *)
+let group_mentioned_members members text =
+  List.filter
+    (fun member ->
+      let name = group_member_name member in
+      name <> "" && group_contains_at_word text name)
+    members
+
+(* An @token that is neither @all/@steer nor a member
+   name. A token starting with a member name at a word
+   boundary (CJK names written without a following space,
+   names containing spaces) counts as that mention. *)
+let group_has_unknown_mention members text =
+  let lower = String.lowercase_ascii text in
+  let text_len = String.length text in
+  let member_match_at index =
+    List.exists
+      (fun member ->
+        let name =
+          String.lowercase_ascii (group_member_name member)
+        in
+        name <> ""
+        && index + 1 + String.length name <= text_len
+        && String.sub lower (index + 1) (String.length name)
+           = name
+        && (index + 1 + String.length name = text_len
+           || not
+                (group_is_word_char
+                   text.[index + 1 + String.length name])))
+      members
+  in
+  let strip_trailing_punct token =
+    let suffixes =
+      [ "."; ","; "!"; "?"; ";"; ":"; ")"; "]"; "}"; ">";
+        "\""; "'"; "。"; "，"; "！"; "？"; "；"; "："; "、";
+        "）"; "】"; "」" ]
+    in
+    let rec go token =
+      match
+        List.find_opt
+          (fun suffix ->
+            String.length token > String.length suffix
+            && String.sub token
+                 (String.length token - String.length suffix)
+                 (String.length suffix)
+               = suffix)
+          suffixes
+      with
+      | Some suffix ->
+          go
+            (String.sub token 0
+               (String.length token - String.length suffix))
+      | None -> token
+    in
+    go token
+  in
+  let rec go index =
+    if index >= text_len then false
+    else if
+      text.[index] = '@'
+      && (index = 0 || not (group_is_word_char text.[index - 1]))
+      && not (member_match_at index)
+    then begin
+      let stop = ref (index + 1) in
+      while
+        !stop < text_len
+        && (match text.[!stop] with
+            | ' ' | '\t' | '\n' | '\r' | '@' -> false
+            | _ -> true)
+      do
+        incr stop
+      done;
+      let token =
+        strip_trailing_punct
+          (String.sub text (index + 1) (!stop - index - 1))
+      in
+      let lowered = String.lowercase_ascii token in
+      if token = "" || lowered = "all" || lowered = "steer"
+      then go !stop
+      else true
+    end
+    else go (index + 1)
+  in
+  go 0
+
 let handle_http dispatch ~headers ~method_ ~path ~query ~body =
   let data value = obj [ ("data", value) ] in
   match Web_ssh.handle_http ~method_ ~path ~body with
@@ -8035,7 +8240,9 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
           ~model:(str_field_default "model" "" json)
           ~cwd:(str_field_default "cwd" "" json)
       with
-      | Ok member -> Some (200, data member)
+      | Ok member ->
+          notify_group_changed ();
+          Some (200, data member)
       | Error message -> Some (400, obj [ ("error", s message) ]))
   | "PATCH", path
     when starts_with "/api/codex/command-center/group/members/"
@@ -8057,7 +8264,9 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
              | Some (Json.Bool value) -> Some value
              | _ -> None)
       with
-      | Ok member -> Some (200, data member)
+      | Ok member ->
+          notify_group_changed ();
+          Some (200, data member)
       | Error message -> Some (404, obj [ ("error", s message) ]))
   | "DELETE", path
     when starts_with "/api/codex/command-center/group/members/"
@@ -8070,132 +8279,238 @@ let handle_http dispatch ~headers ~method_ ~path ~query ~body =
           - String.length
               "/api/codex/command-center/group/members/")
       in
+      let removed =
+        Web_panel.group_remove_member ~id:member_id
+      in
+      if removed then notify_group_changed ();
       Some
-        ( 200,
-          data
-            (obj
-               [ ( "removed",
-                   Json.Bool
-                     (Web_panel.group_remove_member ~id:member_id) )
-               ]) )
-  | "POST", "/api/codex/command-center/group/messages" ->
+        (200, data (obj [ ("removed", Json.Bool removed) ]))
+  | "POST", "/api/codex/command-center/group/messages" -> (
       let json = ws_body body in
       let text = str_field_default "text" "" json in
+      let members = Web_panel.group_members () in
+      let sender_member_id =
+        match str_field "senderMemberId" json with
+        | Some id when String.trim id <> "" ->
+            Some (String.trim id)
+        | _ -> None
+      in
+      let sender_member =
+        Option.bind sender_member_id (fun id ->
+            List.find_opt
+              (fun member -> str_field "id" member = Some id)
+              members)
+      in
+      let explicit_broadcast =
+        Json.find "broadcast" json = Some (Json.Bool true)
+        || group_contains_at_word text "all"
+      in
+      let explicit_steer =
+        Json.find "steer" json = Some (Json.Bool true)
+        || group_contains_at_word text "steer"
+      in
+      let mentioned = group_mentioned_members members text in
+      (* Original index.ts order: text shape, empty group,
+         sender membership, canBroadcast gates, then unknown
+         @names outside broadcast. No senderMemberId is the
+         coordinator (the human at the panel; single-owner
+         ococ treats them as administrator). *)
       if String.trim text = "" then
         Some (400, obj [ ("error", s "text is required") ])
+      else if group_text_length text > 20000 then
+        Some
+          ( 400,
+            obj
+              [ ( "error",
+                  s "text must be at most 20000 characters" )
+              ] )
+      else if members = [] then
+        Some
+          ( 409,
+            obj
+              [ ( "error",
+                  s
+                    "Add at least one CLI conversation to the \
+                     group first" ) ] )
+      else if
+        sender_member_id <> None && sender_member = None
+      then
+        Some
+          ( 404,
+            obj
+              [ ("error", s "Sender is not a group member") ] )
+      else if
+        (explicit_broadcast || explicit_steer)
+        && (match sender_member with
+            | Some member ->
+                not (group_member_can_broadcast member)
+            | None -> false)
+      then
+        Some
+          ( 403,
+            obj
+              [ ( "error",
+                  s
+                    "This sender is not allowed to broadcast \
+                     with @all/@steer" ) ] )
+      else if
+        (match sender_member with
+         | Some member ->
+             not (group_member_can_broadcast member)
+         | None -> false)
+        && not explicit_broadcast && mentioned = []
+      then
+        Some
+          ( 403,
+            obj
+              [ ( "error",
+                  s
+                    "This member is not allowed to address \
+                     the whole group; mention a member by \
+                     name or ask an administrator for @all \
+                     permission" ) ] )
+      else if
+        (not explicit_broadcast) && (not explicit_steer)
+        && group_has_unknown_mention members text
+      then
+        Some
+          ( 400,
+            obj
+              [ ( "error",
+                  s "One or more @names are not group members" )
+              ] )
       else begin
-        let message =
-          Web_panel.group_append_message ~sender_type:"coordinator"
-            ~sender_member_id:(str_field "senderMemberId" json)
-            ~sender_name:"指挥中心" ~thread_id:None ~text
+        let sender_name =
+          match sender_member with
+          | Some member ->
+              let name = group_member_name member in
+              if name = "" then "指挥中心" else name
+          | None -> "指挥中心"
         in
-        (* delivery: @name targets one member, otherwise
-           broadcast to every member thread; steer rides the
-           same steer delivery the composer uses *)
-        let members = Web_panel.group_members () in
-        let targets =
-          let mentioned =
-            members
+        (* requestId idempotency: replay returns the
+           existing message without delivering again *)
+        let message, created =
+          Web_panel.group_append_message_idempotent
+            ?id:(str_field "requestId" json)
+            ~sender_type:"coordinator"
+            ~sender_member_id ~sender_name ~thread_id:None
+            ~text ()
+        in
+        if created then begin
+          notify_group_changed ();
+          (* delivery: explicit broadcast/steer or no
+             mention reaches every member, @name targets
+             the mentioned members; the sender never
+             receives their own message; steer rides the
+             same steer delivery the composer uses *)
+          let outgoing_text = group_strip_at_all text in
+          let targets =
+            (if
+               explicit_broadcast || explicit_steer
+               || mentioned = []
+             then members
+             else mentioned)
             |> List.filter (fun member ->
-                   let name =
-                     str_field_default "name" "" member
-                   in
-                   name <> ""
-                   && Web_panel.contains_sub text ("@" ^ name))
+                   match sender_member_id with
+                   | Some id -> str_field "id" member <> Some id
+                   | None -> true)
           in
-          if mentioned <> [] then mentioned else members
-        in
-        List.iter
-          (fun member ->
-            let thread_id =
-              str_field_default "threadId" "" member
-            in
-            let backend =
-              str_field_default "cliBackend" "mini" member
-            in
-            let member_name =
-              str_field_default "name" "成员" member
-            in
-            let reply_to_group ~thread_id text =
-              if String.trim text <> "" then
-                ignore
-                  (Web_panel.group_append_message
-                     ~sender_type:"member"
-                     ~sender_member_id:(str_field "id" member)
-                     ~sender_name:member_name
-                     ~thread_id:
-                       (if thread_id = "" then None
-                        else Some thread_id)
-                     ~text)
-            in
-            ignore
-              (Thread.create
-                 (fun () ->
-                   if Web_panel.is_external_cli backend then
-                     (* external member: real headless CLI run
-                        (cxu-relay launcher when relay on);
-                        result also lands in board/inbox via
-                        the dispatch engine; not-installed /
-                        failure is explicit in the timeline *)
-                     match
-                       Web_panel.dispatch_external
-                         ?thread_id:
-                           (if thread_id = "" then None
-                            else Some thread_id)
-                         ~backend
-                         ~model:
-                           (match str_field "model" member with
-                            | Some model when model <> "" ->
-                                Some model
-                            | _ -> None)
-                         ~cwd:
-                           (match str_field "cwd" member with
-                            | Some dir when dir <> "" -> Some dir
-                            | _ -> None)
-                         ~prompt:("[指挥中心群聊] " ^ text)
-                         ~kind:"group" ()
-                     with
-                     | Error message ->
-                         reply_to_group ~thread_id
-                           (Printf.sprintf "[%s 派工失败] %s"
-                              backend message)
-                     | Ok (ext_thread_id, _dispatch_id) ->
-                         let _done, reply =
-                           Web_panel.wait_external ext_thread_id
-                             1800
-                         in
-                         reply_to_group ~thread_id:ext_thread_id
-                           reply
-                   else if thread_id = "" then
-                     reply_to_group ~thread_id
-                       (Printf.sprintf
-                          "[投递失败] 成员 %s 没有 threadId"
-                          member_name)
-                   else
-                     match
-                       call dispatch ~method_:"POST"
-                         ~path:
-                           ("/api/session/" ^ thread_id
-                          ^ "/prompt")
-                         ~body:
-                           (obj
-                              [ ( "text",
-                                  s ("[指挥中心群聊] " ^ text) );
-                                ("delivery", s "steer") ])
-                         ()
-                     with
-                     | Error message ->
-                         reply_to_group ~thread_id
-                           ("[投递失败] " ^ message)
-                     | Ok _ ->
-                         let _done, reply =
-                           wait_thread dispatch thread_id 1800
-                         in
-                         reply_to_group ~thread_id reply)
-                 ()))
-          targets;
+          List.iter
+            (fun member ->
+              let thread_id =
+                str_field_default "threadId" "" member
+              in
+              let backend =
+                str_field_default "cliBackend" "mini" member
+              in
+              let member_name =
+                str_field_default "name" "成员" member
+              in
+              let reply_to_group ~thread_id text =
+                if String.trim text <> "" then begin
+                  ignore
+                    (Web_panel.group_append_message
+                       ~sender_type:"member"
+                       ~sender_member_id:(str_field "id" member)
+                       ~sender_name:member_name
+                       ~thread_id:
+                         (if thread_id = "" then None
+                          else Some thread_id)
+                       ~text);
+                  (* delivery-state change: member reply
+                     landed in the timeline *)
+                  notify_group_changed ()
+                end
+              in
+              ignore
+                (Thread.create
+                   (fun () ->
+                     if Web_panel.is_external_cli backend then
+                       (* external member: real headless CLI run
+                          (cxu-relay launcher when relay on);
+                          result also lands in board/inbox via
+                          the dispatch engine; not-installed /
+                          failure is explicit in the timeline *)
+                       match
+                         Web_panel.dispatch_external
+                           ?thread_id:
+                             (if thread_id = "" then None
+                              else Some thread_id)
+                           ~backend
+                           ~model:
+                             (match str_field "model" member with
+                              | Some model when model <> "" ->
+                                  Some model
+                              | _ -> None)
+                           ~cwd:
+                             (match str_field "cwd" member with
+                              | Some dir when dir <> "" -> Some dir
+                              | _ -> None)
+                           ~prompt:("[指挥中心群聊] " ^ outgoing_text)
+                           ~kind:"group" ()
+                       with
+                       | Error message ->
+                           reply_to_group ~thread_id
+                             (Printf.sprintf "[%s 派工失败] %s"
+                                backend message)
+                       | Ok (ext_thread_id, _dispatch_id) ->
+                           let _done, reply =
+                             Web_panel.wait_external ext_thread_id
+                               1800
+                           in
+                           reply_to_group ~thread_id:ext_thread_id
+                             reply
+                     else if thread_id = "" then
+                       reply_to_group ~thread_id
+                         (Printf.sprintf
+                            "[投递失败] 成员 %s 没有 threadId"
+                            member_name)
+                     else
+                       match
+                         call dispatch ~method_:"POST"
+                           ~path:
+                             ("/api/session/" ^ thread_id
+                            ^ "/prompt")
+                           ~body:
+                             (obj
+                                [ ( "text",
+                                    s ("[指挥中心群聊] " ^ outgoing_text) );
+                                  ("delivery", s "steer") ])
+                           ()
+                       with
+                       | Error message ->
+                           reply_to_group ~thread_id
+                             ("[投递失败] " ^ message)
+                       | Ok _ ->
+                           let _done, reply =
+                             wait_thread dispatch thread_id 1800
+                           in
+                           reply_to_group ~thread_id reply)
+                   ()))
+            targets
+        end;
         Some (200, data (obj [ ("message", message) ]))
-      end
+      end)
   | "POST", "/api/codex/setting-assistant/chat" ->
       Some (setting_assistant_chat dispatch body)
   | "GET", "/api/codex/relay-settings" ->

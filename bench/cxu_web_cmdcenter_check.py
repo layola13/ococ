@@ -13,7 +13,10 @@ executes and returns to board/inbox; race codex vs
 uninstalled agy (explicit not-installed, no fake success);
 group member on codex replies in the timeline; group
 member on uninstalled agy errors explicitly in the
-timeline.
+timeline; group residuals: empty group 409, canBroadcast
+server gate (unauthorized @all 403, unknown sender 404,
+unknown @name 400), requestId replay returns the same
+message without a second delivery.
 
 Usage: python3 bench/cxu_web_cmdcenter_check.py <opencode>
        (cxu plugin must be built: plugins/cxu/build.sh)
@@ -149,16 +152,54 @@ def main():
         assert "mock-codex" in orch, orch[:1000]
         assert '"authorBackend": "codex"' in orch, orch[:1000]
         assert "live job" in orch, orch[:1000]  # board/inbox body
+        # group residuals: empty group cannot be addressed
+        status, resp = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"text": "有人吗"})
+        assert status == 409, (status, resp)
+        assert "Add at least one CLI conversation" in \
+            json.dumps(resp), resp
         # group: external codex member replies in timeline
-        status, _ = api("POST", "/api/codex/command-center/group/members",
-                        {"threadId": "", "name": "乙", "cwd": proj,
-                         "model": "mock-model", "cliBackend": "codex"})
-        assert status == 200
-        status, _ = api("POST", "/api/codex/command-center/group/messages",
-                        {"text": "@乙 干活"})
-        assert status == 200
+        status, member = api(
+            "POST", "/api/codex/command-center/group/members",
+            {"threadId": "", "name": "乙", "cwd": proj,
+             "model": "mock-model", "cliBackend": "codex"})
+        assert status == 200, member
+        member_id = member["data"]["id"]
+        # canBroadcast gate: 乙 has no broadcast permission
+        status, resp = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"senderMemberId": member_id, "text": "@all 干活"})
+        assert status == 403, (status, resp)
+        status, resp = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"senderMemberId": "member-nope", "text": "@乙 干活"})
+        assert status == 404, (status, resp)
+        status, resp = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"text": "@nobody 干活"})
+        assert status == 400, (status, resp)
+        # requestId idempotency: replay, same id, one delivery
+        status, first = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"requestId": "bench-dup-1", "text": "@乙 干活"})
+        assert status == 200, first
+        assert first["data"]["message"]["id"] == "bench-dup-1", first
+        status, replay = api(
+            "POST", "/api/codex/command-center/group/messages",
+            {"requestId": "bench-dup-1", "text": "@乙 干活"})
+        assert status == 200, replay
+        assert replay["data"]["message"]["id"] == "bench-dup-1", replay
         group = poll("/api/codex/command-center/group", "mock-codex")
         assert "mock-codex" in group, group[:1000]
+        time.sleep(1.5)  # a duplicate delivery would land by now
+        _, snapshot = api("GET", "/api/codex/command-center/group")
+        messages = snapshot["data"]["messages"]
+        assert sum(1 for m in messages
+                   if m["id"] == "bench-dup-1") == 1, messages
+        assert sum(1 for m in messages
+                   if m["senderType"] == "member"
+                   and "mock-codex" in m["text"]) == 1, messages
         # group: uninstalled agy member errors explicitly
         status, _ = api("POST", "/api/codex/command-center/group/members",
                         {"threadId": "ext-agy-1", "name": "丙",
