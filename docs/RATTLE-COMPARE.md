@@ -1,0 +1,137 @@
+# Rattle vs OCaml compile speed, generated duck vs sqlite
+
+Final comparison step of the user method (2027-01-02):
+copy with 8 threads, fix/improve, then compare OCaml
+compile speed and the generated binary vs sqlite.
+Measured 2027-01-02 on this machine, synthetic data only,
+warmup 2 + 5 reps median unless noted, loadavg ~1.
+Fluctuating numbers are not stable-superiority claims.
+**No full-superiority-over-sqlite claim: the Rattle build
+wins some items and loses others, listed below.**
+
+## Method and caveats (read before the tables)
+
+- Runtime corpus: 20,000 rows `t(id text, body text,
+  n integer)`, body = 24 words from a 10-word vocabulary
+  + row tag (the phase362 harness shape). sqlite source
+  4,726,784B, WAL + `synchronous=FULL` for sqlite writes.
+- Duck numbers go through the daemon frame protocol
+  (unix socket, ack after fsync); sqlite numbers are
+  in-process (python sqlite3) unless noted. IPC is part
+  of the duck cost by design; sqlite has no IPC.
+- Bench files live on `/tmp` (tmpfs): fsync is cheap
+  there for every contender, so write-ack numbers are
+  CPU/path cost, not disk durability cost. Same ack
+  semantics, weaker absolute meaning.
+- `row_get` by `id` on the imported table: OCaml duck
+  scans (no key index on this shape, ~6ms/row), Rattle
+  duck answers from its key index, sqlite uses the
+  primary-key b-tree. Same op, different plans; the
+  production reader route is not this op.
+- OCaml `fts_create` is delegated to the FTS helper:
+  the 0.7ms is the ack, first build completion was
+  ~107ms, repeats hit the packed cache (2-3ms). Rattle
+  builds in-process synchronously (no spawn in std).
+- OCaml daemon Pss excludes its FTS helper process;
+  Rattle daemon Pss includes the in-process FTS index.
+  That asymmetry is itself a remaining bound (below).
+
+## Compile speed: Rattle vs OCaml
+
+Rattle: `rattle/build.sh`, precompiled std `.rti` only
+(one-time std precompile was 9.16s / 33MiB, R1).
+OCaml: 4.14.1 switch, dune 3.25.0, `-j 2`,
+`bin/duck_main.exe bin/duck_reader_main.exe`.
+Scope difference: the OCaml full build compiles the
+whole shared lib the duck binaries link (sqlite_store
+included, ~85k duck lines plus the rest of lib);
+the Rattle build is the single duck-rattle crate
+(~83k lines). Incremental = one comment appended.
+
+| item | Rattle | OCaml | verdict |
+|---|---:|---:|---|
+| full build | 1.30s | 87.1s (1 warmup + 3) | Rattle ~67x |
+| incremental, main-file comment | 1.36s (whole crate) | 0.27s (leaf relink) | OCaml ~5x |
+| incremental, core comment | 1.36s (whole crate) | 5.55s (duck_db.ml dependents) | Rattle ~4x |
+| peak build RSS | 216MiB | 486MiB | Rattle |
+| product size | 2,693,200B static-pie, one binary | duck 6,433,288B + reader 4,614,648B, dynamic PIE, unstripped | Rattle |
+
+Compile conclusion: full and core-touch rebuilds are
+decisively faster in Rattle; leaf-touch incremental
+is faster in OCaml because dune relinks only, while
+Rattle recompiles the crate. Rattle has no incremental
+mode in this build script (`--incremental`/`--watch`
+exist in the compiler, unmeasured here).
+
+## Generated binary vs sqlite (Rattle duck, OCaml duck alongside)
+
+Medians, ms unless noted. Lower is better.
+
+| item | Rattle duck | OCaml duck | sqlite | verdict |
+|---|---:|---:|---:|---|
+| bulk import 20k (import-sqlite / insert txn) | 43.1 | 126.9 | 121.2 | Rattle wins |
+| file size after import | 4,085,976B (0.864x) | 4,085,976B (0.864x) | 4,726,784B | duck wins, identical format |
+| point get x1000 (daemon / in-process) | 286 | 5,554 (scan shape) | 8.9 | sqlite wins; Rattle >> OCaml on this shape |
+| mixed point p95 (single) | 0.359 | 6.748 | 0.012 | sqlite wins (IPC floor + plan) |
+| update x200 row_put ack each | 395 | 35.6 | 2.5 (each commit, tmpfs) | sqlite wins; Rattle 11x behind OCaml |
+| delete x200 + restore | 1,290 | 66.7 | 1.8 | sqlite wins; Rattle 19x behind OCaml |
+| FTS build 20k | 8,655 | ~107 first / 0.7 ack | 62.3 | sqlite wins; Rattle 81x behind OCaml first build |
+| FTS phrase `"database cache"` x1 | 24,799 | 2.3 | ~26 (523/20) | OCaml wins; Rattle ~1000x behind |
+| FTS bm25 `database` x1 | 218.8 | 1.2 | ~22 (449/20) | OCaml wins; Rattle ~180x behind |
+| concurrent write 8x50 kv ack | 1,952 | 102 | 84 (each commit) | sqlite/OCaml close; Rattle 19x behind |
+| reload (daemon start+hello+point / open+point) | 44.7 | 29.2 | 0.3 | sqlite wins; ducks close |
+| checkpoint CLI | 10.0 | 4.6 | ~0 (wal, tmpfs) | sqlite wins |
+| integrity-check CLI | 12.4 | 32.4 | 43.5 | Rattle wins |
+| seal+unseal 4.66MB machine mode | 12,414 | 196 | n/a | Rattle 63x behind (pure-Rattle crypto) |
+| daemon Pss fresh | 23,212KiB | 3,750KiB | 19,189KiB (bench proc) | OCaml wins; Rattle over the 40MiB hot-tree gate once FTS is resident |
+| daemon Pss after FTS build/search | 106,584-171,712KiB | 3,338-4,594KiB (+helper) | n/a | Rattle loses badly, in-process index |
+
+## Conclusions
+
+Already won (Rattle vs both, this corpus): compile
+full/core-touch, product size, bulk import, file size
+(tied with OCaml), integrity-check, point get vs the
+OCaml scan shape.
+
+Close: reload vs OCaml duck, checkpoint CLI order of
+magnitude, mixed-read p95 vs OCaml on indexed shape.
+
+Still behind, honestly: everything FTS (build 8.7s,
+phrase 24.8s, bm25 219ms vs OCaml 107ms/2.3ms/1.2ms
+and sqlite 62ms/~26ms/~22ms), sealed throughput
+(12.4s vs 196ms), update/delete ack path (11-19x
+behind OCaml), concurrent write (19x), daemon memory
+with FTS resident (107-172MiB vs OCaml ~4MiB+helper;
+breaks the <40MiB hot-tree Pss gate), and vs sqlite
+in-process point/update/delete (IPC + path cost).
+
+So: the Rattle port is compile-fast and format-true,
+and wins bulk/file-size/integrity, but it is **not**
+yet a performance replacement for the OCaml duck, and
+neither duck beats sqlite across the board on this
+corpus. The big Rattle gaps are algorithmic hot paths
+copied for equivalence (FTS search/build, pure-Rattle
+crypto, ack path), not the language compile story.
+
+## Remaining bounds
+
+- No spawn/kill/reap or file-backed mmap in Rattle std
+  (no fork/execve/kill/wait/mmap wrappers; user crates
+  cannot declare syscalls, probed). Consequences:
+  FTS helper delegation and packed-mmap residency are
+  in-process heap copies, which is most of the FTS
+  memory gap; wait is detection-only; SIGXCPU has no
+  std variant. Needs std wrappers or a user FFI ruling.
+- FTS helper per-op delegation inside serve dispatch
+  not wired (prewarm only); helper ops run in-process
+  with identical results.
+- Convert writer tails, non-UTF-8 frame fields lossy
+  in reader, snapshot-gen parallel apply not done
+  (see docs/RATTLE-PORT.md fix/improve batch).
+- Two true blockers unchanged: real opencode.db body
+  differential and Windows/macOS CI run, both awaiting
+  user ruling; Rattle std is Linux x86-64 in this
+  preview, so Win/mac shapes have no counterpart yet.
+- Bench caveats above: tmpfs fsync, sqlite in-process
+  vs duck daemon IPC, row_get plan shape, OCaml FTS
+  ack-vs-completion, helper Pss exclusion.
