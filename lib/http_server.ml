@@ -3475,13 +3475,28 @@ let compress_response request response =
     match compressed with
     | None -> response
     | Some compressed ->
+        (* wrapCompression (par805): a body that actually
+           compressed is not byte-identical to the identity
+           variant, so a strong ETag weakens -- any etag not
+           already starting with the exact uppercase "W/" gets
+           the prefix (a lowercase w/ tag included). Skips
+           above return the response untouched, etag and all. *)
+        let weaken_etag (name, value) =
+          if
+            name = "etag"
+            && not
+                 (String.length value >= 2
+                 && String.sub value 0 2 = "W/")
+          then (name, "W/" ^ value)
+          else (name, value)
+        in
         {
           response with
           headers =
             ("content-encoding", encoding)
-            :: List.filter
-                 (fun (name, _) -> name <> "content-length")
-                 response.headers;
+            :: (response.headers
+               |> List.filter (fun (name, _) -> name <> "content-length")
+               |> List.map weaken_etag);
           body = compressed;
         }
 
