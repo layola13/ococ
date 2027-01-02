@@ -1494,12 +1494,15 @@ let cors_origin_allowed origin =
       let labels =
         String.sub host 0 (String.length host - String.length suffix)
       in
-      labels <> ""
-      && String.for_all
-           (fun c ->
-             (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-'
-             || c = '.')
-           labels)
+      (* every label non-empty [a-z0-9-]+, as the regex *)
+      String.split_on_char '.' labels
+      |> List.for_all (fun label ->
+             label <> ""
+             && String.for_all
+                  (fun c ->
+                    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+                    || c = '-')
+                  label))
 
 let cors_headers request =
   match header request "origin" with

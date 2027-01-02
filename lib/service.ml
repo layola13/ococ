@@ -1489,18 +1489,25 @@ let service_unset paths ?channel ?(stop_service = fun () -> ()) ~key ?name () =
 (* --- CORS (server/src/cors.ts) --- *)
 
 let is_opencode_origin origin =
+  (* ^https://([a-z0-9-]+\.)*opencode\.ai$ : every subdomain
+     label non-empty [a-z0-9-]+ *)
   let suffix = ".opencode.ai" in
   starts_with "https://" origin
-  && (origin = "https://opencode.ai" || ends_with suffix origin)
-  &&
-  let host = String.sub origin 8 (String.length origin - 8) in
-  host <> ""
-  && String.for_all
-       (fun c ->
-         match c with
-         | 'a' .. 'z' | '0' .. '9' | '-' | '.' -> true
-         | _ -> false)
-       host
+  && (origin = "https://opencode.ai"
+     || (ends_with suffix origin
+        &&
+        let labels =
+          String.sub origin 8 (String.length origin - 8 - String.length suffix)
+        in
+        String.split_on_char '.' labels
+        |> List.for_all (fun label ->
+               label <> ""
+               && String.for_all
+                    (fun c ->
+                      match c with
+                      | 'a' .. 'z' | '0' .. '9' | '-' -> true
+                      | _ -> false)
+                    label)))
 
 let is_allowed_cors_origin ?(cors = []) origin =
   match origin with
