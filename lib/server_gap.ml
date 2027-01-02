@@ -1138,86 +1138,6 @@ let machine_file_error machine text kind (fs_error : Machine_link.fs_error) =
       else
         error "ConflictError" [ ("resource", Json.String text) ] message
 
-let machine_file state request ~list =
-  if not state.machines_enabled then machine_disabled ()
-  else
-    let text =
-      Option.value (Http_server.query_param request "path") ~default:""
-    in
-    (* file.read ticket check precedes locating the machine. *)
-    let ticket = Http_server.query_param request "ticket" in
-    if
-      (not list) && Server_auth.required state.auth
-      && ticket <> None
-      && not
-           (Server_auth.verify_file_ticket (Option.get ticket) ~path:text
-              state.auth ~now_ms:(now_ms ()))
-    then unauthorized "File ticket is invalid, expired or for another path"
-    else
-      match parse_machine_path text with
-      | None ->
-          invalid ~field:"path"
-            (Printf.sprintf
-               "Not a machine path: %s. Write <machine>:/… or \
-                <machine>:~/…"
-               (Json.to_string (Json.String text)))
-      | Some (machine, rest) -> (
-          let registry = registry_of state in
-          if not (Machine_link.known registry machine) then
-            machine_not_found machine
-          else
-            match Machine_link.connection_of registry machine with
-            | None ->
-                unavailable machine
-                  (Printf.sprintf "machine %s is offline" machine)
-            | Some connection ->
-                let absolute = resolve_machine_path connection rest in
-                if list then
-                  match Machine_link.remote_list connection absolute with
-                  | Error fs_error ->
-                      machine_file_error machine text "Directory" fs_error
-                  | Ok items ->
-                      let entries =
-                        items
-                        |> List.filter_map (fun (name, kind) ->
-                               if kind = "file" || kind = "directory" then
-                                 Some
-                                   ( kind,
-                                     machine ^ ":"
-                                     ^ (if absolute = "/" then "/" ^ name
-                                        else absolute ^ "/" ^ name) )
-                               else None)
-                        |> List.sort (fun (kind_a, path_a) (kind_b, path_b) ->
-                               if kind_a = kind_b then
-                                 String.compare path_a path_b
-                               else if kind_a = "directory" then -1
-                               else 1)
-                        |> List.map (fun (kind, path) ->
-                               Json.Object
-                                 [
-                                   ("path", Json.String path);
-                                   ("type", Json.String kind);
-                                 ])
-                      in
-                      data (Json.Array entries)
-                else
-                  match Machine_link.remote_read connection absolute with
-                  | Error fs_error ->
-                      machine_file_error machine text "File" fs_error
-                  | Ok (_info, bytes) ->
-                      let name = Filename.basename absolute in
-                      {
-                        Http_server.status = 200;
-                        headers =
-                          [
-                            ("content-type", "application/octet-stream");
-                            ( "content-disposition",
-                              Printf.sprintf "attachment; filename=%s"
-                                (Json.to_string (Json.String name)) );
-                          ];
-                        body = bytes;
-                      })
-
 (* --- generic collections (artifact/automation/blob/secret/push/
    credential/project/worktree/shell/pty/form/permission saved) --- *)
 
@@ -4048,6 +3968,93 @@ let serve_file_bytes request ~path ~mime ~mtime body =
               ];
           body = String.sub body start (finish - start + 1);
         }
+
+let machine_file state request ~list =
+  if not state.machines_enabled then machine_disabled ()
+  else
+    let text =
+      Option.value (Http_server.query_param request "path") ~default:""
+    in
+    (* file.read ticket check precedes locating the machine. *)
+    let ticket = Http_server.query_param request "ticket" in
+    if
+      (not list) && Server_auth.required state.auth
+      && ticket <> None
+      && not
+           (Server_auth.verify_file_ticket (Option.get ticket) ~path:text
+              state.auth ~now_ms:(now_ms ()))
+    then unauthorized "File ticket is invalid, expired or for another path"
+    else
+      match parse_machine_path text with
+      | None ->
+          invalid ~field:"path"
+            (Printf.sprintf
+               "Not a machine path: %s. Write <machine>:/… or \
+                <machine>:~/…"
+               (Json.to_string (Json.String text)))
+      | Some (machine, rest) -> (
+          let registry = registry_of state in
+          if not (Machine_link.known registry machine) then
+            machine_not_found machine
+          else
+            match Machine_link.connection_of registry machine with
+            | None ->
+                unavailable machine
+                  (Printf.sprintf "machine %s is offline" machine)
+            | Some connection ->
+                let absolute = resolve_machine_path connection rest in
+                if list then
+                  match Machine_link.remote_list connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "Directory" fs_error
+                  | Ok items ->
+                      let entries =
+                        items
+                        |> List.filter_map (fun (name, kind) ->
+                               if kind = "file" || kind = "directory" then
+                                 Some
+                                   ( kind,
+                                     machine ^ ":"
+                                     ^ (if absolute = "/" then "/" ^ name
+                                        else absolute ^ "/" ^ name) )
+                               else None)
+                        |> List.sort (fun (kind_a, path_a) (kind_b, path_b) ->
+                               if kind_a = kind_b then
+                                 String.compare path_a path_b
+                               else if kind_a = "directory" then -1
+                               else 1)
+                        |> List.map (fun (kind, path) ->
+                               Json.Object
+                                 [
+                                   ("path", Json.String path);
+                                   ("type", Json.String kind);
+                                 ])
+                      in
+                      data (Json.Array entries)
+                else
+                  match Machine_link.remote_read connection absolute with
+                  | Error fs_error ->
+                      machine_file_error machine text "File" fs_error
+                  | Ok (info, bytes) ->
+                      (* handlers/machine.ts fileRead: serveFile with
+                         ContentHeaders.download({path: name, mime}),
+                         mime = FSUtil.mimeType(name), mtime from the
+                         probe (mtimeMs > 0), same as fs.read. *)
+                      let name = Filename.basename absolute in
+                      let mtime_ms =
+                        match Json.find "mtimeMs" info with
+                        | Some value ->
+                            Option.value (Json.as_float value) ~default:0.
+                        | None -> 0.
+                      in
+                      serve_file_bytes request ~path:name
+                        ~mime:
+                          (Option.value (Mime.extension_media_type name)
+                             ~default:"application/octet-stream")
+                        ~mtime:
+                          (if mtime_ms > 0. then Some (mtime_ms /. 1000.)
+                           else None)
+                        bytes)
 
 (* decodeURIComponent: strict percent + UTF-8 validation, '+' stays. *)
 let strict_decode_uri s =
