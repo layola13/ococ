@@ -38879,3 +38879,73 @@ p50/p95/max 0.064/0.184/3.061ms。预算门
 phase312 conc-oom 已知抖动 47/48，同
 phase347/348，非本阶段引入。TMPDIR 钉
 .tmp361 并清理。
+
+## 第三百六十二阶段（2027-01-02，Windows 盘符路径同类核对 + 守成续 + 差分面自取一面；lion 停刀门槛不再开 C 刀；保持 PIE、ack 前 fsync）
+
+Windows 路径核对（lion 提示 ococ 主线
+Windows 插件路径被规范化成 /C:\... 一类，
+duck 侧同类静态审计，合成路径夹具钉住，
+未触发 CI、未在 Windows 真机验证）：写入口
+守卫（phase217 windows_path_error）本就拒绝
+/C:\ 与 /C:/ 前导分隔符盘符形（C: 组件带
+冒号）、盘符相对 C:foo、反斜杠根相对与
+\\.\ 设备命名空间，接受 C:\、C:/、UNC 与
+\\?\ 扩展长度形，无静默别名写。但身份键
+windows_path_key 有真洞：\\?\C:\foo 与
+C:\foo 键不同、\\?\UNC\server\share\foo 与
+\\server\share\foo 键不同、C:\..\foo 键成
+相对 foo（根被 .. 弹出）、UNC share 同理，
+任一拼写都可绕过同文件 attach 碰撞检查。
+本阶段修 windows_path_key：根（盘符/UNC/
+扩展长度/文件系统根）解析后不可被 .. 弹出，
+扩展长度与普通形同键，/C:/ 与 C:\ 同键，
+相对路径保留前导 .. 且与绝对形异键。
+其余 duck 路径构造均为 Filename.concat /
+dirname / basename 与后缀追加，无手写前导
+斜杠或 file: URI 剥离；相对/绝对判定走
+Filename.is_relative（目标平台语义）。
+非 ASCII 大小写折叠仍未做（既有界）。
+
+守成内容：除上述纯函数修复外无生产代码
+改动。docs 清单核过期声称：phase275 三档
+清单与两真阻塞条目仍在、口径未过期，无
+「全面超越/稳定反超」声称（grep 仅命中
+否定句）。两真阻塞（真实 opencode.db
+本体差分、Win/mac CI 实跑）等用户裁定，
+本轮不执行、不触发。合成数据。
+
+sqlite 差分面（自取：upsert_changed_rows
+重复候选键，非相邻走候选排序路，另带一
+新键）：发现偏离并明列钉住：duck 拒绝
+重复候选键（err:sync_rows: duplicate
+candidate key on defs）且整批原子无部分
+写入，终态 a:1,b:2,c:3；sqlite 顺序
+upsert 终态 a:1,b:21,c:3,d:4。偏离为
+duck 候选集守卫语义，本轮不改。
+
+挂着复测（合成 20000 行，预热 2 +
+测 5 中位）：热态树 Pss 中位 29219KiB
+（约 28.5MiB，门 <40MiB，helper 双峰
+落点）；fts_create 委托 112.4ms 对 sqlite
+rebuild 125.5ms（WAL+FULL，本轮低、历轮
+互有高低，不报稳定反超）；checkpoint
+8x50 p50/p95/max 29.5/85.1/313.7ms、
+checkpoints 17、reload 2.6ms；CJK 含叶
+duck 21,7,19,22,17,20 为 sqlite
+22,17,7,20 超集（有意设计），database
+序一致 17,19,20,0；大 base load off
+0.27/on 4.08ms、append save on 55.31ms；
+churn reload 中位 14.94ms；混合读
+p50/p95/max 0.057/0.188/2.885ms。预算门
+逐项不回退。两真阻塞不变，等用户裁定，
+不声称全面超越 sqlite。
+
+验证：新增 test_duck_phase362 21/21
+（守成 19 + Windows 路径 1 + 差分 1），
+phase217 回归 106/106。顺序全量 test_duck
+345 文件（DAEMON=off、每文件 timeout
+900s）：344 pass/1 fail（单次顺序跑完；唯一
+fail phase312 conc-oom 已知抖动 47/48，
+隔离复跑仍 47/48，同 phase347/348，
+非本阶段引入）。TMPDIR 钉 .tmp362
+并清理。

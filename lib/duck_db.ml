@@ -2072,22 +2072,85 @@ let validate_write_path ?headroom path =
    dropped, [..] resolved lexically where possible, ASCII
    case folded.  Non-ASCII case folding is not attempted
    (Windows folds more; a mount pair differing only by a
-   non-ASCII case fold is not caught here). *)
+   non-ASCII case fold is not caught here).
+
+   Phase 362 (lion's Windows drive-path report, same
+   class audited on the duck side): the root is parsed
+   and held immutable, so an extended-length prefix
+   ([\\?\C:\...], [\\?\UNC\server\share\...]) keys the
+   same as the plain drive / UNC form, a leading-separator
+   drive form ([/C:/...], the shape lion's plugin bug
+   produced) keys the same as [C:\...], and [..] at a
+   drive / UNC / filesystem root is dropped instead of
+   popping the root itself ([C:\..\foo] previously keyed
+   as the relative [foo], and [\\?\C:\foo] keyed apart
+   from [C:\foo] -- either spelling could slip a
+   same-file attach past the collision check).  Relative
+   paths keep leading [..] and key apart from absolute
+   forms.  Write entry points still refuse the
+   leading-separator drive shape outright
+   ([windows_path_error]: the [C:] component carries a
+   colon); this key only makes identity comparisons
+   agree.  Synthetic fixtures only, not verified on real
+   Windows. *)
 let windows_path_key path =
-  let parts =
-    String.split_on_char '/' path
+  let n = String.length path in
+  let is_sep c = c = '/' || c = '\\' in
+  let is_alpha c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+  in
+  let split s =
+    String.split_on_char '/' s
     |> List.concat_map (String.split_on_char '\\')
+    |> List.filter (fun c -> c <> "" && c <> ".")
+    |> List.map String.lowercase_ascii
+  in
+  (* (root components, absolute, remaining components);
+     root components are never popped by [..]. *)
+  let root, absolute, parts =
+    if n >= 4 && String.sub path 0 4 = "\\\\?\\" then
+      let rest = String.sub path 4 (n - 4) in
+      if
+        String.length rest > 4
+        && String.uppercase_ascii (String.sub rest 0 4) = "UNC\\"
+      then
+        match split (String.sub rest 4 (String.length rest - 4)) with
+        | server :: share :: tl -> ([ "//" ^ server; share ], true, tl)
+        | parts -> ([ "//" ], true, parts)
+      else
+        match split rest with
+        | drive :: tl
+          when String.length drive = 2 && drive.[1] = ':' ->
+            ([ drive ], true, tl)
+        | parts -> ([ "//?" ], true, parts)
+    else if n >= 4 && String.sub path 0 4 = "\\\\.\\" then
+      ([ "//." ], true, split (String.sub path 4 (n - 4)))
+    else if n >= 2 && is_sep path.[0] && is_sep path.[1] then
+      match split path with
+      | server :: share :: tl -> ([ "//" ^ server; share ], true, tl)
+      | parts -> ([ "//" ], true, parts)
+    else
+      match split path with
+      | drive :: tl
+        when String.length drive = 2 && is_alpha drive.[0]
+             && drive.[1] = ':' ->
+          (* [C:\...], [C:/...], [/C:/...] and the refused
+             drive-relative [C:foo] all root at the drive *)
+          ([ drive ], true, tl)
+      | parts when n >= 1 && is_sep path.[0] ->
+          ([ "/" ], true, parts)
+      | parts -> ([], false, parts)
   in
   let rec go acc = function
     | [] -> List.rev acc
-    | ("" | ".") :: tl -> go acc tl
     | ".." :: tl -> (
         match acc with
-        | _ :: rest -> go rest tl
-        | [] -> go (".." :: acc) tl)
-    | c :: tl -> go (String.lowercase_ascii c :: acc) tl
+        | top :: rest when top <> ".." -> go rest tl
+        | _ when absolute -> go acc tl
+        | _ -> go (".." :: acc) tl)
+    | c :: tl -> go (c :: acc) tl
   in
-  String.concat "/" (go [] parts)
+  String.concat "/" (root @ go [] parts)
 
 (* Phase 166: one savepoint's snapshot of the main db's
    mutable state (see the savepoint section near the end
