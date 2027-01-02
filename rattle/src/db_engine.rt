@@ -188,6 +188,30 @@ fn msg_name(prefix: &str, name: &[u8]) -> String {
     s
 }
 
+// Batch 16 S7 rollback switch (twin in domain.rt,
+// same env name): DUCK_RATTLE_S7_FAST=off (0/false/
+// no too, read once per process) restores the
+// batch-15 shapes in this file -- linear find_table,
+// kv select-all clones, p15_put map-rows clone-all,
+// linear index-cache build/probe with invalidate-
+// on-keyed-write. Semantics, error kinds/messages
+// and journal bytes are identical either way; only
+// allocation/scan constants differ.
+pub fn s7_fast_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_S7_FAST") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 fn to_string_err<T>(r: Result<T, ClassifiedError>) -> Result<T, String> {
     match r {
         Ok(v) => Ok(v),
@@ -596,6 +620,15 @@ pub fn undo_rollback(db: &mut Db) {
 
 // ---- journal() funnel ----
 
+// cells_bytes of a single cell, without building a
+// one-cell slice (or cloning the cell into one).
+fn cell_bytes(cell: &Cell) -> usize {
+    match cell {
+        Cell::Text(s) => s.len() + 8,
+        _ => 9,
+    }
+}
+
 pub fn cells_bytes(cells: &[Cell]) -> usize {
     let mut acc: usize = 0;
     let mut i: usize = 0;
@@ -700,7 +733,62 @@ pub fn column_index(columns: &[Vec<u8>], name: &[u8]) -> Option<usize> {
     None
 }
 
+// Known-table position in init order (domain
+// KNOWN_SCHEMA order; tables are created in this
+// order by every init path).
+fn known_table_pos(name: &[u8]) -> Option<usize> {
+    match name {
+        b"kv" => Some(0),
+        b"machine" => Some(1),
+        b"account_state" => Some(2),
+        b"permission" => Some(3),
+        b"event_sequence" => Some(4),
+        b"session_message" => Some(5),
+        b"session_v2" => Some(6),
+        b"project" => Some(7),
+        b"workspace" => Some(8),
+        b"project_directory" => Some(9),
+        b"worktree" => Some(10),
+        b"space" => Some(11),
+        b"instruction_entry" => Some(12),
+        b"instruction_state" => Some(13),
+        b"session_inbox" => Some(14),
+        b"instruction_blob" => Some(15),
+        b"job" => Some(16),
+        b"account" => Some(17),
+        b"control_account" => Some(18),
+        b"event" => Some(19),
+        b"session_asset" => Some(20),
+        b"artifact" => Some(21),
+        b"automation" => Some(22),
+        b"blob" => Some(23),
+        b"blob_ref" => Some(24),
+        b"blob_v2" => Some(25),
+        b"blob_ref_v2" => Some(26),
+        b"codemode_repl_blob" => Some(27),
+        b"codemode_repl_blob_ref" => Some(28),
+        b"codemode_repl_session" => Some(29),
+        b"session_part" => Some(30),
+        b"credential" => Some(31),
+        b"env_secret" => Some(32),
+        _ => None,
+    }
+}
+
 pub fn find_table(db: &Db, name: &[u8]) -> Option<usize> {
+    // Batch 16 S7: positional probe first, name at
+    // the position verified, linear fallback on any
+    // deviation (table names are unique by
+    // create_table). Runs on every op.
+    if s7_fast_enabled() {
+        if let Some(pos) = known_table_pos(name) {
+            if pos < db.tables.len()
+                && db.tables[pos].name == name
+            {
+                return Some(pos);
+            }
+        }
+    }
     let mut i: usize = 0;
     while i < db.tables.len() {
         if db.tables[i].name == name {
@@ -1090,22 +1178,22 @@ pub fn index_note_insert(db: &mut Db, table: &[u8], cells: &[Cell]) {
                 if col < cells.len() {
                     let key = cells[col].clone();
                     let cache = db.indexes[i].cache.as_mut().unwrap();
-                    // Keys are unique in the cache (build
-                    // and this append both place by first
-                    // match), so stop at the hit instead
-                    // of scanning every distinct key.
-                    let mut placed = false;
-                    let mut j: usize = 0;
-                    while j < cache.len() {
-                        if cache[j].0 == key {
+                    // Keys are unique in the cache. Fast
+                    // shape keeps pairs sorted by key
+                    // (build_index_cache), so placement
+                    // is a binary probe + insert; the
+                    // rollback shape appends by linear
+                    // first match, as before.
+                    match cache_probe(cache, &key) {
+                        Ok(j) => {
                             cache[j].1.push(IndexEntry::LiveRow(cells.to_vec()));
-                            placed = true;
-                            break;
                         }
-                        j += 1;
-                    }
-                    if !placed {
-                        cache.push((key, vec![IndexEntry::LiveRow(cells.to_vec())]));
+                        Err(j) => {
+                            cache.insert(
+                                j,
+                                (key, vec![IndexEntry::LiveRow(cells.to_vec())]),
+                            );
+                        }
                     }
                 }
             }
@@ -1417,18 +1505,20 @@ pub fn map_rows_journal_classified<F: Fn(&Vec<Cell>) -> Vec<Cell> + Drop>(
         db.tables[ti].rows[changed[m].0] = changed[m].2.clone();
         m += 1;
     }
+    // Journal newest first; the changed pairs move
+    // into the journal (the only new-row clone left
+    // is the one applied above, the only old-row
+    // clone the undo copy).
     let mut j = changed.len();
     while j > 0 {
         j -= 1;
         let bytes =
             cells_bytes(&changed[j].1) + cells_bytes(&changed[j].2) + 32;
+        let old = std::mem::take(&mut changed[j].1);
+        let new = std::mem::take(&mut changed[j].2);
         journal(
             db,
-            JournalOp::JReplace(
-                name.to_vec(),
-                changed[j].1.clone(),
-                changed[j].2.clone(),
-            ),
+            JournalOp::JReplace(name.to_vec(), old, new),
             bytes,
         );
     }
@@ -1441,6 +1531,115 @@ pub fn map_rows_journal<F: Fn(&Vec<Cell>) -> Vec<Cell> + Drop>(
     f: F,
 ) -> Result<(), String> {
     to_string_err(map_rows_journal_classified(db, name, f))
+}
+
+// Batch 16 S7 hits-only update for serve callers
+// whose map closure clones every unchanged row:
+// pred runs on borrowed rows, f only on pred
+// hits. Changed pairs, journal order (JReplace
+// newest first), undo and index invalidation are
+// exactly map_rows_journal's. Returns the changed
+// count. Rollback runs the map shape. (Serve
+// wiring is S2's; this is the engine supply.)
+pub fn update_where_journal_classified<
+    P: Fn(&Vec<Cell>) -> bool + Drop,
+    F: Fn(&Vec<Cell>) -> Vec<Cell> + Drop,
+>(
+    db: &mut Db,
+    name: &[u8],
+    pred: P,
+    f: F,
+) -> Result<usize, ClassifiedError> {
+    if !s7_fast_enabled() {
+        // Count changed the map way: f over every
+        // row, compare -- only for the return value;
+        // the apply itself is map_rows_journal.
+        let ti = match find_table(db, name) {
+            None => {
+                return Err(other(msg_name(
+                    "no such table: ",
+                    name,
+                )))
+            }
+            Some(ti) => ti,
+        };
+        let mut n: usize = 0;
+        let mut i: usize = 0;
+        while i < db.tables[ti].rows.len() {
+            if pred(&db.tables[ti].rows[i])
+                && f(&db.tables[ti].rows[i])
+                    != db.tables[ti].rows[i]
+            {
+                n += 1;
+            }
+            i += 1;
+        }
+        map_rows_journal_classified(db, name, f)?;
+        return Ok(n);
+    }
+    let ti = match find_table(db, name) {
+        None => {
+            return Err(other(msg_name(
+                "no such table: ",
+                name,
+            )))
+        }
+        Some(ti) => ti,
+    };
+    let mut changed: Vec<(usize, Vec<Cell>, Vec<Cell>)> =
+        Vec::new();
+    let mut i: usize = 0;
+    while i < db.tables[ti].rows.len() {
+        if pred(&db.tables[ti].rows[i]) {
+            let new = f(&db.tables[ti].rows[i]);
+            if new != db.tables[ti].rows[i] {
+                changed.push((
+                    i,
+                    db.tables[ti].rows[i].clone(),
+                    new,
+                ));
+            }
+        }
+        i += 1;
+    }
+    let n = changed.len();
+    if changed.is_empty() {
+        return Ok(0);
+    }
+    invalidate_indexes(db, name);
+    if undo_active(db) {
+        let mut old: Vec<(usize, Vec<Cell>)> = Vec::new();
+        let mut k: usize = 0;
+        while k < changed.len() {
+            old.push((changed[k].0, changed[k].1.clone()));
+            k += 1;
+        }
+        undo_push(
+            db,
+            UndoEntry::RowsReplaced(name.to_vec(), old),
+        );
+    }
+    let mut m: usize = 0;
+    while m < changed.len() {
+        db.tables[ti].rows[changed[m].0] =
+            changed[m].2.clone();
+        m += 1;
+    }
+    let mut j = changed.len();
+    while j > 0 {
+        j -= 1;
+        let bytes = cells_bytes(&changed[j].1)
+            + cells_bytes(&changed[j].2)
+            + 32;
+        let old = std::mem::take(&mut changed[j].1);
+        let new = std::mem::take(&mut changed[j].2);
+        journal(
+            db,
+            JournalOp::JReplace(name.to_vec(), old, new),
+            bytes,
+        );
+    }
+    Ok(n)
 }
 
 // ---- p15 replace/insert/delete by key predicate ----
@@ -1477,25 +1676,107 @@ pub fn p15_put_classified<F: Fn(&Vec<Cell>) -> bool + Drop>(
         None => return Err(other(msg_name("no such table: ", table))),
         Some(ti) => ti,
     };
+    if !s7_fast_enabled() {
+        let mut exists = false;
+        let mut i: usize = 0;
+        while i < db.tables[ti].rows.len() {
+            if same_key(&db.tables[ti].rows[i]) {
+                exists = true;
+            }
+            i += 1;
+        }
+        if exists {
+            return map_rows_journal_classified(
+                db,
+                table,
+                |row: &Vec<Cell>| {
+                    if same_key(row) {
+                        cells.clone()
+                    } else {
+                        row.clone()
+                    }
+                },
+            );
+        }
+        return insert_classified(db, table, cells);
+    }
+    // Batch 16 S7 hits-only replace (the domain
+    // mem_p15_put shape since batch 8; the engine
+    // copy still cloned every row through
+    // map_rows_journal on every row_replace ack).
+    // One scan collects matching-and-different
+    // hits; unchanged rows are neither cloned nor
+    // compared cell-by-cell beyond the key
+    // predicate. Journal (JReplace newest first),
+    // undo (RowsReplaced ascending) and index
+    // invalidation match map_rows_journal exactly,
+    // including the exists-but-equal case (no
+    // journal, no invalidation). same_key is a pure
+    // key predicate at every caller, so calling it
+    // once per row instead of twice is unobservable.
     let mut exists = false;
+    let mut hits: Vec<usize> = Vec::new();
     let mut i: usize = 0;
     while i < db.tables[ti].rows.len() {
-        if same_key(&db.tables[ti].rows[i]) {
+        let row = &db.tables[ti].rows[i];
+        if same_key(row) {
             exists = true;
+            if *row != cells {
+                hits.push(i);
+            }
         }
         i += 1;
     }
-    if exists {
-        map_rows_journal_classified(db, table, |row: &Vec<Cell>| {
-            if same_key(row) {
-                cells.clone()
-            } else {
-                row.clone()
-            }
-        })
-    } else {
-        insert_classified(db, table, cells)
+    if !exists {
+        return insert_classified(db, table, cells);
     }
+    if hits.is_empty() {
+        return Ok(());
+    }
+    invalidate_indexes(db, table);
+    if undo_active(db) {
+        let mut old: Vec<(usize, Vec<Cell>)> =
+            Vec::with_capacity(hits.len());
+        let mut k: usize = 0;
+        while k < hits.len() {
+            old.push((
+                hits[k],
+                db.tables[ti].rows[hits[k]].clone(),
+            ));
+            k += 1;
+        }
+        undo_push(
+            db,
+            UndoEntry::RowsReplaced(table.to_vec(), old),
+        );
+    }
+    let mut removed: Vec<Vec<Cell>> =
+        Vec::with_capacity(hits.len());
+    let mut m: usize = 0;
+    while m < hits.len() {
+        removed.push(std::mem::replace(
+            &mut db.tables[ti].rows[hits[m]],
+            cells.clone(),
+        ));
+        m += 1;
+    }
+    let mut j = hits.len();
+    while j > 0 {
+        j -= 1;
+        let old = std::mem::take(&mut removed[j]);
+        let bytes =
+            cells_bytes(&old) + cells_bytes(&cells) + 32;
+        journal(
+            db,
+            JournalOp::JReplace(
+                table.to_vec(),
+                old,
+                cells.clone(),
+            ),
+            bytes,
+        );
+    }
+    Ok(())
 }
 
 pub fn p15_put<F: Fn(&Vec<Cell>) -> bool + Drop>(
@@ -1560,29 +1841,6 @@ pub fn p15_delete<F: Fn(&Vec<Cell>) -> bool + Drop>(
 
 // ---- qualified get/replace/delete (main schema only) ----
 
-fn qualified_columns(
-    db: &Db,
-    table: &[u8],
-    key_cols: &[Vec<u8>],
-) -> Result<(Vec<Vec<u8>>, Vec<usize>), ClassifiedError> {
-    let columns = match table_columns(db, table) {
-        None => return Err(other(msg_name("no such table: ", table))),
-        Some(c) => c,
-    };
-    let mut idx: Vec<usize> = Vec::new();
-    let mut i: usize = 0;
-    while i < key_cols.len() {
-        match column_index(&columns, &key_cols[i]) {
-            None => {
-                return Err(other(msg_name("no such column: ", &key_cols[i])));
-            }
-            Some(ci) => idx.push(ci),
-        }
-        i += 1;
-    }
-    Ok((columns, idx))
-}
-
 pub fn get_row_qualified_classified(
     db: &mut Db,
     table: &[u8],
@@ -1593,14 +1851,36 @@ pub fn get_row_qualified_classified(
             "row_get_qualified needs nkeys col/cell pairs",
         )));
     }
-    let mut key_cols: Vec<Vec<u8>> = Vec::new();
+    // Resolve key columns in place (same errors,
+    // same order as before) without
+    // cloning the column list or the pair names.
+    let ti = match find_table(db, table) {
+        None => {
+            return Err(other(msg_name(
+                "no such table: ",
+                table,
+            )))
+        }
+        Some(ti) => ti,
+    };
+    let mut key_idx: Vec<usize> =
+        Vec::with_capacity(pairs.len());
     let mut i: usize = 0;
     while i < pairs.len() {
-        key_cols.push(pairs[i].0.clone());
+        match column_index(&db.tables[ti].columns, &pairs[i].0)
+        {
+            None => {
+                return Err(other(msg_name(
+                    "no such column: ",
+                    &pairs[i].0,
+                )))
+            }
+            Some(ci) => key_idx.push(ci),
+        }
         i += 1;
     }
-    let (_, key_idx) = qualified_columns(db, table, &key_cols)?;
-    let rows = lookup_by_classified(db, table, &pairs[0].0, &pairs[0].1)?;
+    let mut rows =
+        lookup_by_classified(db, table, &pairs[0].0, &pairs[0].1)?;
     let mut r: usize = 0;
     while r < rows.len() {
         let mut all = true;
@@ -1612,7 +1892,7 @@ pub fn get_row_qualified_classified(
             k += 1;
         }
         if all {
-            return Ok(Some(rows[r].clone()));
+            return Ok(Some(std::mem::take(&mut rows[r])));
         }
         r += 1;
     }
@@ -1638,25 +1918,53 @@ pub fn replace_qualified_classified(
             "row_replace_qualified needs at least one key column",
         )));
     }
-    let (columns, key_idx) = qualified_columns(db, table, key_cols)?;
-    if cells.len() != columns.len() {
+    // Resolve in place; only the key cells are
+    // cloned for the predicate (the old shape
+    // cloned the column list and the whole row).
+    let ti = match find_table(db, table) {
+        None => {
+            return Err(other(msg_name(
+                "no such table: ",
+                table,
+            )))
+        }
+        Some(ti) => ti,
+    };
+    let mut key_idx: Vec<usize> =
+        Vec::with_capacity(key_cols.len());
+    let mut i: usize = 0;
+    while i < key_cols.len() {
+        match column_index(
+            &db.tables[ti].columns,
+            &key_cols[i],
+        ) {
+            None => {
+                return Err(other(msg_name(
+                    "no such column: ",
+                    &key_cols[i],
+                )))
+            }
+            Some(ci) => key_idx.push(ci),
+        }
+        i += 1;
+    }
+    if cells.len() != db.tables[ti].columns.len() {
         return Err(other(String::from("column count mismatch")));
     }
-    p15_put_classified(db, table, cells.clone(), |row: &Vec<Cell>| {
+    let mut key_vals: Vec<Cell> =
+        Vec::with_capacity(key_idx.len());
+    i = 0;
+    while i < key_idx.len() {
+        key_vals.push(cells[key_idx[i]].clone());
+        i += 1;
+    }
+    p15_put_classified(db, table, cells, |row: &Vec<Cell>| {
         let mut all = true;
         let mut k: usize = 0;
         while k < key_idx.len() {
-            let a = if key_idx[k] < row.len() {
-                Some(&row[key_idx[k]])
-            } else {
-                None
-            };
-            let b = if key_idx[k] < cells.len() {
-                Some(&cells[key_idx[k]])
-            } else {
-                None
-            };
-            if a != b {
+            if key_idx[k] >= row.len()
+                || row[key_idx[k]] != key_vals[k]
+            {
                 all = false;
             }
             k += 1;
@@ -1692,7 +2000,7 @@ pub fn delete_keys_classified(
         )));
     }
     // Resolve key columns in place (same errors, same
-    // order as qualified_columns) without cloning the
+    // order as before) without cloning the
     // column list or the pair names on every ack.
     let ti = match find_table(db, table) {
         None => {
@@ -1875,13 +2183,14 @@ pub fn delete_keys_classified(
         db.hidden_indexes.remove(hi);
     }
     // Scan fallback, identical predicate shape.
-    let pairs_owned: Vec<(Vec<u8>, Cell)> = pairs.to_vec();
+    // The predicate borrows pairs/key_idx (the old
+    // shape cloned every pair for the closure).
     delete_where_classified(db, table, |row: &Vec<Cell>| {
         let mut all = true;
         let mut k: usize = 0;
         while k < key_idx.len() {
             if key_idx[k] >= row.len()
-                || row[key_idx[k]] != pairs_owned[k].1
+                || row[key_idx[k]] != pairs[k].1
             {
                 all = false;
             }
@@ -1987,16 +2296,63 @@ fn kv_find(rows: &[Vec<Cell>], key: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
+fn kv_table_index(
+    db: &Db,
+) -> Result<usize, ClassifiedError> {
+    match find_table(db, KV_TABLE) {
+        None => Err(other(msg_name(
+            "no such table: ",
+            KV_TABLE,
+        ))),
+        Some(ti) => Ok(ti),
+    }
+}
+
+// check_cells over [Text(key), Text(value)] without
+// cloning either into a Cell first; same bounds,
+// same error order (key cell, value cell, row).
+fn check_kv_cells(
+    key: &[u8],
+    value: &[u8],
+) -> Result<(), ClassifiedError> {
+    if key.len() > MAX_CELL_BYTES {
+        return Err(other(format!(
+            "cell over {} bytes",
+            MAX_CELL_BYTES
+        )));
+    }
+    if value.len() > MAX_CELL_BYTES {
+        return Err(other(format!(
+            "cell over {} bytes",
+            MAX_CELL_BYTES
+        )));
+    }
+    if key.len() + 5 + value.len() + 5 > MAX_ROW_BYTES {
+        return Err(other(format!(
+            "row over {} bytes",
+            MAX_ROW_BYTES
+        )));
+    }
+    Ok(())
+}
+
 pub fn kv_get_classified(
     db: &Db,
     key: &[u8],
 ) -> Result<Option<Vec<u8>>, ClassifiedError> {
-    // OCaml probes the declared (kv,key) index when present
-    // and scans otherwise; same observable result.
-    match select_all_classified(db, KV_TABLE) {
-        Ok(rows) => Ok(kv_find(&rows, key)),
-        Err(e) => Err(e),
+    // OCaml probes the declared (kv,key) index when
+    // present and scans otherwise; same observable
+    // result. Batch 16 S7: borrowed scan -- the old
+    // shape cloned the whole kv table (select_all)
+    // on every get. Rollback keeps the clone.
+    if !s7_fast_enabled() {
+        return match select_all_classified(db, KV_TABLE) {
+            Ok(rows) => Ok(kv_find(&rows, key)),
+            Err(e) => Err(e),
+        };
     }
+    let ti = kv_table_index(db)?;
+    Ok(kv_find(&db.tables[ti].rows, key))
 }
 
 pub fn kv_get(db: &Db, key: &[u8]) -> Option<Vec<u8>> {
@@ -2040,12 +2396,26 @@ pub fn kv_set(
     key: &[u8],
     value: &[u8],
 ) -> Result<(), String> {
-    check_cells(&[Cell::Text(key.to_vec()), Cell::Text(value.to_vec())])?;
-    let existing_created = match select_all(db, KV_TABLE) {
-        Ok(rows) => kv_existing_created(&rows, key),
-        Err(_) => None,
-    };
-    match kv_get(db, key) {
+    to_string_err(check_kv_cells(key, value))?;
+    // One borrowed scan for both reads (the old
+    // shape cloned the table twice: select_all for
+    // time_created, then kv_get's select_all).
+    // kv_existing_created / kv_find first-match
+    // rules are kept independently: a key row with
+    // a non-Int created still counts for existence
+    // when its value is Text, and vice versa.
+    let (existing_created, exists) =
+        match find_table(db, KV_TABLE) {
+            None => (None, false),
+            Some(ti) => {
+                let rows = &db.tables[ti].rows;
+                (
+                    kv_existing_created(rows, key),
+                    kv_find(rows, key).is_some(),
+                )
+            }
+        };
+    match if exists { Some(()) } else { None } {
         Some(_) => {
             let created = existing_created.unwrap_or(now_ms);
             let _ = delete_where(db, KV_TABLE, kv_key_pred(key.to_vec()));
@@ -2079,13 +2449,13 @@ pub fn kv_set_classified(
     key: &[u8],
     value: &[u8],
 ) -> Result<(), ClassifiedError> {
-    check_cells_classified(&[
-        Cell::Text(key.to_vec()),
-        Cell::Text(value.to_vec()),
-    ])?;
-    let rows = select_all_classified(db, KV_TABLE)?;
-    let existing_created = kv_existing_created(&rows, key);
-    match kv_get_classified(db, key)? {
+    check_kv_cells(key, value)?;
+    let ti = kv_table_index(db)?;
+    let existing_created =
+        kv_existing_created(&db.tables[ti].rows, key);
+    let exists =
+        kv_find(&db.tables[ti].rows, key).is_some();
+    match if exists { Some(()) } else { None } {
         Some(_) => {
             let created = existing_created.unwrap_or(now_ms);
             delete_where_classified(db, KV_TABLE, kv_key_pred(key.to_vec()))?;
@@ -2128,35 +2498,45 @@ pub fn kv_set_many_classified(
     }
     let mut i: usize = 0;
     while i < pairs.len() {
-        check_cells_classified(&[
-            Cell::Text(pairs[i].0.clone()),
-            Cell::Text(pairs[i].1.clone()),
-        ])?;
+        check_kv_cells(&pairs[i].0, &pairs[i].1)?;
         i += 1;
     }
-    let rows = select_all_classified(db, KV_TABLE)?;
+    let ti = kv_table_index(db)?;
+    let row_count = db.tables[ti].rows.len();
     let mut existing: Vec<Vec<u8>> = Vec::new();
     let mut r: usize = 0;
-    while r < rows.len() {
-        if let Some(Cell::Text(k)) = rows[r].first() {
+    while r < row_count {
+        if let Some(Cell::Text(k)) =
+            db.tables[ti].rows[r].first()
+        {
             existing.push(k.clone());
         }
         r += 1;
     }
+    existing.sort();
     let mut new_keys: Vec<Vec<u8>> = Vec::new();
     let mut p: usize = 0;
     while p < pairs.len() {
-        if !existing.contains(&pairs[p].0) && !new_keys.contains(&pairs[p].0) {
+        if existing
+            .binary_search(&pairs[p].0)
+            .is_err()
+            && !new_keys.contains(&pairs[p].0)
+        {
             new_keys.push(pairs[p].0.clone());
         }
         p += 1;
     }
-    if (rows.len() + new_keys.len()) as u32 > MAX_ROWS {
+    if (row_count + new_keys.len()) as u32 > MAX_ROWS {
         return Err(other(format!("over {} rows", MAX_ROWS)));
     }
     let mut q: usize = 0;
     while q < pairs.len() {
-        kv_set_classified(db, now_ms, &pairs[q].0.clone(), &pairs[q].1.clone())?;
+        kv_set_classified(
+            db,
+            now_ms,
+            &pairs[q].0,
+            &pairs[q].1,
+        )?;
         q += 1;
     }
     Ok(())
@@ -2191,11 +2571,11 @@ pub fn kv_delete_many_classified(
     if keys.is_empty() {
         return Ok(0);
     }
-    select_all_classified(db, KV_TABLE)?;
+    kv_table_index(db)?;
     let mut acc: usize = 0;
     let mut i: usize = 0;
     while i < keys.len() {
-        acc += kv_delete_classified(db, &keys[i].clone())?;
+        acc += kv_delete_classified(db, &keys[i])?;
         i += 1;
     }
     Ok(acc)
@@ -2209,7 +2589,8 @@ pub fn kv_scan_prefix_classified(
     db: &Db,
     prefix: &[u8],
 ) -> Result<Vec<(Vec<u8>, Vec<u8>)>, ClassifiedError> {
-    let rows = select_all_classified(db, KV_TABLE)?;
+    let ti = kv_table_index(db)?;
+    let rows = &db.tables[ti].rows;
     let mut out: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     let mut i: usize = 0;
     while i < rows.len() {
@@ -2238,7 +2619,8 @@ pub fn kv_scan_prefix(db: &Db, prefix: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
 pub fn kv_rows_classified(
     db: &Db,
 ) -> Result<Vec<(Vec<u8>, Vec<u8>, i64, i64)>, ClassifiedError> {
-    let rows = select_all_classified(db, KV_TABLE)?;
+    let ti = kv_table_index(db)?;
+    let rows = &db.tables[ti].rows;
     let mut out: Vec<(Vec<u8>, Vec<u8>, i64, i64)> = Vec::new();
     let mut i: usize = 0;
     while i < rows.len() {
@@ -2367,10 +2749,100 @@ pub fn init_domain_indexes(db: &mut Db) -> Result<(), String> {
     Ok(())
 }
 
+// Key-cell hash for cache grouping (FNV-1a over the
+// tag + payload, splitmix64 finalizer). Only the
+// grouping table uses it; equality is always the
+// exact cell compare, so a collision costs probes,
+// never correctness.
+fn cell_hash(cell: &Cell) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    match cell {
+        Cell::Null => {
+            h ^= 0x4e;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        Cell::Int(v) => {
+            h ^= 0x49;
+            h = h.wrapping_mul(0x100000001b3);
+            let mut x = *v as u64;
+            let mut i: usize = 0;
+            while i < 8 {
+                h ^= x & 0xff;
+                h = h.wrapping_mul(0x100000001b3);
+                x >>= 8;
+                i += 1;
+            }
+        }
+        Cell::Text(bytes) => {
+            h ^= 0x54;
+            h = h.wrapping_mul(0x100000001b3);
+            let mut i: usize = 0;
+            while i < bytes.len() {
+                h ^= bytes[i] as u64;
+                h = h.wrapping_mul(0x100000001b3);
+                i += 1;
+            }
+        }
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58476d1ce4e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d049bb133111eb);
+    h ^ (h >> 31)
+}
+
+// Probe a key cache: Ok(pair index) on a hit,
+// Err(insert position) on a miss. Fast shape:
+// pairs are sorted by key (compare_cell order), so
+// this is a binary search. Rollback shape: pairs
+// are in first-occurrence order, linear first
+// match, miss inserts at the end. Pair order is
+// not observable outside the cache (entries per
+// key keep insertion order either way; the only
+// outside reader sums resident bytes).
+fn cache_probe(
+    cache: &[(Cell, Vec<IndexEntry>)],
+    key: &Cell,
+) -> Result<usize, usize> {
+    if !s7_fast_enabled() {
+        let mut j: usize = 0;
+        while j < cache.len() {
+            if cache[j].0 == *key {
+                return Ok(j);
+            }
+            j += 1;
+        }
+        return Err(cache.len());
+    }
+    let mut lo: usize = 0;
+    let mut hi: usize = cache.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if compare_cell(&cache[mid].0, key) < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo < cache.len() && cache[lo].0 == *key {
+        Ok(lo)
+    } else {
+        Err(lo)
+    }
+}
+
 // Build the in-memory cache from live rows, insertion
 // order per key (OCaml index_cache_classified live branch;
 // snapshot-segment build is the persistence slice). Rows
 // too short for the key column are skipped, as in OCaml.
+// Batch 16 S7: grouping is a hash table over key
+// cells (open addressing, load <= 1/2) instead of a
+// linear scan of every distinct key per row -- the
+// old build was O(rows x distinct keys), ~3.5s at
+// 20k distinct keys, and it reran after every
+// keyed update/delete invalidation. Pairs are then
+// sorted by key for binary probes. Rollback keeps
+// the linear first-occurrence build.
 pub fn build_index_cache(
     db: &mut Db,
     table: &[u8],
@@ -2398,27 +2870,92 @@ pub fn build_index_cache(
         }
         Some(k) => k,
     };
-    let mut cache: Vec<(Cell, Vec<IndexEntry>)> = Vec::new();
-    let mut i: usize = 0;
-    while i < db.tables[ti].rows.len() {
-        let row = db.tables[ti].rows[i].clone();
-        if col < row.len() {
-            let key = row[col].clone();
-            let mut placed = false;
-            let mut j: usize = 0;
-            while j < cache.len() {
-                if cache[j].0 == key {
-                    cache[j].1.push(IndexEntry::LiveRow(row.clone()));
-                    placed = true;
-                    break;
+    let rows_len = db.tables[ti].rows.len();
+    let mut cache: Vec<(Cell, Vec<IndexEntry>)> =
+        Vec::with_capacity(rows_len);
+    if !s7_fast_enabled() || rows_len < 128 {
+        let mut i: usize = 0;
+        while i < rows_len {
+            let row = &db.tables[ti].rows[i];
+            if col < row.len() {
+                match cache_probe(&cache, &row[col]) {
+                    Ok(j) => {
+                        cache[j]
+                            .1
+                            .push(IndexEntry::LiveRow(
+                                row.clone(),
+                            ));
+                    }
+                    Err(j) => {
+                        cache.insert(
+                            j,
+                            (
+                                row[col].clone(),
+                                vec![IndexEntry::LiveRow(
+                                    row.clone(),
+                                )],
+                            ),
+                        );
+                    }
                 }
-                j += 1;
             }
-            if !placed {
-                cache.push((key, vec![IndexEntry::LiveRow(row)]));
-            }
+            i += 1;
         }
-        i += 1;
+    } else {
+        // Open-addressing grouping: slots hold
+        // cache index + 1 (0 = empty), sized to the
+        // next power of two >= 2 * rows so the load
+        // stays <= 1/2 even when every key is
+        // distinct.
+        let mut cap: usize = 256;
+        while cap < rows_len * 2 {
+            cap *= 2;
+        }
+        let mut slots: Vec<usize> = vec![0; cap];
+        let mask = cap - 1;
+        let mut i: usize = 0;
+        while i < rows_len {
+            let row = &db.tables[ti].rows[i];
+            if col < row.len() {
+                let key = &row[col];
+                let mut slot =
+                    (cell_hash(key) as usize) & mask;
+                loop {
+                    let occupant = slots[slot];
+                    if occupant == 0 {
+                        slots[slot] = cache.len() + 1;
+                        cache.push((
+                            key.clone(),
+                            vec![IndexEntry::LiveRow(
+                                row.clone(),
+                            )],
+                        ));
+                        break;
+                    }
+                    let j = occupant - 1;
+                    if cache[j].0 == *key {
+                        cache[j]
+                            .1
+                            .push(IndexEntry::LiveRow(
+                                row.clone(),
+                            ));
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
+                }
+            }
+            i += 1;
+        }
+        cache.sort_by(|a, b| {
+            let c = compare_cell(&a.0, &b.0);
+            if c < 0 {
+                std::cmp::Ordering::Less
+            } else if c > 0 {
+                std::cmp::Ordering::Greater
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        });
     }
     undo_touch_indexes(db, table);
     db.indexes[ki].cache = Some(cache);
@@ -2444,14 +2981,10 @@ pub fn index_entries_for_key_classified(
         build_index_cache(db, table, column)?;
     }
     let cache = db.indexes[ki].cache.as_ref().unwrap();
-    let mut i: usize = 0;
-    while i < cache.len() {
-        if cache[i].0 == *key {
-            return Ok(cache[i].1.clone());
-        }
-        i += 1;
+    match cache_probe(cache, key) {
+        Ok(j) => Ok(cache[j].1.clone()),
+        Err(_) => Ok(Vec::new()),
     }
-    Ok(Vec::new())
 }
 
 pub fn index_entries_for_key(
@@ -2490,13 +3023,23 @@ pub fn lookup_by_classified(
         }
         Some(c) => c,
     };
-    if find_index(db, table, column).is_some() {
-        let entries = index_entries_for_key_classified(db, table, column, key)?;
+    if let Some(ki) = find_index(db, table, column) {
+        // Probe the cache directly: rows clone once
+        // (the old shape cloned the entries vec, then
+        // cloned each row out of it).
+        if db.indexes[ki].cache.is_none() {
+            build_index_cache(db, table, column)?;
+        }
+        let cache = db.indexes[ki].cache.as_ref().unwrap();
         let mut out: Vec<Vec<Cell>> = Vec::new();
-        let mut i: usize = 0;
-        while i < entries.len() {
-            out.push(entry_row(&entries[i]));
-            i += 1;
+        if let Ok(j) = cache_probe(cache, key) {
+            let entries = &cache[j].1;
+            out.reserve(entries.len());
+            let mut i: usize = 0;
+            while i < entries.len() {
+                out.push(entry_row(&entries[i]));
+                i += 1;
+            }
         }
         Ok(out)
     } else {
@@ -2601,17 +3144,20 @@ pub fn build_sorted_entries(
         }
         i += 1;
     }
-    // Stable insertion sort by key only, so duplicate keys
-    // keep insertion order (segment seq order).
-    let mut a: usize = 1;
-    while a < entries.len() {
-        let mut b = a;
-        while b > 0 && compare_cell(&entries[b].0, &entries[b - 1].0) < 0 {
-            entries.swap(b, b - 1);
-            b -= 1;
+    // Sort by key, insertion position as tiebreak,
+    // so duplicate keys keep insertion order
+    // (segment seq order) -- the old insertion sort
+    // was O(n^2) on reverse-ordered keys.
+    entries.sort_by(|a, b| {
+        let c = compare_cell(&a.0, &b.0);
+        if c < 0 {
+            std::cmp::Ordering::Less
+        } else if c > 0 {
+            std::cmp::Ordering::Greater
+        } else {
+            a.1.cmp(&b.1)
         }
-        a += 1;
-    }
+    });
     Ok(entries)
 }
 
@@ -2699,7 +3245,7 @@ pub fn keyed_batch_classified(
     table: &[u8],
     key_column: &[u8],
     journal_it: bool,
-    entries: Vec<(Cell, Option<Vec<Cell>>)>,
+    mut entries: Vec<(Cell, Option<Vec<Cell>>)>,
 ) -> Result<usize, ClassifiedError> {
     let ti = match find_table(db, table) {
         None => return Err(other(msg_name("no such table: ", table))),
@@ -2714,61 +3260,121 @@ pub fn keyed_batch_classified(
         }
         Some(c) => c,
     };
-    if find_index(db, table, key_column).is_none() {
-        let mut s = msg_name("no declared index on ", table);
-        s.push('.');
-        s.push_str(&name_string(key_column));
-        s.push_str(" (create_index first; keyed update never scans)");
-        return Err(other(s));
-    }
-    let mut i: usize = 0;
-    while i < entries.len() {
-        let mut j: usize = 0;
-        while j < i {
-            if entries[j].0 == entries[i].0 {
-                return Err(other(msg_name(
-                    "duplicate key in keyed batch on ",
-                    table,
-                )));
-            }
-            j += 1;
+    let ki = match find_index(db, table, key_column) {
+        None => {
+            let mut s = msg_name("no declared index on ", table);
+            s.push('.');
+            s.push_str(&name_string(key_column));
+            s.push_str(" (create_index first; keyed update never scans)");
+            return Err(other(s));
         }
-        i += 1;
+        Some(k) => k,
+    };
+    // Duplicate batch keys refuse before any prepare
+    // work. Small batches keep the pairwise scan;
+    // large ones group by key hash (same message;
+    // which duplicate is reported is unobservable).
+    if entries.len() <= 64 || !s7_fast_enabled() {
+        let mut i: usize = 0;
+        while i < entries.len() {
+            let mut j: usize = 0;
+            while j < i {
+                if entries[j].0 == entries[i].0 {
+                    return Err(other(msg_name(
+                        "duplicate key in keyed batch on ",
+                        table,
+                    )));
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+    } else {
+        let mut cap: usize = 256;
+        while cap < entries.len() * 2 {
+            cap *= 2;
+        }
+        let mut slots: Vec<usize> = vec![0; cap];
+        let mask = cap - 1;
+        let mut i: usize = 0;
+        while i < entries.len() {
+            let mut slot =
+                (cell_hash(&entries[i].0) as usize) & mask;
+            loop {
+                let occupant = slots[slot];
+                if occupant == 0 {
+                    slots[slot] = i + 1;
+                    break;
+                }
+                if entries[occupant - 1].0 == entries[i].0 {
+                    return Err(other(msg_name(
+                        "duplicate key in keyed batch on ",
+                        table,
+                    )));
+                }
+                slot = (slot + 1) & mask;
+            }
+            i += 1;
+        }
     }
-    // Prepare: resolve each key to exactly one row position
-    // before writing anything.
-    let mut prepared: Vec<(Cell, usize, Vec<Cell>, Option<Vec<Cell>>)> =
-        Vec::new();
+    // Prepare: resolve each key to exactly one row
+    // position before writing anything. The cache
+    // builds once here (first entry, as before);
+    // probes read it directly, so the old row
+    // clones once, not entries-vec plus row.
+    if !entries.is_empty()
+        && db.indexes[ki].cache.is_none()
+    {
+        build_index_cache(db, table, key_column)?;
+    }
+    let mut prepared: Vec<(
+        Cell,
+        usize,
+        Vec<Cell>,
+        Option<Vec<Cell>>,
+    )> = Vec::with_capacity(entries.len());
     let mut e: usize = 0;
     while e < entries.len() {
-        let key = entries[e].0.clone();
-        let found = index_entries_for_key_classified(db, table, key_column, &key)?;
-        if found.is_empty() {
+        let (found_count, old) = {
+            let cache =
+                db.indexes[ki].cache.as_ref().unwrap();
+            match cache_probe(cache, &entries[e].0) {
+                Ok(j) => (
+                    cache[j].1.len(),
+                    entry_row(&cache[j].1[0]),
+                ),
+                Err(_) => (0, Vec::new()),
+            }
+        };
+        if found_count == 0 {
             return Err(other(msg_name(
                 "keyed update: no row in ",
                 table,
             ) + " for key"));
         }
-        if found.len() > 1 {
+        if found_count > 1 {
             let mut s = format!(
                 "keyed update: key matches {} rows in ",
-                found.len()
+                found_count
             );
             s.push_str(&name_string(table));
             s.push_str(" (key column is not unique)");
             return Err(other(s));
         }
-        let old = entry_row(&found[0]);
-        // Row position: the unique row carrying this key.
-        // (Identity in OCaml is offset/live-row; position is
-        // the materialized form. A second identical row
-        // under another key cannot be picked: the key cell
-        // must match too, and exactly-one already held.)
+        // Row position: the unique row carrying this
+        // key. (Identity in OCaml is offset/live-row;
+        // position is the materialized form. A second
+        // identical row under another key cannot be
+        // picked: the key cell must match too, and
+        // exactly-one already held.)
         let mut pos: usize = 0;
         let mut p: usize = 0;
         while p < db.tables[ti].rows.len() {
             let row = &db.tables[ti].rows[p];
-            if col < row.len() && row[col] == key && *row == old {
+            if col < row.len()
+                && row[col] == entries[e].0
+                && *row == old
+            {
                 pos = p;
             }
             p += 1;
@@ -2781,12 +3387,16 @@ pub fn keyed_batch_classified(
             }
             check_cells(new_row).map_err(|m| other(m))?;
         }
-        prepared.push((key, pos, old, entries[e].1.clone()));
+        let key =
+            std::mem::replace(&mut entries[e].0, Cell::Null);
+        let new_row = std::mem::take(&mut entries[e].1);
+        prepared.push((key, pos, old, new_row));
         e += 1;
     }
-    // Changed = new row differs from old (deletes always).
-    let mut changed: Vec<(Cell, usize, Vec<Cell>, Option<Vec<Cell>>)> =
-        Vec::new();
+    // Changed = new row differs from old (deletes
+    // always), as indices into prepared (the old
+    // shape deep-cloned every changed tuple).
+    let mut changed: Vec<usize> = Vec::new();
     let mut c: usize = 0;
     while c < prepared.len() {
         let is_changed = match &prepared[c].3 {
@@ -2794,7 +3404,7 @@ pub fn keyed_batch_classified(
             Some(new_row) => *new_row != prepared[c].2,
         };
         if is_changed {
-            changed.push(prepared[c].clone());
+            changed.push(c);
         }
         c += 1;
     }
@@ -2803,8 +3413,8 @@ pub fn keyed_batch_classified(
         // Undo inverses from the prepared old rows,
         // recorded before applying: updates restore
         // by position, deletes reinsert by position.
-        // Two entries (replaced, then removed) undo in
-        // reverse: removed rows return first, then
+        // Two entries (replaced, then removed) undo
+        // in reverse: removed rows return first, then
         // replaced positions are final coordinates.
         if undo_active(db) {
             let mut replaced: Vec<(usize, Vec<Cell>)> =
@@ -2813,12 +3423,11 @@ pub fn keyed_batch_classified(
                 Vec::new();
             let mut u: usize = 0;
             while u < changed.len() {
-                if changed[u].3.is_some() {
-                    replaced
-                        .push((changed[u].1, changed[u].2.clone()));
+                let pr = &prepared[changed[u]];
+                if pr.3.is_some() {
+                    replaced.push((pr.1, pr.2.clone()));
                 } else {
-                    removed
-                        .push((changed[u].1, changed[u].2.clone()));
+                    removed.push((pr.1, pr.2.clone()));
                 }
                 u += 1;
             }
@@ -2843,46 +3452,156 @@ pub fn keyed_batch_classified(
                 );
             }
         }
-        // Apply by position, deletes last-to-first so
-        // positions stay valid; updates in place.
+        // Apply by position: updates in place, then
+        // deletes. One delete is a tail memmove;
+        // many deletes compact in a single pass
+        // instead of re-shifting the tail per hit.
         let mut positions: Vec<usize> = Vec::new();
         let mut u: usize = 0;
         while u < changed.len() {
-            if let Some(new_row) = &changed[u].3 {
-                db.tables[ti].rows[changed[u].1] = new_row.clone();
+            let pr = &prepared[changed[u]];
+            if let Some(new_row) = &pr.3 {
+                db.tables[ti].rows[pr.1] = new_row.clone();
             } else {
-                positions.push(changed[u].1);
+                positions.push(pr.1);
             }
             u += 1;
         }
         positions.sort();
-        let mut d = positions.len();
-        while d > 0 {
-            d -= 1;
-            db.tables[ti].rows.remove(positions[d]);
+        if positions.len() == 1 {
+            db.tables[ti].rows.remove(positions[0]);
+        } else if positions.len() > 1 {
+            let len = db.tables[ti].rows.len();
+            let mut rows =
+                std::mem::take(&mut db.tables[ti].rows);
+            let mut h: usize = 0;
+            let mut w = positions[0];
+            let mut r = positions[0];
+            while r < len {
+                if h < positions.len()
+                    && positions[h] == r
+                {
+                    h += 1;
+                } else {
+                    if w < r {
+                        rows[w] =
+                            std::mem::take(&mut rows[r]);
+                    }
+                    w += 1;
+                }
+                r += 1;
+            }
+            rows.truncate(w);
+            db.tables[ti].rows = rows;
         }
-        // Cache maintenance: drop and rebuild lazily is the
-        // observable equivalent of keyed_maintain_caches for
-        // entry contents/order; the cache-presence bit is
-        // the only difference, and lookup rebuilds.
-        invalidate_indexes(db, table);
+        // Cache maintenance, batch 16 S7: the key
+        // index cache is maintained in place instead
+        // of dropped -- dropping it made the next
+        // keyed op rebuild the whole cache (the
+        // quadratic build above). Other indexes on
+        // the table still invalidate (their entries
+        // hold stale row copies), built hidden
+        // indexes still drop, and undo rollback
+        // still invalidates touched tables. An
+        // update that changes the key cell itself
+        // falls back to invalidating the key cache
+        // too (entry order under the new key is a
+        // rebuild question; that shape is rare).
+        // Rollback drops everything, as before.
+        let mut key_changed = false;
+        if s7_fast_enabled() {
+            let mut u2: usize = 0;
+            while u2 < changed.len() {
+                let pr = &prepared[changed[u2]];
+                if let Some(new_row) = &pr.3 {
+                    if new_row[col] != pr.0 {
+                        key_changed = true;
+                    }
+                }
+                u2 += 1;
+            }
+        }
+        if !s7_fast_enabled() || key_changed {
+            invalidate_indexes(db, table);
+        } else {
+            undo_touch_indexes(db, table);
+            let mut ii: usize = 0;
+            while ii < db.indexes.len() {
+                if ii != ki
+                    && db.indexes[ii].table == table
+                {
+                    db.indexes[ii].cache = None;
+                }
+                ii += 1;
+            }
+            let mut hi: usize = 0;
+            while hi < db.hidden_indexes.len() {
+                if db.hidden_indexes[hi].built
+                    && db.hidden_indexes[hi]
+                        .table
+                        .as_slice()
+                        == table
+                {
+                    db.hidden_indexes.remove(hi);
+                } else {
+                    hi += 1;
+                }
+            }
+            if db.indexes[ki].cache.is_some() {
+                let mut u3: usize = 0;
+                while u3 < changed.len() {
+                    let pr = &prepared[changed[u3]];
+                    let cache = db.indexes[ki]
+                        .cache
+                        .as_mut()
+                        .unwrap();
+                    if let Ok(j) =
+                        cache_probe(cache, &pr.0)
+                    {
+                        match &pr.3 {
+                            Some(new_row) => {
+                                // Exactly one entry
+                                // held at prepare.
+                                cache[j].1[0] =
+                                    IndexEntry::LiveRow(
+                                        new_row.clone(),
+                                    );
+                            }
+                            None => {
+                                cache[j].1.remove(0);
+                                if cache[j].1.is_empty() {
+                                    cache.remove(j);
+                                }
+                            }
+                        }
+                    }
+                    u3 += 1;
+                }
+            }
+        }
     }
     if journal_it && !changed.is_empty() {
         let mut all_delete = true;
         let mut k: usize = 0;
         while k < changed.len() {
-            if changed[k].3.is_some() {
+            if prepared[changed[k]].3.is_some() {
                 all_delete = false;
             }
             k += 1;
         }
         if all_delete {
-            let mut keys: Vec<Cell> = Vec::new();
+            let mut keys: Vec<Cell> =
+                Vec::with_capacity(changed.len());
             let mut bytes: usize = 64;
             let mut m: usize = 0;
             while m < changed.len() {
-                bytes += cells_bytes(&[changed[m].0.clone()]) + 32;
-                keys.push(changed[m].0.clone());
+                bytes += cell_bytes(
+                    &prepared[changed[m]].0,
+                ) + 32;
+                keys.push(std::mem::replace(
+                    &mut prepared[changed[m]].0,
+                    Cell::Null,
+                ));
                 m += 1;
             }
             journal(
@@ -2895,15 +3614,26 @@ pub fn keyed_batch_classified(
                 bytes,
             );
         } else {
-            let mut ups: Vec<(Cell, Vec<Cell>)> = Vec::new();
+            let mut ups: Vec<(Cell, Vec<Cell>)> =
+                Vec::with_capacity(changed.len());
             let mut bytes: usize = 64;
             let mut m: usize = 0;
             while m < changed.len() {
-                if let Some(new_row) = &changed[m].3 {
-                    bytes += cells_bytes(&[changed[m].0.clone()])
-                        + cells_bytes(new_row)
+                let ci = changed[m];
+                if prepared[ci].3.is_some() {
+                    bytes += cell_bytes(&prepared[ci].0)
+                        + cells_bytes(
+                            prepared[ci].3.as_ref().unwrap(),
+                        )
                         + 32;
-                    ups.push((changed[m].0.clone(), new_row.clone()));
+                    let key = std::mem::replace(
+                        &mut prepared[ci].0,
+                        Cell::Null,
+                    );
+                    let new_row =
+                        std::mem::take(&mut prepared[ci].3)
+                            .unwrap();
+                    ups.push((key, new_row));
                 }
                 m += 1;
             }
@@ -2938,12 +3668,16 @@ pub fn update_many_by_key_classified(
     db: &mut Db,
     table: &[u8],
     key_column: &[u8],
-    updates: Vec<(Cell, Vec<Cell>)>,
+    mut updates: Vec<(Cell, Vec<Cell>)>,
 ) -> Result<usize, ClassifiedError> {
-    let mut entries: Vec<(Cell, Option<Vec<Cell>>)> = Vec::new();
+    let mut entries: Vec<(Cell, Option<Vec<Cell>>)> =
+        Vec::with_capacity(updates.len());
     let mut i: usize = 0;
     while i < updates.len() {
-        entries.push((updates[i].0.clone(), Some(updates[i].1.clone())));
+        let key =
+            std::mem::replace(&mut updates[i].0, Cell::Null);
+        let row = std::mem::take(&mut updates[i].1);
+        entries.push((key, Some(row)));
         i += 1;
     }
     keyed_batch_classified(db, table, key_column, true, entries)
@@ -2989,12 +3723,15 @@ pub fn delete_many_by_key_classified(
     db: &mut Db,
     table: &[u8],
     key_column: &[u8],
-    keys: Vec<Cell>,
+    mut keys: Vec<Cell>,
 ) -> Result<usize, ClassifiedError> {
-    let mut entries: Vec<(Cell, Option<Vec<Cell>>)> = Vec::new();
+    let mut entries: Vec<(Cell, Option<Vec<Cell>>)> =
+        Vec::with_capacity(keys.len());
     let mut i: usize = 0;
     while i < keys.len() {
-        entries.push((keys[i].clone(), None));
+        let key =
+            std::mem::replace(&mut keys[i], Cell::Null);
+        entries.push((key, None));
         i += 1;
     }
     keyed_batch_classified(db, table, key_column, true, entries)

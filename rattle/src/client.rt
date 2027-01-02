@@ -8605,17 +8605,70 @@ pub fn get_row_direct_exec(
     get_row_direct_g(exec, file, sock, table, columns, pairs)
 }
 
+// Production point-read rollback (batch 16 S6):
+// OPENCODE_DUCK_CLIENT_POINT_READ=off (read once
+// per process, the FAST_CODEC shape) rolls the
+// direct point read alone back to the legacy
+// get_row_exec path, without disabling the direct
+// apply executors as CLIENT_DIRECT=off does.
+// FAST_CODEC=off and (on the DirectTransport
+// production forwarding surface) CLIENT_DIRECT=off
+// roll it back too; all three delegate to the
+// same legacy body below. Reply text stays lossy
+// for non-UTF-8 stored text on every arm, as the
+// legacy daemon path (cell_of_field_bytes /
+// row_get_of_payload_owned agree).
+pub const CLIENT_POINT_READ_ENV: &str =
+    "OPENCODE_DUCK_CLIENT_POINT_READ";
+
+pub fn client_point_read_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| !env_is_off_exec(CLIENT_POINT_READ_ENV))
+}
+
+// Legacy point-read delegation shared by every
+// rollback arm: Some(result) when every key cell
+// is legacy-representable, None when a non-UTF-8
+// key cell keeps the read direct (the
+// CLIENT_DIRECT rollback bound: frame bytes
+// preserved rather than rewritten).
+fn legacy_get_row_g<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    pairs: &[(K, C)],
+) -> Option<Result<Option<Vec<Cell>>, ClassifiedError>> {
+    let mut owned: Vec<(String, Cell)> =
+        Vec::with_capacity(pairs.len());
+    for (col, cell) in pairs.iter() {
+        match legacy_cell(cell) {
+            Some(c) => {
+                owned.push((col.key_str().to_string(), c))
+            }
+            None => return None,
+        }
+    }
+    let mut call = |op: &str, args: &[String]| {
+        call_exec(exec, file, sock, op, args)
+    };
+    Some(get_row_exec(&mut call, table, columns, &owned))
+}
+
 // Generic-cell twin (batch 15 S7): the store
 // point-read wiring (store::PointReadTransport)
 // forwards backend-shaped pairs -- (&str,
 // backend cell) -- with no conversion, the
 // apply_ops_cells supply shape. Semantics are
 // get_row_direct_exec's exactly. FAST_CODEC=off
-// delegates to get_row_exec over call_exec when
-// every key cell is legacy-representable; a
-// non-UTF-8 key cell stays direct (the
-// CLIENT_DIRECT rollback bound: frame bytes
-// preserved rather than rewritten).
+// or POINT_READ=off delegates to get_row_exec
+// over call_exec when every key cell is
+// legacy-representable; a non-UTF-8 key cell
+// stays direct (the CLIENT_DIRECT rollback
+// bound: frame bytes preserved rather than
+// rewritten).
 pub fn get_row_direct_g<K: DirectKey, C: DirectCell>(
     exec: &mut ExecSession,
     file: Option<&str>,
@@ -8624,25 +8677,13 @@ pub fn get_row_direct_g<K: DirectKey, C: DirectCell>(
     columns: &[String],
     pairs: &[(K, C)],
 ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
-    if !client_fast_codec_enabled() {
-        let mut owned: Vec<(String, Cell)> =
-            Vec::with_capacity(pairs.len());
-        let mut representable = true;
-        for (col, cell) in pairs.iter() {
-            match legacy_cell(cell) {
-                Some(c) => {
-                    owned.push((col.key_str().to_string(), c))
-                }
-                None => representable = false,
-            }
-        }
-        if representable {
-            let mut call = |op: &str, args: &[String]| {
-                call_exec(exec, file, sock, op, args)
-            };
-            return get_row_exec(
-                &mut call, table, columns, &owned,
-            );
+    if !client_fast_codec_enabled()
+        || !client_point_read_enabled()
+    {
+        if let Some(result) = legacy_get_row_g(
+            exec, file, sock, table, columns, pairs,
+        ) {
+            return result;
         }
     }
     let mut attempt = |exec: &mut ExecSession| {
@@ -8673,6 +8714,31 @@ pub fn get_row_direct_g<K: DirectKey, C: DirectCell>(
         }
         result => result,
     }
+}
+
+// Production point-read entry (batch 16 S6),
+// the get_row counterpart of apply_ops_cells:
+// the integration layer's store::PointReadTransport
+// forwarding is this one call over its own
+// ExecSession/file/sock and backend-shaped pairs,
+// no cell conversion. Routing, table-creation
+// retry, reply shape and classified errors are
+// get_row_direct_g's; rollback is
+// POINT_READ=off / FAST_CODEC=off here and
+// CLIENT_DIRECT=off on the DirectTransport
+// forwarding below, all delegating to the legacy
+// get_row_exec body (non-UTF-8 key cells stay
+// direct, the stated bound).
+pub fn get_row_cells<K: DirectKey, C: DirectCell>(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    table: &str,
+    columns: &[String],
+    pairs: &[(K, C)],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    let mut transport = DirectTransport::new(exec, file, sock);
+    transport.get_row_direct(table, columns, pairs)
 }
 
 pub fn get_rows_many_exec<F: CallFn>(
@@ -9760,13 +9826,30 @@ impl<'a> DirectTransport<'a> {
     // own key cells; the reply row is client
     // Cells, which the integration layer maps
     // onto backend cells (text bytes verbatim),
-    // as it already maps error kinds.
+    // as it already maps error kinds. Batch 16
+    // S6: this is the production forwarding
+    // surface, so it carries the CLIENT_DIRECT=off
+    // rollback like the generic apply methods
+    // above (the primitive get_row_direct_g stays
+    // gated by FAST_CODEC / POINT_READ only).
     pub fn get_row_direct<K: DirectKey, C: DirectCell>(
         &mut self,
         table: &str,
         columns: &[String],
         pairs: &[(K, C)],
     ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_get_row_g(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                table,
+                columns,
+                pairs,
+            ) {
+                return result;
+            }
+        }
         get_row_direct_g(
             &mut *self.exec,
             self.file,

@@ -3854,6 +3854,7 @@ unsafe extern "C" {
     fn duck_c_sink_column(
         recs: *const u64,
         rec_count: usize,
+        rec_stride: usize,
         pos_base: u32,
         seq: u32,
         memo: *mut u64,
@@ -4027,6 +4028,7 @@ fn sink_column_c(
     idx: &mut Index,
     recs: &[u64],
     count: usize,
+    compact: bool,
     text: &[u8],
     arena: &[u8],
     pos_base: u32,
@@ -4067,8 +4069,8 @@ fn sink_column_c(
     let mut n_misses: usize = 0;
     // SAFETY: every pointer/length pair names a
     // live Vec buffer sized as passed (recs holds
-    // 4*count u64 from the scan kernel, memo is
-    // 2*BUILD_MEMO_SLOTS, stamp covers every slot
+    // stride*count u64 from the scan kernel, memo
+    // is 2*SINK_MEMO_SLOTS, stamp covers every slot
     // the memo can name, touched/spill/misses are
     // sized to the sufficient bounds above); the
     // kernel writes only within those bounds and
@@ -4077,6 +4079,7 @@ fn sink_column_c(
         duck_c_sink_column(
             recs.as_ptr(),
             count,
+            if compact { 2 } else { 4 },
             pos_base,
             seq,
             idx.sink_memo.as_mut_ptr(),
@@ -4138,12 +4141,25 @@ fn sink_column_c(
         // Direct record words (batch 14 S1):
         // tok_scan_rec also decodes span/cls,
         // which miss resolution never reads.
-        let rec_key = recs[4 * rec_i];
-        let rec_lo_len = recs[4 * rec_i + 1];
+        // Compact records (batch 16 S1) are two
+        // u64 with the arena flag in the len
+        // word's top bit; full records are four
+        // with flags in the fourth word.
+        let rec_stride = if compact { 2 } else { 4 };
+        let rec_key = recs[rec_stride * rec_i];
+        let rec_lo_len =
+            recs[rec_stride * rec_i + 1];
         let rec_lo = (rec_lo_len & 0xffffffff) as usize;
-        let rec_len = (rec_lo_len >> 32) as usize;
-        let rec_arena =
-            (recs[4 * rec_i + 3] >> 32) & 1 == 1;
+        let rec_len = if compact {
+            ((rec_lo_len >> 32) & 0x7fffffff) as usize
+        } else {
+            (rec_lo_len >> 32) as usize
+        };
+        let rec_arena = if compact {
+            rec_lo_len >> 63 == 1
+        } else {
+            (recs[4 * rec_i + 3] >> 32) & 1 == 1
+        };
         let bytes: &[u8] = if rec_arena {
             &arena[rec_lo..rec_lo + rec_len]
         } else {
@@ -5117,12 +5133,34 @@ fn stream_u61_plain<'a>(
         let mut recs = std::mem::take(&mut idx.scan_recs);
         let mut arena =
             std::mem::take(&mut idx.scan_arena);
-        let scanned = crate::tokenizer::tok_scan_u61_plain_into(
-            text.as_bytes(),
-            *cjk_seg,
-            &mut recs,
-            &mut arena,
-        );
+        // Batch 16 S1: the fast non-porter arm
+        // scans compact two-u64 records (key +
+        // lo/len/arena only -- the C sink and
+        // the refusal fallback below read no
+        // span/cls), halving record traffic on
+        // the cjk shape. Porter and non-fast
+        // columns keep full records; rollback is
+        // the shared DUCK_RATTLE_C=0 (compact is
+        // only chosen when the C sink is on).
+        let compact = fast
+            && !porter
+            && sink_c_enabled()
+            && sink_layout_ok();
+        let scanned = if compact {
+            crate::tokenizer::tok_scan_u61_plain_compact_into(
+                text.as_bytes(),
+                *cjk_seg,
+                &mut recs,
+                &mut arena,
+            )
+        } else {
+            crate::tokenizer::tok_scan_u61_plain_into(
+                text.as_bytes(),
+                *cjk_seg,
+                &mut recs,
+                &mut arena,
+            )
+        };
         if let Some(out) = scanned {
             // Batch 10 S1: C sink for the fast
             // non-porter arm (memo/stamp/positions
@@ -5137,6 +5175,7 @@ fn stream_u61_plain<'a>(
                     idx,
                     &recs,
                     out.count,
+                    compact,
                     text.as_bytes(),
                     &arena,
                     *pos,
@@ -5152,9 +5191,28 @@ fn stream_u61_plain<'a>(
             let bytes = text.as_bytes();
             let mut i: usize = 0;
             while i < out.count {
-                let rec = crate::tokenizer::tok_scan_rec(
-                    &recs, i,
-                );
+                // Compact records carry no cls;
+                // compact implies non-porter, so
+                // cls is never consulted for them.
+                let rec = if compact {
+                    let lo_len = recs[2 * i + 1];
+                    crate::tokenizer::TokScanRec {
+                        key: recs[2 * i],
+                        lo: (lo_len & 0xffffffff)
+                            as usize,
+                        len: ((lo_len >> 32)
+                            & 0x7fffffff)
+                            as usize,
+                        span_lo: 0,
+                        span_hi: 0,
+                        cls: 0,
+                        arena: lo_len >> 63 == 1,
+                    }
+                } else {
+                    crate::tokenizer::tok_scan_rec(
+                        &recs, i,
+                    )
+                };
                 if porter && rec.cls == 0 {
                     let raw: &[u8] = if rec.arena {
                         &arena[rec.lo..rec.lo + rec.len]
@@ -5601,12 +5659,26 @@ pub fn add_doc_refs(
             // rehash doublings without doubling
             // the bucket array's cache footprint
             // on narrow shapes (shrink_index
-            // returns a gross over-reserve)
-            idx.postings.reserve(if hint >= 8192 {
-                hint + hint / 2
-            } else {
-                hint
-            });
+            // returns a gross over-reserve).
+            // Batch 16 S1: sync_index_keyed has
+            // already reserved the postings table
+            // to the row count on the build path
+            // (bucket capacity past the hint), so
+            // this second reserve only grew the
+            // slots Vec to 2.5x the hint -- a
+            // multi-MB allocation shrink_index
+            // then frees on narrow-vocabulary
+            // builds. Reserve only when the table
+            // is not already sized to the hint
+            // (direct add_doc callers); capacity
+            // is unobservable either way.
+            if idx.postings.capacity() < hint {
+                idx.postings.reserve(if hint >= 8192 {
+                    hint + hint / 2
+                } else {
+                    hint
+                });
+            }
             // arm memo grouping for this fresh
             // build (dropped by shrink_index at
             // sync end; a resident index taking
@@ -10820,26 +10892,28 @@ pub fn encode_index_blob_gen(
         // (batch 14 S1: ~1MB memset per encode at
         // build scale); every word is written
         // below before the kernel reads it.
+        // Directory stride four (batch 16 S1):
+        // the kernel reads term/entries ptr+len
+        // only; the old six-word entry's two
+        // zeroed scratch words were pure writes.
         let mut directory: Vec<u64> =
-            Vec::with_capacity(6 * tokens.len());
-        // SAFETY: capacity covers 6*tokens.len();
+            Vec::with_capacity(4 * tokens.len());
+        // SAFETY: capacity covers 4*tokens.len();
         // u64 has no drop or validity invariant,
-        // and the loop below writes all six words
-        // of every entry before any read.
+        // and the loop below writes all four
+        // words of every entry before any read.
         unsafe {
-            directory.set_len(6 * tokens.len());
+            directory.set_len(4 * tokens.len());
         }
         for (ti, (_, token, entries_opt)) in
             tokens.iter().enumerate()
         {
             let entries = entries_opt.unwrap();
-            directory[6 * ti] = token.as_ptr() as u64;
-            directory[6 * ti + 1] = token.len() as u64;
-            directory[6 * ti + 2] =
+            directory[4 * ti] = token.as_ptr() as u64;
+            directory[4 * ti + 1] = token.len() as u64;
+            directory[4 * ti + 2] =
                 entries.as_ptr() as u64;
-            directory[6 * ti + 3] = entries.len() as u64;
-            directory[6 * ti + 4] = 0;
-            directory[6 * ti + 5] = 0;
+            directory[4 * ti + 3] = entries.len() as u64;
         }
         let start = out.len();
         let mut out_len: usize = 0;

@@ -72,6 +72,14 @@
 # wall ~1.45s, product sha unchanged, threads
 # th1-everywhere equal to the asymmetric
 # default there (kept, for larger crates).
+# Batch16 S5 (see ../build.sh header): bodies
+# default threads (nproc+1)/2 -> (nproc+3)/4,
+# mirroring ../build.sh (4 vCPU: bodies 1,
+# object 1 -- th1-everywhere, which batch15
+# measured equal on the fts crate; the main
+# crate's bodies th2 thread mostly spins,
+# +8% step CPU). DUCK_RATTLE_THREADS still
+# overrides both exactly.
 # Usage: build_foreign.sh CRATE_NAME MAIN_RT OUT
 set -eu
 case "$0" in
@@ -92,7 +100,7 @@ if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
 else
   _np="$(nproc 2>/dev/null || echo 2)"
   case "$_np" in *[!0-9]*|"") _np=2 ;; esac
-  BODIES_TH=$(((_np + 1) / 2))
+  BODIES_TH=$(((_np + 3) / 4))
   OBJECT_TH=$(((_np + 1) / 4))
   [ "$BODIES_TH" -ge 1 ] || BODIES_TH=1
   [ "$OBJECT_TH" -ge 1 ] || OBJECT_TH=1

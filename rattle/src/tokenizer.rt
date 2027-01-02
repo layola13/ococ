@@ -3196,6 +3196,19 @@ unsafe extern "C" {
         out_len_units_delta: *mut i64,
         out_cjk_seg: *mut i64,
     ) -> i32;
+    fn duck_c_scan_u61_plain_compact(
+        text: *const u8,
+        text_len: usize,
+        cjk_seg_in: i64,
+        recs: *mut u64,
+        rec_cap: usize,
+        arena: *mut u8,
+        arena_cap: usize,
+        out_count: *mut usize,
+        out_arena_len: *mut usize,
+        out_len_units_delta: *mut i64,
+        out_cjk_seg: *mut i64,
+    ) -> i32;
 }
 
 fn tok_scan_c_enabled() -> bool {
@@ -3663,6 +3676,71 @@ pub fn tok_scan_u61_plain_into(
             cjk_seg_in,
             recs.as_mut_ptr(),
             recs.len() / 4,
+            arena.as_mut_ptr(),
+            arena.len(),
+            &mut count,
+            &mut arena_len,
+            &mut units,
+            &mut seg,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    Some(TokScanOut {
+        count,
+        arena_len,
+        len_units_delta: units,
+        cjk_seg: seg,
+    })
+}
+
+// Compact-record scan (batch 16 S1): two u64 per
+// record [key, lo | len << 32 | arena << 63], no
+// span/cls words, for the fast non-porter build
+// sink that reads only key/lo/len/arena. Same
+// accepted subset, order and accounting as
+// tok_scan_u61_plain_into; the pure ASCII arm
+// writes full records and is skipped here (the
+// C kernel scans ASCII prefixes itself), so
+// DUCK_RATTLE_C=0 returns None and the caller
+// runs its pure body. Buffers keep their
+// high-water length as above; a recs buffer
+// previously sized for full records simply has
+// spare capacity. None = refused/disabled.
+pub fn tok_scan_u61_plain_compact_into(
+    text: &[u8],
+    cjk_seg_in: i64,
+    recs: &mut Vec<u64>,
+    arena: &mut Vec<u8>,
+) -> Option<TokScanOut> {
+    if !tok_scan_c_enabled() {
+        return None;
+    }
+    let need_recs = 2 * (text.len() + 1);
+    if recs.len() < need_recs {
+        recs.reserve(need_recs - recs.len());
+        // SAFETY: as tok_scan_u61_plain_into.
+        unsafe { recs.set_len(need_recs) };
+    }
+    if arena.len() < text.len() {
+        arena.reserve(text.len() - arena.len());
+        // SAFETY: as tok_scan_u61_plain_into.
+        unsafe { arena.set_len(text.len()) };
+    }
+    let mut count: usize = 0;
+    let mut arena_len: usize = 0;
+    let mut units: i64 = 0;
+    let mut seg: i64 = 0;
+    // SAFETY: as tok_scan_u61_plain_into; rec_cap
+    // counts compact (two-u64) records.
+    let rc = unsafe {
+        duck_c_scan_u61_plain_compact(
+            text.as_ptr(),
+            text.len(),
+            cjk_seg_in,
+            recs.as_mut_ptr(),
+            recs.len() / 2,
             arena.as_mut_ptr(),
             arena.len(),
             &mut count,

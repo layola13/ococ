@@ -21,6 +21,7 @@ typedef struct {
     size_t arena_len; /* arena bytes used (needed) */
     int64_t units;    /* lenq4 delta so far */
     int64_t seg;      /* open CJK segment length */
+    int compact;      /* batch 16 S1: 2-u64 records */
 } Scan;
 
 /* pack8 of bytes[0..len]: first eight bytes
@@ -78,12 +79,35 @@ static void emit(Scan *s, uint64_t key, uint32_t lo,
         s->seg += 1;
     }
     if (s->count < s->rec_cap) {
-        uint64_t *r = s->recs + 4 * s->count;
-        r[0] = key;
-        r[1] = (uint64_t)lo | ((uint64_t)len << 32);
-        r[2] = (uint64_t)span_lo |
-               ((uint64_t)span_hi << 32);
-        r[3] = (uint64_t)cls | ((uint64_t)flags << 32);
+        if (s->compact) {
+            /* Compact record (batch 16 S1): the
+             * fast non-porter sink reads only key
+             * and lo/len/arena, so span and cls
+             * are not written at all -- half the
+             * record traffic per token (the cjk
+             * shape writes ~33MB of records per
+             * 20k-doc build at four u64). The
+             * arena flag rides the len word's top
+             * bit; compact scans refuse text past
+             * 2^31-1 bytes so len cannot reach
+             * that bit (see scan_impl). Token
+             * stream, order and accounting are
+             * the full record's exactly. */
+            uint64_t *r = s->recs + 2 * s->count;
+            r[0] = key;
+            r[1] = (uint64_t)lo |
+                   ((uint64_t)len << 32) |
+                   ((uint64_t)(flags & 1) << 63);
+        } else {
+            uint64_t *r = s->recs + 4 * s->count;
+            r[0] = key;
+            r[1] = (uint64_t)lo |
+                   ((uint64_t)len << 32);
+            r[2] = (uint64_t)span_lo |
+                   ((uint64_t)span_hi << 32);
+            r[3] = (uint64_t)cls |
+                   ((uint64_t)flags << 32);
+        }
     }
     s->count += 1;
 }
@@ -170,17 +194,18 @@ static int cjk_class(uint32_t cp) {
     return -1;
 }
 
-int duck_c_scan_u61_plain(const unsigned char *text,
-                          size_t text_len,
-                          int64_t cjk_seg_in,
-                          uint64_t *recs,
-                          size_t rec_cap,
-                          unsigned char *arena,
-                          size_t arena_cap,
-                          size_t *out_count,
-                          size_t *out_arena_len,
-                          int64_t *out_len_units_delta,
-                          int64_t *out_cjk_seg) {
+static int scan_impl(const unsigned char *text,
+                     size_t text_len,
+                     int64_t cjk_seg_in,
+                     uint64_t *recs,
+                     size_t rec_cap,
+                     unsigned char *arena,
+                     size_t arena_cap,
+                     size_t *out_count,
+                     size_t *out_arena_len,
+                     int64_t *out_len_units_delta,
+                     int64_t *out_cjk_seg,
+                     int compact) {
     Scan s;
     size_t i = 0;
     /* Open ASCII word; word_lo == SIZE_MAX = none. */
@@ -204,7 +229,14 @@ int duck_c_scan_u61_plain(const unsigned char *text,
         (arena == NULL && arena_cap != 0) ||
         out_count == NULL || out_arena_len == NULL ||
         out_len_units_delta == NULL ||
-        out_cjk_seg == NULL || text_len > 0xffffffffu)
+        out_cjk_seg == NULL || text_len > 0xffffffffu ||
+        /* Compact records pack the arena flag
+         * into the len word's top bit, so a
+         * token length must stay below 2^31;
+         * refusing longer text keeps that exact
+         * (the caller falls back to the full
+         * record scan / pure body). */
+        (compact && text_len > 0x7fffffffu))
         return DUCK_SCAN_INVALID;
     /* Batch 12 audit: seg accumulates one per
      * CJK unigram; a carried segment near
@@ -226,6 +258,7 @@ int duck_c_scan_u61_plain(const unsigned char *text,
     s.arena_len = 0;
     s.units = 0;
     s.seg = cjk_seg_in;
+    s.compact = compact;
 
     while (i < text_len) {
         unsigned char b0 = text[i];
@@ -318,6 +351,12 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                 int64_t seg;
                 uint64_t *recs;
                 uint64_t uni_key;
+                /* Compact records are two u64
+                 * (batch 16 S1, see emit): the
+                 * record stride is a shift and
+                 * the span/cls stores are skipped;
+                 * the branch is loop-invariant. */
+                unsigned rshift = compact ? 1 : 2;
                 if (word_lo != (size_t)-1) {
                     flush_word(&s, word_lo, i,
                                word_upper);
@@ -338,7 +377,7 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                           ((uint64_t)b2 << 40);
                 if (have_prev) {
                     if (count < cap) {
-                        uint64_t *r = recs + 4 * count;
+                        uint64_t *r = recs + (count << rshift);
                         r[0] = prev_key |
                                (uni_key >>
                                 (8 * prev_len));
@@ -346,22 +385,27 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                                ((uint64_t)(i + 3 -
                                            prev_lo)
                                 << 32);
-                        r[2] = (uint64_t)prev_lo |
-                               ((uint64_t)(i + 3)
-                                << 32);
-                        r[3] = (uint64_t)
-                            DUCK_SCAN_CLS_CJK_BI;
+                        if (!compact) {
+                            r[2] = (uint64_t)prev_lo |
+                                   ((uint64_t)(i + 3)
+                                    << 32);
+                            r[3] = (uint64_t)
+                                DUCK_SCAN_CLS_CJK_BI;
+                        }
                     }
                     count += 1;
                 }
                 if (count < cap) {
-                    uint64_t *r = recs + 4 * count;
+                    uint64_t *r = recs + (count << rshift);
                     r[0] = uni_key;
                     r[1] = (uint64_t)i | (3ULL << 32);
-                    r[2] = (uint64_t)i |
-                           ((uint64_t)(i + 3) << 32);
-                    r[3] = (uint64_t)
-                        DUCK_SCAN_CLS_CJK_UNI;
+                    if (!compact) {
+                        r[2] = (uint64_t)i |
+                               ((uint64_t)(i + 3)
+                                << 32);
+                        r[3] = (uint64_t)
+                            DUCK_SCAN_CLS_CJK_UNI;
+                    }
                 }
                 count += 1;
                 seg += 1;
@@ -388,28 +432,32 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                               ((uint64_t)b1 << 48) |
                               ((uint64_t)b2 << 40);
                     if (count < cap) {
-                        uint64_t *r = recs + 4 * count;
+                        uint64_t *r = recs + (count << rshift);
                         r[0] = prev_key |
                                (uni_key >> 24);
                         r[1] = (uint64_t)(i - 3) |
                                (6ULL << 32);
-                        r[2] = (uint64_t)(i - 3) |
-                               ((uint64_t)(i + 3)
-                                << 32);
-                        r[3] = (uint64_t)
-                            DUCK_SCAN_CLS_CJK_BI;
+                        if (!compact) {
+                            r[2] = (uint64_t)(i - 3) |
+                                   ((uint64_t)(i + 3)
+                                    << 32);
+                            r[3] = (uint64_t)
+                                DUCK_SCAN_CLS_CJK_BI;
+                        }
                     }
                     count += 1;
                     if (count < cap) {
-                        uint64_t *r = recs + 4 * count;
+                        uint64_t *r = recs + (count << rshift);
                         r[0] = uni_key;
                         r[1] = (uint64_t)i |
                                (3ULL << 32);
-                        r[2] = (uint64_t)i |
-                               ((uint64_t)(i + 3)
-                                << 32);
-                        r[3] = (uint64_t)
-                            DUCK_SCAN_CLS_CJK_UNI;
+                        if (!compact) {
+                            r[2] = (uint64_t)i |
+                                   ((uint64_t)(i + 3)
+                                    << 32);
+                            r[3] = (uint64_t)
+                                DUCK_SCAN_CLS_CJK_UNI;
+                        }
                     }
                     count += 1;
                     seg += 1;
@@ -526,4 +574,43 @@ int duck_c_scan_u61_plain(const unsigned char *text,
     if (s.arena_len > arena_cap)
         return DUCK_SCAN_ARENA_CAP;
     return DUCK_SCAN_OK;
+}
+
+int duck_c_scan_u61_plain(const unsigned char *text,
+                          size_t text_len,
+                          int64_t cjk_seg_in,
+                          uint64_t *recs,
+                          size_t rec_cap,
+                          unsigned char *arena,
+                          size_t arena_cap,
+                          size_t *out_count,
+                          size_t *out_arena_len,
+                          int64_t *out_len_units_delta,
+                          int64_t *out_cjk_seg) {
+    return scan_impl(text, text_len, cjk_seg_in, recs,
+                     rec_cap, arena, arena_cap,
+                     out_count, out_arena_len,
+                     out_len_units_delta, out_cjk_seg,
+                     0);
+}
+
+/* Compact-record form (batch 16 S1): two u64 per
+ * record, [key, lo | len << 32 | arena << 63];
+ * span and cls are not written. Same accepted
+ * subset, emission order and accounting; text
+ * past 2^31-1 bytes refuses (the arena bit).
+ * rec_cap counts compact records. */
+int duck_c_scan_u61_plain_compact(
+    const unsigned char *text, size_t text_len,
+    int64_t cjk_seg_in, uint64_t *recs,
+    size_t rec_cap, unsigned char *arena,
+    size_t arena_cap, size_t *out_count,
+    size_t *out_arena_len,
+    int64_t *out_len_units_delta,
+    int64_t *out_cjk_seg) {
+    return scan_impl(text, text_len, cjk_seg_in, recs,
+                     rec_cap, arena, arena_cap,
+                     out_count, out_arena_len,
+                     out_len_units_delta, out_cjk_seg,
+                     1);
 }

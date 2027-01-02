@@ -945,6 +945,38 @@ fn fold_c_enabled() -> bool {
     })
 }
 
+// Batch 16 S3: fast compact decode below, priced
+// with paired daemon A/B. Rollback:
+// DUCK_RATTLE_FOLD_FASTDECODE=off restores the
+// general compact loop. Also priced and refused
+// this batch (numbers in the batch report): C
+// hash full-chunk unroll / shift-prime multiply /
+// chunk prefetch (warm 1.10x / 1.16x / 1.11x vs
+// current dual lane64 -- imul throughput floor),
+// and an all-rows header burst before segment
+// decode (paired fold-CPU median ratio
+// 0.996 / 0.994 over two 60-pair runs, trimmed
+// geomean flipping 0.951 -> 1.023: allocation
+// order across segments is not the cost, as
+// batches 12-13 found within a segment).
+fn fold_fastdecode_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if let Ok(v) =
+            std::env::var("DUCK_RATTLE_FOLD_FASTDECODE")
+        {
+            let lv = v.to_lowercase();
+            if lv == "0" || lv == "off"
+                || lv == "false" || lv == "no"
+            {
+                return false;
+            }
+        }
+        true
+    })
+}
+
 // Batch 15 S3 re-priced the fold representation
 // floor from new angles (fresh-process probe:
 // load + materialize of the 20k corpus, process
@@ -1223,6 +1255,37 @@ fn parse_segment_compact_into(
         rows_out.reserve(n);
     }
     let rows_base = rows_out.len();
+    if !want_spans
+        && fold_grouped_enabled()
+        && fold_fastdecode_enabled()
+    {
+        parse_segment_compact_fast(
+            data, n_cols, n, rows_out, rows_base,
+        )?;
+        return Ok(Vec::new());
+    }
+    parse_segment_compact_general(
+        data,
+        n_cols,
+        n,
+        want_spans,
+        rows_out,
+        rows_base,
+    )
+}
+
+// General compact loop (the pre-batch-16 body):
+// grouped burst at rows_base, or interleaved row
+// allocation when grouped is rolled back.
+fn parse_segment_compact_general(
+    data: &[u8],
+    n_cols: usize,
+    n: usize,
+    want_spans: bool,
+    rows_out: &mut Vec<Vec<Cell>>,
+    rows_base: usize,
+) -> Result<Vec<(usize, usize)>, String> {
+    let payload_len = data.len();
     // Grouped row allocation (batch 12 S4, see
     // fold_grouped_enabled): preallocate this
     // segment's row Vecs in one burst; the decode
@@ -1479,6 +1542,261 @@ fn parse_segment_compact_into(
         return Err(String::from("trailing bytes in segment"));
     }
     Ok(spans)
+}
+
+// Fast compact decode (batch 16 S3): the grouped,
+// no-spans fold shape only -- every check, message
+// and their order are the general loop's, with the
+// per-row grouped/want_spans branches, the local
+// row header and checked varint byte loads
+// removed, and width<=4 ints read as
+// one unaligned big-endian load when 4 bytes are in
+// bounds (byte form at the payload tail, same
+// value). Cells publish with set_len per cell as
+// before, so an error return drops exactly the
+// cells written. The grouped burst runs here
+// (capacity for rows_base + n reserved by caller).
+// Rollback: DUCK_RATTLE_FOLD_FASTDECODE=off.
+fn parse_segment_compact_fast(
+    data: &[u8],
+    n_cols: usize,
+    n: usize,
+    rows_out: &mut Vec<Vec<Cell>>,
+    rows_base: usize,
+) -> Result<(), String> {
+    let payload_len = data.len();
+    let rows_ptr = rows_out.as_mut_ptr();
+    let mut i: usize = 0;
+    while i < n {
+        // SAFETY: rows_base + i < rows_base + n
+        // <= capacity (caller reserve).
+        unsafe {
+            std::ptr::write(
+                rows_ptr.add(rows_base + i),
+                Vec::with_capacity(n_cols),
+            );
+        }
+        i += 1;
+    }
+    // SAFETY: the n headers above are initialized.
+    unsafe {
+        rows_out.set_len(rows_base + n);
+    }
+    let mut pos: usize = 5;
+    let mut r: usize = 0;
+    while r < n {
+        // Row-length uvarint, one/two-byte forms
+        // inline with unchecked loads (the bounds
+        // tests are the proof); anything else goes
+        // through uvarint_at and keeps its errors.
+        let (v, next) = if pos < payload_len
+            && unsafe { *data.get_unchecked(pos) } < 0x80
+        {
+            (
+                unsafe { *data.get_unchecked(pos) } as u64,
+                pos + 1,
+            )
+        } else if pos + 1 < payload_len
+            && unsafe { *data.get_unchecked(pos + 1) }
+                < 0x80
+        {
+            (
+                ((unsafe { *data.get_unchecked(pos) }
+                    & 0x7f) as u64)
+                    | ((unsafe {
+                        *data.get_unchecked(pos + 1)
+                    } as u64)
+                        << 7),
+                pos + 2,
+            )
+        } else {
+            uvarint_at(data, pos, payload_len)
+                .map_err(String::from)?
+        };
+        if v > MAX_RECORD_BYTES as u64 {
+            return Err(String::from(
+                "segment row length out of range",
+            ));
+        }
+        let len = v as usize;
+        let start = next;
+        if start + len > payload_len {
+            return Err(String::from("truncated"));
+        }
+        pos = start;
+        // SAFETY: rows_base + r is a published slot
+        // (burst above) and rows_out does not grow
+        // during the loop.
+        let row_hdr = unsafe { rows_ptr.add(rows_base + r) };
+        let row_ptr = unsafe { (*row_hdr).as_mut_ptr() };
+        let mut j: usize = 0;
+        while j < n_cols {
+            let cell: Cell;
+            if pos >= payload_len {
+                return Err(String::from("truncated"));
+            }
+            // SAFETY: pos < payload_len, checked above.
+            let tag = unsafe { *data.get_unchecked(pos) };
+            pos += 1;
+            if tag >= 16 {
+                let w = (tag - 16) as usize;
+                if pos + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                cell = Cell::Text(compact_text_bytes(
+                    data, pos, w,
+                ));
+                pos += w;
+            } else if tag == 0 {
+                cell = Cell::Null;
+            } else if tag <= 8 {
+                let w = tag as usize;
+                if pos + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                let val = if w <= 4
+                    && pos + 4 <= payload_len
+                {
+                    // One unaligned load: the w
+                    // big-endian bytes (1 <= w <= 4;
+                    // tag 0 is Null above) are the top
+                    // w bytes of the loaded word.
+                    let word = u32::from_be_bytes(unsafe {
+                        *data
+                            .get_unchecked(pos..pos + 4)
+                            .as_ptr()
+                            .cast::<[u8; 4]>()
+                    });
+                    let acc =
+                        (word >> (8 * (4 - w as u32)))
+                            as u64;
+                    let b0 = (word >> 24) as u64;
+                    if b0 >= 128 {
+                        (acc as i64)
+                            - (1i64 << (8 * (w as u32)))
+                    } else {
+                        acc as i64
+                    }
+                } else if w <= 4 {
+                    // Payload tail: byte form, exactly
+                    // the general loop's reads.
+                    {
+                        let b0 = unsafe {
+                            *data.get_unchecked(pos)
+                        } as u64;
+                        let mut acc: u64 = b0;
+                        if w >= 2 {
+                            acc = (acc << 8)
+                                | (unsafe {
+                                    *data.get_unchecked(
+                                        pos + 1,
+                                    )
+                                } as u64);
+                        }
+                        if w >= 3 {
+                            acc = (acc << 8)
+                                | (unsafe {
+                                    *data.get_unchecked(
+                                        pos + 2,
+                                    )
+                                } as u64);
+                        }
+                        if w >= 4 {
+                            acc = (acc << 8)
+                                | (unsafe {
+                                    *data.get_unchecked(
+                                        pos + 3,
+                                    )
+                                } as u64);
+                        }
+                        if b0 >= 128 {
+                            (acc as i64)
+                                - (1i64
+                                    << (8 * (w as u32)))
+                        } else {
+                            acc as i64
+                        }
+                    }
+                } else {
+                    let mut acc: u64 = 0;
+                    let mut k: usize = 0;
+                    while k < w {
+                        acc = (acc << 8)
+                            | (data[pos + k] as u64);
+                        k += 1;
+                    }
+                    if w < 8 && data[pos] >= 128 {
+                        (acc as i64)
+                            - (1i64 << (8 * (w as u32)))
+                    } else {
+                        acc as i64
+                    }
+                };
+                pos += w;
+                cell = Cell::Int(val);
+            } else if tag == 9 {
+                let (nv, next) = if pos < payload_len
+                    && unsafe {
+                        *data.get_unchecked(pos)
+                    } < 0x80
+                {
+                    (
+                        unsafe {
+                            *data.get_unchecked(pos)
+                        } as u64,
+                        pos + 1,
+                    )
+                } else if pos + 1 < payload_len
+                    && unsafe {
+                        *data.get_unchecked(pos + 1)
+                    } < 0x80
+                {
+                    (
+                        ((unsafe {
+                            *data.get_unchecked(pos)
+                        } & 0x7f) as u64)
+                            | ((unsafe {
+                                *data.get_unchecked(pos + 1)
+                            } as u64)
+                                << 7),
+                        pos + 2,
+                    )
+                } else {
+                    uvarint_at(data, pos, payload_len)
+                        .map_err(String::from)?
+                };
+                if nv > MAX_CELL_BYTES as u64 {
+                    return Err(String::from("cell over bound"));
+                }
+                let w = nv as usize;
+                if next + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                cell = Cell::Text(compact_text_bytes(
+                    data, next, w,
+                ));
+                pos = next + w;
+            } else {
+                return Err(String::from("bad compact cell tag"));
+            }
+            // SAFETY: j < n_cols == row capacity, and
+            // row_ptr is the slot's allocation, unmoved
+            // since it was taken.
+            unsafe {
+                std::ptr::write(row_ptr.add(j), cell);
+                (*row_hdr).set_len(j + 1);
+            }
+            j += 1;
+        }
+        if pos != start + len {
+            return Err(String::from("segment row length mismatch"));
+        }
+        r += 1;
+    }
+    if pos != payload_len {
+        return Err(String::from("trailing bytes in segment"));
+    }
+    Ok(())
 }
 
 // Owned-payload form (batch 7 S3): the fold already

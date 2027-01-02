@@ -1503,3 +1503,97 @@ compile ~4.3s structural. No full-superiority
 claim. All 15 test scripts + diff_harness
 (equal=121 gap=1) + e2e OCaml differential
 green (coordinator run, tmpfs TMPDIR).
+
+## Perf batch 16 (2027-01-03, 8 shards, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~1.1; sqlite
+reference measured in the same run for
+extended shapes (cjk/cjkpure semantic
+superset, different token volume).
+
+| item | batch15 | batch16 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 41.7 | 40.4 | 62.3 |
+| ext cjk build | 86.3 | 92.6 (load) | 64.8 (1.41, superset) |
+| ext cjkpure build | 67.5 | 74.5 (load) | 50.6 (1.46, superset) |
+| ext trigram / porter | 229.3/64.0 | **217.5/62.7** | 260.0/83.1 |
+| ext caps | 47.5 | 49.5 | 57.0 |
+| ext large_vocab/long_doc/rare | 74.8/44.9/48.1 | 76.6/46.5/**47.6** | 99.7/48.9/58.0 |
+| reload hello / fold est | 0.33/5.74 | 0.33/**5.68** | 0.3 open+point |
+| update steady2 | 8.2 | 10.1 (noise vals 8.3-14.6) | 2.5 in-proc |
+| delete+restore | 28.7 | **23.9** | 1.8 in-proc |
+| concurrent 8x50 kv ack | 20.3 | 20.9 | 84 |
+| seal+unseal 3.65MB | 60.4 | 60.4 | n/a |
+| Pss fts/search/idle3s | 17.3/18.3/4.5MiB | 17.3/18.4/4.7MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 4.29-4.39s | 4.30-4.61s (3 runs, load) | OCaml 87.1s |
+| product size | 4,833,840B | 4,866,768B static-pie | OCaml duck+reader ~11MB |
+
+What landed: cjk compact scan record
+(2-u64 fast non-porter records, sink
+rec_stride 2/4, encode directory stride
+6->4, flush overflow-check equivalent
+simplification, add_doc reserve gate;
+shard paired cjkpure CPU geomean 0.990,
+sidecar payload identical, audit same
+batch). Serve seq constants (narrow-mask
+statx identity replacing two metadata()
+calls, conn-local fields stash, hot-op
+early dispatch, length dispatch; ack-
+after-fsync unchanged, rollback
+OPENCODE_DUCK_SEQ_FAST=off; shard large-
+shape update daemon CPU paired 0.953).
+Reload fold strict-work fast decode ring
+for grouped no-spans shape (rollback
+DUCK_RATTLE_FOLD_FASTDECODE=off; shard
+paired fold CPU ~1.5%, four mechanisms
+priced and refused with evidence).
+Long idle priced closed: daemon/reader/
+twin Pss flat to 130s, batch-15 isolation
+holds, no application-layer mitigation
+ships (bounded re-release and poll
+backoff falsified; disconnect-race loser
++1.94MiB PD bound and twin constant
+2MiB AHP remain std-lever items; comment-
+only shard). Compile bodies threads
+(nproc+1)/2 -> (nproc+3)/4 (th1 here;
+shard full-build CPU paired median ~0.94,
+frozen-snapshot product bytes identical).
+Point-read wired into production
+store/backend callers (exists_composite
+first caller, known-schema composite
+point read, dedicated rollback
+OPENCODE_DUCK_CLIENT_POINT_READ=off;
+four-arm frame differential identical,
+point latency IPC-bound paired
+0.989-0.998, no headline; main/cli
+adapter recipe recorded). Engine/domain
+quadratic removal: index-cache hash
+grouping + binary probe (keyed update/
+delete x50 at 20k distinct: ~172700/
+109471ms -> 11.8/13.9ms shard paired),
+hits-only p15_put, borrowed kv/domain
+scans (get/list paired 0.003-0.15;
+rollback DUCK_RATTLE_S7_FAST=off).
+Seal wide GCM (VAES+VPCLMULQDQ 256B
+groups, dispatch fully feature/OS gated,
+fallback 128-bit NI then portable;
+shard CPU sum paired 0.962-0.964,
+envelope bytes unchanged, audit same
+batch) + bench --seal-profile/--seal-ab.
+
+Still behind, not softened: cjk/cjkpure
+build ~1.4x sqlite this run (superset
+volume; coordinator run under load,
+shard paired CPU ~0.99); seq update/
+delete vs sqlite in-process (IPC +
+ack-fsync design cost; batch forms
+coalesced, engine quadratic removed);
+reload fold ~5.7ms representation floor;
+long-idle std-lever bounds above;
+one-shot compile ~4.3s class structural.
+No full-superiority claim. All 15 test
+scripts + diff_harness (equal=121 gap=1)
++ e2e OCaml differential green
+(coordinator run, tmpfs TMPDIR).

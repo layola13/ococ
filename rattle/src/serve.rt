@@ -995,21 +995,27 @@ pub fn is_batchable(name: &[u8]) -> bool {
 // the table stays the authority -- the self-test
 // pins the lists against every table row.
 fn is_group_write_name(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"kv_set"
-            | b"kv_delete"
-            | b"create_table"
-            | b"row_put"
-            | b"row_delete"
-            | b"row_replace"
-            | b"row_delete_keys"
-            | b"create_table_qualified"
-            | b"row_put_qualified"
-            | b"row_replace_qualified"
-            | b"row_delete_keys_qualified"
-            | b"row_delete_qualified"
-    )
+    // Batch 16 S2: the twelve names all have
+    // distinct lengths, so dispatch on length
+    // first and compare at most one name (the
+    // matches! form compared sequentially; the
+    // self-test still pins this list against
+    // every OP_TABLE row).
+    match name.len() {
+        6 => name == b"kv_set",
+        7 => name == b"row_put",
+        9 => name == b"kv_delete",
+        10 => name == b"row_delete",
+        11 => name == b"row_replace",
+        12 => name == b"create_table",
+        15 => name == b"row_delete_keys",
+        17 => name == b"row_put_qualified",
+        20 => name == b"row_delete_qualified",
+        21 => name == b"row_replace_qualified",
+        22 => name == b"create_table_qualified",
+        25 => name == b"row_delete_keys_qualified",
+        _ => false,
+    }
 }
 
 pub fn is_write_op(name: &[u8]) -> bool {
@@ -3462,6 +3468,75 @@ pub fn main_tail_bytes(srv: &Server) -> i64 {
     tail as i64
 }
 
+// Batch 16 S2: narrow-mask statx for the two
+// per-ack identity stats (serve lock + base).
+// std::fs::metadata asks STATX_ALL; the ack
+// path only reads ino/size/dev, and the kernel
+// fills just the masked fields (dev major/minor
+// ride along unmasked). Same path walk, same
+// SYNC_AS_STAT freshness, same error meaning:
+// any failure is the metadata Err arm. Returns
+// None when the fast form cannot judge (NUL in
+// path -- the is_string precondition -- or a
+// statx refusal of the form itself, ENOSYS /
+// EINVAL), and the caller falls back to
+// metadata; Some(None) is a judged stat
+// failure, Some(Some((ino, size, dev))) the
+// identity. Layout is struct statx (256B):
+// ino u64@32, size u64@40, dev_major u32@136,
+// dev_minor u32@140; dev is makedev(major,
+// minor), the st_dev encoding metadata reports.
+fn statx_identity(
+    path: &[u8],
+) -> Option<Option<(u64, u64, u64)>> {
+    if path.contains(&0) || path.len() >= 512 {
+        return None;
+    }
+    // The linux string form is NUL-terminated
+    // (specs.linux.is_string): copy the path
+    // into a stack buffer with its terminator;
+    // longer paths take the metadata fallback.
+    let mut cpath = [0u8; 512];
+    cpath[..path.len()].copy_from_slice(path);
+    // AT_FDCWD (-100) in the u32 dirfd slot;
+    // mask STATX_INO | STATX_SIZE.
+    const AT_FDCWD_U32: u32 = 4294967196;
+    let mut buf = [0u8; 256];
+    let rc = std::os::linux::statx(
+        AT_FDCWD_U32,
+        &cpath[..path.len() + 1],
+        0,
+        0x100 | 0x200,
+        &mut buf,
+    );
+    if rc != 0 {
+        // EPERM / EINVAL / ENOSYS refuse the form
+        // itself (sandbox or old kernel); metadata
+        // has its own fallback for those.
+        if rc == -1 || rc == -22 || rc == -38 {
+            return None;
+        }
+        return Some(None);
+    }
+    let ino = u64::from_le_bytes(
+        buf[32..40].try_into().unwrap(),
+    );
+    let size = u64::from_le_bytes(
+        buf[40..48].try_into().unwrap(),
+    );
+    let major = u32::from_le_bytes(
+        buf[136..140].try_into().unwrap(),
+    ) as u64;
+    let minor = u32::from_le_bytes(
+        buf[140..144].try_into().unwrap(),
+    ) as u64;
+    let dev = ((major & 0xfff) << 8)
+        | (minor & 0xff)
+        | ((minor & !0xff) << 12)
+        | ((major & !0xfff) << 32);
+    Some(Some((ino, size, dev)))
+}
+
 // Phase-302 commit lock refusal: a frame applied
 // before the serve lock was deleted/replaced
 // refuses at commit, journal retained, no reload.
@@ -3469,6 +3544,17 @@ pub fn serve_lock_intact_srv(srv: &Server) -> bool {
     match &srv.serve_lock {
         None => true,
         Some((lock_path, ino, dev)) => {
+            if seq_fast_enabled() {
+                match statx_identity(lock_path.as_bytes())
+                {
+                    Some(Some((st_ino, _, st_dev))) => {
+                        return st_ino == *ino
+                            && st_dev == *dev;
+                    }
+                    Some(None) => return false,
+                    None => {}
+                }
+            }
             match std::fs::metadata(lock_path) {
                 Ok(st) => st.ino() == *ino && st.dev() == *dev,
                 Err(_) => false,
@@ -8007,6 +8093,39 @@ fn apply_op_gc(
             _ => ensure_materialized(srv)?,
         }
     }
+    // Batch 16 S2: hot ack ops dispatch before
+    // the long match (row_delete_keys sat ~14
+    // pattern compares deep). Guards and bodies
+    // are the match arms' own; a guard miss
+    // falls through to the match and its exact
+    // shape errors, so semantics are unchanged.
+    if seq_fast_enabled() {
+        match op {
+            b"row_put" if !args.is_empty() => {
+                let cells =
+                    eng_cells_of_fields(&args[1..])?;
+                srv.dirty = true;
+                db_engine::insert_classified(
+                    &mut srv.db,
+                    &args[0],
+                    cells,
+                )
+                .map_err(eng_err)?;
+                return Ok(Vec::new());
+            }
+            b"row_delete_keys" if args.len() >= 2 => {
+                return row_delete_keys_op(
+                    srv, &args[0], &args[1], &args[2..],
+                );
+            }
+            b"kv_set"
+                if args.len() == 2 || args.len() == 3 =>
+            {
+                return kv_set_op(srv, args);
+            }
+            _ => {}
+        }
+    }
     match op {
         b"ping" if args.is_empty() => Ok(vec![b"pong".to_vec()]),
         b"commit_stats" if args.is_empty() => Ok(vec![
@@ -10134,7 +10253,14 @@ fn kv_run_clean(srv: &Server, ops: &[CoalesceOp]) -> bool {
 }
 
 fn coalesce_candidate(op: &[u8]) -> bool {
-    matches!(op, b"kv_set" | b"row_delete_keys" | b"row_replace")
+    // Distinct lengths (6/11/15), as
+    // is_group_write_name.
+    match op.len() {
+        6 => op == b"kv_set",
+        11 => op == b"row_replace",
+        15 => op == b"row_delete_keys",
+        _ => false,
+    }
 }
 
 // Run cap per coalesced pass: bounds the decoded
@@ -11268,6 +11394,31 @@ pub fn vanished_kind_srv(srv: &Server) -> VanishedKind {
     if !established {
         return VanishedKind::None;
     }
+    // Batch 16 S2: same judgement over the
+    // narrow statx (ino + size) when it can
+    // judge; metadata is the fallback and the
+    // seq-fast rollback shape.
+    if seq_fast_enabled() {
+        match statx_identity(path.as_bytes()) {
+            Some(None) => {
+                return VanishedKind::BaseVanished;
+            }
+            Some(Some((ino, size, _))) => {
+                let shrunk = (size as usize)
+                    < srv.pdb.base_len
+                    && match srv.pdb.base_ino {
+                        None => true,
+                        Some(base_ino) => base_ino == ino,
+                    };
+                return if shrunk {
+                    VanishedKind::BaseShrunk
+                } else {
+                    VanishedKind::None
+                };
+            }
+            None => {}
+        }
+    }
     match std::fs::metadata(path.as_ref()) {
         Err(_) => VanishedKind::BaseVanished,
         Ok(m) => {
@@ -12277,6 +12428,38 @@ fn fields_pool_return(
     fields_pool_push(&mut pool, fields);
 }
 
+// Batch 16 S2: conn-local fields stash. The
+// synchronous shape decodes the next frame on
+// the same connection thread, so its fields
+// vec never needs the shared pool: stash it on
+// the connection (same retention bounds as a
+// pool entry, inners cleared the same way) and
+// take it back at the next frame's decode.
+// Oversize shapes drop, exactly as the pool
+// refused them. The stash is dropped at the
+// proven-idle point beside the reply buffer
+// (ConnBuf::fill), so it cannot pin the
+// connection heap's segments while idle.
+fn fields_stash(
+    stash: &mut Option<Vec<Vec<u8>>>,
+    mut fields: Vec<Vec<u8>>,
+) {
+    if fields.len() > 16 {
+        return;
+    }
+    let mut total_cap: usize = 0;
+    let mut i: usize = 0;
+    while i < fields.len() {
+        total_cap += fields[i].capacity();
+        if total_cap > 16384 {
+            return;
+        }
+        fields[i].clear();
+        i += 1;
+    }
+    *stash = Some(fields);
+}
+
 // Drop every pooled entry (idle release
 // points). Pooled blocks are small live
 // allocations scattered over the connection
@@ -12353,7 +12536,7 @@ fn gc_apply_one(srv: &mut Server, fields: &[Vec<u8>]) -> Payload {
 fn gc_run_batch(
     shared: &std::sync::Arc<SharedServer>,
     batch: Vec<GcRequest>,
-) -> (i64, Option<Payload>) {
+) -> (i64, Option<Payload>, Option<Vec<Vec<u8>>>) {
     shared.rw_lock_write();
     let mut checkpoint_due = false;
     let mut commit_us: i64 = 0;
@@ -12581,7 +12764,23 @@ fn gc_run_batch(
         }
         i += 1;
     }
-    if seq_fast_enabled() {
+    // Batch 16 S2: a lone-leader direct batch
+    // hands its fields back to the connection
+    // thread that decoded them (conn-local
+    // stash in process_frame) instead of the
+    // shared pool: no pool lock on either side
+    // of the ack and the buffers stay on the
+    // heap that will decode the next frame.
+    // Queued batches keep the pool return.
+    let mut own_fields: Option<Vec<Vec<u8>>> = None;
+    if seq_fast_enabled()
+        && batch.len() == 1
+        && batch[0].slot.is_none()
+    {
+        for req in batch.into_iter() {
+            own_fields = Some(req.fields);
+        }
+    } else if seq_fast_enabled() {
         // Recycle the decoded field buffers for
         // the next frames.
         if batch.len() == 1 {
@@ -12604,7 +12803,7 @@ fn gc_run_batch(
     if checkpoint_due {
         maybe_spawn_checkpoint(shared);
     }
-    (commit_us, own_result)
+    (commit_us, own_result, own_fields)
 }
 
 // Between batches, yield until queued readers /
@@ -12807,7 +13006,7 @@ fn gc_lead_from(
             );
         }
         let batch_len = batch.len();
-        let (commit_us, _) = gc_run_batch(shared, batch);
+        let (commit_us, _, _) = gc_run_batch(shared, batch);
         batches_done += 1;
         // Fold batch stats and check for more work
         // in one hold (delivery itself took no gc
@@ -12840,7 +13039,14 @@ pub fn group_write(
     let mut fields: Vec<Vec<u8>> =
         vec![Vec::new(), op.to_vec()];
     fields.extend(args.iter().cloned());
-    group_write_owned(shared, fields)
+    let (result, returned) =
+        group_write_owned(shared, fields);
+    if let Some(fields) = returned {
+        if seq_fast_enabled() {
+            fields_pool_return(shared, fields);
+        }
+    }
+    result
 }
 
 // Owned form: the frame router already owns the
@@ -12855,10 +13061,15 @@ pub fn group_write(
 // (the only case that arms the window). The
 // waiter then parks on its own slot: Done is
 // its ack, Lead is a tenure handoff to claim.
+// Returns the ack plus, on the lone-leader
+// direct path, the decoded fields back to the
+// caller for conn-local reuse (batch 16 S2);
+// queued writers' fields stay with the leader
+// and return through the pool, so None there.
 pub fn group_write_owned(
     shared: &std::sync::Arc<SharedServer>,
     fields: Vec<Vec<u8>>,
-) -> Payload {
+) -> (Payload, Option<Vec<Vec<u8>>>) {
     // Lone-leader direct batch (batch 15 S2):
     // no leader, empty queue and no gather
     // armed (last batch was single and the
@@ -12900,7 +13111,7 @@ pub fn group_write_owned(
                 fields,
                 slot: None,
             }];
-            let (commit_us, own) =
+            let (commit_us, own, own_fields) =
                 gc_run_batch(shared, batch);
             let more_queued = {
                 let mut gc = shared.gc.lock();
@@ -12928,12 +13139,13 @@ pub fn group_write_owned(
                 }
                 gc_lead_from(shared, 1);
             }
-            return match own {
+            let result = match own {
                 Some(result) => result,
                 None => Err(other(
                     b"group commit lost result",
                 )),
             };
+            return (result, own_fields);
         }
     }
     let slot = GcSlot::new();
@@ -12965,7 +13177,7 @@ pub fn group_write_owned(
     if lead_now {
         gc_lead(shared);
     }
-    gc_slot_wait(shared, &slot)
+    (gc_slot_wait(shared, &slot), None)
 }
 
 // Wait for one slot's ack: Done is the result
@@ -13706,6 +13918,9 @@ impl ConnBuf {
         stream: &mut UnixStream,
         deadline: Option<Instant>,
         idle_reply: Option<&mut Vec<u8>>,
+        idle_fields: Option<
+            &mut Option<Vec<Vec<u8>>>,
+        >,
     ) -> bool {
         if self.buf.len() - self.len < 8192 {
             if self.start > 0 {
@@ -13782,6 +13997,7 @@ impl ConnBuf {
             };
         let mut next_release_ms: u64 = 250;
         let mut idle_reply = idle_reply;
+        let mut idle_fields = idle_fields;
         let mut poll_wait = false;
         loop {
             let now: Option<Instant> =
@@ -13841,6 +14057,11 @@ impl ConnBuf {
                         if let Some(shared) = &self.shared
                         {
                             fields_pool_clear(shared);
+                        }
+                        if let Some(stash) =
+                            idle_fields.as_deref_mut()
+                        {
+                            *stash = None;
                         }
                         std::alloc::release_kept();
                         next_release_ms =
@@ -13924,6 +14145,11 @@ impl ConnBuf {
                         {
                             *reply = Vec::new();
                         }
+                        if let Some(stash) =
+                            idle_fields.as_deref_mut()
+                        {
+                            *stash = None;
+                        }
                         if let Some(shared) = &self.shared
                         {
                             fields_pool_clear(shared);
@@ -13954,13 +14180,18 @@ impl ConnBuf {
         n: usize,
         deadline: Option<Instant>,
         idle_reply: Option<&mut Vec<u8>>,
+        idle_fields: Option<
+            &mut Option<Vec<Vec<u8>>>,
+        >,
     ) -> bool {
         let mut idle_reply = idle_reply;
+        let mut idle_fields = idle_fields;
         while self.avail() < n {
             if !self.fill(
                 stream,
                 deadline,
                 idle_reply.as_deref_mut(),
+                idle_fields.as_deref_mut(),
             ) {
                 return false;
             }
@@ -13986,7 +14217,7 @@ impl ConnBuf {
         if !poll_readable(stream, 0) {
             return false;
         }
-        self.fill(stream, None, None)
+        self.fill(stream, None, None, None)
     }
 
     // Fill [out] exactly: buffered bytes first,
@@ -14311,13 +14542,19 @@ fn process_frame(
     stream: &mut UnixStream,
     payload: &[u8],
     reply_buf: &mut Vec<u8>,
+    stash: &mut Option<Vec<Vec<u8>>>,
 ) -> FrameOutcome {
-    // Batch 15 S2: decode into a pooled fields
-    // vec; group writes hand it to the leader,
-    // which returns it after apply, and every
-    // other exit below returns it directly.
+    // Batch 15 S2: decode into a recycled fields
+    // vec. Batch 16 S2: the connection's own
+    // stash first (the synchronous shape never
+    // leaves this thread), the shared pool only
+    // when the stash is empty; exits stash the
+    // vec back instead of pooling it.
     let mut fields = if seq_fast_enabled() {
-        fields_pool_take(shared)
+        match stash.take() {
+            Some(fields) => fields,
+            None => fields_pool_take(shared),
+        }
     } else {
         Vec::new()
     };
@@ -14334,7 +14571,7 @@ fn process_frame(
     };
     if let Err(e) = decode_r {
         if seq_fast_enabled() {
-            fields_pool_return(shared, fields);
+            fields_stash(stash, fields);
         }
         let id = id_of_payload(payload);
         let _ = write_reply(stream, &err_reply(&id, &e), reply_buf);
@@ -14354,7 +14591,7 @@ fn process_frame(
                 FrameOutcome::Continue
             };
         if seq_fast_enabled() {
-            fields_pool_return(shared, fields);
+            fields_stash(stash, fields);
         }
         return outcome;
     }
@@ -14394,7 +14631,7 @@ fn process_frame(
                 FrameOutcome::Continue
             };
             if seq_fast_enabled() {
-                fields_pool_return(shared, fields);
+                fields_stash(stash, fields);
             }
             return outcome;
         }
@@ -14437,7 +14674,7 @@ fn process_frame(
                 }
             }
             if seq_fast_enabled() {
-                fields_pool_return(shared, fields);
+                fields_stash(stash, fields);
             }
             return outcome;
         }
@@ -14447,7 +14684,11 @@ fn process_frame(
     // Poisoned/vanished guards run in the leader
     // (see group_candidate above).
     if group_candidate {
-        let result = group_write_owned(shared, fields);
+        let (result, returned) =
+            group_write_owned(shared, fields);
+        if let Some(returned) = returned {
+            fields_stash(stash, returned);
+        }
         let ok = match result {
             Ok(payload) => {
                 write_ok_reply(stream, &id, &payload, reply_buf)
@@ -14538,7 +14779,7 @@ fn process_frame(
         }
     };
     if seq_fast_enabled() {
-        fields_pool_return(shared, fields);
+        fields_stash(stash, fields);
     }
     if !ok {
         return FrameOutcome::Closed;
@@ -14603,6 +14844,10 @@ fn handle_client_frames(
     let mut cbuf = ConnBuf::new();
     cbuf.shared = Some(shared.clone());
     let mut reply_buf: Vec<u8> = Vec::new();
+    // Conn-local decoded-fields stash (batch 16
+    // S2); dropped at proven idle via the header
+    // fill below, beside the reply buffer.
+    let mut stash: Option<Vec<Vec<u8>>> = None;
     loop {
         // Idle-close wait between frames: the idle
         // bound rides the header fill; a timeout
@@ -14645,6 +14890,7 @@ fn handle_client_frames(
             4,
             hdr_deadline,
             Some(&mut reply_buf),
+            Some(&mut stash),
         ) {
             if idle_wait.is_some() && sess.gate.greeted {
                 let _ = write_reply(
@@ -14692,7 +14938,7 @@ fn handle_client_frames(
             && sess.gate.greeted
         {
             let chunk = payload_len.min(FRAME_PEEK_BYTES);
-            if !cbuf.ensure(stream, 4 + chunk, frame_deadline, None) {
+            if !cbuf.ensure(stream, 4 + chunk, frame_deadline, None, None) {
                 return ConnEnd::Closed;
             }
             let peek = cbuf.slice()[4..4 + chunk].to_vec();
@@ -14872,6 +15118,7 @@ fn handle_client_frames(
                 stream,
                 &payload,
                 &mut reply_buf,
+                &mut stash,
             ) {
                 FrameOutcome::Continue => continue,
                 FrameOutcome::Closed => {
@@ -14882,7 +15129,7 @@ fn handle_client_frames(
                 }
             }
         }
-        if !cbuf.ensure(stream, 4 + payload_len, frame_deadline, None) {
+        if !cbuf.ensure(stream, 4 + payload_len, frame_deadline, None, None) {
             return ConnEnd::Closed;
         }
         // Read-ahead (batch 10 S2): pipelined bytes
@@ -14948,6 +15195,7 @@ fn handle_client_frames(
                     stream,
                     payload,
                     &mut reply_buf,
+                    &mut stash,
                 )
             }
         };
@@ -17766,6 +18014,42 @@ fn selftest() -> usize {
         );
     }
 
+    // Narrow statx identity (batch 16 S2): same
+    // ino/size/dev as metadata on a real file,
+    // judged failure on a missing one, fallback
+    // (None) for NUL / over-long paths.
+    {
+        let p = format!(
+            "{}/s3-statx-{}.tmp",
+            std::env::temp_dir().to_string_lossy(),
+            std::process::id()
+        );
+        let _ = std::fs::write(&p, b"statx-probe");
+        let meta = std::fs::metadata(&p);
+        let fast = statx_identity(p.as_bytes());
+        c.check(
+            "statx identity matches metadata",
+            match (&meta, &fast) {
+                (Ok(m), Some(Some((ino, size, dev)))) => {
+                    *ino == m.ino()
+                        && *size == m.len()
+                        && *dev == m.dev()
+                }
+                _ => false,
+            },
+        );
+        let missing = format!("{}-missing", p);
+        c.check(
+            "statx identity missing judged",
+            statx_identity(missing.as_bytes())
+                == Some(None),
+        );
+        c.check(
+            "statx identity NUL fallback",
+            statx_identity(b"a\0b").is_none(),
+        );
+        let _ = std::fs::remove_file(&p);
+    }
     // Read-ahead (batch 10 S2): peek shapes, run
     // bounds, append-encode byte identity, and a
     // 32-op many-enqueue landing as one commit.

@@ -136,4 +136,25 @@ int duck_c_scan_u61_plain(const unsigned char *text,
                           int64_t *out_len_units_delta,
                           int64_t *out_cjk_seg);
 
+/* Compact-record form (batch 16 S1): same
+ * accepted subset, emission order and lenq4
+ * accounting, but records are two u64 --
+ * [key, lo | len << 32 | arena_flag << 63] --
+ * with no span/cls words. The fast non-porter
+ * build sink (duck_sink.h, rec_stride 2) reads
+ * only those fields; span/cls consumers keep
+ * the four-u64 form above. Text past 2^31-1
+ * bytes returns DUCK_SCAN_INVALID so len can
+ * never reach the arena bit. rec_cap counts
+ * compact records; sufficient capacities are
+ * the same counts as above. */
+int duck_c_scan_u61_plain_compact(
+    const unsigned char *text, size_t text_len,
+    int64_t cjk_seg_in, uint64_t *recs,
+    size_t rec_cap, unsigned char *arena,
+    size_t arena_cap, size_t *out_count,
+    size_t *out_arena_len,
+    int64_t *out_len_units_delta,
+    int64_t *out_cjk_seg);
+
 #endif

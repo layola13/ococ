@@ -52,7 +52,18 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
  * over 128-byte groups; ciphertext/tag are
  * byte-identical, decrypt keeps two passes so
  * the tag verifies before any plaintext write,
- * and the portable path is unchanged. */
+ * and the portable path is unchanged.
+ * Batch 16 S8: when CPUID/OS state allow
+ * (AVX512F/BW/VL + VAES + VPCLMULQDQ + XCR0
+ * zmm bits, probed with the other features),
+ * records >=512 bytes (ctx) / >=4096
+ * (one-shot, powers derived per call and
+ * wiped) run 256-byte wide groups instead --
+ * fused encrypt, GHASH-then-CTR decrypt with
+ * the same verify-before-write contract.
+ * Byte-identical to the 128-bit and portable
+ * paths; DUCK_FORCE_NI128 (test-only) pins
+ * the 128-bit path for differentials. */
 int duck_c_aes256_gcm_encrypt(const unsigned char *key,
                               const unsigned char *nonce,
                               const unsigned char *in,
@@ -83,7 +94,11 @@ int duck_c_aes256_gcm_decrypt(const unsigned char *key,
  * whose path tag is unknown or whose NI path
  * this CPU cannot run), and the caller falls
  * back to the pure-Rattle body on any nonzero
- * return. The state block is key material with
+ * return. Batch 16 S8: the NI aux area now
+ * carries GHASH powers H^2..H^16 (240 bytes,
+ * was H^2..H^8) for the wide path, inside the
+ * same 8456-byte block; in-memory only.
+ * The state block is key material with
  * the same lifecycle as the raw key the Rattle
  * context already holds (caller-owned, dropped
  * with the context; C wipes only its own stack

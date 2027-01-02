@@ -99,12 +99,54 @@
 # box) and same-shape sqlite wall + process CPU,
 # paired ratios vs rare_term. Alone it skips the
 # default bench; cannot combine with --disk.
-import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading,hashlib,math
+# --seal-profile (batch16 S8, opt-in): seal/unseal
+# decomposition on the default bench corpus (same
+# import, same seal/unseal CLI shape as the default
+# seal_unseal section, split per direction). Arms
+# default / no-overlap (DUCK_RATTLE_SEAL_OVERLAP +
+# UNSEAL_OVERLAP off) / gcm-ctx-off / c0
+# (DUCK_RATTLE_C=0, pure-Rattle bodies) / none
+# (OPENCODE_DUCK_SEALED_MODE=none: no PBKDF2, no
+# GCM -- read/MD5/write floor) run round-robin
+# interleaved (arm order rotates per rep, so load
+# drift spreads across arms), warmup2 + --reps
+# measured per arm. Each run reports wall and
+# child CPU (wait4 rusage utime+stime of the
+# seal/unseal process, all its threads: the
+# contention-resistant pair metric when sibling
+# shards share the box; wall goes bimodal under
+# CPU quota). Roundtrip sha256 of the unsealed
+# output is checked against the input duck on
+# every run (outside the timed sections), and
+# the sealed size is pinned per arm. Inherited
+# OPENCODE_DUCK_SEALED_MODE / OPENCODE_DUCK_KEY /
+# OPENCODE_DUCK_KEY_FILE / DUCK_RATTLE_* are
+# stripped from the child env before the arm
+# overrides apply, so arms mean the same thing
+# in any coordinator shell; the default bench
+# seal section above is untouched. Reading the
+# arms: default-none estimates PBKDF2+GCM CPU,
+# no-overlap-default the derive-overlap saving,
+# c0-default the whole C-kernel contribution.
+# Alone it skips the default bench; cannot
+# combine with --disk/--extended/--hardened/
+# --decomp/--fold-ab/--seal-ab.
+# --seal-ab=self|<binary2> (batch16 S8, opt-in):
+# paired seal/unseal A/B, ABBA order per pair,
+# warmup2 pairs + --reps pairs, same corpus and
+# per-run roundtrip check as --seal-profile.
+# =self: A is BIN default, B is BIN with
+# DUCK_RATTLE_C=0 (kernel on/off). =<path>: A is
+# BIN, B is that binary (HEAD-vs-new), neither
+# env-forced beyond the stripped base env above.
+# Paired B/A ratios for seal/unseal/sum wall and
+# CPU plus per-side stats; no verdict printed.
+import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading,hashlib,math,resource
 BIN=sys.argv[1]
 _FLAGS=("--disk","--extended","--extended-only","--hardened",
-        "--decomp")
+        "--decomp","--seal-profile")
 _VALUE_FLAGS=("--ab","--ab-shape","--reps","--idle-secs",
-              "--idle-reps","--only","--fold-ab")
+              "--idle-reps","--only","--fold-ab","--seal-ab")
 _opts={};_rest=[];_argv=list(sys.argv[2:]);_i=0
 while _i<len(_argv):
     _a=_argv[_i]
@@ -130,6 +172,8 @@ HARDENED=("--hardened" in _rest or AB_BIN is not None
           or "only" in _opts)
 DECOMP="--decomp" in _rest
 FOLD_AB=_opts.get("fold_ab")
+SEAL_PROFILE="--seal-profile" in _rest
+SEAL_AB=_opts.get("seal_ab")
 if ONLY not in ("all","variance","reload","idle","ab"):
     print("--only must be variance|reload|idle|ab",
           file=sys.stderr);sys.exit(2)
@@ -161,6 +205,15 @@ if FOLD_AB and (DISK or DECOMP or EXTENDED or HARDENED):
     print("--fold-ab cannot combine with --disk/"
           "--extended/--hardened/--decomp",
           file=sys.stderr);sys.exit(2)
+if (SEAL_PROFILE or SEAL_AB) and (DISK or DECOMP
+        or EXTENDED or HARDENED or FOLD_AB):
+    print("--seal-profile/--seal-ab cannot combine "
+          "with --disk/--extended/--hardened/"
+          "--decomp/--fold-ab",file=sys.stderr)
+    sys.exit(2)
+if SEAL_PROFILE and SEAL_AB:
+    print("--seal-profile cannot combine with "
+          "--seal-ab",file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
     else "/tmp/duck-rattle-bench")
@@ -1529,10 +1582,197 @@ def fold_ab_main():
     print("loadavg_end",
           [round(x,2) for x in os.getloadavg()])
 
+# ---- seal profile / seal A/B (batch16 S8) ----
+_SEAL_STRIP=("OPENCODE_DUCK_SEALED_MODE",
+             "OPENCODE_DUCK_KEY",
+             "OPENCODE_DUCK_KEY_FILE")
+def seal_child_env(env):
+    e={k:v for k,v in os.environ.items()
+       if k not in _SEAL_STRIP
+       and not k.startswith("DUCK_RATTLE_")}
+    if env:e.update(env)
+    return e
+def seal_run_timed(binary,args,env):
+    r0=resource.getrusage(resource.RUSAGE_CHILDREN)
+    t0=time.perf_counter()
+    r=subprocess.run([binary]+args,capture_output=True,
+                     env=seal_child_env(env))
+    wall=(time.perf_counter()-t0)*1000
+    r1=resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu=((r1.ru_utime+r1.ru_stime)
+         -(r0.ru_utime+r0.ru_stime))*1000
+    assert r.returncode==0,(binary,args,
+                            r.stderr[:300])
+    return wall,cpu
+def seal_once(d,duck,duck_sha,binary,env,tag):
+    sealed=f"{d}/d.{tag}.sealed";out=f"{d}/d.{tag}.out"
+    sw,sc=seal_run_timed(binary,["seal",duck,sealed],env)
+    uw,uc=seal_run_timed(binary,["unseal",sealed,out],env)
+    # Roundtrip guard, outside the timed sections:
+    # unsealed bytes must be the input duck exactly.
+    assert sha256_file(out)==duck_sha,tag
+    return dict(seal_wall_ms=sw,unseal_wall_ms=uw,
+                sum_wall_ms=sw+uw,seal_cpu_ms=sc,
+                unseal_cpu_ms=uc,sum_cpu_ms=sc+uc,
+                sealed_size=os.path.getsize(sealed))
+def seal_prepare(d):
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    corpus(f"{d}/s.db")
+    subprocess.run([BIN,"import-sqlite",f"{d}/s.db",
+                    f"{d}/d.duck"],
+        check=True,capture_output=True)
+    duck=f"{d}/d.duck"
+    print("seal corpus duck bytes=",
+          os.path.getsize(duck),"sha=",
+          sha256_file(duck)[:16])
+    return duck,sha256_file(duck)
+_SEAL_SEGS=("seal_wall_ms","unseal_wall_ms",
+            "sum_wall_ms","seal_cpu_ms",
+            "unseal_cpu_ms","sum_cpu_ms")
+def seal_profile_main():
+    arms=(("default",{}),
+          ("no-overlap",
+           {"DUCK_RATTLE_SEAL_OVERLAP":"off",
+            "DUCK_RATTLE_UNSEAL_OVERLAP":"off"}),
+          ("gcm-ctx-off",
+           {"DUCK_RATTLE_GCM_CTX":"off"}),
+          ("c0",{"DUCK_RATTLE_C":"0"}),
+          ("none",
+           {"OPENCODE_DUCK_SEALED_MODE":"none"}))
+    print("seal-profile: warmup2 +",REPS,
+          "reps/arm, round-robin interleaved, "
+          "wall + child CPU per direction")
+    print("loadavg_start",
+          [round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"seal-profile")
+    try:
+        duck,duck_sha=seal_prepare(d)
+        got={name:[] for name,_ in arms}
+        for rep in range(2+REPS):
+            # Rotate arm order per rep so a load
+            # step mid-run does not land on one arm.
+            k=rep%len(arms)
+            for name,env in arms[k:]+arms[:k]:
+                got[name].append(seal_once(
+                    d,duck,duck_sha,BIN,env,name))
+            print("seal-profile rep",rep,
+                  "warmup" if rep<2 else "",
+                  " ".join(
+                      f"{name}="
+                      f"{got[name][-1]['sum_wall_ms']:.1f}/"
+                      f"{got[name][-1]['sum_cpu_ms']:.1f}cpu"
+                      for name,_ in arms),
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        med={}
+        for name,_ in arms:
+            meas=got[name][2:]
+            sizes={r["sealed_size"] for r in meas}
+            print(f"seal-profile {name} sealed_size",
+                  sorted(sizes))
+            for seg in _SEAL_SEGS:
+                st=print_vstats(
+                    f"seal-profile {name} {seg}",
+                    [r[seg] for r in meas])
+                med[(name,seg)]=st["median"]
+        for name,_ in arms[1:]:
+            for seg in ("sum_wall_ms","sum_cpu_ms",
+                        "seal_cpu_ms","unseal_cpu_ms"):
+                print(f"seal-profile {name}/default "
+                      f"{seg} median_ratio="
+                      f"{med[(name,seg)]/med[('default',seg)]:.4f}"
+                      " (interleaved reps, unpaired "
+                      "medians)")
+        print("seal-profile reading: none is the "
+              "no-PBKDF2/no-GCM floor (read+MD5+"
+              "write+spawn); c0 is pure-Rattle "
+              "crypto; no-overlap removes the "
+              "derive overlap. CPU is the pair "
+              "metric under sibling load; wall "
+              "medians need a quiet box. No "
+              "verdict printed by design.")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",
+          [round(x,2) for x in os.getloadavg()])
+def seal_ab_main():
+    if SEAL_AB=="self":
+        sides=(("A",BIN,{}),
+               ("B",BIN,{"DUCK_RATTLE_C":"0"}))
+        print("seal-ab self: A=BIN default "
+              "B=BIN DUCK_RATTLE_C=0")
+    else:
+        sides=(("A",BIN,{}),("B",SEAL_AB,{}))
+        print(f"seal-ab binaries: A={BIN} "
+              f"B={SEAL_AB}")
+    print("seal-ab: warmup2 +",REPS,
+          "pairs, ABBA order, wall + child CPU")
+    print("loadavg_start",
+          [round(x,2) for x in os.getloadavg()])
+    d=os.path.join(BASE,"seal-ab")
+    try:
+        duck,duck_sha=seal_prepare(d)
+        pairs=[]
+        for rep in range(2+REPS):
+            order=sides if rep%2==0 else sides[::-1]
+            got={}
+            for tag,binary,env in order:
+                got[tag]=seal_once(d,duck,duck_sha,
+                                   binary,env,tag)
+            pairs.append(got)
+            print("seal-ab rep",rep,
+                  "warmup" if rep<2 else "",
+                  "A sum",
+                  round(got["A"]["sum_wall_ms"],1),
+                  round(got["A"]["sum_cpu_ms"],1),
+                  "B sum",
+                  round(got["B"]["sum_wall_ms"],1),
+                  round(got["B"]["sum_cpu_ms"],1),
+                  "loadavg",
+                  [round(x,2) for x in os.getloadavg()])
+        meas=pairs[2:]
+        for tag in ("A","B"):
+            sizes={p[tag]["sealed_size"]
+                   for p in meas}
+            print(f"seal-ab {tag} sealed_size",
+                  sorted(sizes))
+            for seg in _SEAL_SEGS:
+                print_vstats(f"seal-ab {tag} {seg}",
+                             [p[tag][seg]
+                              for p in meas])
+        for seg in _SEAL_SEGS:
+            ratios=[p["B"][seg]/p["A"][seg]
+                    for p in meas if p["A"][seg]>0]
+            st=print_vstats(
+                f"seal-ab paired B/A {seg} ratio",
+                ratios,unit="")
+            geo=math.exp(statistics.fmean(
+                [math.log(r) for r in ratios]))
+            wins=sum(1 for r in ratios if r<1.0)
+            print(f"seal-ab {seg}: median_ratio="
+                  f"{st['median']:.4f} "
+                  f"geomean_ratio={geo:.4f} "
+                  f"B_faster_pairs={wins}/"
+                  f"{len(ratios)}")
+        print("seal-ab reading: CPU ratios are "
+              "the contention-resistant pair "
+              "metric; wall ratios need a quiet "
+              "box (quota makes wall bimodal). "
+              "Sealed sizes must match across "
+              "sides; envelope bytes differ by "
+              "random salt/nonces by design, "
+              "roundtrip sha is the guard. No "
+              "verdict printed by design.")
+    finally:
+        shutil.rmtree(d,ignore_errors=True)
+    print("loadavg_end",
+          [round(x,2) for x in os.getloadavg()])
+
 if DISK:
     disk_main();sys.exit(0)
 if not EXTENDED_ONLY and not (HARDENED and not EXTENDED) \
-        and not (DECOMP and not EXTENDED) and not FOLD_AB:
+        and not (DECOMP and not EXTENDED) and not FOLD_AB \
+        and not SEAL_PROFILE and not SEAL_AB:
     res=[run_once(f"r{i}") for i in range(7)]
     for k in res[0]:
         if isinstance(res[0][k],(int,float)):
@@ -1557,4 +1797,8 @@ if DECOMP:
     decomp_main()
 if FOLD_AB:
     fold_ab_main()
+if SEAL_PROFILE:
+    seal_profile_main()
+if SEAL_AB:
+    seal_ab_main()
 shutil.rmtree(BASE,ignore_errors=True)

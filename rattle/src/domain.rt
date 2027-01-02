@@ -625,6 +625,30 @@ pub fn s8_fast_enabled() -> bool {
     })
 }
 
+// Batch 16 S7 rollback switch:
+// DUCK_RATTLE_S7_FAST=off (0/false/no too, read once
+// per process) restores the batch-15 shapes in this
+// file -- decode-all *_get/*_list scans, linear
+// table_index, map-rows clone-every-row updates.
+// Semantics, error kinds/messages and journal bytes
+// are identical either way; only allocation/scan
+// constants differ. The engine twin of this switch
+// lives in db_engine.rt (same env name).
+pub fn s7_fast_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_S7_FAST") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
 // Position of a known table in KNOWN_SCHEMA order
 // (batch 14 S8 init constant): tables are created
 // in this order by every init path, so the table
@@ -3013,6 +3037,23 @@ impl MemDb {
     }
 
     pub fn table_index(&self, name: &str) -> Option<usize> {
+        // Batch 16 S7: positional probe first (tables
+        // are created in KNOWN_SCHEMA order by every
+        // init path; the name at the known position is
+        // verified, any deviation falls back to the
+        // linear scan, so a differently-ordered MemDb
+        // answers identically -- table names are
+        // unique by create_table). This runs on every
+        // op, several times per write ack.
+        if s7_fast_enabled() {
+            if let Some(pos) = known_table_pos(name) {
+                if pos < self.tables.len()
+                    && self.tables[pos].name == name
+                {
+                    return Some(pos);
+                }
+            }
+        }
         let mut i: usize = 0;
         while i < self.tables.len() {
             if self.tables[i].name == name {
@@ -6973,6 +7014,175 @@ impl MemDb {
         Ok(out)
     }
 
+    // Batch 16 S7: borrowed find/filter/count for
+    // the *_get / *_list / *_exists family. Batch 14
+    // gave project_get a borrowed scan; every other
+    // get still decoded the whole table (string
+    // clones per row) and cloned the hit again, and
+    // filtered lists decoded all then cloned the
+    // matches a second time. Here pred runs on the
+    // borrowed cells (key-cell compares) and decode
+    // runs only on pred hits; a pred hit that does
+    // not decode is skipped exactly as decode-all
+    // skipped it, so a later parseable duplicate
+    // still wins. Error precedence is identical to
+    // mem_decode_all_classified (no-such-table, then
+    // materialize). Rollback decodes every row first
+    // (the batch-15 allocation shape) and then
+    // answers the same way.
+    pub fn mem_decode_find_classified<
+        T: Drop,
+        D: Fn(&Vec<Cell>) -> Option<T> + Drop,
+        P: Fn(&Vec<Cell>) -> bool + Drop,
+    >(
+        &self,
+        name: &str,
+        decode: D,
+        pred: P,
+    ) -> Result<Option<T>, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        if !s7_fast_enabled() {
+            let mut sink: Vec<T> =
+                Vec::with_capacity(rows.len());
+            let mut i: usize = 0;
+            while i < rows.len() {
+                if let Some(r) = decode(&rows[i]) {
+                    sink.push(r);
+                }
+                i += 1;
+            }
+            drop(sink);
+        }
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if pred(&rows[i]) {
+                if let Some(r) = decode(&rows[i]) {
+                    return Ok(Some(r));
+                }
+            }
+            i += 1;
+        }
+        Ok(None)
+    }
+
+    pub fn mem_decode_filter_classified<
+        T: Drop,
+        D: Fn(&Vec<Cell>) -> Option<T> + Drop,
+        P: Fn(&Vec<Cell>) -> bool + Drop,
+    >(
+        &self,
+        name: &str,
+        decode: D,
+        pred: P,
+    ) -> Result<Vec<T>, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        if !s7_fast_enabled() {
+            let mut sink: Vec<T> =
+                Vec::with_capacity(rows.len());
+            let mut i: usize = 0;
+            while i < rows.len() {
+                if let Some(r) = decode(&rows[i]) {
+                    sink.push(r);
+                }
+                i += 1;
+            }
+            drop(sink);
+        }
+        let mut out: Vec<T> = Vec::new();
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if pred(&rows[i]) {
+                if let Some(r) = decode(&rows[i]) {
+                    out.push(r);
+                }
+            }
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    pub fn mem_decode_count_classified<
+        T: Drop,
+        D: Fn(&Vec<Cell>) -> Option<T> + Drop,
+        P: Fn(&Vec<Cell>) -> bool + Drop,
+    >(
+        &self,
+        name: &str,
+        decode: D,
+        pred: P,
+    ) -> Result<usize, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        if !s7_fast_enabled() {
+            let mut sink: Vec<T> =
+                Vec::with_capacity(rows.len());
+            let mut i: usize = 0;
+            while i < rows.len() {
+                if let Some(r) = decode(&rows[i]) {
+                    sink.push(r);
+                }
+                i += 1;
+            }
+            drop(sink);
+        }
+        let mut n: usize = 0;
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if pred(&rows[i]) && decode(&rows[i]).is_some() {
+                n += 1;
+            }
+            i += 1;
+        }
+        Ok(n)
+    }
+
+    // Borrowed any-match scan (no decode): same
+    // no-table/materialize precedence as above.
+    pub fn mem_any_classified<
+        P: Fn(&Vec<Cell>) -> bool + Drop,
+    >(
+        &self,
+        name: &str,
+        pred: P,
+    ) -> Result<bool, ClassifiedError> {
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let rows = &self.tables[ti].rows;
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if pred(&rows[i]) {
+                return Ok(true);
+            }
+            i += 1;
+        }
+        Ok(false)
+    }
+
     // Borrowed existence scan (machine_insert_ignore):
     // same no-table/materialize precedence as
     // mem_select_all_classified, no row clones.
@@ -7096,6 +7306,83 @@ impl MemDb {
                     clone_row(&self.tables[ti].rows[i]),
                     new,
                 ));
+            }
+            i += 1;
+        }
+        let changed = pairs.len();
+        i = 0;
+        while i < pairs.len() {
+            classify_other(self.fk_check_row(
+                name,
+                Some(&pairs[i].0),
+                &pairs[i].1,
+            ))?;
+            classify_other(self.fk_check_parent_key(
+                name,
+                &pairs[i].0,
+                &pairs[i].1,
+            ))?;
+            i += 1;
+        }
+        i = 0;
+        while i < hits.len() {
+            self.tables[ti].rows[hits[i]] =
+                clone_row(&pairs[i].1);
+            i += 1;
+        }
+        if name == "session_message" && changed > 0 {
+            self.sm_index = None;
+        }
+        self.journal_replace_pairs(name, &pairs);
+        Ok(changed)
+    }
+
+    // Batch 16 S7: hits-only update. mem_map_rows
+    // runs f on every row; the per-table update
+    // closures clone every unchanged row (and most
+    // decode every row) to change one. Here pred
+    // runs on borrowed cells and f runs only on
+    // pred hits; changed pairs, FK order, journal
+    // pairs and the session_message index clear are
+    // exactly mem_map_rows'. Rollback runs the old
+    // map shape (f over every row, unchanged rows
+    // keep their f result only when it differs --
+    // the closures return clone_row there, so the
+    // observable state is the same).
+    pub fn mem_update_where_classified<
+        P: Fn(&Vec<Cell>) -> bool + Drop,
+        F: Fn(&Vec<Cell>) -> Vec<Cell> + Drop,
+    >(
+        &mut self,
+        name: &str,
+        pred: P,
+        f: F,
+    ) -> Result<usize, ClassifiedError> {
+        if !s7_fast_enabled() {
+            return self.mem_map_rows_classified(name, f);
+        }
+        let ti = match self.table_index(name) {
+            None => {
+                return Err(other_error(no_such_table(name)))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified(name)?;
+        let mut hits: Vec<usize> = Vec::new();
+        let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> =
+            Vec::new();
+        let mut i: usize = 0;
+        while i < self.tables[ti].rows.len() {
+            if pred(&self.tables[ti].rows[i]) {
+                let new = f(&self.tables[ti].rows[i]);
+                if !row_equal(&self.tables[ti].rows[i], &new)
+                {
+                    hits.push(i);
+                    pairs.push((
+                        clone_row(&self.tables[ti].rows[i]),
+                        new,
+                    ));
+                }
             }
             i += 1;
         }
@@ -7260,6 +7547,35 @@ pub fn cell_text_eq(cells: &Vec<Cell>, idx: usize, v: &str) -> bool {
     }
     match &cells[idx] {
         Cell::Text(s) => s == v,
+        _ => false,
+    }
+}
+
+// Binary search over a sorted string list
+// (delete-unreferenced referenced set).
+pub fn sorted_str_contains(
+    sorted: &Vec<String>,
+    v: &str,
+) -> bool {
+    let mut lo: usize = 0;
+    let mut hi: usize = sorted.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if sorted[mid].as_str() < v {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo < sorted.len() && sorted[lo].as_str() == v
+}
+
+pub fn cell_int_eq(cells: &Vec<Cell>, idx: usize, v: i64) -> bool {
+    if idx >= cells.len() {
+        return false;
+    }
+    match &cells[idx] {
+        Cell::Int(n) => *n == v,
         _ => false,
     }
 }
@@ -8666,15 +8982,11 @@ impl MemDb {
     pub fn workspace_get_classified(
         &self, id: &str,
     ) -> Result<Option<WorkspaceRow>, ClassifiedError> {
-        let rows = self.workspace_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ws_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "workspace",
+            workspace_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8689,15 +9001,11 @@ impl MemDb {
     pub fn project_directory_get_classified(
         &self, project_id: &str, directory: &str,
     ) -> Result<Option<ProjectDirectoryRow>, ClassifiedError> {
-        let rows = self.project_directory_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].pd_project_id == project_id && rows[i].pd_directory == directory {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "project_directory",
+            project_directory_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, project_id) && cell_text_eq(cells, 1, directory),
+        )
     }
 
 
@@ -8712,15 +9020,11 @@ impl MemDb {
     pub fn worktree_find_classified(
         &self, project_id: &str, directory: &str,
     ) -> Result<Option<WorktreeRow>, ClassifiedError> {
-        let rows = self.worktree_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].wt_project_id == project_id && rows[i].wt_directory == directory {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "worktree",
+            worktree_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, project_id) && cell_text_eq(cells, 1, directory),
+        )
     }
 
 
@@ -8735,15 +9039,11 @@ impl MemDb {
     pub fn space_get_classified(
         &self, space: &str, key: &str,
     ) -> Result<Option<SpaceRow>, ClassifiedError> {
-        let rows = self.space_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_space == space && rows[i].sp_key == key {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "space",
+            space_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, space) && cell_text_eq(cells, 1, key),
+        )
     }
 
 
@@ -8758,15 +9058,11 @@ impl MemDb {
     pub fn instruction_entry_get_classified(
         &self, session_id: &str, key: &str,
     ) -> Result<Option<InstructionEntryRow>, ClassifiedError> {
-        let rows = self.instruction_entry_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ie_session_id == session_id && rows[i].ie_key == key {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "instruction_entry",
+            instruction_entry_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id) && cell_text_eq(cells, 1, key),
+        )
     }
 
 
@@ -8781,15 +9077,11 @@ impl MemDb {
     pub fn instruction_state_get_classified(
         &self, session_id: &str,
     ) -> Result<Option<InstructionStateRow>, ClassifiedError> {
-        let rows = self.instruction_state_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].is_session_id == session_id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "instruction_state",
+            instruction_state_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )
     }
 
 
@@ -8804,15 +9096,11 @@ impl MemDb {
     pub fn session_inbox_get_classified(
         &self, id: &str,
     ) -> Result<Option<SessionInboxRow>, ClassifiedError> {
-        let rows = self.session_inbox_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].si_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "session_inbox",
+            session_inbox_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8827,15 +9115,11 @@ impl MemDb {
     pub fn instruction_blob_get_classified(
         &self, hash: &str,
     ) -> Result<Option<InstructionBlobRow>, ClassifiedError> {
-        let rows = self.instruction_blob_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ib_hash == hash {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "instruction_blob",
+            instruction_blob_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, hash),
+        )
     }
 
 
@@ -8850,15 +9134,11 @@ impl MemDb {
     pub fn job_get_classified(
         &self, notification_id: &str,
     ) -> Result<Option<JobRow>, ClassifiedError> {
-        let rows = self.job_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].jb_notification_id == notification_id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "job",
+            job_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, notification_id),
+        )
     }
 
 
@@ -8873,15 +9153,11 @@ impl MemDb {
     pub fn account_get_classified(
         &self, id: &str,
     ) -> Result<Option<AccountRow>, ClassifiedError> {
-        let rows = self.account_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ac_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "account",
+            account_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8896,15 +9172,11 @@ impl MemDb {
     pub fn control_account_get_classified(
         &self, email: &str, url: &str,
     ) -> Result<Option<ControlAccountRow>, ClassifiedError> {
-        let rows = self.control_account_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ca_email == email && rows[i].ca_url == url {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "control_account",
+            control_account_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, email) && cell_text_eq(cells, 1, url),
+        )
     }
 
 
@@ -8919,15 +9191,11 @@ impl MemDb {
     pub fn event_get_classified(
         &self, id: &str,
     ) -> Result<Option<EventRow>, ClassifiedError> {
-        let rows = self.event_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ev_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "event",
+            event_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8942,15 +9210,11 @@ impl MemDb {
     pub fn session_asset_get_classified(
         &self, id: &str,
     ) -> Result<Option<SessionAssetRow>, ClassifiedError> {
-        let rows = self.session_asset_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sa_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "session_asset",
+            session_asset_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8965,15 +9229,11 @@ impl MemDb {
     pub fn artifact_get_classified(
         &self, id: &str,
     ) -> Result<Option<ArtifactRow>, ClassifiedError> {
-        let rows = self.artifact_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].art_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "artifact",
+            artifact_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -8988,15 +9248,11 @@ impl MemDb {
     pub fn automation_get_classified(
         &self, id: &str,
     ) -> Result<Option<AutomationRow>, ClassifiedError> {
-        let rows = self.automation_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].aut_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "automation",
+            automation_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -9011,15 +9267,11 @@ impl MemDb {
     pub fn blob_get_classified(
         &self, hash: &str,
     ) -> Result<Option<BlobRow>, ClassifiedError> {
-        let rows = self.blob_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].blo_hash == hash {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "blob",
+            blob_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, hash),
+        )
     }
 
 
@@ -9034,15 +9286,11 @@ impl MemDb {
     pub fn blob_v2_get_classified(
         &self, id: &str,
     ) -> Result<Option<BlobV2Row>, ClassifiedError> {
-        let rows = self.blob_v2_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].bv2_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "blob_v2",
+            blob_v2_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -9057,15 +9305,11 @@ impl MemDb {
     pub fn codemode_repl_blob_get_classified(
         &self, hash: &str,
     ) -> Result<Option<CodemodeReplBlobRow>, ClassifiedError> {
-        let rows = self.codemode_repl_blob_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].crb_hash == hash {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "codemode_repl_blob",
+            codemode_repl_blob_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, hash),
+        )
     }
 
 
@@ -9080,15 +9324,11 @@ impl MemDb {
     pub fn codemode_repl_session_get_classified(
         &self, session_id: &str,
     ) -> Result<Option<CodemodeReplSessionRow>, ClassifiedError> {
-        let rows = self.codemode_repl_session_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].crs_session_id == session_id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "codemode_repl_session",
+            codemode_repl_session_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )
     }
 
 
@@ -9103,15 +9343,11 @@ impl MemDb {
     pub fn session_part_get_classified(
         &self, message_id: &str, ordinal: i64,
     ) -> Result<Option<SessionPartRow>, ClassifiedError> {
-        let rows = self.session_part_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_message_id == message_id && rows[i].sp_ordinal == ordinal {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "session_part",
+            session_part_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, message_id) && cell_int_eq(cells, 2, ordinal),
+        )
     }
 
 
@@ -9126,15 +9362,11 @@ impl MemDb {
     pub fn credential_get_classified(
         &self, id: &str,
     ) -> Result<Option<CredentialRow>, ClassifiedError> {
-        let rows = self.credential_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].cr_id == id {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "credential",
+            credential_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
 
 
@@ -9149,15 +9381,11 @@ impl MemDb {
     pub fn env_secret_get_key_classified(
         &self, scope_key: &str, name: &str,
     ) -> Result<Option<EnvSecretRow>, ClassifiedError> {
-        let rows = self.env_secret_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].es_scope_key == scope_key && rows[i].es_name == name {
-                return Ok(Some(rows[i].clone()));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "env_secret",
+            env_secret_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 3, scope_key) && cell_text_eq(cells, 1, name),
+        )
     }
 
 
@@ -9172,15 +9400,11 @@ impl MemDb {
     pub fn project_directory_list_classified(
         &self, project_id: &str,
     ) -> Result<Vec<ProjectDirectoryRow>, ClassifiedError> {
-        let rows = self.project_directory_all_classified()?;
-        let mut out: Vec<ProjectDirectoryRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].pd_project_id == project_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "project_directory",
+            project_directory_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, project_id),
+        )?;
         stable_sort_by(&mut out, |a: &ProjectDirectoryRow, b: &ProjectDirectoryRow| {
             cmp_chain(cmp_i64(b.pd_created, a.pd_created), cmp_str(&a.pd_directory, &b.pd_directory))
         });
@@ -9199,15 +9423,11 @@ impl MemDb {
     pub fn worktree_list_classified(
         &self, project_id: &str,
     ) -> Result<Vec<WorktreeRow>, ClassifiedError> {
-        let rows = self.worktree_all_classified()?;
-        let mut out: Vec<WorktreeRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].wt_project_id == project_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "worktree",
+            worktree_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, project_id),
+        )?;
         stable_sort_by(&mut out, |a: &WorktreeRow, b: &WorktreeRow| {
             cmp_chain(cmp_i64(b.wt_created, a.wt_created), cmp_str(&a.wt_directory, &b.wt_directory))
         });
@@ -9226,15 +9446,11 @@ impl MemDb {
     pub fn instruction_entry_list_classified(
         &self, session_id: &str,
     ) -> Result<Vec<InstructionEntryRow>, ClassifiedError> {
-        let rows = self.instruction_entry_all_classified()?;
-        let mut out: Vec<InstructionEntryRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ie_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let out = self.mem_decode_filter_classified(
+            "instruction_entry",
+            instruction_entry_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )?;
         Ok(out)
     }
 
@@ -9250,15 +9466,10 @@ impl MemDb {
     pub fn session_inbox_list_classified(
         &self,
     ) -> Result<Vec<SessionInboxRow>, ClassifiedError> {
-        let rows = self.session_inbox_all_classified()?;
-        let mut out: Vec<SessionInboxRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "session_inbox",
+            session_inbox_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &SessionInboxRow, b: &SessionInboxRow| {
             cmp_i64(a.si_enqueued_seq, b.si_enqueued_seq)
         });
@@ -9277,15 +9488,11 @@ impl MemDb {
     pub fn job_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<JobRow>, ClassifiedError> {
-        let rows = self.job_all_classified()?;
-        let mut out: Vec<JobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].jb_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "job",
+            job_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 2, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &JobRow, b: &JobRow| {
             cmp_chain(cmp_i64(a.jb_created, b.jb_created), cmp_str(&a.jb_notification_id, &b.jb_notification_id))
         });
@@ -9304,15 +9511,10 @@ impl MemDb {
     pub fn account_list_classified(
         &self,
     ) -> Result<Vec<AccountRow>, ClassifiedError> {
-        let rows = self.account_all_classified()?;
-        let mut out: Vec<AccountRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "account",
+            account_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &AccountRow, b: &AccountRow| {
             cmp_chain(cmp_i64(a.ac_created, b.ac_created), cmp_str(&a.ac_id, &b.ac_id))
         });
@@ -9331,15 +9533,10 @@ impl MemDb {
     pub fn control_account_list_classified(
         &self,
     ) -> Result<Vec<ControlAccountRow>, ClassifiedError> {
-        let rows = self.control_account_all_classified()?;
-        let mut out: Vec<ControlAccountRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "control_account",
+            control_account_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &ControlAccountRow, b: &ControlAccountRow| {
             cmp_chain(cmp_str(&a.ca_email, &b.ca_email), cmp_str(&a.ca_url, &b.ca_url))
         });
@@ -9358,15 +9555,11 @@ impl MemDb {
     pub fn event_list_aggregate_classified(
         &self, aggregate_id: &str,
     ) -> Result<Vec<EventRow>, ClassifiedError> {
-        let rows = self.event_all_classified()?;
-        let mut out: Vec<EventRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].ev_aggregate_id == aggregate_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "event",
+            event_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 1, aggregate_id),
+        )?;
         stable_sort_by(&mut out, |a: &EventRow, b: &EventRow| {
             cmp_chain(cmp_i64(a.ev_seq, b.ev_seq), cmp_str(&a.ev_id, &b.ev_id))
         });
@@ -9385,15 +9578,11 @@ impl MemDb {
     pub fn session_asset_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<SessionAssetRow>, ClassifiedError> {
-        let rows = self.session_asset_all_classified()?;
-        let mut out: Vec<SessionAssetRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sa_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "session_asset",
+            session_asset_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 1, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &SessionAssetRow, b: &SessionAssetRow| {
             cmp_chain(cmp_i64(a.sa_seq, b.sa_seq), cmp_chain(cmp_i64(a.sa_position, b.sa_position), cmp_str(&a.sa_id, &b.sa_id)))
         });
@@ -9412,15 +9601,10 @@ impl MemDb {
     pub fn artifact_list_classified(
         &self,
     ) -> Result<Vec<ArtifactRow>, ClassifiedError> {
-        let rows = self.artifact_all_classified()?;
-        let mut out: Vec<ArtifactRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "artifact",
+            artifact_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &ArtifactRow, b: &ArtifactRow| {
             cmp_chain(cmp_i64(b.art_updated, a.art_updated), cmp_str(&a.art_id, &b.art_id))
         });
@@ -9439,15 +9623,10 @@ impl MemDb {
     pub fn automation_list_classified(
         &self,
     ) -> Result<Vec<AutomationRow>, ClassifiedError> {
-        let rows = self.automation_all_classified()?;
-        let mut out: Vec<AutomationRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "automation",
+            automation_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &AutomationRow, b: &AutomationRow| {
             cmp_chain(cmp_i64(a.aut_created, b.aut_created), cmp_str(&a.aut_id, &b.aut_id))
         });
@@ -9466,15 +9645,10 @@ impl MemDb {
     pub fn blob_list_classified(
         &self,
     ) -> Result<Vec<BlobRow>, ClassifiedError> {
-        let rows = self.blob_all_classified()?;
-        let mut out: Vec<BlobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "blob",
+            blob_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &BlobRow, b: &BlobRow| {
             cmp_chain(cmp_i64(a.blo_created, b.blo_created), cmp_str(&a.blo_hash, &b.blo_hash))
         });
@@ -9493,15 +9667,11 @@ impl MemDb {
     pub fn blob_ref_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<BlobRefRow>, ClassifiedError> {
-        let rows = self.blob_ref_all_classified()?;
-        let mut out: Vec<BlobRefRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].bref_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "blob_ref",
+            blob_ref_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &BlobRefRow, b: &BlobRefRow| {
             cmp_chain(cmp_i64(a.bref_seq, b.bref_seq), cmp_chain(cmp_str(&a.bref_message_id, &b.bref_message_id), cmp_str(&a.bref_hash, &b.bref_hash)))
         });
@@ -9520,15 +9690,10 @@ impl MemDb {
     pub fn blob_v2_list_classified(
         &self,
     ) -> Result<Vec<BlobV2Row>, ClassifiedError> {
-        let rows = self.blob_v2_all_classified()?;
-        let mut out: Vec<BlobV2Row> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "blob_v2",
+            blob_v2_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &BlobV2Row, b: &BlobV2Row| {
             cmp_chain(cmp_i64(b.bv2_created, a.bv2_created), cmp_str(&a.bv2_id, &b.bv2_id))
         });
@@ -9547,15 +9712,11 @@ impl MemDb {
     pub fn blob_ref_v2_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<BlobRefV2Row>, ClassifiedError> {
-        let rows = self.blob_ref_v2_all_classified()?;
-        let mut out: Vec<BlobRefV2Row> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].br2_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "blob_ref_v2",
+            blob_ref_v2_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &BlobRefV2Row, b: &BlobRefV2Row| {
             cmp_chain(cmp_i64(a.br2_seq, b.br2_seq), cmp_chain(cmp_str(&a.br2_message_id, &b.br2_message_id), cmp_str(&a.br2_blob_id, &b.br2_blob_id)))
         });
@@ -9574,15 +9735,10 @@ impl MemDb {
     pub fn codemode_repl_blob_list_classified(
         &self,
     ) -> Result<Vec<CodemodeReplBlobRow>, ClassifiedError> {
-        let rows = self.codemode_repl_blob_all_classified()?;
-        let mut out: Vec<CodemodeReplBlobRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "codemode_repl_blob",
+            codemode_repl_blob_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &CodemodeReplBlobRow, b: &CodemodeReplBlobRow| {
             cmp_str(&a.crb_hash, &b.crb_hash)
         });
@@ -9601,15 +9757,11 @@ impl MemDb {
     pub fn codemode_repl_blob_ref_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<CodemodeReplBlobRefRow>, ClassifiedError> {
-        let rows = self.codemode_repl_blob_ref_all_classified()?;
-        let mut out: Vec<CodemodeReplBlobRefRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].crr_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "codemode_repl_blob_ref",
+            codemode_repl_blob_ref_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &CodemodeReplBlobRefRow, b: &CodemodeReplBlobRefRow| {
             cmp_str(&a.crr_hash, &b.crr_hash)
         });
@@ -9628,15 +9780,10 @@ impl MemDb {
     pub fn codemode_repl_session_list_classified(
         &self,
     ) -> Result<Vec<CodemodeReplSessionRow>, ClassifiedError> {
-        let rows = self.codemode_repl_session_all_classified()?;
-        let mut out: Vec<CodemodeReplSessionRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "codemode_repl_session",
+            codemode_repl_session_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &CodemodeReplSessionRow, b: &CodemodeReplSessionRow| {
             cmp_str(&a.crs_session_id, &b.crs_session_id)
         });
@@ -9655,15 +9802,11 @@ impl MemDb {
     pub fn session_part_list_message_classified(
         &self, message_id: &str,
     ) -> Result<Vec<SessionPartRow>, ClassifiedError> {
-        let rows = self.session_part_all_classified()?;
-        let mut out: Vec<SessionPartRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_message_id == message_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "session_part",
+            session_part_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, message_id),
+        )?;
         stable_sort_by(&mut out, |a: &SessionPartRow, b: &SessionPartRow| {
             cmp_i64(a.sp_ordinal, b.sp_ordinal)
         });
@@ -9682,15 +9825,11 @@ impl MemDb {
     pub fn session_part_list_session_classified(
         &self, session_id: &str,
     ) -> Result<Vec<SessionPartRow>, ClassifiedError> {
-        let rows = self.session_part_all_classified()?;
-        let mut out: Vec<SessionPartRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_session_id == session_id {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "session_part",
+            session_part_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 1, session_id),
+        )?;
         stable_sort_by(&mut out, |a: &SessionPartRow, b: &SessionPartRow| {
             cmp_chain(cmp_str(&a.sp_message_id, &b.sp_message_id), cmp_i64(a.sp_ordinal, b.sp_ordinal))
         });
@@ -9709,15 +9848,10 @@ impl MemDb {
     pub fn session_part_list_classified(
         &self,
     ) -> Result<Vec<SessionPartRow>, ClassifiedError> {
-        let rows = self.session_part_all_classified()?;
-        let mut out: Vec<SessionPartRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if true {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_all_classified(
+            "session_part",
+            session_part_row_of_cells,
+        )?;
         stable_sort_by(&mut out, |a: &SessionPartRow, b: &SessionPartRow| {
             cmp_chain(cmp_str(&a.sp_session_id, &b.sp_session_id), cmp_chain(cmp_str(&a.sp_message_id, &b.sp_message_id), cmp_i64(a.sp_ordinal, b.sp_ordinal)))
         });
@@ -9736,15 +9870,11 @@ impl MemDb {
     pub fn credential_list_integration_classified(
         &self, integration_id: &str,
     ) -> Result<Vec<CredentialRow>, ClassifiedError> {
-        let rows = self.credential_all_classified()?;
-        let mut out: Vec<CredentialRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].cr_integration_id.as_deref() == Some(integration_id) {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let out = self.mem_decode_filter_classified(
+            "credential",
+            credential_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 1, integration_id),
+        )?;
         Ok(out)
     }
 
@@ -10518,8 +10648,9 @@ impl MemDb {
         match self.instruction_blob_get_classified(&row.ib_hash)? {
             Some(_) => {
                 let cells = instruction_blob_cells(row);
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "instruction_blob",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.ib_hash) && instruction_blob_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match instruction_blob_row_of_cells(cells2) {
                             Some(r) if r.ib_hash == row.ib_hash => {
@@ -10556,8 +10687,9 @@ impl MemDb {
         match self.session_asset_get_classified(&row.sa_id)? {
             Some(_) => {
                 let cells = session_asset_cells(row);
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "session_asset",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.sa_id) && session_asset_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match session_asset_row_of_cells(cells2) {
                             Some(r) if r.sa_id == row.sa_id => {
@@ -10594,8 +10726,9 @@ impl MemDb {
         match self.workspace_get_classified(&row.ws_id)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.ws_created_at = old.ws_created_at; workspace_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "workspace",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.ws_id) && workspace_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match workspace_row_of_cells(cells2) {
                             Some(r) if r.ws_id == row.ws_id => {
@@ -10632,8 +10765,9 @@ impl MemDb {
         match self.project_directory_get_classified(&row.pd_project_id, &row.pd_directory)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.pd_created = old.pd_created; project_directory_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "project_directory",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.pd_project_id) && cell_text_eq(cells, 1, &row.pd_directory) && project_directory_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match project_directory_row_of_cells(cells2) {
                             Some(r) if r.pd_project_id == row.pd_project_id && r.pd_directory == row.pd_directory => {
@@ -10670,8 +10804,9 @@ impl MemDb {
         match self.instruction_entry_get_classified(&row.ie_session_id, &row.ie_key)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.ie_created = old.ie_created; instruction_entry_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "instruction_entry",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.ie_session_id) && cell_text_eq(cells, 1, &row.ie_key) && instruction_entry_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match instruction_entry_row_of_cells(cells2) {
                             Some(r) if r.ie_session_id == row.ie_session_id && r.ie_key == row.ie_key => {
@@ -10708,8 +10843,9 @@ impl MemDb {
         match self.job_get_classified(&row.jb_notification_id)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.jb_created = old.jb_created; job_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "job",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.jb_notification_id) && job_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match job_row_of_cells(cells2) {
                             Some(r) if r.jb_notification_id == row.jb_notification_id => {
@@ -10746,8 +10882,9 @@ impl MemDb {
         match self.account_get_classified(&row.ac_id)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.ac_created = old.ac_created; account_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "account",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.ac_id) && account_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match account_row_of_cells(cells2) {
                             Some(r) if r.ac_id == row.ac_id => {
@@ -10784,8 +10921,9 @@ impl MemDb {
         match self.control_account_get_classified(&row.ca_email, &row.ca_url)? {
             Some(old) => {
                 let cells = { let mut r2 = row.clone(); r2.ca_created = old.ca_created; control_account_cells(&r2) };
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "control_account",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.ca_email) && cell_text_eq(cells, 1, &row.ca_url) && control_account_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match control_account_row_of_cells(cells2) {
                             Some(r) if r.ca_email == row.ca_email && r.ca_url == row.ca_url => {
@@ -10822,8 +10960,9 @@ impl MemDb {
         match self.space_get_classified(&row.sp_space, &row.sp_key)? {
             Some(_) => {
                 let cells = space_cells(row);
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "space",
+                    |cells: &Vec<Cell>| cell_text_eq(cells, 0, &row.sp_space) && cell_text_eq(cells, 1, &row.sp_key) && space_row_of_cells(cells).is_some(),
                     |cells2: &Vec<Cell>| {
                         match space_row_of_cells(cells2) {
                             Some(r) if r.sp_space == row.sp_space && r.sp_key == row.sp_key => {
@@ -11091,8 +11230,12 @@ impl MemDb {
     ) -> Result<(), ClassifiedError> {
         check_texts_classified(&[id, key])?;
         self.mem_require_table("machine")?;
-        self.mem_map_rows_classified(
+        self.mem_update_where_classified(
             "machine",
+            |cells: &Vec<Cell>| {
+                cells.len() == 3
+                    && cell_text_eq(cells, 0, id)
+            },
             |cells: &Vec<Cell>| {
                 if cells.len() == 3
                     && cell_text_eq(cells, 0, id)
@@ -11172,22 +11315,20 @@ impl MemDb {
         Option<(Option<String>, Option<String>)>,
         ClassifiedError,
     > {
-        let rows =
-            self.mem_select_all_classified("account_state")?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            let row = &rows[i];
-            if row.len() == 3 {
-                if let Cell::Int(1) = &row[0] {
-                    return Ok(Some((
-                        p15_unopt(&row[1]),
-                        p15_unopt(&row[2]),
-                    )));
+        self.mem_decode_find_classified(
+            "account_state",
+            |cells: &Vec<Cell>| {
+                if cells.len() == 3 {
+                    Some((
+                        p15_unopt(&cells[1]),
+                        p15_unopt(&cells[2]),
+                    ))
+                } else {
+                    None
                 }
-            }
-            i += 1;
-        }
-        Ok(None)
+            },
+            |cells: &Vec<Cell>| cell_int_eq(cells, 0, 1),
+        )
     }
     pub fn account_state_get(
         &self,
@@ -11218,24 +11359,14 @@ impl MemDb {
             clone_cell(&row[2]),
         ])?;
         self.mem_require_table("account_state")?;
-        let exists = {
-            let rows = self
-                .mem_select_all_classified("account_state")?;
-            let mut found = false;
-            let mut i: usize = 0;
-            while i < rows.len() {
-                if !rows[i].is_empty() {
-                    if let Cell::Int(1) = &rows[i][0] {
-                        found = true;
-                    }
-                }
-                i += 1;
-            }
-            found
-        };
+        let exists = self.mem_any_classified(
+            "account_state",
+            |cells: &Vec<Cell>| cell_int_eq(cells, 0, 1),
+        )?;
         if exists {
-            self.mem_map_rows_classified(
+            self.mem_update_where_classified(
                 "account_state",
+                |cells: &Vec<Cell>| cell_int_eq(cells, 0, 1),
                 |cells: &Vec<Cell>| {
                     if !cells.is_empty() {
                         if let Cell::Int(1) = &cells[0] {
@@ -11314,20 +11445,13 @@ impl MemDb {
         &self,
         project_id: &str,
     ) -> Result<Vec<PermissionRow>, ClassifiedError> {
-        let rows =
-            self.mem_select_all_classified("permission")?;
-        let mut out: Vec<PermissionRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) =
-                permission_row_of_cells(&rows[i])
-            {
-                if r.p_project_id == project_id {
-                    out.push(r);
-                }
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "permission",
+            permission_row_of_cells,
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 1, project_id)
+            },
+        )?;
         stable_sort_by(
             &mut out,
             |a: &PermissionRow, b: &PermissionRow| {
@@ -11350,14 +11474,12 @@ impl MemDb {
         row: &PermissionRow,
     ) -> Result<(), ClassifiedError> {
         check_texts_classified(&[&row.p_id, &row.p_project_id, &row.p_action, &row.p_resource])?;
-        let rows =
-            self.mem_select_all_classified("permission")?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if cell_text_eq(&rows[i], 0, &row.p_id) {
-                return Ok(());
-            }
-            i += 1;
+        if self.mem_any_cell_text_eq_classified(
+            "permission",
+            0,
+            &row.p_id,
+        )? {
+            return Ok(());
         }
         self.mem_insert_classified(
             "permission",
@@ -11381,8 +11503,12 @@ impl MemDb {
     ) -> Result<(), ClassifiedError> {
         check_texts_classified(&[action, resource])?;
         self.mem_require_table("permission")?;
-        self.mem_map_rows_classified(
+        self.mem_update_where_classified(
             "permission",
+            |cells: &Vec<Cell>| {
+                cells.len() == 6
+                    && cell_text_eq(cells, 0, id)
+            },
             |cells: &Vec<Cell>| {
                 if cells.len() == 6
                     && cell_text_eq(cells, 0, id)
@@ -11418,19 +11544,10 @@ impl MemDb {
     pub fn session_message_all_classified(
         &self,
     ) -> Result<Vec<SessionMessageRow>, ClassifiedError> {
-        let rows =
-            self.mem_select_all_classified("session_message")?;
-        let mut out: Vec<SessionMessageRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if let Some(r) =
-                session_message_row_of_cells(&rows[i])
-            {
-                out.push(r);
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_all_classified(
+            "session_message",
+            session_message_row_of_cells,
+        )
     }
     pub fn session_message_all(
         &self,
@@ -11638,20 +11755,17 @@ impl MemDb {
         limit: Option<i64>,
         type_: Option<&str>,
     ) -> Result<Vec<SessionMessageRow>, ClassifiedError> {
-        let rows = self.session_message_all_classified()?;
-        let mut out: Vec<SessionMessageRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sm_session_id == session_id
-                && match type_ {
-                    None => true,
-                    Some(t) => rows[i].sm_type == t,
-                }
-            {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "session_message",
+            session_message_row_of_cells,
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 1, session_id)
+                    && match type_ {
+                        None => true,
+                        Some(t) => cell_text_eq(cells, 2, t),
+                    }
+            },
+        )?;
         stable_sort_by(
             &mut out,
             |a: &SessionMessageRow, b: &SessionMessageRow| {
@@ -11786,28 +11900,39 @@ impl MemDb {
         row: &SessionMessageRow,
     ) -> Result<(), ClassifiedError> {
         check_texts_classified(&[&row.sm_id, &row.sm_session_id, &row.sm_type, &row.sm_data])?;
-        let rows = self.session_message_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sm_id == row.sm_id {
-                let mut m = String::from(
-                    "session_message id exists: ",
-                );
-                m.push_str(&row.sm_id);
-                return Err(other_error(m));
-            }
-            i += 1;
+        if self
+            .mem_decode_find_classified(
+                "session_message",
+                session_message_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 0, &row.sm_id)
+                },
+            )?
+            .is_some()
+        {
+            let mut m = String::from(
+                "session_message id exists: ",
+            );
+            m.push_str(&row.sm_id);
+            return Err(other_error(m));
         }
-        i = 0;
-        while i < rows.len() {
-            if rows[i].sm_session_id == row.sm_session_id
-                && rows[i].sm_seq == row.sm_seq
-            {
-                return Err(other_error(String::from(
-                    "session_message (session_id, seq) exists",
-                )));
-            }
-            i += 1;
+        if self
+            .mem_decode_find_classified(
+                "session_message",
+                session_message_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(
+                        cells,
+                        1,
+                        &row.sm_session_id,
+                    ) && cell_int_eq(cells, 3, row.sm_seq)
+                },
+            )?
+            .is_some()
+        {
+            return Err(other_error(String::from(
+                "session_message (session_id, seq) exists",
+            )));
         }
         self.mem_insert_classified(
             "session_message",
@@ -11848,26 +11973,24 @@ impl MemDb {
     ) -> Result<bool, ClassifiedError> {
         check_texts_classified(&[type_, data])?;
         self.mem_require_table("session_message")?;
-        let mut found = false;
-        {
-            let rows = self
-                .mem_select_all_classified("session_message")?;
-            let mut i: usize = 0;
-            while i < rows.len() {
-                if let Some(r) =
-                    session_message_row_of_cells(&rows[i])
-                {
-                    if r.sm_id == id
-                        && r.sm_session_id == session_id
-                    {
-                        found = true;
-                    }
-                }
-                i += 1;
-            }
-        }
-        self.mem_map_rows_classified(
+        let found = self
+            .mem_decode_find_classified(
+                "session_message",
+                session_message_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 0, id)
+                        && cell_text_eq(cells, 1, session_id)
+                },
+            )?
+            .is_some();
+        self.mem_update_where_classified(
             "session_message",
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 0, id)
+                    && cell_text_eq(cells, 1, session_id)
+                    && session_message_row_of_cells(cells)
+                        .is_some()
+            },
             |cells: &Vec<Cell>| {
                 match session_message_row_of_cells(cells) {
                     Some(mut r)
@@ -11944,17 +12067,11 @@ impl MemDb {
     pub fn session_v2_all_classified(
         &self,
     ) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
-        let rows =
-            self.mem_select_all_classified("session_v2")?;
-        let mut out: Vec<Vec<Cell>> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].len() == 37 {
-                out.push(clone_row(&rows[i]));
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_filter_classified(
+            "session_v2",
+            |cells: &Vec<Cell>| Some(clone_row(cells)),
+            |cells: &Vec<Cell>| cells.len() == 37,
+        )
     }
     pub fn session_v2_all(&self) -> Vec<Vec<Cell>> {
         match self.session_v2_all_classified() {
@@ -11966,17 +12083,17 @@ impl MemDb {
         &self,
         id: &str,
     ) -> Result<Option<Vec<Cell>>, ClassifiedError> {
-        let rows = self.session_v2_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if session_v2_id_of(&rows[i]).as_deref()
-                == Some(id)
-            {
-                return Ok(Some(clone_row(&rows[i])));
-            }
-            i += 1;
-        }
-        Ok(None)
+        self.mem_decode_find_classified(
+            "session_v2",
+            |cells: &Vec<Cell>| {
+                if cells.len() == 37 {
+                    Some(clone_row(cells))
+                } else {
+                    None
+                }
+            },
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, id),
+        )
     }
     pub fn session_v2_get(
         &self,
@@ -12055,8 +12172,11 @@ impl MemDb {
         self.mem_require_table("session_v2")?;
         if self.session_v2_exists_classified(&id)? {
             let cells2 = clone_row(cells);
-            self.mem_map_rows_classified(
+            self.mem_update_where_classified(
                 "session_v2",
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 0, &id)
+                },
                 |row: &Vec<Cell>| {
                     if session_v2_id_of(row).as_deref()
                         == Some(id.as_str())
@@ -12143,8 +12263,13 @@ impl MemDb {
         self.mem_require_table("project")?;
         match self.project_get_classified(id)? {
             Some(_) => {
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "project",
+                    |cells: &Vec<Cell>| {
+                        cell_text_eq(cells, 0, id)
+                            && project_row_of_cells(cells)
+                                .is_some()
+                    },
                     |cells: &Vec<Cell>| {
                         match project_row_of_cells(cells) {
                             Some(mut r) if r.pr_id == id => {
@@ -12275,8 +12400,16 @@ impl MemDb {
                 if !lands {
                     return Ok(false);
                 }
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "worktree",
+                    |cells: &Vec<Cell>| {
+                        cell_text_eq(cells, 0, project_id)
+                            && cell_text_eq(
+                                cells, 1, directory,
+                            )
+                            && worktree_row_of_cells(cells)
+                                .is_some()
+                    },
                     |cells: &Vec<Cell>| {
                         match worktree_row_of_cells(cells) {
                             Some(mut r)
@@ -12319,16 +12452,11 @@ impl MemDb {
     pub fn space_meta_rows_classified(
         &self,
     ) -> Result<Vec<SpaceRow>, ClassifiedError> {
-        let rows = self.space_all_classified()?;
-        let mut out: Vec<SpaceRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_space == "" {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
-        Ok(out)
+        self.mem_decode_filter_classified(
+            "space",
+            space_row_of_cells,
+            |cells: &Vec<Cell>| cell_text_eq(cells, 0, ""),
+        )
     }
     pub fn space_meta_rows(&self) -> Vec<SpaceRow> {
         match self.space_meta_rows_classified() {
@@ -12339,15 +12467,16 @@ impl MemDb {
     pub fn space_data_rows_classified(
         &self,
     ) -> Result<Vec<SpaceRow>, ClassifiedError> {
-        let rows = self.space_all_classified()?;
-        let mut out: Vec<SpaceRow> = Vec::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].sp_space != "" {
-                out.push(rows[i].clone());
-            }
-            i += 1;
-        }
+        let mut out = self.mem_decode_filter_classified(
+            "space",
+            space_row_of_cells,
+            |cells: &Vec<Cell>| {
+                match cells.first() {
+                    Some(Cell::Text(v)) => !v.is_empty(),
+                    _ => false,
+                }
+            },
+        )?;
         stable_sort_by(
             &mut out,
             |a: &SpaceRow, b: &SpaceRow| {
@@ -12444,8 +12573,14 @@ impl MemDb {
         self.mem_require_table("space")?;
         match self.space_get_classified(space, key)? {
             Some(_) => {
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "space",
+                    |cells: &Vec<Cell>| {
+                        cell_text_eq(cells, 0, space)
+                            && cell_text_eq(cells, 1, key)
+                            && space_row_of_cells(cells)
+                                .is_some()
+                    },
                     |cells: &Vec<Cell>| {
                         match space_row_of_cells(cells) {
                             Some(mut r)
@@ -12600,8 +12735,15 @@ impl MemDb {
             .instruction_state_get_classified(session_id)?
         {
             Some(_) => {
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "instruction_state",
+                    |cells: &Vec<Cell>| {
+                        cell_text_eq(cells, 0, session_id)
+                            && instruction_state_row_of_cells(
+                                cells,
+                            )
+                            .is_some()
+                    },
                     |cells: &Vec<Cell>| {
                         match instruction_state_row_of_cells(
                             cells,
@@ -12643,8 +12785,13 @@ impl MemDb {
         epoch_start: i64,
     ) -> Result<(), ClassifiedError> {
         self.mem_require_table("instruction_state")?;
-        self.mem_map_rows_classified(
+        self.mem_update_where_classified(
             "instruction_state",
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 0, session_id)
+                    && instruction_state_row_of_cells(cells)
+                        .is_some()
+            },
             |cells: &Vec<Cell>| {
                 match instruction_state_row_of_cells(cells) {
                     Some(mut r)
@@ -12679,18 +12826,26 @@ impl MemDb {
         row: &SessionInboxRow,
     ) -> Result<(), ClassifiedError> {
         check_cells_classified(&session_inbox_cells(row))?;
-        let rows = self.session_inbox_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].si_id == row.si_id
-                || (rows[i].si_session_id
-                    == row.si_session_id
-                    && rows[i].si_enqueued_seq
-                        == row.si_enqueued_seq)
-            {
-                return Ok(());
-            }
-            i += 1;
+        if self
+            .mem_decode_find_classified(
+                "session_inbox",
+                session_inbox_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 0, &row.si_id)
+                        || (cell_text_eq(
+                            cells,
+                            1,
+                            &row.si_session_id,
+                        ) && cell_int_eq(
+                            cells,
+                            6,
+                            row.si_enqueued_seq,
+                        ))
+                },
+            )?
+            .is_some()
+        {
+            return Ok(());
         }
         self.mem_insert_classified(
             "session_inbox",
@@ -12711,8 +12866,13 @@ impl MemDb {
         delivery: &str,
     ) -> Result<(), ClassifiedError> {
         self.mem_require_table("session_inbox")?;
-        self.mem_map_rows_classified(
+        self.mem_update_where_classified(
             "session_inbox",
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 0, id)
+                    && session_inbox_row_of_cells(cells)
+                        .is_some()
+            },
             |cells: &Vec<Cell>| {
                 match session_inbox_row_of_cells(cells) {
                     Some(mut r) if r.si_id == id => {
@@ -12743,8 +12903,15 @@ impl MemDb {
         id: &str,
     ) -> Result<(), ClassifiedError> {
         self.mem_require_table("session_inbox")?;
-        self.mem_map_rows_classified(
+        self.mem_update_where_classified(
             "session_inbox",
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 0, id)
+                    && cell_text_eq(cells, 1, session_id)
+                    && cell_text_eq(cells, 2, "synthetic")
+                    && session_inbox_row_of_cells(cells)
+                        .is_some()
+            },
             |cells: &Vec<Cell>| {
                 match session_inbox_row_of_cells(cells) {
                     Some(mut r)
@@ -12798,8 +12965,16 @@ impl MemDb {
         match self.job_get_classified(notification_id)? {
             None => Ok(false),
             Some(_) => {
-                self.mem_map_rows_classified(
+                self.mem_update_where_classified(
                     "job",
+                    |cells: &Vec<Cell>| {
+                        cell_text_eq(
+                            cells,
+                            0,
+                            notification_id,
+                        ) && job_row_of_cells(cells)
+                            .is_some()
+                    },
                     |cells: &Vec<Cell>| {
                         match job_row_of_cells(cells) {
                             Some(mut r)
@@ -12894,21 +13069,20 @@ impl MemDb {
         blob_id: &str,
     ) -> Result<usize, ClassifiedError> {
         self.mem_require_table("session_asset")?;
-        let mut changed: usize = 0;
-        {
-            let rows = self.session_asset_all_classified()?;
-            let mut i: usize = 0;
-            while i < rows.len() {
-                if rows[i].sa_blob_id.as_deref()
-                    == Some(blob_id)
-                {
-                    changed += 1;
-                }
-                i += 1;
-            }
-        }
-        self.mem_map_rows_classified(
+        let changed = self.mem_decode_count_classified(
             "session_asset",
+            session_asset_row_of_cells,
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 11, blob_id)
+            },
+        )?;
+        self.mem_update_where_classified(
+            "session_asset",
+            |cells: &Vec<Cell>| {
+                cell_text_eq(cells, 11, blob_id)
+                    && session_asset_row_of_cells(cells)
+                        .is_some()
+            },
             |cells: &Vec<Cell>| {
                 match session_asset_row_of_cells(cells) {
                     Some(mut r)
@@ -13003,15 +13177,15 @@ impl MemDb {
         &self,
         hash: &str,
     ) -> Result<bool, ClassifiedError> {
-        let rows = self.blob_v2_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].bv2_hash == hash {
-                return Ok(true);
-            }
-            i += 1;
-        }
-        Ok(false)
+        Ok(self
+            .mem_decode_find_classified(
+                "blob_v2",
+                blob_v2_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 2, hash)
+                },
+            )?
+            .is_some())
     }
     pub fn blob_v2_hash_exists(&self, hash: &str) -> bool {
         match self.blob_v2_hash_exists_classified(hash) {
@@ -13023,15 +13197,15 @@ impl MemDb {
         &self,
         blob_id: &str,
     ) -> Result<bool, ClassifiedError> {
-        let rows = self.blob_ref_v2_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].br2_blob_id == blob_id {
-                return Ok(true);
-            }
-            i += 1;
-        }
-        Ok(false)
+        Ok(self
+            .mem_decode_find_classified(
+                "blob_ref_v2",
+                blob_ref_v2_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(cells, 2, blob_id)
+                },
+            )?
+            .is_some())
     }
     pub fn blob_ref_v2_exists_blob(
         &self,
@@ -13049,15 +13223,25 @@ impl MemDb {
         &mut self,
         row: &CodemodeReplBlobRefRow,
     ) -> Result<(), ClassifiedError> {
-        let rows = self.codemode_repl_blob_ref_all_classified()?;
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].crr_session_id == row.crr_session_id
-                && rows[i].crr_hash == row.crr_hash
-            {
-                return Ok(());
-            }
-            i += 1;
+        if self
+            .mem_decode_find_classified(
+                "codemode_repl_blob_ref",
+                codemode_repl_blob_ref_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(
+                        cells,
+                        0,
+                        &row.crr_session_id,
+                    ) && cell_text_eq(
+                        cells,
+                        1,
+                        &row.crr_hash,
+                    )
+                },
+            )?
+            .is_some()
+        {
+            return Ok(());
         }
         self.mem_insert_classified(
             "codemode_repl_blob_ref",
@@ -13068,15 +13252,24 @@ impl MemDb {
         &mut self,
         row: &CodemodeReplBlobRefRow,
     ) -> Result<(), String> {
-        let rows = self.codemode_repl_blob_ref_all();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            if rows[i].crr_session_id == row.crr_session_id
-                && rows[i].crr_hash == row.crr_hash
-            {
-                return Ok(());
-            }
-            i += 1;
+        if let Ok(Some(_)) = self
+            .mem_decode_find_classified(
+                "codemode_repl_blob_ref",
+                codemode_repl_blob_ref_row_of_cells,
+                |cells: &Vec<Cell>| {
+                    cell_text_eq(
+                        cells,
+                        0,
+                        &row.crr_session_id,
+                    ) && cell_text_eq(
+                        cells,
+                        1,
+                        &row.crr_hash,
+                    )
+                },
+            )
+        {
+            return Ok(());
         }
         self.insert_row(
             "codemode_repl_blob_ref",
@@ -13124,14 +13317,20 @@ impl MemDb {
     pub fn codemode_repl_blob_delete_unreferenced_classified(
         &mut self,
     ) -> Result<usize, ClassifiedError> {
-        let refs =
-            self.codemode_repl_blob_ref_all_classified()?;
-        let mut referenced: Vec<String> = Vec::new();
-        let mut i: usize = 0;
-        while i < refs.len() {
-            referenced.push(refs[i].crr_hash.clone());
-            i += 1;
-        }
+        let mut referenced = self
+            .mem_decode_filter_classified(
+                "codemode_repl_blob_ref",
+                |cells: &Vec<Cell>| {
+                    match codemode_repl_blob_ref_row_of_cells(
+                        cells,
+                    ) {
+                        Some(r) => Some(r.crr_hash),
+                        None => None,
+                    }
+                },
+                |_cells: &Vec<Cell>| true,
+            )?;
+        referenced.sort();
         self.mem_delete_where_classified(
             "codemode_repl_blob",
             |cells: &Vec<Cell>| {
@@ -13140,15 +13339,9 @@ impl MemDb {
                 }
                 match &cells[0] {
                     Cell::Text(hash) => {
-                        let mut found = false;
-                        let mut j: usize = 0;
-                        while j < referenced.len() {
-                            if &referenced[j] == hash {
-                                found = true;
-                            }
-                            j += 1;
-                        }
-                        !found
+                        !sorted_str_contains(
+                            &referenced, hash,
+                        )
                     }
                     _ => false,
                 }
@@ -13158,13 +13351,23 @@ impl MemDb {
     pub fn codemode_repl_blob_delete_unreferenced(
         &mut self,
     ) -> Result<usize, String> {
-        let refs = self.codemode_repl_blob_ref_all();
-        let mut referenced: Vec<String> = Vec::new();
-        let mut i: usize = 0;
-        while i < refs.len() {
-            referenced.push(refs[i].crr_hash.clone());
-            i += 1;
-        }
+        let mut referenced: Vec<String> = match self
+            .mem_decode_filter_classified(
+                "codemode_repl_blob_ref",
+                |cells: &Vec<Cell>| {
+                    match codemode_repl_blob_ref_row_of_cells(
+                        cells,
+                    ) {
+                        Some(r) => Some(r.crr_hash),
+                        None => None,
+                    }
+                },
+                |_cells: &Vec<Cell>| true,
+            ) {
+            Ok(v) => v,
+            Err(_) => Vec::new(),
+        };
+        referenced.sort();
         unclassify(self.mem_delete_where_classified(
             "codemode_repl_blob",
             |cells: &Vec<Cell>| {
@@ -13173,15 +13376,9 @@ impl MemDb {
                 }
                 match &cells[0] {
                     Cell::Text(hash) => {
-                        let mut found = false;
-                        let mut j: usize = 0;
-                        while j < referenced.len() {
-                            if &referenced[j] == hash {
-                                found = true;
-                            }
-                            j += 1;
-                        }
-                        !found
+                        !sorted_str_contains(
+                            &referenced, hash,
+                        )
                     }
                     _ => false,
                 }

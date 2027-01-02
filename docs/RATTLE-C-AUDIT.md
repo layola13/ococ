@@ -1550,3 +1550,67 @@ in the new code and one pre-existing.
   guards corruption, not tampering). OUT
   must be a regular file path (no /dev/null
   or device OUT).
+
+## Batch 16 additions
+
+- duck_hot.c wide GCM (VAES+VPCLMULQDQ,
+  256B/16-block groups; encrypt fused,
+  decrypt GHASH-verifies the whole record
+  before writing plaintext, out-untouched
+  contract unchanged; tail <256B on the
+  128-bit NI shape). Dispatch requires
+  CPUID AVX512F/BW/VL + VAES/VPCLMULQDQ +
+  AVX/AES/PCLMUL + XCR0 mask 0xe6, any
+  missing bit falls back to 128-bit NI,
+  then portable -- no fault path. Bounds:
+  wide groups pos+256<=len after the
+  existing gcm_validate counter-wrap gate;
+  ctx powers H^2..H^16 (240B) inside the
+  existing state block, memory-only, no
+  format change. Key material: nb/nb0/
+  derived powers wiped on every return
+  path including tag mismatch; register/
+  spill residue is the recorded bound.
+  Equivalence: ASan+UBSan
+  (-fno-sanitize-recover=all) wide/NI128/
+  portable differential probe identical
+  hash, lengths 0..131072 incl. group
+  boundaries, ctx + one-shot, in==out,
+  nonce aliasing out, tag mismatch out
+  untouched, illegal params. Rollback
+  DUCK_RATTLE_C=0 unchanged;
+  DUCK_FORCE_NI128 is a test-only knob
+  build.sh never defines.
+- duck_scan.c/duck_sink.c compact record
+  (2-u64 fast non-porter scan records,
+  sink rec_stride 2/4, encode directory
+  stride 6->4, flush overflow check
+  rewritten with identical refusal set).
+  Bounds: compact text >2^31-1 refused so
+  len never touches the arena bit; bad
+  stride returns STATE and the caller
+  clears memo/stamp to the pure path;
+  long-token refusal rollback (memo/stamp
+  clear, L1 full clear) probe-verified.
+  ASan+UBSan probe covers compact/full
+  equivalence, small caps, both strides,
+  bad stride, refusal rollback, crafted
+  flush overflow edge, stride-4 directory;
+  plain and DUCK_FORCE_PORTABLE shapes
+  both clean (kernels are baseline
+  x86-64, no ISA fork). Rollback
+  DUCK_RATTLE_C=0 disables scan/sink/
+  compact/encode C paths; sidecar payload
+  identical either arm.
+- No other C changes this batch (fold
+  fast decode is pure Rattle, unchecked
+  loads carry adjacent bounds proofs;
+  serve statx narrowing is pure Rattle
+  with metadata() fallback on
+  EPERM/EINVAL/ENOSYS/NUL/overlong path).
+- Build threads default change
+  (bodies (nproc+3)/4) leaves frozen-
+  snapshot product bytes identical;
+  opt-in cache bounds from batch 15
+  unchanged, acceptance builds do not
+  use the cache.

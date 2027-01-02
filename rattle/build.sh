@@ -412,6 +412,56 @@
 # wants them). Ruling items unchanged and
 # not flipped: clang/lld/-O1/cache default.
 #
+# Batch 16 S5: bodies default threads drop
+# from (nproc+1)/2 to (nproc+3)/4 (4 vCPU:
+# 2 -> 1, same as object since batch13).
+# Batch11/13/15 compared bodies th2/th3/th4
+# but never th1: isolated paired rounds on a
+# frozen HEAD 88534e8 snapshot, bodies th1
+# CPU median 1.626 vs th2 1.757 (paired
+# ratios 1.066-1.108, bodies bytes
+# identical) -- the second bodies thread
+# mostly spins, like object's. Isolated step
+# wall is ~25% worse, but in the full build
+# the parallel cc jobs fill the cores the
+# chain leaves, and on this shared-CPU box
+# total CPU is the wall currency: 8
+# interleaved full-build pairs, CPU ratio
+# (th1/th2) 0.891-0.994 in every pair
+# (median ~0.94, ~6.64 -> ~6.27 CPU), wall
+# better in 6 of 8 pairs (median ratio
+# ~0.97 under sibling-shard load), product
+# sha byte-identical in all 16 builds. The
+# formula still scales (8 vCPU -> 2, 16 ->
+# 4); DUCK_RATTLE_THREADS overrides both
+# steps exactly as before, resident keeps
+# the compiler default, and the cache key
+# already names both thread counts, so
+# pre-batch16 entries miss once. Mirrored
+# in test/build_foreign.sh. Priced, not
+# landed: cc flag bundles keeping every .o
+# byte-identical (14 more -fno-ipa-*/tree-*
+# flags, paired cc-sum ratios 0.951-1.021,
+# no positive evidence -- batch15 verdict
+# stands); object --fuel 128/256 and
+# bodies --no-debug-assertions (byte-
+# identical, CPU-neutral paired, and fuel
+# is a specialization cap a future crate
+# could hit); bodies->object FIFO streaming
+# (byte-identical .rts, CPU unchanged --
+# object reads to EOF before codegen, so
+# no overlap is bought, only pipe copies
+# and failure modes); direct cc1+as instead
+# of the cc driver (~10ms CPU per kernel,
+# ~60ms total, but the cc1 line must be
+# derived from `cc -###` specs parsing --
+# distro-fragile, same class as batch14's
+# rejected direct ld). Ruling items
+# unchanged and not flipped:
+# clang/lld/-O1/cache default; acceptance
+# builds still compile everything, no
+# opt-in cache involved.
+#
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
 #   ./build.sh --incremental [OUT]   resident session: first build, then one
@@ -424,9 +474,10 @@
 # OUT too). When stderr is a pipe, resident
 # diagnostics may arrive after the `failed` line.
 # Parallelism: bodies/object take --threads
-# (defaults (nproc+1)/2 and (nproc+1)/4 --
-# batch13 S7 above; `build` defaults to
-# nproc, bodies/object to 1). Set
+# (defaults (nproc+3)/4 and (nproc+1)/4 --
+# batch16 S5 / batch13 S7 above; `build`
+# defaults to nproc, bodies/object to 1).
+# Set
 # DUCK_RATTLE_THREADS=N to override both
 # exactly; product bytes do not depend on it.
 # Temp dirs prefer /dev/shm (batch13 S7)
@@ -502,17 +553,19 @@ if [ -n "${DUCK_RATTLE_LD:-}" ]; then
   LD_FLAG=(-fuse-ld="$DUCK_RATTLE_LD")
 fi
 OUT="${1:-duck-rattle}"
-# Asymmetric defaults (batch13 S7 header):
-# bodies (nproc+1)/2, object (nproc+1)/4 --
-# object threading costs +31% step CPU for
-# ~6% step wall. The override sets both.
+# Asymmetric defaults (batch13 S7 / batch16
+# S5 headers): bodies (nproc+3)/4, object
+# (nproc+1)/4 -- extra bodies/object
+# threads mostly spin (+8% / +31% step CPU);
+# the parallel cc jobs fill the cores. The
+# override sets both.
 if [ -n "${DUCK_RATTLE_THREADS:-}" ]; then
   BODIES_TH="$DUCK_RATTLE_THREADS"
   OBJECT_TH="$DUCK_RATTLE_THREADS"
 else
   _np="$(nproc 2>/dev/null || echo 2)"
   case "$_np" in *[!0-9]*|"") _np=2 ;; esac
-  BODIES_TH=$(((_np + 1) / 2))
+  BODIES_TH=$(((_np + 3) / 4))
   OBJECT_TH=$(((_np + 1) / 4))
   [ "$BODIES_TH" -ge 1 ] || BODIES_TH=1
   [ "$OBJECT_TH" -ge 1 ] || OBJECT_TH=1

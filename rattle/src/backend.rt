@@ -425,6 +425,29 @@ pub fn classified(kind: ErrorKind, message: String) -> ClassifiedError {
     ClassifiedError { kind, message }
 }
 
+// Kind-name entry for the integration layer (batch
+// 16 S6): client/serve kind names collapse onto
+// backend kinds exactly as map_engine_kind does
+// (incomplete-tail -> Corrupt, out-of-memory ->
+// Io, the rest by name, unknown -> Other), message
+// verbatim. The daemon point-read/apply transports
+// forward through this so the mapping is written
+// once here instead of per integration call site;
+// backend still does not depend on client.
+pub fn classified_from_kind_name(
+    kind_name: &str,
+    message: String,
+) -> ClassifiedError {
+    let kind = match kind_name {
+        "corrupt" | "incomplete-tail" => ErrorKind::Corrupt,
+        "lock-timeout" => ErrorKind::LockTimeout,
+        "io" | "out-of-memory" => ErrorKind::Io,
+        "unsupported" => ErrorKind::Unsupported,
+        _ => ErrorKind::Other,
+    };
+    classified(kind, message)
+}
+
 // init_tables failures are in-memory schema setup on an
 // already-loaded db: Other, never guessed corrupt/io.
 pub fn init_classified_error(message: String) -> ClassifiedError {
@@ -1248,6 +1271,44 @@ pub fn schema_columns(table: &str) -> Option<Vec<Vec<u8>>> {
                 out.push(c.as_bytes().to_vec());
             }
             return Some(out);
+        }
+    }
+    None
+}
+
+// Shared column-name slice (batch 16 S6): the
+// daemon point-read transport takes &[String]
+// columns for its table-creation retry, and
+// rebuilding that Vec<String> per point read
+// would hand back part of the direct executor's
+// saving. The known schema is static, so the
+// String form is built once per process and
+// lent out; contents are schema_columns'
+// exactly, in known_schema order. Unknown table
+// is None, as schema_columns.
+pub fn schema_column_names(
+    table: &str,
+) -> Option<&'static [String]> {
+    static V: std::sync::OnceLock<
+        Vec<(&'static str, Vec<String>)>,
+    > = std::sync::OnceLock::new();
+    let all = V.get_or_init(|| {
+        crate::domain::known_schema()
+            .iter()
+            .map(|def| {
+                (
+                    def.name,
+                    def.columns
+                        .iter()
+                        .map(|c| c.to_string())
+                        .collect::<Vec<String>>(),
+                )
+            })
+            .collect::<Vec<(&'static str, Vec<String>)>>()
+    });
+    for (name, columns) in all.iter() {
+        if *name == table {
+            return Some(columns.as_slice());
         }
     }
     None

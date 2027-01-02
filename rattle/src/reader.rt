@@ -5439,7 +5439,17 @@ fn long_idle_release_period() -> Option<Duration> {
 // no deflation there either, so no clone
 // churn is shipped. The reader idle expiry
 // (60s default) also bounds the tail unless
-// raised/disabled by env.
+// raised/disabled by env. Batch 16 S4 re-priced
+// to 90s (20k row_list, then disconnect, expiry
+// disabled): standalone floor PD 2056KiB,
+// AnonHugePages 0, flat; the main.rt twin sits
+// higher (PD ~4.5MiB, one constant 2048KiB
+// AnonHugePages segment from the start, held or
+// disconnected) but equally flat -- a resident-
+// shape constant, not long-idle growth. The 5ms
+// accept poll costs ~0.24% of a core disconnected
+// with no Pss movement, so an accept backoff
+// (added connect latency) is not shipped either.
 fn loaded_idle_release(
     loaded: &mut Loaded,
     last_op: Instant,

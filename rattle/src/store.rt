@@ -2581,6 +2581,80 @@ pub fn exists_daemon_exec(
     }
 }
 
+// Known-schema composite point read (batch 16
+// S6): composite_get_row_exec with the creation-
+// retry columns supplied from the shared static
+// schema (backend::schema_column_names, built
+// once), so production callers on known tables
+// neither rebuild a Vec<String> per read nor
+// restate the column list. Bound: a table
+// outside the known schema has no columns to
+// create with, so the daemon arm answers the
+// classified no-such-table shape instead of
+// creating a column-less table; the embedded
+// arm never needs columns and reads as before.
+// Callers on non-schema tables keep using
+// composite_get_row_exec with their own columns.
+pub fn composite_get_row_known_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    pairs: &[(&str, Cell)],
+) -> Result<Option<Vec<Cell>>, backend::ClassifiedError> {
+    match backend::schema_column_names(table) {
+        Some(columns) => {
+            composite_get_row_exec(store, transport, table, columns, pairs)
+        }
+        None => match store.switch {
+            DaemonSwitch::Embedded => backend::get_row_exec(
+                &mut store.state.db,
+                table,
+                pairs,
+            ),
+            _ => Err(backend::classified(
+                backend::ErrorKind::Other,
+                format!("no such table: {}", table),
+            )),
+        },
+    }
+}
+
+// exists, wired (batch 16 S6): the first
+// production caller of the direct point read.
+// Embedded is exists_exec verbatim (broken ->
+// false, classified get, error -> false with the
+// stderr line); a daemon switch probes through
+// the direct executor (single id pair, so the
+// snapshot/reader route applies client-side) and
+// maps through exists_daemon_exec, so the
+// whitelist, broken/error-as-false shape and
+// stderr wording are the existing two entries'
+// exactly. No embedded fallback on daemon
+// failure, as composite_get_row_exec.
+pub fn exists_composite_exec<T: PointReadTransport>(
+    store: &mut StoreExec,
+    transport: &mut T,
+    table: &str,
+    id: &str,
+) -> Result<bool, StoreError> {
+    if table != "project" && table != "workspace" && table != "session_v2" {
+        return Err(backend_removed_error());
+    }
+    match store.switch {
+        DaemonSwitch::Embedded => exists_exec(store, table, id),
+        _ => {
+            let probe = composite_get_row_known_exec(
+                store,
+                transport,
+                table,
+                &[("id", backend::cell_text(id))],
+            )
+            .map(|row| row.is_some());
+            exists_daemon_exec(table, probe)
+        }
+    }
+}
+
 fn fk_session_check(
     store: &mut StoreExec,
     table: &str,

@@ -29,6 +29,7 @@ static uint64_t memo_mixed(uint64_t key) {
 
 int duck_c_sink_column(const uint64_t *recs,
                        size_t rec_count,
+                       size_t rec_stride,
                        uint32_t pos_base,
                        uint32_t seq,
                        uint64_t *memo,
@@ -69,6 +70,7 @@ int duck_c_sink_column(const uint64_t *recs,
         (misses == NULL && misses_cap != 0) ||
         out_touched == NULL || out_spill == NULL ||
         out_misses == NULL ||
+        (rec_stride != 2 && rec_stride != 4) ||
         rec_count > 0x7fffffffu ||
         (uint64_t)pos_base + rec_count > 0xffffffffULL) {
         return -3;
@@ -124,9 +126,21 @@ int duck_c_sink_column(const uint64_t *recs,
             64 - (63 - __builtin_clzll(l1_slots));
         const uint64_t *rec = recs;
         uint32_t pos = pos_base;
-    for (i = 0; i < rec_count; i++, rec += 4, pos++) {
+        /* Compact records (batch 16 S1) pack
+         * the arena flag into the len word's
+         * top bit; the mask strips it so len
+         * is the token length on both strides.
+         * The sink reads no other record word,
+         * so stride 2 is the same loop over
+         * denser records. */
+        uint32_t len_mask = rec_stride == 2
+                                ? 0x7fffffffu
+                                : 0xffffffffu;
+    for (i = 0; i < rec_count;
+         i++, rec += rec_stride, pos++) {
         uint64_t key = rec[0];
-        uint32_t len = (uint32_t)(rec[1] >> 32);
+        uint32_t len =
+            (uint32_t)(rec[1] >> 32) & len_mask;
         if (len > 8) {
             size_t mi, ti2;
             for (mi = 0; mi < n_misses; mi++) {
@@ -443,7 +457,16 @@ int duck_c_sink_flush(uint64_t *touched,
                 (uint64_t)ti | (1ULL << 32);
             continue;
         }
-        if (ptr == 0 || len > (UINT64_MAX - ptr) / 32)
+        /* Exact overflow refusal, cheaper form
+         * (batch 16 S1): len >= 2^59 always
+         * refused under (UINT64_MAX - ptr) / 32
+         * (whose maximum is 2^59 - 1), and below
+         * that len * 32 cannot wrap, so the
+         * add-overflow compare decides the same
+         * set without the division-shaped
+         * not/shift/compare per posting. */
+        if (ptr == 0 || len >= (1ULL << 59) ||
+            ptr > UINT64_MAX - len * 32)
             return DUCK_SINK_REFUSE;
         posting = (unsigned char *)(uintptr_t)ptr +
                   (size_t)len * 32;
@@ -819,7 +842,12 @@ int duck_c_encode_entries(uint64_t *directory,
          * and the out-of-order core overlaps the
          * next token's first loads without the
          * issue cost. Bytes unchanged. */
-        dir = &directory[6 * t];
+        /* Directory stride four (batch 16 S1):
+         * the old six-word entry carried two
+         * unused scratch words the caller zeroed
+         * per token (~320KB of writes at cjk
+         * vocabulary) and the kernel never read. */
+        dir = &directory[4 * t];
         if ((dir[0] == 0 && dir[1] != 0) ||
             (dir[2] == 0 && dir[3] != 0) ||
             dir[3] > (uint64_t)((size_t)-1) / 32)

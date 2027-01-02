@@ -130,7 +130,13 @@
                                * the pure body */
 
 /* Phase A. recs holds rec_count scan records of
- * four u64 (duck_scan.h); pos_base is added to
+ * rec_stride u64 -- four (duck_scan.h full
+ * record) or two (batch 16 S1 compact record:
+ * [key, lo | len << 32 | arena << 63]; the sink
+ * reads only key and len, masking the arena
+ * bit, so both strides run the same loop; any
+ * other stride returns DUCK_SINK_STATE).
+ * pos_base is added to
  * the record index for positions. memo/stamp are
  * the persistent scratch above (stamp_len covers
  * every slot the memo can name; the caller grows
@@ -156,6 +162,7 @@
  */
 int duck_c_sink_column(const uint64_t *recs,
                        size_t rec_count,
+                       size_t rec_stride,
                        uint32_t pos_base,
                        uint32_t seq,
                        uint64_t *memo,
@@ -209,10 +216,11 @@ int duck_c_sink_flush(uint64_t *touched,
                       size_t *out_pending);
 
 /* Sidecar entries encode. directory holds
- * token_count entries of six u64
+ * token_count entries of four u64
  * [term_ptr, term_len, entries_ptr,
- * entries_len, 0, 0] (the last two are unused
- * scratch); entries
+ * entries_len] (batch 16 S1: the old six-word
+ * entry's two unused scratch words are gone);
+ * entries
  * are Posting structs as
  * above, with positions tag 5 (Many) holding a
  * Box<Vec<u32>> pointer at offset 16 whose Vec

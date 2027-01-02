@@ -2038,6 +2038,29 @@ fn release_kept_pages() {
 // two runs; tiny daemon 368KiB flat), and
 // restoring the allocating sampler on the same
 // tree brings the +4056KiB collapse back.
+// Batch 16 S4 long-idle pricing (20k shape, clean
+// HEAD binary): held-conn, disconnected and fresh
+// daemons are flat to 130s idle (Pss 3.25MiB /
+// Private_Dirty 2.19MiB held, fresh PD 0.50MiB,
+// AnonHugePages 0 throughout) -- the batch 15
+// isolation holds past 60s, no THP tail regrows.
+// One disconnected run in seven stuck +1.94MiB PD
+// above the floor to 130s (watchdog release and
+// serve demote share the 2s bound; the loser
+// ordering leaves survivor-pinned segments). A
+// bounded re-release schedule (extra passes at
+// +10s/+30s of CPU-quiet idle) was measured and
+// refused: under the forced loser ordering
+// (OPENCODE_DUCK_RELEASE_KEPT_MS=100, release
+// provably before the demote) base and variant
+// stuck identically (PD 7.3MiB to 65s; that knob
+// value itself worsens residency, releasing
+// around the still-live mirror), so the stuck
+// shape is pinned survivors, not kept-free pages
+// a later pass can hand back. No periodic or
+// re-compaction churn ships; the remaining lever
+// is still std-side (MADV_NOHUGEPAGE / partial
+// purge / spare release).
 // OPENCODE_DUCK_RELEASE_KEPT_MS sets the idle window
 // (default 2000, the FTS demote idle shape); 0/off/
 // invalid disables the watchdog; cap a day.

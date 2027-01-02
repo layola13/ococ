@@ -371,6 +371,7 @@ static void pbkdf2_rounds_sha_ni(const uint32_t inner[8],
  * racing probes compute and store the same value. */
 #define DUCK_CPU_SHA_NI 1
 #define DUCK_CPU_AES_GCM_NI 2
+#define DUCK_CPU_GCM_WIDE 4
 
 #ifndef DUCK_FORCE_PORTABLE
 static int duck_cpu_features_cache;
@@ -399,6 +400,7 @@ static int duck_cpu_features(void)
          * required. Leaf 1 ECX: PCLMULQDQ 1, SSSE3
          * 9, SSE4.1 19, AES-NI 25, OSXSAVE 27. */
         unsigned int leaf1_ecx = 0;
+        unsigned int xcr0_lo = 0;
         int xmm_ok = 0;
         if (max_leaf >= 1) {
             __asm__ volatile("cpuid"
@@ -409,7 +411,7 @@ static int duck_cpu_features(void)
             if ((ecx & (1u << 9)) &&
                 (ecx & (1u << 19)) &&
                 (ecx & (1u << 27))) {
-                unsigned int xcr0_lo, xcr0_hi;
+                unsigned int xcr0_hi;
                 __asm__ volatile("xgetbv"
                                  : "=a"(xcr0_lo),
                                    "=d"(xcr0_hi)
@@ -422,13 +424,36 @@ static int duck_cpu_features(void)
             (leaf1_ecx & (1u << 25)))
             features |= DUCK_CPU_AES_GCM_NI;
         if (xmm_ok && max_leaf >= 7) {
-            /* Leaf 7 subleaf 0, EBX bit 29 = SHA. */
+            /* Leaf 7 subleaf 0: EBX bit 29 = SHA,
+             * EBX 16/30/31 = AVX512F/BW/VL,
+             * ECX 9/10 = VAES/VPCLMULQDQ. */
             __asm__ volatile("cpuid"
                              : "=a"(eax), "=b"(ebx),
                                "=c"(ecx), "=d"(edx)
                              : "a"(7), "c"(0));
             if (ebx & (1u << 29))
                 features |= DUCK_CPU_SHA_NI;
+            /* Batch 16 S8 wide GCM (VAES +
+             * VPCLMULQDQ zmm): every feature the
+             * wide target attribute can emit must
+             * be present, plus OS zmm state --
+             * XCR0 bits 1 (xmm), 2 (ymm), 5
+             * (opmask), 6 (ZMM_hi256), 7
+             * (hi16_ZMM), mask 0xe6 -- and the
+             * leaf-1 AVX/AES/PCLMULQDQ base the
+             * 128-bit path already required. A
+             * hypervisor masking any of these
+             * falls back to the 128-bit NI path,
+             * never faults. */
+            if ((features & DUCK_CPU_AES_GCM_NI) &&
+                (leaf1_ecx & (1u << 28)) &&
+                (xcr0_lo & 0xe6u) == 0xe6u &&
+                (ebx & (1u << 16)) &&
+                (ebx & (1u << 30)) &&
+                (ebx & (1u << 31)) &&
+                (ecx & (1u << 9)) &&
+                (ecx & (1u << 10)))
+                features |= DUCK_CPU_GCM_WIDE;
         }
     }
     __atomic_store_n(&duck_cpu_features_cache, features + 1,
@@ -463,11 +488,32 @@ static int cpu_has_aes_gcm_ni(void)
     return duck_cpu_features() & DUCK_CPU_AES_GCM_NI;
 #endif
 }
+
+static int cpu_has_gcm_wide(void)
+{
+#if defined(DUCK_FORCE_PORTABLE) || \
+    defined(DUCK_FORCE_NI128)
+    /* Test-only build knobs (never defined by
+     * build.sh): DUCK_FORCE_PORTABLE forces the
+     * portable path as above; DUCK_FORCE_NI128
+     * (batch 16 S8) keeps the 128-bit NI path so
+     * the wide path can be differentially tested
+     * against it on a wide-capable machine. */
+    return 0;
+#else
+    return duck_cpu_features() & DUCK_CPU_GCM_WIDE;
+#endif
+}
 #define DUCK_HAVE_AES_NI_PATH 1
 #endif /* x86-64 gcc/clang */
 
 #if !defined(DUCK_HAVE_AES_NI_PATH)
 static int cpu_has_aes_gcm_ni(void)
+{
+    return 0;
+}
+
+static int cpu_has_gcm_wide(void)
 {
     return 0;
 }
@@ -1983,9 +2029,319 @@ static __m128i gcm_encrypt_fused_ni(
     return y;
 }
 
+/* Batch 16 S8 wide GCM: VAES + VPCLMULQDQ
+ * 512-bit groups of 16 blocks (256 bytes).
+ * The 128-bit path is PCLMULQDQ-throughput
+ * bound in GHASH (7 multiplies per block in
+ * the schoolbook+fold shape) and AESENC-latency
+ * bound in CTR; the wide path runs the same
+ * aggregation algebra four lanes at a time --
+ * y' = (y^B1).H^16 ^ B2.H^15 ^ ... ^ B16.H
+ * for GHASH, 16 counter blocks in four zmm
+ * chains for CTR, fused for encrypt exactly
+ * as the batch-15 shape -- so ciphertext, tag
+ * and plaintext are byte-identical to the
+ * 128-bit and portable paths. Decrypt still
+ * verifies the tag over the whole record
+ * before any plaintext is written (wide GHASH
+ * first, then wide CTR; out untouched on
+ * mismatch). Only called after
+ * cpu_has_gcm_wide() (dispatch audit above:
+ * AVX512F/BW/VL + VAES + VPCLMULQDQ + OS zmm
+ * state, else the 128-bit path runs).
+ * Powers: aux points at H^2..H^16 contiguous
+ * (ctx state aux, or a stack array the
+ * one-shot path derives and wipes); hr is H.
+ * The <256-byte tail rides the 128-bit
+ * gcm_ctr_ni_from / ghash_ni_from with the
+ * accumulator and counter carried over, and
+ * nb (the caller's nonce copy, kept until the
+ * tail exactly as batch 15 recorded) feeds
+ * both, so nonce aliasing out is safe.
+ * in == out is safe: each 64-byte chain is
+ * fully loaded before its store, and decrypt
+ * GHASH reads all of in before CTR stores.
+ * Keystream/powers live in registers and any
+ * spill slots, the same recorded bound as
+ * the 128-bit shape. */
+#define DUCK_WIDE_TARGET                                       \
+    __attribute__((target("avx512f,avx512bw,avx512vl,"        \
+                          "vaes,vpclmulqdq,ssse3,sse4.1,"      \
+                          "aes,pclmul")))
+
+DUCK_WIDE_TARGET
+static __inline__ __attribute__((always_inline)) __m512i
+gf_mul_512(__m512i a, __m512i b)
+{
+    /* gf_mul_ni per 128-bit lane: schoolbook
+     * product, fold hi by 0x87, fold the <2^7
+     * overflow. Byte shifts stay inside each
+     * lane (bslli/bsrli), as the 128-bit shape's
+     * slli/srli_si128 do. */
+    __m512i p0 = _mm512_clmulepi64_epi128(a, b, 0x00);
+    __m512i p1 = _mm512_clmulepi64_epi128(a, b, 0x11);
+    __m512i mid = _mm512_xor_si512(
+        _mm512_clmulepi64_epi128(a, b, 0x01),
+        _mm512_clmulepi64_epi128(a, b, 0x10));
+    __m512i lo = _mm512_xor_si512(
+        p0, _mm512_bslli_epi128(mid, 8));
+    __m512i hi = _mm512_xor_si512(
+        p1, _mm512_bsrli_epi128(mid, 8));
+    const __m512i poly = _mm512_set_epi64(
+        0, 0x87, 0, 0x87, 0, 0x87, 0, 0x87);
+    __m512i c = _mm512_clmulepi64_epi128(hi, poly, 0x00);
+    __m512i d = _mm512_clmulepi64_epi128(hi, poly, 0x01);
+    __m512i t = _mm512_xor_si512(
+        c, _mm512_bslli_epi128(d, 8));
+    __m512i ov = _mm512_clmulepi64_epi128(
+        _mm512_bsrli_epi128(d, 8), poly, 0x00);
+    return _mm512_xor_si512(
+        _mm512_xor_si512(lo, t), ov);
+}
+
+DUCK_WIDE_TARGET
+static __inline__ __attribute__((always_inline)) __m512i
+bitrev_bytes_512(__m512i x)
+{
+    /* bitrev_bytes_ni per lane (shuffle stays
+     * inside each 128-bit lane). */
+    const __m512i rev_nib = _mm512_set_epi8(
+        15, 7, 11, 3, 13, 5, 9, 1, 14, 6, 10, 2, 12, 4, 8, 0,
+        15, 7, 11, 3, 13, 5, 9, 1, 14, 6, 10, 2, 12, 4, 8, 0,
+        15, 7, 11, 3, 13, 5, 9, 1, 14, 6, 10, 2, 12, 4, 8, 0,
+        15, 7, 11, 3, 13, 5, 9, 1, 14, 6, 10, 2, 12, 4, 8, 0);
+    const __m512i mask0f = _mm512_set1_epi8(0x0f);
+    __m512i lo = _mm512_and_si512(x, mask0f);
+    __m512i hi = _mm512_and_si512(
+        _mm512_srli_epi16(x, 4), mask0f);
+    __m512i a = _mm512_shuffle_epi8(rev_nib, lo);
+    __m512i b = _mm512_shuffle_epi8(rev_nib, hi);
+    a = _mm512_and_si512(_mm512_slli_epi16(a, 4),
+                         _mm512_set1_epi8((char)0xf0));
+    return _mm512_or_si512(a, b);
+}
+
+/* pw[g] lane l = H^(16-4g-l); aux+16*(k-2) is
+ * H^k for k = 2..16, hr is H^1. */
+DUCK_WIDE_TARGET
+static __inline__ __attribute__((always_inline)) void
+gcm_wide_load_powers(__m128i hr,
+                     const unsigned char *aux,
+                     __m512i pw[4])
+{
+#define PW_LANE(off)                                           \
+    _mm_loadu_si128((const __m128i *)(aux + (off)))
+#define PW_GROUP(g, o0, o1, o2, o3)                           \
+    pw[g] = _mm512_inserti32x4(                                \
+        _mm512_inserti32x4(                                    \
+            _mm512_inserti32x4(                                \
+                _mm512_castsi128_si512(PW_LANE(o0)),           \
+                PW_LANE(o1), 1),                               \
+            PW_LANE(o2), 2),                                   \
+        PW_LANE(o3), 3)
+    PW_GROUP(0, 224, 208, 192, 176); /* H^16..H^13 */
+    PW_GROUP(1, 160, 144, 128, 112); /* H^12..H^9 */
+    PW_GROUP(2, 96, 80, 64, 48);     /* H^8..H^5 */
+    pw[3] = _mm512_inserti32x4(
+        _mm512_inserti32x4(
+            _mm512_inserti32x4(
+                _mm512_castsi128_si512(PW_LANE(32)),
+                PW_LANE(16), 1),
+            PW_LANE(0), 2),
+        hr, 3); /* H^4, H^3, H^2, H */
+#undef PW_GROUP
+#undef PW_LANE
+}
+
+DUCK_WIDE_TARGET
+static __inline__ __attribute__((always_inline)) __m128i
+gcm_wide_hxor(__m512i acc)
+{
+    return _mm_xor_si128(
+        _mm_xor_si128(_mm512_castsi512_si128(acc),
+                      _mm512_extracti32x4_epi32(acc, 1)),
+        _mm_xor_si128(_mm512_extracti32x4_epi32(acc, 2),
+                      _mm512_extracti32x4_epi32(acc, 3)));
+}
+
+/* GHASH over 256-byte groups of ct; returns
+ * the accumulator (before tail/length block)
+ * and sets *done to the grouped byte count. */
+DUCK_WIDE_TARGET
+static __m128i ghash_wide_groups(
+    __m128i hr, const unsigned char *aux,
+    const unsigned char *ct, size_t len,
+    size_t *done)
+{
+    __m512i pw[4];
+    __m128i y = _mm_setzero_si128();
+    size_t pos = 0;
+    gcm_wide_load_powers(hr, aux, pw);
+    while (pos + 256 <= len) {
+        __m512i acc = _mm512_setzero_si512();
+        int g;
+        for (g = 0; g < 4; g++) {
+            __m512i blk = bitrev_bytes_512(
+                _mm512_loadu_si512(ct + pos + 64 * g));
+            if (g == 0)
+                blk = _mm512_xor_si512(
+                    blk,
+                    _mm512_inserti32x4(
+                        _mm512_setzero_si512(), y, 0));
+            acc = _mm512_xor_si512(
+                acc, gf_mul_512(blk, pw[g]));
+        }
+        y = gcm_wide_hxor(acc);
+        pos += 256;
+    }
+    *done = pos;
+    return y;
+}
+
+/* Counter-chain setup shared by wide CTR and
+ * fused encrypt: base is nb broadcast to four
+ * lanes; ctrv[g] holds the little-endian
+ * counter values (2+4g+l in lane l's top
+ * word, zero elsewhere), stepped by 16 per
+ * group; the shuffle reverses each top word
+ * to the big-endian J0 suffix (identity on
+ * the nonce bytes, which are zero in ctrv).
+ * Counter arithmetic is u32 wrap, exactly the
+ * scalar ctr in gcm_ctr_ni_from; the length
+ * bound in gcm_validate keeps values inside
+ * 2..2^32-1 as there. */
+#define DUCK_WIDE_CTR_SETUP                                    \
+    __m512i base = _mm512_broadcast_i32x4(                     \
+        _mm_loadu_si128((const __m128i *)nb));                 \
+    const __m512i ctr_shuf = _mm512_set_epi8(                  \
+        12, 13, 14, 15, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, \
+        12, 13, 14, 15, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, \
+        12, 13, 14, 15, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, \
+        12, 13, 14, 15, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);\
+    __m512i ctrv[4];                                           \
+    const __m512i ctr_step = _mm512_set_epi32(                 \
+        16, 0, 0, 0, 16, 0, 0, 0,                              \
+        16, 0, 0, 0, 16, 0, 0, 0);                            \
+    {                                                          \
+        int g;                                                 \
+        for (g = 0; g < 4; g++)                                \
+            ctrv[g] = _mm512_set_epi32(                        \
+                5 + 4 * g, 0, 0, 0, 4 + 4 * g, 0, 0, 0,        \
+                3 + 4 * g, 0, 0, 0, 2 + 4 * g, 0, 0, 0);      \
+    }
+
+#define DUCK_WIDE_CTR_CHAIN(g)                                 \
+    s = _mm512_xor_si512(                                      \
+        base, _mm512_shuffle_epi8(ctrv[g], ctr_shuf));         \
+    ctrv[g] = _mm512_add_epi32(ctrv[g], ctr_step);             \
+    s = _mm512_xor_si512(                                      \
+        s, _mm512_broadcast_i32x4(                             \
+               _mm_loadu_si128((const __m128i *)rk)));         \
+    for (r = 1; r <= 13; r++)                                  \
+        s = _mm512_aesenc_epi128(                              \
+            s, _mm512_broadcast_i32x4(_mm_loadu_si128(         \
+                   (const __m128i *)(rk + 16 * r))));          \
+    s = _mm512_aesenclast_epi128(                              \
+        s, _mm512_broadcast_i32x4(_mm_loadu_si128(             \
+               (const __m128i *)(rk + 16 * 14))))
+
+/* CTR over 256-byte groups; *done as above. */
+DUCK_WIDE_TARGET
+static void gcm_ctr_wide_groups(
+    const unsigned char *rk,
+    const unsigned char *nb,
+    const unsigned char *in, size_t len,
+    unsigned char *out, size_t *done)
+{
+    DUCK_WIDE_CTR_SETUP
+    size_t pos = 0;
+    while (pos + 256 <= len) {
+        int g, r;
+        for (g = 0; g < 4; g++) {
+            __m512i s;
+            DUCK_WIDE_CTR_CHAIN(g);
+            _mm512_storeu_si512(
+                out + pos + 64 * g,
+                _mm512_xor_si512(
+                    s, _mm512_loadu_si512(
+                           in + pos + 64 * g)));
+        }
+        pos += 256;
+    }
+    *done = pos;
+}
+
+/* Fused encrypt over 256-byte groups: CTR
+ * and GHASH aggregation in one pass, the
+ * batch-15 shape at 16 blocks. Returns the
+ * GHASH accumulator before tail/length. */
+DUCK_WIDE_TARGET
+static __m128i gcm_encrypt_wide_groups(
+    const unsigned char *rk, __m128i hr,
+    const unsigned char *aux,
+    const unsigned char *nb,
+    const unsigned char *in, size_t len,
+    unsigned char *out, size_t *done)
+{
+    DUCK_WIDE_CTR_SETUP
+    __m512i pw[4];
+    __m128i y = _mm_setzero_si128();
+    size_t pos = 0;
+    gcm_wide_load_powers(hr, aux, pw);
+    while (pos + 256 <= len) {
+        __m512i acc = _mm512_setzero_si512();
+        int g, r;
+        for (g = 0; g < 4; g++) {
+            __m512i s, c, blk;
+            DUCK_WIDE_CTR_CHAIN(g);
+            c = _mm512_xor_si512(
+                s, _mm512_loadu_si512(in + pos + 64 * g));
+            _mm512_storeu_si512(out + pos + 64 * g, c);
+            blk = bitrev_bytes_512(c);
+            if (g == 0)
+                blk = _mm512_xor_si512(
+                    blk,
+                    _mm512_inserti32x4(
+                        _mm512_setzero_si512(), y, 0));
+            acc = _mm512_xor_si512(
+                acc, gf_mul_512(blk, pw[g]));
+        }
+        y = gcm_wide_hxor(acc);
+        pos += 256;
+    }
+    *done = pos;
+    return y;
+}
+
+#undef DUCK_WIDE_CTR_CHAIN
+#undef DUCK_WIDE_CTR_SETUP
+
+/* Derive H^2..H^16 into aux[240] (one-shot
+ * wide path; the ctx state carries them
+ * prebuilt). Caller wipes aux: H powers are
+ * key material. */
+DUCK_NI_TARGET
+static void gcm_derive_powers16(__m128i hr,
+                                unsigned char *aux)
+{
+    __m128i cur = hr;
+    int k;
+    for (k = 2; k <= 16; k++) {
+        cur = gf_mul_ni(cur, hr);
+        _mm_storeu_si128(
+            (__m128i *)(aux + 16 * (k - 2)), cur);
+    }
+}
+
 /* NI core over expanded state (rk bytes, hr,
- * optional prebuilt GHASH powers); caller owns
- * the state, per-call nb is wiped here. */
+ * optional prebuilt GHASH powers H^2..H^16 at
+ * powers, batch 16 S8 -- the 128-bit shapes
+ * read only H^2..H^8 of it); caller owns the
+ * state, per-call nb is wiped here. Wide
+ * groups run when the CPU dispatch allows and
+ * the record is long enough to amortize the
+ * zmm setup (ctx powers ready: 512 bytes;
+ * one-shot deriving powers: 4096). */
 DUCK_NI_TARGET
 static int gcm_ni_core(const unsigned char *rk,
                        __m128i hr,
@@ -2000,11 +2356,87 @@ static int gcm_ni_core(const unsigned char *rk,
     __m128i mask;
     unsigned char nb[16];
     int j;
+    int wide = len >= 512 &&
+               (powers != NULL || len >= 4096) &&
+               cpu_has_gcm_wide();
     for (j = 0; j < 12; j++)
         nb[j] = nonce[j];
     store_be32(nb + 12, 1);
     mask = aes256_block_ni(
         rk, _mm_loadu_si128((const __m128i *)nb));
+    if (wide) {
+        unsigned char derived[240];
+        unsigned char nb0[16];
+        const unsigned char *aux = powers;
+        size_t done = 0;
+        __m128i y;
+        if (aux == NULL) {
+            gcm_derive_powers16(hr, derived);
+            aux = derived;
+        }
+        /* nb0: nonce with zero counter suffix,
+         * the wide CTR base (nb carries the J0
+         * suffix 1 for the mask). Copied from
+         * nb, so nonce aliasing out stays safe
+         * through the group stores and tail. */
+        for (j = 0; j < 12; j++)
+            nb0[j] = nb[j];
+        for (j = 12; j < 16; j++)
+            nb0[j] = 0;
+        if (decrypt) {
+            __m128i s, want, diff;
+            y = ghash_wide_groups(hr, aux, in, len,
+                                  &done);
+            y = ghash_ni_from(y, hr, aux, in + done,
+                              len - done, len);
+            s = bitrev_bytes_ni(y);
+            want = _mm_loadu_si128(
+                (const __m128i *)tag);
+            diff = _mm_xor_si128(
+                _mm_xor_si128(s, mask), want);
+            /* Fold all 16 bytes; no early exit.
+             * No plaintext written yet. */
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(
+                    diff, _mm_setzero_si128())) !=
+                0xffff) {
+                duck_wipe(derived, sizeof(derived));
+                duck_wipe(nb0, sizeof(nb0));
+                duck_wipe(nb, sizeof(nb));
+                return 1;
+            }
+            gcm_ctr_wide_groups(rk, nb0, in, len,
+                                out, &done);
+            if (done < len)
+                gcm_ctr_ni_from(
+                    rk, nb0, in + done, len - done,
+                    out + done,
+                    (uint32_t)(1 + done / 16));
+            duck_wipe(derived, sizeof(derived));
+            duck_wipe(nb0, sizeof(nb0));
+            duck_wipe(nb, sizeof(nb));
+            return 0;
+        }
+        y = gcm_encrypt_wide_groups(rk, hr, aux, nb0,
+                                    in, len, out,
+                                    &done);
+        if (done < len) {
+            gcm_ctr_ni_from(rk, nb0, in + done,
+                            len - done, out + done,
+                            (uint32_t)(1 + done / 16));
+            y = ghash_ni_from(y, hr, aux, out + done,
+                              len - done, len);
+        } else {
+            y = ghash_ni_from(y, hr, aux, out + done,
+                              0, len);
+        }
+        _mm_storeu_si128(
+            (__m128i *)tag,
+            _mm_xor_si128(bitrev_bytes_ni(y), mask));
+        duck_wipe(derived, sizeof(derived));
+        duck_wipe(nb0, sizeof(nb0));
+        duck_wipe(nb, sizeof(nb));
+        return 0;
+    }
     if (decrypt) {
         __m128i s = bitrev_bytes_ni(
             ghash_ni(hr, powers, in, len));
@@ -2127,10 +2559,18 @@ static int gcm_dispatch(const unsigned char *key,
  *   8    round keys, 240 bytes (NI: 15 xmm in
  *        order; portable: 60 native u32)
  *   248  hr, 16 bytes (NI xmm / portable gf128)
- *   264  NI: GHASH powers hr^2..hr^8, 112 bytes
+ *   264  NI: GHASH powers hr^2..hr^16, 240
+ *        bytes (batch 16 S8: hr^9..hr^16 added
+ *        for the wide 16-block aggregation in
+ *        the space the portable table leaves
+ *        unused on this path; the 128-bit shapes
+ *        read only hr^2..hr^8 as before)
  *        portable: GHASH table, 8192 bytes
- * Total 8456. The block is key material; see
- * duck_hot.h for the lifecycle contract. */
+ * Total 8456 (unchanged). The block is key
+ * material; see duck_hot.h for the lifecycle
+ * contract. It is in-memory only, never
+ * persisted, so the aux extension needs no
+ * format version. */
 #define DUCK_GCM_CTX_TAG_NI 1u
 #define DUCK_GCM_CTX_TAG_PORTABLE 2u
 #define DUCK_GCM_CTX_RK_OFF 8
@@ -2158,7 +2598,7 @@ static void gcm_ctx_init_ni(const unsigned char *key,
                             unsigned char *state)
 {
     __m128i rk[15];
-    __m128i hr, hr2, hr3, hr4;
+    __m128i hr, hr2, hr3, hr4, hr5, hr6, hr7, hr8;
     int r;
     aes256_expand_ni(key, rk);
     for (r = 0; r < 15; r++)
@@ -2182,18 +2622,48 @@ static void gcm_ctx_init_ni(const unsigned char *key,
     _mm_storeu_si128(
         (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 32),
         hr4);
+    hr5 = gf_mul_ni(hr4, hr);
+    hr6 = gf_mul_ni(hr3, hr3);
+    hr7 = gf_mul_ni(hr6, hr);
+    hr8 = gf_mul_ni(hr4, hr4);
     _mm_storeu_si128(
         (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 48),
-        gf_mul_ni(hr4, hr));
+        hr5);
     _mm_storeu_si128(
         (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 64),
-        gf_mul_ni(hr3, hr3));
+        hr6);
     _mm_storeu_si128(
         (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 80),
-        gf_mul_ni(gf_mul_ni(hr3, hr3), hr));
+        hr7);
     _mm_storeu_si128(
         (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 96),
-        gf_mul_ni(hr4, hr4));
+        hr8);
+    /* Batch 16 S8: hr^9..hr^16 for the wide
+     * aggregation (aux+112..240). */
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 112),
+        gf_mul_ni(hr8, hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 128),
+        gf_mul_ni(hr5, hr5));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 144),
+        gf_mul_ni(gf_mul_ni(hr5, hr5), hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 160),
+        gf_mul_ni(hr6, hr6));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 176),
+        gf_mul_ni(gf_mul_ni(hr6, hr6), hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 192),
+        gf_mul_ni(hr7, hr7));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 208),
+        gf_mul_ni(gf_mul_ni(hr7, hr7), hr));
+    _mm_storeu_si128(
+        (__m128i *)(state + DUCK_GCM_CTX_AUX_OFF + 224),
+        gf_mul_ni(hr8, hr8));
     duck_wipe(rk, sizeof(rk));
 }
 #endif /* DUCK_HAVE_AES_NI_PATH */
