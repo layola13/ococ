@@ -1,0 +1,1056 @@
+// Differential driver, slice 16: shell_result /
+// auth_models / ai_media_outcomes (+ stream_sse subset).
+// Mirrors diff16/oracle_main16.ml scenario for scenario;
+// Credential.list is injected with the same store-order
+// entries the oracle builds through Credential.create.
+pub mod ai_media_outcomes;
+pub mod auth_models;
+pub mod fuzzy;
+pub mod fuzzy_accents;
+pub mod json;
+pub mod message_value;
+pub mod shell_result;
+pub mod stream_sse;
+
+use ai_media_outcomes as ai;
+use auth_models::{Connection, CredentialEntry, CredentialValue, Format, Integration, Model, SharedGroup, Status};
+use json::Json;
+use shell_result::{Capture, Info, Output, Result_};
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for &c in s {
+        out.push_str(&format!("{:02x}", c));
+    }
+    out
+}
+
+fn p(label: &str, s: &[u8]) {
+    println!("{} {}", label, hex(s));
+}
+
+fn po(label: &str, value: &Option<Vec<u8>>) {
+    match value {
+        None => println!("{} None", label),
+        Some(s) => p(label, s),
+    }
+}
+
+fn pj(label: &str, value: &Json) {
+    p(label, &json::to_string(value));
+}
+
+fn parse(s: &[u8]) -> Json {
+    json::parse(s).unwrap_or(Json::Null)
+}
+
+fn info(status: &[u8], exit: Option<i64>, signal: Option<Vec<u8>>, id: &[u8]) -> Info {
+    Info {
+        id: id.to_vec(),
+        status: status.to_vec(),
+        command: b"ls -la".to_vec(),
+        cwd: b"/tmp".to_vec(),
+        shell: b"/bin/bash".to_vec(),
+        file: b"/tmp/out.txt".to_vec(),
+        exit,
+        signal,
+    }
+}
+
+fn out(
+    output: &[u8],
+    truncated: bool,
+    exit: Option<i64>,
+    signal: Option<Vec<u8>>,
+    timeout: bool,
+    killed: Option<Vec<u8>>,
+) -> Output {
+    Output {
+        output: output.to_vec(),
+        truncated,
+        exit,
+        signal,
+        timeout,
+        killed,
+    }
+}
+
+fn plain_out() -> Output {
+    out(b"", false, None, None, false, None)
+}
+
+fn show_output(label: &str, o: &Output) {
+    println!(
+        "{} {} trunc={} exit={} sig={} timeout={} killed={}",
+        label,
+        hex(&o.output),
+        o.truncated,
+        match o.exit {
+            None => "None".to_string(),
+            Some(i) => i.to_string(),
+        },
+        match &o.signal {
+            None => "None".to_string(),
+            Some(s) => hex(s),
+        },
+        o.timeout,
+        match &o.killed {
+            None => "None".to_string(),
+            Some(s) => hex(s),
+        }
+    );
+}
+
+fn show_int(label: &str, result: &Result_) {
+    let r = shell_result::interrupted(result);
+    println!(
+        "{} out={} notice={} msg={}",
+        label,
+        hex(&r.output),
+        hex(&r.notice),
+        hex(&r.message)
+    );
+}
+
+fn show_notif(label: &str, n: &shell_result::Notification) {
+    println!(
+        "{} text={} meta={}",
+        label,
+        hex(&n.text),
+        hex(&json::to_string(&Json::Object(n.metadata.clone())))
+    );
+}
+
+fn entry(id: &[u8], label: &[u8], integration: &[u8], value: CredentialValue) -> CredentialEntry {
+    CredentialEntry {
+        id: id.to_vec(),
+        integration_id: integration.to_vec(),
+        label: label.to_vec(),
+        active: false,
+        value,
+    }
+}
+
+fn main() {
+    // shell_result
+    po("sr_no0", &Some(shell_result::no_output(Some(0))));
+    p("sr_no1", &shell_result::no_output(Some(1)));
+    p("sr_nonone", &shell_result::no_output(None));
+    p("sr_missing", &shell_result::missing());
+    let u = shell_result::unavailable();
+    println!(
+        "sr_unavail {} {} {} {}",
+        hex(&u.unavailable_output),
+        u.cursor,
+        u.size,
+        u.unavailable_truncated
+    );
+    show_output(
+        "sr_out_none",
+        &shell_result::output(&Result_ {
+            info: info(b"completed", None, None, b"s1"),
+            capture: None,
+        }),
+    );
+    show_output(
+        "sr_out_cap",
+        &shell_result::output(&Result_ {
+            info: info(b"timeout", Some(124), None, b"s2"),
+            capture: Some(Capture {
+                output: b"hi\n".to_vec(),
+                truncated: true,
+                killed: Some(b"oom".to_vec()),
+            }),
+        }),
+    );
+    show_int(
+        "sr_int_none",
+        &Result_ {
+            info: info(b"running", None, None, b"s3"),
+            capture: None,
+        },
+    );
+    show_int(
+        "sr_int_trunc",
+        &Result_ {
+            info: info(b"completed", None, None, b"s4"),
+            capture: Some(Capture {
+                output: b"part".to_vec(),
+                truncated: true,
+                killed: None,
+            }),
+        },
+    );
+    show_int(
+        "sr_int_empty",
+        &Result_ {
+            info: info(b"running", None, None, b"s5"),
+            capture: Some(Capture {
+                output: Vec::new(),
+                truncated: false,
+                killed: None,
+            }),
+        },
+    );
+    show_int(
+        "sr_int_text",
+        &Result_ {
+            info: info(b"completed", None, None, b"s6"),
+            capture: Some(Capture {
+                output: b"hello\n".to_vec(),
+                truncated: false,
+                killed: None,
+            }),
+        },
+    );
+    show_int(
+        "sr_int_text2",
+        &Result_ {
+            info: info(b"completed", None, None, b"s7"),
+            capture: Some(Capture {
+                output: b"hello\n\n".to_vec(),
+                truncated: false,
+                killed: None,
+            }),
+        },
+    );
+    show_int(
+        "sr_int_nl",
+        &Result_ {
+            info: info(b"completed", None, None, b"s8"),
+            capture: Some(Capture {
+                output: b"\n".to_vec(),
+                truncated: false,
+                killed: None,
+            }),
+        },
+    );
+    for sg in [
+        &b"SIGHUP"[..],
+        b"SIGINT",
+        b"SIGABRT",
+        b"SIGIOT",
+        b"SIGKILL",
+        b"SIGUSR1",
+        b"SIGUSR2",
+        b"SIGIO",
+        b"SIGPOLL",
+        b"SIGLOST",
+        b"SIGSYS",
+        b"SIGUNUSED",
+        b"SIGRTMIN",
+        b"sigkill",
+        b"",
+        b"SIG",
+    ] {
+        println!(
+            "sr_signum {} {}",
+            hex(sg),
+            match shell_result::signal_number(sg) {
+                None => "None".to_string(),
+                Some(n) => n.to_string(),
+            }
+        );
+    }
+    for (label, o) in [
+        ("code", out(b"", false, Some(3), None, false, None)),
+        ("zero", out(b"", false, Some(0), None, false, None)),
+        ("neg", out(b"", false, Some(-1), None, false, None)),
+        (
+            "sig",
+            out(b"", false, None, Some(b"SIGTERM".to_vec()), false, None),
+        ),
+        (
+            "sigbad",
+            out(b"", false, None, Some(b"WHAT".to_vec()), false, None),
+        ),
+        ("none", plain_out()),
+    ] {
+        p(&format!("sr_exit_{}", label), &shell_result::exit_code(&o));
+    }
+    for ms in [
+        0i64, 1, 10, 100, 500, 999, 1000, 1500, 12345, 60000, 100000, 1234567,
+        -1000, -1, 999999999, 123456789000, 999999999999,
+    ] {
+        po(
+            &format!("sr_notice_ms{}", ms),
+            &shell_result::notice(
+                Some(ms),
+                &out(b"", false, Some(124), None, true, None),
+            ),
+        );
+    }
+    po(
+        "sr_notice_notimeout",
+        &shell_result::notice(None, &out(b"", false, Some(124), None, true, None)),
+    );
+    po(
+        "sr_notice_killed",
+        &shell_result::notice(
+            Some(5000),
+            &out(
+                b"",
+                false,
+                Some(137),
+                None,
+                true,
+                Some(b"killed by oom".to_vec()),
+            ),
+        ),
+    );
+    po(
+        "sr_notice_sig",
+        &shell_result::notice(
+            None,
+            &out(b"", false, None, Some(b"SIGKILL".to_vec()), false, None),
+        ),
+    );
+    po(
+        "sr_notice_fail",
+        &shell_result::notice(None, &out(b"", false, Some(2), None, false, None)),
+    );
+    po(
+        "sr_notice_ok",
+        &shell_result::notice(None, &out(b"", false, Some(0), None, false, None)),
+    );
+    po("sr_notice_none", &shell_result::notice(None, &plain_out()));
+    pj(
+        "sr_meta_full",
+        &Json::Object(shell_result::metadata(&out(
+            b"x",
+            true,
+            Some(1),
+            Some(b"SIGINT".to_vec()),
+            true,
+            Some(b"k".to_vec()),
+        ))),
+    );
+    pj(
+        "sr_meta_min",
+        &Json::Object(shell_result::metadata(&plain_out())),
+    );
+    for s in [
+        &b""[..],
+        b"abc",
+        b"\xc3\xa9",
+        b"\xe4\xb8\xad\xe6\x96\x87",
+        b"\xf0\x9f\x98\x80",
+        b"\xff",
+        b"\xc3",
+        b"\xe4\xb8",
+        b"\xf0\x9f\x98",
+        b"\x80\x80",
+        b"a\xffb",
+        b"\xed\xa0\x80",
+        b"(no output)",
+    ] {
+        println!("sr_u16 {} {}", hex(s), shell_result::utf16_length(s));
+    }
+    pj(
+        "sr_bgmeta",
+        &Json::Object(shell_result::background_metadata(&out(
+            b"hi",
+            false,
+            None,
+            None,
+            false,
+            None,
+        ))),
+    );
+    pj(
+        "sr_bgmeta_empty0",
+        &Json::Object(shell_result::background_metadata(&out(
+            b"",
+            false,
+            Some(0),
+            None,
+            false,
+            None,
+        ))),
+    );
+    pj(
+        "sr_bgmeta_empty",
+        &Json::Object(shell_result::background_metadata(&out(
+            b"",
+            false,
+            Some(1),
+            None,
+            false,
+            None,
+        ))),
+    );
+    p(
+        "sr_bgrender",
+        &shell_result::background_render(b"a=\"b\"", b"body\nline"),
+    );
+    show_notif(
+        "sr_notif_job",
+        &shell_result::notification(
+            b"sh1",
+            Some(b"job9"),
+            b"make",
+            b"completed",
+            b"done",
+            Some(&out(b"out", false, Some(0), None, false, None)),
+        ),
+    );
+    show_notif(
+        "sr_notif_plain",
+        &shell_result::notification(b"sh2", None, b"make", b"failed", b"", None),
+    );
+    let user = |status: &[u8], exit: Option<i64>, signal: Option<Vec<u8>>, id: &[u8], capture: Option<Capture>| {
+        shell_result::user_notification(&Result_ {
+            info: info(status, exit, signal, id),
+            capture,
+        })
+    };
+    let cap = |output: &[u8]| {
+        Some(Capture {
+            output: output.to_vec(),
+            truncated: false,
+            killed: None,
+        })
+    };
+    show_notif("sr_user_ok", &user(b"completed", Some(0), None, b"u1", cap(b"hello")));
+    show_notif("sr_user_empty0", &user(b"completed", Some(0), None, b"u2", cap(b"")));
+    show_notif("sr_user_fail", &user(b"completed", Some(2), None, b"u3", cap(b"err")));
+    show_notif("sr_user_killed", &user(b"killed", None, None, b"u4", cap(b"")));
+    show_notif("sr_user_none", &user(b"completed", None, None, b"u5", None));
+    show_notif(
+        "sr_user_sig",
+        &user(b"completed", None, Some(b"SIGSEGV".to_vec()), b"u6", cap(b"")),
+    );
+
+    // auth_models
+    for s in [&b"default"[..], b"json", b"JSON", b"", b"yaml"] {
+        println!(
+            "am_format {} {}",
+            hex(s),
+            match auth_models::format_of_string(s) {
+                Ok(Format::Default) => "default".to_string(),
+                Ok(Format::Json) => "json".to_string(),
+                Err(e) => format!("err:{}", hex(&e)),
+            }
+        );
+    }
+    let mut list = |integration: &[u8]| -> Vec<CredentialEntry> {
+        match integration {
+            b"prov" => vec![
+                entry(
+                    b"c1",
+                    b"one",
+                    b"prov",
+                    CredentialValue::Key {
+                        key: b"k".to_vec(),
+                        metadata: None,
+                    },
+                ),
+                entry(
+                    b"c2",
+                    b"two",
+                    b"prov",
+                    CredentialValue::OAuth {
+                        method_id: b"m".to_vec(),
+                        refresh: b"r".to_vec(),
+                        access: b"a".to_vec(),
+                        expires: 0,
+                        metadata: None,
+                    },
+                ),
+            ],
+            b"shared" => vec![
+                entry(
+                    b"c3",
+                    b"three",
+                    b"shared",
+                    CredentialValue::External {
+                        method_id: b"e".to_vec(),
+                        metadata: None,
+                    },
+                ),
+                entry(
+                    b"c4",
+                    b"four",
+                    b"shared",
+                    CredentialValue::Key {
+                        key: b"k2".to_vec(),
+                        metadata: None,
+                    },
+                ),
+            ],
+            _ => Vec::new(),
+        }
+    };
+    let mut getenv = |name: &[u8]| -> Option<Vec<u8>> {
+        match name {
+            b"API_KEY" => Some(b"secret".to_vec()),
+            b"EMPTY" => Some(Vec::new()),
+            _ => None,
+        }
+    };
+    let mut shared = vec![SharedGroup {
+        identity_name: b"team".to_vec(),
+        shared_integration_id: b"shared".to_vec(),
+        status_of: Box::new(|value: &CredentialValue| match value {
+            CredentialValue::External { .. } => Some(Status {
+                message: b"sign in".to_vec(),
+                url: Some(b"https://x".to_vec()),
+            }),
+            _ => None,
+        }),
+    }];
+    let conns = auth_models::connections(
+        &mut list,
+        b"prov",
+        &[b"API_KEY".to_vec(), b"EMPTY".to_vec(), b"MISSING".to_vec()],
+        &mut getenv,
+        &mut shared,
+    );
+    pj(
+        "am_conns",
+        &Json::Array(conns.iter().map(auth_models::connection_to_json).collect()),
+    );
+    let integration = auth_models::integration_of_store(
+        &mut list,
+        b"prov",
+        b"Provider",
+        &[b"API_KEY".to_vec()],
+        &mut getenv,
+        &mut [],
+    );
+    pj(
+        "am_integration",
+        &Json::Object(vec![
+            (b"id".to_vec(), Json::String(integration.id.clone())),
+            (b"name".to_vec(), Json::String(integration.name.clone())),
+            (
+                b"connections".to_vec(),
+                Json::Array(
+                    integration
+                        .connections
+                        .iter()
+                        .map(auth_models::connection_to_json)
+                        .collect(),
+                ),
+            ),
+        ]),
+    );
+    pj(
+        "am_status",
+        &auth_models::status_to_json(&Status {
+            message: b"m".to_vec(),
+            url: None,
+        }),
+    );
+    pj(
+        "am_status_url",
+        &auth_models::status_to_json(&Status {
+            message: b"m".to_vec(),
+            url: Some(b"u".to_vec()),
+        }),
+    );
+    p("am_pad", &auth_models::pad_end(5, b"ab"));
+    p("am_pad_long", &auth_models::pad_end(2, b"abcd"));
+    p("am_pad_exact", &auth_models::pad_end(4, b"abcd"));
+    let integrations = vec![
+        Integration {
+            id: b"prov".to_vec(),
+            name: b"Provider".to_vec(),
+            connections: conns,
+        },
+        Integration {
+            id: b"empty".to_vec(),
+            name: b"Empty".to_vec(),
+            connections: Vec::new(),
+        },
+        Integration {
+            id: b"long".to_vec(),
+            name: b"A Very Long Integration Name Here".to_vec(),
+            connections: vec![Connection::EnvConnection {
+                name: b"SOME_ENV".to_vec(),
+                status: Some(Status {
+                    message: b"auth".to_vec(),
+                    url: None,
+                }),
+            }],
+        },
+    ];
+    p(
+        "am_list_default",
+        &auth_models::auth_list_output(Format::Default, &integrations),
+    );
+    p(
+        "am_list_json",
+        &auth_models::auth_list_output(Format::Json, &integrations),
+    );
+    p(
+        "am_list_empty_default",
+        &auth_models::auth_list_output(Format::Default, &[]),
+    );
+    p(
+        "am_list_empty_json",
+        &auth_models::auth_list_output(Format::Json, &[]),
+    );
+    p(
+        "am_list_only_empty",
+        &auth_models::auth_list_output(
+            Format::Default,
+            &[Integration {
+                id: b"e".to_vec(),
+                name: b"E".to_vec(),
+                connections: Vec::new(),
+            }],
+        ),
+    );
+    let model = |provider_id: &[u8], id: &[u8]| Model {
+        provider_id: provider_id.to_vec(),
+        id: id.to_vec(),
+    };
+    p(
+        "am_models",
+        &auth_models::models_output(&[
+            model(b"b", b"2"),
+            model(b"a", b"10"),
+            model(b"a", b"2"),
+            model(b"A", b"1"),
+            model(b"a", b"1"),
+            model(b"a", b"1"),
+        ]),
+    );
+    p("am_models_empty", &auth_models::models_output(&[]));
+    p(
+        "am_models_unicode",
+        &auth_models::models_output(&[
+            model(b"z", b"\xc3\xa9"),
+            model(b"z", b"e"),
+            model(b"z", b"\xe4\xb8\xad"),
+            model(b"", b"x"),
+            model(b"a/b", b"c"),
+        ]),
+    );
+
+    // ai_media_outcomes
+    let g = |label: &str, modality: &[u8], body: &[u8]| {
+        match ai::google_media_outcome(modality, &parse(body)) {
+            Ok(()) => println!("{} Ok", label),
+            Err(o) => println!(
+                "{} Err {} partial={}",
+                label,
+                hex(&o.reason),
+                match &o.partial {
+                    None => "None".to_string(),
+                    Some(s) => hex(s),
+                }
+            ),
+        }
+    };
+    g("ai_g_stop", b"speech", b"{\"candidates\":[{\"finishReason\":\"STOP\"}]}");
+    g(
+        "ai_g_unspec",
+        b"speech",
+        b"{\"candidates\":[{\"finishReason\":\"FINISH_REASON_UNSPECIFIED\"}]}",
+    );
+    g(
+        "ai_g_max_speech",
+        b"speech",
+        b"{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"x\"}]}}]}",
+    );
+    g(
+        "ai_g_max_tr",
+        b"transcription",
+        b"{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"audioTranscription\":{\"text\":\"hi\"}},{\"audioTranscription\":{\"text\":\"yo\"}}]}}]}",
+    );
+    g(
+        "ai_g_max_tr_none",
+        b"transcription",
+        b"{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"text\":\"x\"}]}}]}",
+    );
+    g(
+        "ai_g_max_tr_skip",
+        b"transcription",
+        b"{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[{\"audioTranscription\":{}},{\"audioTranscription\":{\"text\":\"late\"}}]}}]}",
+    );
+    for reason in [
+        "SAFETY",
+        "PROHIBITED_CONTENT",
+        "BLOCKLIST",
+        "SPII",
+        "RECITATION",
+        "stop",
+        "",
+    ] {
+        let body = format!(
+            "{{\"candidates\":[{{\"finishReason\":\"{}\",\"content\":{{\"parts\":[{{\"audioTranscription\":{{\"text\":\"hi\"}}}}]}}}}]}}",
+            reason
+        );
+        g(&format!("ai_g_{}", reason), b"transcription", body.as_bytes());
+    }
+    g("ai_g_nofinish", b"speech", b"{\"candidates\":[{}]}");
+    g("ai_g_nocand", b"speech", b"{}");
+    g("ai_g_cand_empty", b"speech", b"{\"candidates\":[]}");
+    g("ai_g_cand_notarr", b"speech", b"{\"candidates\":{}}");
+    g(
+        "ai_g_dup",
+        b"speech",
+        b"{\"candidates\":[{\"finishReason\":\"STOP\",\"finishReason\":\"SAFETY\"}]}",
+    );
+    g(
+        "ai_g_second",
+        b"speech",
+        b"{\"candidates\":[{\"finishReason\":\"SAFETY\"},{\"finishReason\":\"STOP\"}]}",
+    );
+    let collect = |label: &str, result: Result<Vec<Vec<u8>>, ai::CollectError>| {
+        match result {
+            Ok(events) => println!(
+                "{} Ok [{}]",
+                label,
+                events.iter().map(|e| hex(e)).collect::<Vec<_>>().join(";")
+            ),
+            Err(e) => println!(
+                "{} Err {} {} {}",
+                label,
+                hex(&e.reason),
+                hex(&e.problem),
+                e.retryable
+            ),
+        }
+    };
+    collect(
+        "ai_collect_ok",
+        ai::collect_media_response(vec![b"a".to_vec(), b"finish".to_vec(), b"b".to_vec()]),
+    );
+    collect(
+        "ai_collect_no",
+        ai::collect_media_response(vec![b"a".to_vec(), b"Finish".to_vec()]),
+    );
+    collect("ai_collect_empty", ai::collect_media_response(Vec::new()));
+    collect(
+        "ai_collect_resp",
+        ai::collect_response(b"image", vec![b"x".to_vec()]),
+    );
+    collect(
+        "ai_collect_resp_ok",
+        ai::collect_response(b"speech", vec![b"finish".to_vec()]),
+    );
+    match ai::compaction_checkpoint(&parse(
+        b"{\"output\":[{\"type\":\"compaction\",\"id\":\"c1\"},{\"type\":\"x\"}]}",
+    )) {
+        None => println!("ai_checkpoint None"),
+        Some(j) => pj("ai_checkpoint", &j),
+    }
+    match ai::compaction_checkpoint(&parse(b"{\"output\":[]}")) {
+        None => println!("ai_checkpoint_empty None"),
+        Some(j) => pj("ai_checkpoint_empty", &j),
+    }
+    pj(
+        "ai_replay",
+        &Json::Array(ai::replay_input(
+            parse(b"{\"type\":\"compaction\"}"),
+            vec![parse(b"{\"type\":\"message\"}"), Json::Null],
+        )),
+    );
+    pj("ai_tool_result", &ai::tool_result_item(b"call1", b"done"));
+    let chunks = |label: &str, bytes: &[u8], size: i64| {
+        println!(
+            "{} [{}]",
+            label,
+            ai::chunk_bytes(bytes, size)
+                .iter()
+                .map(|c| hex(c))
+                .collect::<Vec<_>>()
+                .join(";")
+        );
+    };
+    chunks("ai_chunk3", b"abcdefg", 3);
+    chunks("ai_chunk0", b"abc", 0);
+    chunks("ai_chunk_neg", b"abc", -2);
+    chunks("ai_chunk_empty", b"", 3);
+    chunks("ai_chunk_big", b"abc", 100);
+    let sse = |label: &str, body: &[u8]| {
+        println!(
+            "{} [{}]",
+            label,
+            ai::sse_payloads_of_chunks(&[body.to_vec()])
+                .iter()
+                .map(|c| hex(c))
+                .collect::<Vec<_>>()
+                .join(";")
+        );
+    };
+    sse("ai_sse_basic", b"data: {\"a\":1}\n\ndata: [DONE]\n\ndata: after\n\n");
+    sse(
+        "ai_sse_term",
+        b"data: {\"type\":\"response.completed\"}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_term_dup",
+        b"data: {\"type\":\"x\",\"type\":\"response.completed\"}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_term_jsonc",
+        b"data: {\"type\":\"response.completed\",}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_term_unicode",
+        b"data: {\"type\":\"\\u0072esponse.completed\"}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_google",
+        b"data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"requires_continuation\"}}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_google_term",
+        b"data: {\"event_type\":\"interaction.completed\",\"interaction\":{\"status\":\"done\"}}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_cohere",
+        b"data: {\"type\":\"message-end\"}\n\ndata: after\n\n",
+    );
+    sse(
+        "ai_sse_null_keep",
+        b"data: null\n\ndata: : keepalive\n\ndata:\n\ndata: x\n\n",
+    );
+    sse("ai_sse_crlf", b"data: a\r\n\r\ndata: b\r\rdata: c\n\n");
+    sse("ai_sse_bom", b"\xef\xbb\xbfdata: a\n\n");
+    sse("ai_sse_noflush", b"data: a\n");
+    sse("ai_sse_multiline", b"data: line1\ndata: line2\n\n");
+    sse("ai_sse_event", b"event: foo\ndata: x\n\ndata: y\n\n");
+    sse("ai_sse_comment", b": ping\ndata: x\n\n");
+    sse("ai_sse_fieldonly", b"data\n\ndata: y\n\n");
+    sse("ai_sse_spaces", b"data:  two\ndata:\t tab\n\n");
+    sse("ai_sse_done_named", b"event: done\ndata: [DONE]\n\n");
+    sse("ai_sse_retry", b"retry: 100\ndata: x\n\n");
+    sse("ai_sse_empty", b"");
+    let body: &[u8] = b"\xef\xbb\xbfdata: {\"type\":\"error\"}\r\n\r\ndata: after\r\n\r\n";
+    for size in [0i64, 1, 2, 3, 5, 100] {
+        println!(
+            "ai_sse_chunk{} [{}]",
+            size,
+            ai::sse_payloads_of_chunks(&ai::chunk_bytes(body, size))
+                .iter()
+                .map(|c| hex(c))
+                .collect::<Vec<_>>()
+                .join(";")
+        );
+    }
+    let direct = |label: &str, payloads: Vec<Vec<u8>>| {
+        println!(
+            "{} [{}]",
+            label,
+            payloads.iter().map(|c| hex(c)).collect::<Vec<_>>().join(";")
+        );
+    };
+    direct(
+        "st_no_done",
+        stream_sse::parse_all(false, None, None, b"data: [DONE]\n\ndata: x\n\n").unwrap(),
+    );
+    direct(
+        "st_include_done",
+        stream_sse::parse_all(true, None, None, b"data: [DONE]\n\ndata: x\n\n").unwrap(),
+    );
+    direct(
+        "st_events",
+        stream_sse::parse_all(
+            false,
+            Some(vec![b"foo".to_vec()]),
+            None,
+            b"event: foo\ndata: x\n\ndata: y\n\nevent: bar\ndata: z\n\n",
+        )
+        .unwrap(),
+    );
+    direct(
+        "st_events_done",
+        stream_sse::parse_all(
+            false,
+            Some(vec![b"done".to_vec()]),
+            None,
+            b"event: done\ndata: [DONE]\n\n",
+        )
+        .unwrap(),
+    );
+    direct(
+        "st_never",
+        stream_sse::parse_all(
+            false,
+            None,
+            Some(Box::new(|payload: &[u8]| stream_sse::never_terminal(payload))),
+            b"data: {\"type\":\"error\"}\n\ndata: after\n\n",
+        )
+        .unwrap(),
+    );
+    direct(
+        "st_responses",
+        stream_sse::parse_all(
+            false,
+            None,
+            Some(Box::new(|payload: &[u8]| {
+                stream_sse::responses_terminal(payload)
+            })),
+            b"data: {\"type\":\"message-end\"}\n\ndata: after\n\n",
+        )
+        .unwrap(),
+    );
+    direct(
+        "st_cohere",
+        stream_sse::parse_all(
+            false,
+            None,
+            Some(Box::new(|payload: &[u8]| stream_sse::cohere_terminal(payload))),
+            b"data: {\"type\":\"message-end\"}\n\ndata: after\n\n",
+        )
+        .unwrap(),
+    );
+    let mut parser = stream_sse::create(false, None, None);
+    direct("st_feed1", stream_sse::feed(&mut parser, b"data: par").unwrap());
+    direct(
+        "st_feed2",
+        stream_sse::feed(&mut parser, b"tial\n\ndata: next\n").unwrap(),
+    );
+    direct("st_feed3", stream_sse::feed(&mut parser, b"\n").unwrap());
+    direct("st_finish", stream_sse::finish(&mut parser));
+    let mut parser2 = stream_sse::create(false, None, None);
+    direct(
+        "st_feed_term",
+        stream_sse::feed(&mut parser2, b"data: [DONE]\n\n").unwrap(),
+    );
+    println!("st_stopped {}", stream_sse::stopped(&parser2));
+    direct(
+        "st_feed_after_stop",
+        stream_sse::feed(&mut parser2, b"data: x\n\n").unwrap(),
+    );
+    match stream_sse::parse_all_result(false, None, None, b"data: x\n\n") {
+        Ok(payloads) => direct("st_result_ok", payloads),
+        Err(e) => p("st_result_ok_err", &e),
+    }
+    pj(
+        "ai_sse_events",
+        &Json::Array(ai::sse_events(
+            b"data: {\"type\":\"a\"}\n\ndata: notjson\n\ndata: {\"type\":\"error\"}\n\ndata: {\"type\":\"b\"}\n\n",
+        )),
+    );
+    for s in [
+        &b"data: x"[..],
+        b"event: x",
+        b": ping",
+        b"x\ndata: y",
+        b"xdata: y",
+        b"",
+        b"\ndata:",
+        b"data",
+        b"DATA: x",
+        b"x\r\ndata: y",
+    ] {
+        println!("ai_is_sse {} {}", hex(s), ai::is_sse_body(s));
+    }
+    let img = |label: &str, route: &[u8], events: Vec<Json>| {
+        match ai::collect_image_events(route, &events) {
+            Ok(c) => println!(
+                "{} Ok [{}] usage={}",
+                label,
+                c.images
+                    .iter()
+                    .map(|(b, f)| format!("{}/{}", hex(b), hex(f)))
+                    .collect::<Vec<_>>()
+                    .join(";"),
+                match &c.usage {
+                    None => "None".to_string(),
+                    Some(j) => hex(&json::to_string(j)),
+                }
+            ),
+            Err(e) => println!(
+                "{} Err {} {} {}",
+                label,
+                hex(&e.reason),
+                hex(&e.problem),
+                e.retryable
+            ),
+        }
+    };
+    img(
+        "ai_img",
+        b"img",
+        vec![
+            parse(b"{\"type\":\"partial\",\"b64_json\":\"IGN\"}"),
+            parse(b"{\"type\":\"image_generation.completed\",\"b64_json\":\"AAA\",\"usage\":{\"n\":1}}"),
+            parse(b"{\"type\":\"image_edit.completed\"}"),
+            parse(b"{\"type\":\"image_edit.completed\",\"b64_json\":\"BBB\",\"output_format\":\"webp\"}"),
+            Json::Null,
+            parse(b"{\"no\":\"type\"}"),
+        ],
+    );
+    img(
+        "ai_img_err",
+        b"img-route",
+        vec![
+            parse(b"{\"type\":\"image_generation.completed\",\"b64_json\":\"AAA\"}"),
+            parse(b"{\"type\":\"error\",\"error\":{\"message\":\"boom\"}}"),
+        ],
+    );
+    img("ai_img_err_unknown", b"r", vec![parse(b"{\"type\":\"error\"}")]);
+    img(
+        "ai_img_err_shape",
+        b"r",
+        vec![parse(b"{\"type\":\"error\",\"error\":\"oops\"}")],
+    );
+    img("ai_img_empty", b"r", vec![parse(b"{\"type\":\"partial\"}")]);
+    let tr = |label: &str, route: &[u8], events: Vec<Json>| {
+        match ai::collect_transcription_events(route, &events) {
+            Ok(c) => println!(
+                "{} Ok text={} lang={} dur={} usage={}",
+                label,
+                hex(&c.text),
+                match &c.language {
+                    None => "None".to_string(),
+                    Some(s) => hex(s),
+                },
+                match c.duration {
+                    None => "None".to_string(),
+                    Some(f) => String::from_utf8_lossy(&message_value::format_float_g17(f)).into_owned(),
+                },
+                match &c.usage {
+                    None => "None".to_string(),
+                    Some(j) => hex(&json::to_string(j)),
+                }
+            ),
+            Err(e) => println!(
+                "{} Err {} {} {}",
+                label,
+                hex(&e.reason),
+                hex(&e.problem),
+                e.retryable
+            ),
+        }
+    };
+    tr(
+        "ai_tr",
+        b"tr",
+        vec![
+            parse(b"{\"type\":\"transcript.text.delta\",\"text\":\"he\"}"),
+            parse(b"{\"type\":\"transcript.text.done\",\"text\":\"hi\",\"language\":\"EN-US\",\"duration\":\"5\"}"),
+        ],
+    );
+    tr(
+        "ai_tr_last",
+        b"tr",
+        vec![
+            parse(b"{\"type\":\"transcript.text.done\",\"text\":\"hi\",\"language\":\"EN\"}"),
+            parse(b"{\"type\":\"transcript.text.done\",\"text\":\"bye\",\"durationSeconds\":2.5,\"duration\":9,\"usage\":{\"s\":1}}"),
+        ],
+    );
+    tr(
+        "ai_tr_dur_fallback",
+        b"tr",
+        vec![parse(
+            b"{\"type\":\"transcript.text.done\",\"durationSeconds\":\"x\",\"duration\":3}",
+        )],
+    );
+    tr(
+        "ai_tr_err",
+        b"tr-route",
+        vec![
+            parse(b"{\"type\":\"transcript.text.done\",\"text\":\"hi\"}"),
+            parse(b"{\"type\":\"error\",\"error\":{\"message\":\"bad audio\"}}"),
+        ],
+    );
+    tr("ai_tr_empty", b"tr", Vec::new());
+}

@@ -1,0 +1,1217 @@
+// Port of OCaml lib/skill_discovery.ml (cat-sla, frozen
+// oracle, 374 lines, full module): remote skill discovery
+// mirroring packages/core/src/skill/discovery.ts. pull(url)
+// fetches <base>index.json ({skills:[{name,version?,
+// files[]}]}), downloads each skill's files into
+// <cache>/skills/<sha1(base)>/<name>, and returns the roots
+// that actually contain SKILL.md or <name>.md. Byte strings
+// are Vec<u8>; statuses/pids are i64 holding oracle ints.
+//
+// Reused crates: crate::json (parse/find/as_string/
+// as_array; duplicate keys keep first position, last value,
+// so a duplicated "name"/"skills"/"version" resolves to the
+// last occurrence, probe-pinned), crate::global_paths
+// (join/join_all/Paths), crate::config_discovery::normalize
+// (for Instructions.contains_directory), crate::
+// filename_util::dirname (Filename.dirname).
+//
+// Extracted dependency subsets ported in this file (the
+// modules themselves are not ported yet):
+// - Instructions.is_safe_segment / decode_uri_component /
+//   has_url_scheme / is_win32_absolute /
+//   is_safe_relative_path / contains_directory
+//   (instructions.ml 24-29, 433-504).
+// - Http_engine.exit_code / split_head (http_engine.ml
+//   299-367), bug-for-bug: find_header_end closes over the
+//   ORIGINAL raw, so skipping a 1xx or proxy-CONNECT block
+//   re-searches the original head and slices the remaining
+//   body at the original index -- a short remainder raises
+//   Invalid_argument("String.sub / Bytes.sub") (Err payload
+//   here, propagating out of http_fetch/pull), a long one
+//   is silently mis-sliced (probe http.100long: status and
+//   body come from offset index+sep of the remainder).
+// - Global_paths.mkdir_p (global_paths.ml 64-73).
+//
+// Injected host effects (Host closure bundle; contract is
+// the oracle primitive named):
+// - current_paths: Global_paths.current () (of_env
+//   Sys.getenv_opt). Err payload = raised exception text
+//   (e.g. Sys.getcwd failure inside database_path).
+// - http_request: Http_engine.request ~method_ ~url
+//   ~headers ~body ~redirects ~curl_argv () -- spawn
+//   sqrequest with curl fallback and collect. Err is the
+//   oracle Error string (http_fetch maps it to None); Ok
+//   carries raw stdout and the process status. The
+//   curl_argv closure is the oracle's config -> argv.
+// - sleepf: Unix.sleepf; Err payload = raised exception
+//   (e.g. Unix_error EINTR), propagated like the oracle.
+// - random_float: Random.float bound, contract [0, bound)
+//   (bound is the literal 1.0, never raises in oracle).
+// - random_int: Random.int bound, contract [0, bound)
+//   (bound is the literal 1_000_000_000).
+// - getpid: Unix.getpid ().
+// - cwd: Sys.getcwd () for normalize; Err = Sys_error
+//   payload, propagated.
+// - exists_raw: Sys.file_exists (may raise Sys_error).
+// - read_file_raw: open_in_bin + really_input_string of
+//   in_channel_length + close_in. A file that shrinks
+//   mid-read raises End_of_file; a directory raises
+//   Sys_error on read (probe read.dir = None).
+// - write_file_raw: open_out_bin + output_string +
+//   close_out (truncate/create, no fsync).
+// - append_file: open_out_gen [Open_append; Open_creat]
+//   0o644 + output_string + close_out (log_error).
+// - mkdir: Unix.mkdir path 0o755.
+// - lstat_kind: Unix.lstat st_kind (symlinks not followed;
+//   only Dir is distinguished, as in remove_tree).
+// - readdir: Sys.readdir (order is host order; remove_tree
+//   result does not depend on it except on partial
+//   failure).
+// - rmdir / unlink / rename: Unix.rmdir / Unix.unlink /
+//   Unix.rename.
+// FsError distinguishes the exception classes the oracle
+// catches separately: Sys = Sys_error message, Unix =
+// Unix_error (message = Unix.error_message), EndOfFile,
+// Other = any other exception's text. Functions return
+// Result<_, Vec<u8>> where the oracle can raise, payload
+// formatted "Sys_error:<msg>" / "Unix_error:<msg>" /
+// "End_of_file" / the Other text; a raising injected fetch
+// likewise returns Err(payload) (e.g. "Failure:boom").
+//
+// Process-global state: pull_cache Hashtbl + pull_mutex
+// become caller-held PullCache (&mut makes re-entry
+// unrepresentable where the oracle mutex would deadlock;
+// the host must not re-enter pull_memoized from a host
+// callback). Entries are an association Vec; lookup is by
+// exact URL string, replace only ever inserts a fresh key
+// (a hit returns early), and only non-empty results are
+// cached, so order is unobservable.
+//
+// Semantics pinned by the probe
+// (diff30/skill_discovery/probe_skill_discovery.out):
+// - sha1_hex is Digest.string, i.e. MD5: 32 lowercase hex
+//   chars, not SHA-1 (empty -> d41d8cd9...).
+// - origin: scheme is everything before the first ':'
+//   (empty scheme "://h" is Some "://h"), rest must start
+//   "//", authority ends at the first '/', '?' or '#',
+//   userinfo is stripped at the LAST '@' (so
+//   "http://h\@evil/" -> "http://evil"), scheme and
+//   authority are ASCII-lowercased, empty authority is
+//   None; no scheme/host validation at all (ports,
+//   brackets, %41 pass through verbatim).
+// - encode_uri_component keeps [A-Za-z0-9-_.~!*'()] and
+//   %XX-uppercase-escapes every other byte.
+// - decode_index: any type mismatch fails the whole index
+//   (version null/number, missing name/files, non-string
+//   file, non-object item, skills not an array, trailing
+//   garbage); extra fields are ignored; JSONC comments
+//   parse (crate::json); empty name/files are accepted
+//   here and filtered later by pull.
+// - fetch_ok: 3 attempts total, retrying transport None
+//   and non-2xx alike, sleeping delay*(0.5+Random.float
+//   1.0) with delay 0.2 then 0.4 between attempts
+//   (probe: two retries took ~0.72s); 199/300 retry,
+//   200..299 succeed at once; a raising fetch propagates
+//   immediately with no retry.
+// - http_fetch: request Error, non-zero exit code
+//   (WEXITED code, 128+signal for signaled/stopped) and
+//   unparseable head are all None; split_head accepts
+//   int_of_string code grammar (+200, 0xc8 -> 200), skips
+//   100..199 and 200-with-"connection established" blocks
+//   subject to the mis-slice bug above; a 201 CONNECT
+//   block is not skipped.
+// - pull: base gains a trailing '/' iff missing (empty
+//   url -> "/" -> origin None -> log + [] with zero
+//   requests); index fetch/parse failure logs and returns
+//   [] without consulting the cache, after fetch_ok
+//   retries; unsafe name, missing manifest (neither
+//   SKILL.md nor <name>.md in files), or any unsafe /
+//   cross-origin file skips the whole skill with no file
+//   requests; file validation is whole-skill before any
+//   download, in index order; percent-encoded traversal
+//   (%2e%2e) is unsafe, a%20b.txt is downloaded under its
+//   encoded name; duplicate files download once (second
+//   sees the destination exists).
+// - No version or version == .opencode-version contents:
+//   fill missing files in place only -- existing files
+//   are never refreshed (even SKILL.md), stale files
+//   stay, a failed non-manifest download is tolerated
+//   (root still returned), a failed manifest with none
+//   cached returns no root but keeps the other files.
+// - Version changed (or version present with no readable
+//   version file): download all into <root>.tmp-<pid>-
+//   <random>, swap in only when every download succeeded
+//   AND a manifest exists in staging; the version file
+//   is written into staging before the swap, the old
+//   root is renamed to <root>.old-<token> and removed
+//   after; any Sys/Unix failure logs "failed to refresh
+//   skill" and keeps the old cache byte-identical;
+//   staging is removed on every path. Dropping the
+//   version afterwards fills in place and leaves the
+//   version file behind.
+// - download: an existing destination (file or directory)
+//   is success with zero requests; write failure and
+//   fetch failure both log "failed to download skill
+//   file url=..." and are false.
+// - log_error appends "ERROR <msg>\n" to
+//   <current log>/opencode.log, creating the log dir;
+//   every failure inside is swallowed.
+// - pull_memoized caches by exact URL string only when
+//   the result is non-empty; an empty/failed pull is
+//   retried next call; a raising pull propagates and
+//   caches nothing.
+//
+// Known boundaries: sleep durations and the staging token
+// (pid/random) are host-supplied and not byte-diffed
+// (probe timing pins the delay formula; token names never
+// survive a completed pull); rename-rollback on staging
+// rename failure is ported but not oracle-diffed (no
+// deterministic real-FS trigger); host FS error messages
+// are host text, diffed by exception class only.
+
+use crate::config_discovery;
+use crate::filename_util;
+use crate::global_paths;
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub enum FsError {
+    Sys(Vec<u8>),
+    Unix(Vec<u8>),
+    EndOfFile,
+    Other(Vec<u8>),
+}
+
+fn fs_error_text(error: &FsError) -> Vec<u8> {
+    match error {
+        FsError::Sys(message) => {
+            let mut out = Vec::from(&b"Sys_error:"[..]);
+            out.extend_from_slice(message);
+            out
+        }
+        FsError::Unix(message) => {
+            let mut out = Vec::from(&b"Unix_error:"[..]);
+            out.extend_from_slice(message);
+            out
+        }
+        FsError::EndOfFile => Vec::from(&b"End_of_file"[..]),
+        FsError::Other(message) => message.clone(),
+    }
+}
+
+// Re-classify a formatted exception payload (from a
+// raising fetch or exists) so the version-refresh
+// try/with catches Sys_error/Unix_error exactly where the
+// oracle does, whatever raised them.
+fn payload_error(payload: Vec<u8>) -> FsError {
+    if payload.starts_with(b"Sys_error:") {
+        FsError::Sys(Vec::from(&payload[10..]))
+    } else if payload.starts_with(b"Unix_error:") {
+        FsError::Unix(Vec::from(&payload[11..]))
+    } else {
+        FsError::Other(payload)
+    }
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum FileKind {
+    Dir,
+    File,
+    Link,
+    Other,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum ProcessStatus {
+    Exited(i64),
+    Signaled(i64),
+    Stopped(i64),
+}
+
+#[derive(Clone, Drop)]
+pub struct Collected {
+    pub raw: Vec<u8>,
+    pub status: ProcessStatus,
+}
+
+#[derive(Drop)]
+pub struct HttpRequest {
+    pub method: Vec<u8>,
+    pub url: Vec<u8>,
+    pub headers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub body: Option<Vec<u8>>,
+    pub redirects: i64,
+    pub curl_argv: Box<dyn Fn(&[u8]) -> Vec<Vec<u8>> + Drop>,
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub current_paths:
+        Box<dyn FnMut() -> Result<global_paths::Paths, Vec<u8>> + Drop>,
+    pub http_request:
+        Box<dyn FnMut(&HttpRequest) -> Result<Collected, Vec<u8>> + Drop>,
+    pub sleepf: Box<dyn FnMut(f64) -> Result<(), Vec<u8>> + Drop>,
+    pub random_float: Box<dyn FnMut(f64) -> f64 + Drop>,
+    pub random_int: Box<dyn FnMut(i64) -> i64 + Drop>,
+    pub getpid: Box<dyn FnMut() -> i64 + Drop>,
+    pub cwd: Box<dyn FnMut() -> Result<Vec<u8>, Vec<u8>> + Drop>,
+    pub exists_raw: Box<dyn FnMut(&[u8]) -> Result<bool, FsError> + Drop>,
+    pub read_file_raw: Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, FsError> + Drop>,
+    pub write_file_raw:
+        Box<dyn FnMut(&[u8], &[u8]) -> Result<(), FsError> + Drop>,
+    pub append_file: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), FsError> + Drop>,
+    pub mkdir: Box<dyn FnMut(&[u8]) -> Result<(), FsError> + Drop>,
+    pub lstat_kind: Box<dyn FnMut(&[u8]) -> Result<FileKind, FsError> + Drop>,
+    pub readdir: Box<dyn FnMut(&[u8]) -> Result<Vec<Vec<u8>>, FsError> + Drop>,
+    pub rmdir: Box<dyn FnMut(&[u8]) -> Result<(), FsError> + Drop>,
+    pub unlink: Box<dyn FnMut(&[u8]) -> Result<(), FsError> + Drop>,
+    pub rename: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), FsError> + Drop>,
+}
+
+// The oracle fetch type: url -> headers -> (status, body)
+// option, raising modeled as Err(payload).
+pub type FetchResult = Result<Option<(i64, Vec<u8>)>, Vec<u8>>;
+
+fn concat(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+fn wrap63(value: i64) -> i64 {
+    (value << 1) >> 1
+}
+
+pub fn log_error(host: &mut Host, message: &[u8]) {
+    let paths = match (host.current_paths)() {
+        Ok(paths) => paths,
+        Err(_) => return,
+    };
+    if mkdir_p(host, &paths.log).is_err() {
+        return;
+    }
+    let path = global_paths::join(&paths.log, b"opencode.log");
+    let line = concat(&[b"ERROR ", message, b"\n"]);
+    let _ = (host.append_file)(&path, &line);
+}
+
+pub fn curl_argv(url: &[u8], config: &[u8]) -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"curl"[..]),
+        Vec::from(&b"-q"[..]),
+        Vec::from(&b"-sS"[..]),
+        Vec::from(&b"-i"[..]),
+        Vec::from(&b"-L"[..]),
+        Vec::from(&b"--max-redirs"[..]),
+        Vec::from(&b"20"[..]),
+        Vec::from(&b"-K"[..]),
+        Vec::from(config),
+        Vec::from(&b"--"[..]),
+        Vec::from(url),
+    ]
+}
+
+// Http_engine.exit_code (http_engine.ml 299-303).
+pub fn exit_code(status: ProcessStatus) -> i64 {
+    match status {
+        ProcessStatus::Exited(code) => code,
+        ProcessStatus::Signaled(signal) => wrap63(128i64.wrapping_add(signal)),
+        ProcessStatus::Stopped(signal) => wrap63(128i64.wrapping_add(signal)),
+    }
+}
+
+fn trim_ascii(text: &[u8]) -> &[u8] {
+    // OCaml String.trim: space, \t, \n, \r, \x0c.
+    let is_space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end && is_space(text[start]) {
+        start += 1;
+    }
+    while end > start && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter()
+        .map(|c| {
+            if c.is_ascii_uppercase() {
+                c + 32
+            } else {
+                *c
+            }
+        })
+        .collect()
+}
+
+// OCaml int_of_string_opt: optional sign, 0x/0o/0b prefixes,
+// underscores between digits (and right after the prefix),
+// 63-bit range. Leading whitespace is NOT skipped (that is
+// float_of_string_opt only).
+fn int_of_string_opt(text: &[u8]) -> Option<i64> {
+    if text.is_empty() {
+        return None;
+    }
+    let (sign, rest) = match text[0] {
+        b'-' => (-1i64, &text[1..]),
+        b'+' => (1i64, &text[1..]),
+        _ => (1i64, text),
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    let (radix, digits) = if rest.len() >= 2 && rest[0] == b'0' {
+        match rest[1] {
+            b'x' | b'X' => (16u64, &rest[2..]),
+            b'o' | b'O' => (8u64, &rest[2..]),
+            b'b' | b'B' => (2u64, &rest[2..]),
+            _ => (10u64, rest),
+        }
+    } else {
+        (10u64, rest)
+    };
+    if digits.is_empty() {
+        return None;
+    }
+    // The first character must be a digit (so "0x_c8" and
+    // "_200" fail); later underscores are ignored anywhere,
+    // including trailing. Decimal range is the 63-bit int
+    // range; non-decimal parses as an unsigned 63-bit
+    // pattern and wraps (0x7fffffffffffffff -> -1,
+    // 0x4000000000000000 -> min_int, sign applied with
+    // 63-bit wraparound), rejecting patterns >= 2^63.
+    let mut value: u64 = 0;
+    let mut any_digit = false;
+    for (i, &c) in digits.iter().enumerate() {
+        if c == b'_' {
+            if i == 0 {
+                return None;
+            }
+            continue;
+        }
+        let digit = match c {
+            b'0'..=b'9' => (c - b'0') as u64,
+            b'a'..=b'f' => (c - b'a' + 10) as u64,
+            b'A'..=b'F' => (c - b'A' + 10) as u64,
+            _ => return None,
+        };
+        if digit >= radix {
+            return None;
+        }
+        any_digit = true;
+        value = value.checked_mul(radix)?.checked_add(digit)?;
+        let limit: u64 = if radix == 10 {
+            if sign < 0 {
+                1u64 << 62
+            } else {
+                (1u64 << 62) - 1
+            }
+        } else {
+            (1u64 << 63) - 1
+        };
+        if value > limit {
+            return None;
+        }
+    }
+    if !any_digit {
+        return None;
+    }
+    if radix == 10 {
+        Some(sign * value as i64)
+    } else {
+        Some(wrap63(sign.wrapping_mul(wrap63(value as i64))))
+    }
+}
+
+// Http_engine.split_head (http_engine.ml 309-367),
+// bug-for-bug (see header): the header-end search always
+// runs over the original raw.
+pub fn split_head(
+    raw: &[u8],
+) -> Result<Option<(i64, Vec<(Vec<u8>, Vec<u8>)>, Vec<u8>)>, Vec<u8>> {
+    fn find_header_end(raw: &[u8]) -> Option<(usize, usize)> {
+        let mut i = 0;
+        loop {
+            if i + 4 <= raw.len() && &raw[i..i + 4] == b"\r\n\r\n" {
+                return Some((i, 4));
+            } else if i + 2 <= raw.len() && &raw[i..i + 2] == b"\n\n" {
+                return Some((i, 2));
+            } else if i < raw.len() {
+                i += 1;
+            } else {
+                return None;
+            }
+        }
+    }
+    fn sub(text: &[u8], start: usize, len: i64) -> Result<Vec<u8>, Vec<u8>> {
+        if len < 0 || start > text.len() || start + len as usize > text.len() {
+            return Err(Vec::from(
+                &b"Invalid_argument:String.sub / Bytes.sub"[..],
+            ));
+        }
+        Ok(Vec::from(&text[start..start + len as usize]))
+    }
+    let mut current = Vec::from(raw);
+    loop {
+        let (index, sep) = match find_header_end(raw) {
+            None => return Ok(None),
+            Some(found) => found,
+        };
+        let head = sub(&current, 0, index as i64)?;
+        let body = sub(
+            &current,
+            index + sep,
+            current.len() as i64 - index as i64 - sep as i64,
+        )?;
+        let lines: Vec<Vec<u8>> = head
+            .split(|&c| c == b'\n')
+            .map(|line| Vec::from(trim_ascii(line)))
+            .collect();
+        if lines.is_empty() {
+            return Ok(None);
+        }
+        let status_line = &lines[0];
+        let parts: Vec<&[u8]> = status_line.split(|&c| c == b' ').collect();
+        if parts.len() < 2 {
+            return Ok(None);
+        }
+        let code = match int_of_string_opt(parts[1]) {
+            None => return Ok(None),
+            Some(code) => code,
+        };
+        if (100..200).contains(&code) {
+            current = body;
+            continue;
+        }
+        if code == 200 {
+            let lowered = lowercase_ascii(status_line);
+            let needle = b"connection established";
+            let contains = lowered
+                .windows(needle.len())
+                .any(|window| window == needle);
+            if contains {
+                current = body;
+                continue;
+            }
+        }
+        let mut headers = Vec::new();
+        for line in &lines[1..] {
+            if let Some(i) = line.iter().position(|&c| c == b':') {
+                headers.push((
+                    lowercase_ascii(trim_ascii(&line[..i])),
+                    Vec::from(trim_ascii(&line[i + 1..])),
+                ));
+            }
+        }
+        return Ok(Some((code, headers, body)));
+    }
+}
+
+pub fn http_fetch(
+    host: &mut Host,
+    url: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Option<(i64, Vec<u8>)>, Vec<u8>> {
+    let url_owned = Vec::from(url);
+    let request = HttpRequest {
+        method: Vec::from(&b"GET"[..]),
+        url: url_owned.clone(),
+        headers: Vec::from(headers),
+        body: None,
+        redirects: 20,
+        curl_argv: Box::new(move |config: &[u8]| curl_argv(&url_owned, config)),
+    };
+    match (host.http_request)(&request) {
+        Err(_) => Ok(None),
+        Ok(collected) => {
+            if exit_code(collected.status) != 0 {
+                Ok(None)
+            } else {
+                match split_head(&collected.raw)? {
+                    Some((status, _headers, body)) => Ok(Some((status, body))),
+                    None => Ok(None),
+                }
+            }
+        }
+    }
+}
+
+fn fetch_dispatch(
+    host: &mut Host,
+    fetch: &mut Option<&mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult>,
+    url: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> FetchResult {
+    match fetch {
+        Some(fetch) => fetch(url, headers),
+        None => http_fetch(host, url, headers),
+    }
+}
+
+fn fetch_ok_dispatch(
+    host: &mut Host,
+    fetch: &mut Option<&mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult>,
+    url: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Option<Vec<u8>>, Vec<u8>> {
+    let mut retries_left: i64 = 2;
+    let mut delay = 0.2f64;
+    loop {
+        match fetch_dispatch(host, fetch, url, headers)? {
+            Some((status, body)) if status >= 200 && status < 300 => {
+                return Ok(Some(body));
+            }
+            _ => {
+                if retries_left <= 0 {
+                    return Ok(None);
+                }
+                let jitter = (host.random_float)(1.0);
+                (host.sleepf)(delay * (0.5 + jitter))?;
+                retries_left -= 1;
+                delay *= 2.0;
+            }
+        }
+    }
+}
+
+pub fn fetch_ok(
+    host: &mut Host,
+    fetch: &mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult,
+    url: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> Result<Option<Vec<u8>>, Vec<u8>> {
+    let mut fetch = Some(fetch);
+    fetch_ok_dispatch(host, &mut fetch, url, headers)
+}
+
+// Digest.string is MD5; the oracle name is a misnomer kept
+// verbatim. 32 lowercase hex chars.
+pub fn sha1_hex(text: &[u8]) -> Vec<u8> {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14,
+        20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11,
+        16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6,
+        10, 15, 21, 6, 10, 15, 21,
+    ];
+    const K: [u32; 64] = [
+        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a,
+        0xa8304613, 0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
+        0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340,
+        0x265e5a51, 0xe9b6c7aa, 0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
+        0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed, 0xa9e3e905, 0xfcefa3f8,
+        0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
+        0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
+        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
+        0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92,
+        0xffeff47d, 0x85845dd1, 0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
+        0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
+    ];
+    let mut a0: u32 = 0x67452301;
+    let mut b0: u32 = 0xefcdab89;
+    let mut c0: u32 = 0x98badcfe;
+    let mut d0: u32 = 0x10325476;
+    let length = text.len();
+    let pad_len = (56usize.wrapping_sub((length + 1) % 64) + 64) % 64;
+    let total = length + 1 + pad_len + 8;
+    let mut msg = vec![0u8; total];
+    msg[..length].copy_from_slice(text);
+    msg[length] = 0x80;
+    let bitlen = (length as u64).wrapping_mul(8);
+    for i in 0..8 {
+        msg[total - 8 + i] = ((bitlen >> (8 * i)) & 0xff) as u8;
+    }
+    for block in 0..total / 64 {
+        let mut m = [0u32; 16];
+        for i in 0..16 {
+            let o = block * 64 + i * 4;
+            m[i] = (msg[o] as u32)
+                | ((msg[o + 1] as u32) << 8)
+                | ((msg[o + 2] as u32) << 16)
+                | ((msg[o + 3] as u32) << 24);
+        }
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let tmp = f
+                .wrapping_add(a)
+                .wrapping_add(K[i])
+                .wrapping_add(m[g]);
+            a = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(tmp.rotate_left(S[i]));
+        }
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+    // Mask before casting: `as u8` truncation does not
+    // mask in the current Rattle build, so (word >> 8)
+    // as u8 keeps the high bits and byte >> 4 is garbage
+    // (low nibble stays correct; reproduced standalone).
+    // Arithmetic hex digits for the same reason.
+    fn hex_digit(nibble: u8) -> u8 {
+        if nibble < 10 {
+            b'0' + nibble
+        } else {
+            b'a' + nibble - 10
+        }
+    }
+    let mut out = Vec::with_capacity(32);
+    for word in [a0, b0, c0, d0] {
+        for i in 0..4 {
+            let byte = ((word >> (8 * i)) & 0xff) as u8;
+            out.push(hex_digit((byte >> 4) & 15));
+            out.push(hex_digit(byte & 15));
+        }
+    }
+    out
+}
+
+pub fn exists(host: &mut Host, path: &[u8]) -> Result<bool, Vec<u8>> {
+    match (host.exists_raw)(path) {
+        Ok(found) => Ok(found),
+        Err(FsError::Sys(_)) => Ok(false),
+        Err(error) => Err(fs_error_text(&error)),
+    }
+}
+
+pub fn read_file_opt(
+    host: &mut Host,
+    path: &[u8],
+) -> Result<Option<Vec<u8>>, Vec<u8>> {
+    match (host.read_file_raw)(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(FsError::Sys(_)) | Err(FsError::EndOfFile) => Ok(None),
+        Err(error) => Err(fs_error_text(&error)),
+    }
+}
+
+// Global_paths.mkdir_p (global_paths.ml 64-73): ancestors
+// created, every Unix mkdir error swallowed, a Sys_error
+// from file_exists propagates.
+pub fn mkdir_p(host: &mut Host, dir: &[u8]) -> Result<(), FsError> {
+    if dir.is_empty() || dir == b"/" || dir == b"." {
+        return Ok(());
+    }
+    if (host.exists_raw)(dir)? {
+        return Ok(());
+    }
+    mkdir_p(host, &filename_util::dirname(dir))?;
+    match (host.mkdir)(dir) {
+        Ok(()) => Ok(()),
+        Err(FsError::Unix(_)) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn write_file(
+    host: &mut Host,
+    path: &[u8],
+    body: &[u8],
+) -> Result<(), FsError> {
+    mkdir_p(host, &filename_util::dirname(path))?;
+    (host.write_file_raw)(path, body)
+}
+
+pub fn remove_tree(host: &mut Host, path: &[u8]) -> Result<(), Vec<u8>> {
+    let kind = match (host.lstat_kind)(path) {
+        Ok(kind) => kind,
+        Err(FsError::Unix(_)) => return Ok(()),
+        Err(error) => return Err(fs_error_text(&error)),
+    };
+    if kind == FileKind::Dir {
+        match (host.readdir)(path) {
+            Ok(entries) => {
+                for entry in &entries {
+                    remove_tree(host, &global_paths::join(path, entry))?;
+                }
+            }
+            Err(FsError::Sys(_)) => {}
+            Err(error) => return Err(fs_error_text(&error)),
+        }
+        match (host.rmdir)(path) {
+            Ok(()) => Ok(()),
+            Err(FsError::Unix(_)) => Ok(()),
+            Err(error) => Err(fs_error_text(&error)),
+        }
+    } else {
+        match (host.unlink)(path) {
+            Ok(()) => Ok(()),
+            Err(FsError::Unix(_)) => Ok(()),
+            Err(error) => Err(fs_error_text(&error)),
+        }
+    }
+}
+
+pub fn origin(url: &[u8]) -> Option<Vec<u8>> {
+    let colon = url.iter().position(|&c| c == b':')?;
+    let scheme = lowercase_ascii(&url[..colon]);
+    let rest = &url[colon + 1..];
+    if rest.len() < 2 || &rest[..2] != b"//" {
+        return None;
+    }
+    let authority = &rest[2..];
+    let stop = authority
+        .iter()
+        .position(|&c| c == b'/' || c == b'?' || c == b'#')
+        .unwrap_or(authority.len());
+    let authority = &authority[..stop];
+    let authority = match authority.iter().rposition(|&c| c == b'@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    if authority.is_empty() {
+        None
+    } else {
+        Some(concat(&[&scheme, b"://", &lowercase_ascii(authority)]))
+    }
+}
+
+pub fn encode_uri_component(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(value.len());
+    for &c in value {
+        let unreserved = c.is_ascii_alphanumeric()
+            || matches!(c, b'-' | b'_' | b'.' | b'~' | b'!' | b'*' | b'\''
+                | b'(' | b')');
+        if unreserved {
+            out.push(c);
+        } else {
+            out.push(b'%');
+            // Arithmetic digits (see sha1_hex note).
+            let hi = c >> 4;
+            let lo = c & 15;
+            out.push(if hi < 10 { b'0' + hi } else { b'A' + hi - 10 });
+            out.push(if lo < 10 { b'0' + lo } else { b'A' + lo - 10 });
+        }
+    }
+    out
+}
+
+// Instructions subset (instructions.ml 433-504).
+pub fn is_safe_segment(value: &[u8]) -> bool {
+    !value.is_empty()
+        && value != b"."
+        && value != b".."
+        && !value.iter().any(|&c| c == b'/' || c == b'\\' || c == 0)
+}
+
+fn decode_uri_component(value: &[u8]) -> Option<Vec<u8>> {
+    fn hex(c: u8) -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    }
+    let mut out = Vec::with_capacity(value.len());
+    let mut index = 0;
+    while index < value.len() {
+        if value[index] == b'%' {
+            if index + 2 < value.len() {
+                let high = hex(value[index + 1])?;
+                let low = hex(value[index + 2])?;
+                out.push(high * 16 + low);
+                index += 3;
+            } else {
+                return None;
+            }
+        } else {
+            out.push(value[index]);
+            index += 1;
+        }
+    }
+    Some(out)
+}
+
+fn has_url_scheme(value: &[u8]) -> bool {
+    match value.iter().position(|&c| c == b':') {
+        Some(colon) if colon > 0 => {
+            let scheme = &value[..colon];
+            scheme[0].is_ascii_alphabetic()
+                && scheme.iter().all(|&c| {
+                    c.is_ascii_alphabetic()
+                        || c.is_ascii_digit()
+                        || matches!(c, b'+' | b'-' | b'.')
+                })
+        }
+        _ => false,
+    }
+}
+
+fn is_win32_absolute(value: &[u8]) -> bool {
+    value.len() >= 3
+        && value[1] == b':'
+        && value[2] == b'/'
+        && value[0].is_ascii_alphabetic()
+}
+
+pub fn is_safe_relative_path(value: &[u8]) -> bool {
+    !value.is_empty()
+        && !value
+            .iter()
+            .any(|&c| c == b'\\' || c == 0 || c == b'?' || c == b'#')
+        && !has_url_scheme(value)
+        && !is_win32_absolute(value)
+        && value[0] != b'/'
+        && value.split(|&c| c == b'/').all(|segment| {
+            match decode_uri_component(segment) {
+                Some(decoded) => is_safe_segment(&decoded),
+                None => false,
+            }
+        })
+}
+
+// Instructions.contains_directory (instructions.ml 24-29)
+// over Config_discovery.normalize; cwd is consulted by
+// normalize only for relative paths (once per side).
+pub fn contains_directory(
+    host: &mut Host,
+    parent: &[u8],
+    child: &[u8],
+) -> Result<bool, Vec<u8>> {
+    let parent = if !parent.is_empty() && parent[0] == b'/' {
+        config_discovery::normalize(b"", parent)
+    } else {
+        let cwd = (host.cwd)()?;
+        config_discovery::normalize(&cwd, parent)
+    };
+    let child = if !child.is_empty() && child[0] == b'/' {
+        config_discovery::normalize(b"", child)
+    } else {
+        let cwd = (host.cwd)()?;
+        config_discovery::normalize(&cwd, child)
+    };
+    Ok(child == parent
+        || (child.len() > parent.len()
+            && child[..parent.len() + 1] == concat(&[&parent, b"/"])[..]))
+}
+
+#[derive(Clone, Drop)]
+pub struct IndexSkill {
+    pub name: Vec<u8>,
+    pub version: Option<Vec<u8>>,
+    pub files: Vec<Vec<u8>>,
+}
+
+pub fn decode_index(body: &[u8]) -> Option<Vec<IndexSkill>> {
+    let parsed = json::parse(body).ok()?;
+    let items = json::as_array(json::find(b"skills", &parsed)?)?;
+    let mut skills = Vec::new();
+    for item in &items {
+        let name = json::as_string(json::find(b"name", item)?)?;
+        let version = match json::find(b"version", item) {
+            None => None,
+            Some(value) => Some(json::as_string(value)?),
+        };
+        let files = json::as_array(json::find(b"files", item)?)?;
+        let mut decoded_files = Vec::new();
+        for file in &files {
+            decoded_files.push(json::as_string(file)?);
+        }
+        skills.push(IndexSkill {
+            name,
+            version,
+            files: decoded_files,
+        });
+    }
+    Some(skills)
+}
+
+fn download_dispatch(
+    host: &mut Host,
+    fetch: &mut Option<&mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult>,
+    url: &[u8],
+    destination: &[u8],
+) -> Result<bool, Vec<u8>> {
+    if exists(host, destination)? {
+        return Ok(true);
+    }
+    match fetch_ok_dispatch(host, fetch, url, &[])? {
+        Some(body) => match write_file(host, destination, &body) {
+            Ok(()) => Ok(true),
+            Err(FsError::Sys(_)) | Err(FsError::Unix(_)) => {
+                log_error(
+                    host,
+                    &concat(&[b"failed to download skill file url=", url]),
+                );
+                Ok(false)
+            }
+            Err(error) => Err(fs_error_text(&error)),
+        },
+        None => {
+            log_error(
+                host,
+                &concat(&[b"failed to download skill file url=", url]),
+            );
+            Ok(false)
+        }
+    }
+}
+
+pub fn download(
+    host: &mut Host,
+    fetch: &mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult,
+    url: &[u8],
+    destination: &[u8],
+) -> Result<bool, Vec<u8>> {
+    let mut fetch = Some(fetch);
+    download_dispatch(host, &mut fetch, url, destination)
+}
+
+pub fn pull(
+    host: &mut Host,
+    fetch: Option<&mut dyn FnMut(&[u8], &[(Vec<u8>, Vec<u8>)]) -> FetchResult>,
+    cache: Option<&[u8]>,
+    url: &[u8],
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    let mut fetch = fetch;
+    let base = if !url.is_empty() && url[url.len() - 1] == b'/' {
+        Vec::from(url)
+    } else {
+        concat(&[url, b"/"])
+    };
+    let base_origin = match origin(&base) {
+        None => {
+            log_error(
+                host,
+                &concat(&[b"failed to fetch skill index url=", &base, b"index.json"]),
+            );
+            return Ok(Vec::new());
+        }
+        Some(base_origin) => base_origin,
+    };
+    let index_url = concat(&[&base, b"index.json"]);
+    let index = match fetch_ok_dispatch(
+        host,
+        &mut fetch,
+        &index_url,
+        &[(Vec::from(&b"Accept"[..]), Vec::from(&b"application/json"[..]))],
+    )? {
+        Some(body) => decode_index(&body),
+        None => None,
+    };
+    let skills = match index {
+        None => {
+            log_error(
+                host,
+                &concat(&[b"failed to fetch skill index url=", &index_url]),
+            );
+            return Ok(Vec::new());
+        }
+        Some(skills) => skills,
+    };
+    let cache = match cache {
+        Some(cache) => Vec::from(cache),
+        None => (host.current_paths)()?.cache,
+    };
+    let source_root =
+        global_paths::join_all(&cache, &[b"skills", &sha1_hex(&base)]);
+    let mut roots = Vec::new();
+    for skill in &skills {
+        if !is_safe_segment(&skill.name) {
+            continue;
+        }
+        let manifest = concat(&[&skill.name, b".md"]);
+        if !skill.files.iter().any(|f| f == b"SKILL.md")
+            && !skill.files.iter().any(|f| f == &manifest)
+        {
+            continue;
+        }
+        let root = global_paths::join(&source_root, &skill.name);
+        let skill_url = concat(&[
+            &base,
+            &encode_uri_component(&skill.name),
+            b"/",
+        ]);
+        // Whole-skill validation before any file request.
+        let mut files: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
+        let mut valid = true;
+        for file in &skill.files {
+            if !is_safe_relative_path(file) {
+                valid = false;
+                break;
+            }
+            let resource = concat(&[&skill_url, file]);
+            if origin(&resource).as_deref() != Some(base_origin.as_slice()) {
+                valid = false;
+                break;
+            }
+            let mut destination = root.clone();
+            for segment in file.split(|&c| c == b'/') {
+                destination = global_paths::join(&destination, segment);
+            }
+            if destination == root
+                || !contains_directory(host, &root, &destination)?
+            {
+                valid = false;
+                break;
+            }
+            files.push((file.clone(), resource, destination));
+        }
+        if !valid {
+            continue;
+        }
+        let version_file = global_paths::join(&root, b".opencode-version");
+        let current = match &skill.version {
+            None => None,
+            Some(_) => read_file_opt(host, &version_file)?,
+        };
+        match &skill.version {
+            None => {
+                for (_file, resource, destination) in &files {
+                    download_dispatch(host, &mut fetch, resource, destination)?;
+                }
+            }
+            Some(version) if current.as_deref() == Some(version.as_slice()) => {
+                for (_file, resource, destination) in &files {
+                    download_dispatch(host, &mut fetch, resource, destination)?;
+                }
+            }
+            Some(version) => {
+                let token = format!(
+                    "{}-{}",
+                    (host.getpid)(),
+                    (host.random_int)(1_000_000_000)
+                );
+                let staging = concat(&[&root, b".tmp-", token.as_bytes()]);
+                let backup = concat(&[&root, b".old-", token.as_bytes()]);
+                let refresh = (|| -> Result<(), FsError> {
+                    let mut downloaded = Vec::new();
+                    for (file, resource, _destination) in &files {
+                        let mut destination = staging.clone();
+                        for segment in file.split(|&c| c == b'/') {
+                            destination =
+                                global_paths::join(&destination, segment);
+                        }
+                        match download_dispatch(
+                            host,
+                            &mut fetch,
+                            resource,
+                            &destination,
+                        ) {
+                            Ok(ok) => downloaded.push(ok),
+                            Err(payload) => {
+                                return Err(payload_error(payload));
+                            }
+                        }
+                    }
+                    let manifest_present = match exists(
+                        host,
+                        &global_paths::join(&staging, b"SKILL.md"),
+                    ) {
+                        Ok(found) => found,
+                        Err(payload) => {
+                            return Err(payload_error(payload));
+                        }
+                    } || match exists(
+                        host,
+                        &global_paths::join(&staging, &manifest),
+                    ) {
+                        Ok(found) => found,
+                        Err(payload) => {
+                            return Err(payload_error(payload));
+                        }
+                    };
+                    if downloaded.iter().all(|ok| *ok) && manifest_present {
+                        write_file(
+                            host,
+                            &global_paths::join(&staging, b".opencode-version"),
+                            version,
+                        )?;
+                        let cached = match exists(host, &root) {
+                            Ok(found) => found,
+                            Err(payload) => {
+                                return Err(payload_error(payload));
+                            }
+                        };
+                        if cached {
+                            (host.rename)(&root, &backup)?;
+                        }
+                        match (host.rename)(&staging, &root) {
+                            Ok(()) => {}
+                            Err(FsError::Unix(_)) => {
+                                // Oracle catches Unix_error,
+                                // rolls the backup back, and
+                                // re-raises the original error.
+                                if cached {
+                                    let _ = (host.rename)(&backup, &root);
+                                }
+                                return Err(FsError::Unix(Vec::new()));
+                            }
+                            Err(error) => return Err(error),
+                        }
+                        if cached {
+                            match remove_tree(host, &backup) {
+                                Ok(()) => {}
+                                Err(payload) => {
+                                    return Err(payload_error(payload));
+                                }
+                            }
+                        }
+                    }
+                    Ok(())
+                })();
+                match refresh {
+                    Ok(()) => {}
+                    Err(FsError::Sys(_)) | Err(FsError::Unix(_)) => {
+                        log_error(
+                            host,
+                            &concat(&[b"failed to refresh skill skill=", &skill.name]),
+                        );
+                    }
+                    Err(error) => return Err(fs_error_text(&error)),
+                }
+                remove_tree(host, &staging)?;
+            }
+        }
+        if exists(host, &global_paths::join(&root, b"SKILL.md"))?
+            || exists(host, &global_paths::join(&root, &manifest))?
+        {
+            roots.push(root);
+        }
+    }
+    Ok(roots)
+}
+
+// Caller-held pull_cache/pull_mutex (see header).
+#[derive(Clone, Drop)]
+pub struct PullCache {
+    entries: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+}
+
+impl PullCache {
+    pub fn new() -> PullCache {
+        PullCache {
+            entries: Vec::new(),
+        }
+    }
+}
+
+pub fn pull_memoized(
+    host: &mut Host,
+    state: &mut PullCache,
+    url: &[u8],
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    for (key, directories) in &state.entries {
+        if key.as_slice() == url {
+            return Ok(directories.clone());
+        }
+    }
+    let directories = pull(host, None, None, url)?;
+    if !directories.is_empty() {
+        state.entries.push((Vec::from(url), directories.clone()));
+    }
+    Ok(directories)
+}

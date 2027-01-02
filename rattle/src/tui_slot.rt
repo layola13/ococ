@@ -1,0 +1,390 @@
+// Port of OCaml lib/tui_slot.ml (cat-sla, frozen oracle, 209
+// lines): plugin slot-tree resolution, itself a 1:1 semantic
+// port of packages/tui/src/plugin/structure.ts (resolveSlots).
+// Mounted slot paths + plugin claims in enable order in,
+// per-path placement buckets plus suppressed/degraded
+// diagnostics out. Oracle strings are byte strings (Vec<u8>).
+//
+// Semantics pinned by diff20/probe_slot.ml against the oracle:
+// - replace: per target the last-enabled claim wins (prior
+//   winner suppressed by its successor); an accepted boundary
+//   swallows every replacement strictly inside it (hierarchy
+//   beats timeline, either enable order); a replacement whose
+//   target is invalid or not mounted is suppressed by None and
+//   never degrades.
+// - additive claims strictly inside a replaced boundary are
+//   suppressed by the winner, whatever the placement;
+//   prepend/append on the boundary itself are its contents and
+//   are suppressed too, while before/after on it stay outside
+//   and survive. Any other placement string (unknown, empty,
+//   wrong case) is additive and lands in append -- including on
+//   the boundary itself, where it survives into the append
+//   bucket (only exact prepend/append get the on-boundary
+//   check).
+// - an additive claim whose target is not mounted degrades to
+//   appending on the nearest surviving (proper-prefix, mounted)
+//   ancestor, or is suppressed by None when no ancestor is
+//   mounted. The boundary check runs first, so a claim inside
+//   a boundary never degrades.
+// - invalid paths (empty, leading/trailing dot, "..") suppress
+//   by None, even when listed in paths.
+// - ordering: buckets in first-appearance order; boundaries
+//   shallow-first (stable sort by depth over the winners list,
+//   which is in reverse last-claim order), then folded onto the
+//   front of slotted in boundary order, so boundary entries
+//   end up reversed relative to the boundary list and ahead of
+//   plain buckets. suppressed is in suppression-event order
+//   (pass 1 enable order, then boundary-fold order, then
+//   pass 2 enable order); degraded is in enable order.
+
+#[derive(Clone, Drop)]
+pub struct Claim {
+    pub placement: Vec<u8>,
+    pub path: Vec<u8>,
+    pub text: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Slotted {
+    pub before: Vec<Claim>,
+    pub prepend: Vec<Claim>,
+    pub append: Vec<Claim>,
+    pub after: Vec<Claim>,
+    pub replace: Option<Claim>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Suppressed {
+    pub claim: Claim,
+    pub by: Option<Claim>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Degraded {
+    pub claim: Claim,
+    pub to_path: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Resolved {
+    pub slotted: Vec<(Vec<u8>, Slotted)>,
+    pub suppressed: Vec<Suppressed>,
+    pub degraded: Vec<Degraded>,
+}
+
+pub fn empty_slotted() -> Slotted {
+    Slotted {
+        before: Vec::new(),
+        prepend: Vec::new(),
+        append: Vec::new(),
+        after: Vec::new(),
+        replace: None,
+    }
+}
+
+// structure.ts contains: a path contains every path it prefixes
+// (strictly: ancestor + "." is a proper prefix of path).
+pub fn contains(ancestor: &[u8], path: &[u8]) -> bool {
+    path.len() > ancestor.len() + 1
+        && &path[..ancestor.len()] == ancestor
+        && path[ancestor.len()] == b'.'
+}
+
+pub fn valid_path(path: &[u8]) -> bool {
+    let n = path.len();
+    if n == 0 || path[0] == b'.' || path[n - 1] == b'.' {
+        return false;
+    }
+    let mut i = 0;
+    while i + 1 < n {
+        if path[i] == b'.' && path[i + 1] == b'.' {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// OCaml List.length (String.split_on_char '.' path): segments,
+// so "" has depth 1 and each dot adds one.
+pub fn depth(path: &[u8]) -> i64 {
+    let mut d: i64 = 1;
+    for &b in path {
+        if b == b'.' {
+            d += 1;
+        }
+    }
+    d
+}
+
+fn mem_path(path: &[u8], paths: &[Vec<u8>]) -> bool {
+    paths.iter().any(|p| p.as_slice() == path)
+}
+
+pub fn surviving_ancestor(path: &[u8], paths: &[Vec<u8>]) -> Option<Vec<u8>> {
+    // Last dot index, or 0 when there is none (oracle go 0 = None).
+    let mut index: i64 = 0;
+    let mut i = 0;
+    while i < path.len() {
+        if path[i] == b'.' {
+            index = i as i64;
+        }
+        i += 1;
+    }
+    while index > 0 {
+        let ancestor = &path[..index as usize];
+        if mem_path(ancestor, paths) {
+            return Some(ancestor.to_vec());
+        }
+        // rindex_from_opt path (index - 1) '.'
+        let mut next: i64 = 0;
+        let mut j = 0;
+        while (j as i64) < index {
+            if path[j] == b'.' {
+                next = j as i64;
+            }
+            j += 1;
+        }
+        index = next;
+    }
+    None
+}
+
+pub fn resolve(paths: &[Vec<u8>], claims: &[Claim]) -> Resolved {
+    let mut suppressed: Vec<Suppressed> = Vec::new();
+    let mut degraded: Vec<Degraded> = Vec::new();
+    // Pass 1: replacement boundaries. Winners list is built by
+    // consing, so it ends in reverse last-claim order.
+    let mut winners: Vec<(Vec<u8>, Claim)> = Vec::new();
+    for claim in claims {
+        if claim.placement.as_slice() == b"replace" {
+            if !valid_path(&claim.path) || !mem_path(&claim.path, paths) {
+                suppressed.push(Suppressed {
+                    claim: claim.clone(),
+                    by: None,
+                });
+            } else {
+                if let Some((_, prior)) =
+                    winners.iter().find(|(path, _)| *path == claim.path)
+                {
+                    suppressed.push(Suppressed {
+                        claim: prior.clone(),
+                        by: Some(claim.clone()),
+                    });
+                }
+                winners.retain(|(path, _)| *path != claim.path);
+                winners.insert(0, (claim.path.clone(), claim.clone()));
+            }
+        }
+    }
+    let mut boundaries: Vec<(Vec<u8>, Claim)> = Vec::new();
+    // Shallow boundaries first: stable sort by depth (oracle
+    // List.sort), insertion form so equal depths keep winners
+    // order exactly.
+    let mut sorted = winners;
+    let mut i = 1;
+    while i < sorted.len() {
+        let mut j = i;
+        while j > 0 && depth(&sorted[j - 1].0) > depth(&sorted[j].0) {
+            sorted.swap(j - 1, j);
+            j -= 1;
+        }
+        i += 1;
+    }
+    for (path, winner) in sorted {
+        let outer = boundaries
+            .iter()
+            .find(|(boundary, _)| contains(boundary, &path))
+            .map(|(_, w)| w.clone());
+        match outer {
+            Some(outer) => suppressed.push(Suppressed {
+                claim: winner,
+                by: Some(outer),
+            }),
+            None => boundaries.push((path, winner)),
+        }
+    }
+    // Pass 2: additive claims in enable order. Buckets in
+    // first-appearance order.
+    let mut buckets: Vec<(Vec<u8>, Slotted)> = Vec::new();
+    for claim in claims {
+        let kind = claim.placement.as_slice();
+        if kind == b"replace" {
+            continue;
+        }
+        if !valid_path(&claim.path) {
+            suppressed.push(Suppressed {
+                claim: claim.clone(),
+                by: None,
+            });
+            continue;
+        }
+        let inside = if kind == b"prepend" || kind == b"append" {
+            boundaries
+                .iter()
+                .find(|(path, _)| *path == claim.path)
+                .map(|(_, w)| w.clone())
+        } else {
+            None
+        };
+        let outer = match inside {
+            Some(w) => Some(w),
+            None => boundaries
+                .iter()
+                .find(|(boundary, _)| contains(boundary, &claim.path))
+                .map(|(_, w)| w.clone()),
+        };
+        if let Some(winner) = outer {
+            suppressed.push(Suppressed {
+                claim: claim.clone(),
+                by: Some(winner),
+            });
+        } else if mem_path(&claim.path, paths) {
+            let idx = bucket_index(&mut buckets, &claim.path);
+            match kind {
+                b"before" => buckets[idx].1.before.push(claim.clone()),
+                b"prepend" => buckets[idx].1.prepend.push(claim.clone()),
+                b"after" => buckets[idx].1.after.push(claim.clone()),
+                _ => buckets[idx].1.append.push(claim.clone()),
+            }
+        } else {
+            match surviving_ancestor(&claim.path, paths) {
+                None => suppressed.push(Suppressed {
+                    claim: claim.clone(),
+                    by: None,
+                }),
+                Some(ancestor) => {
+                    degraded.push(Degraded {
+                        claim: claim.clone(),
+                        to_path: ancestor.clone(),
+                    });
+                    let idx = bucket_index(&mut buckets, &ancestor);
+                    buckets[idx].1.append.push(claim.clone());
+                }
+            }
+        }
+    }
+    // Fold boundaries onto the front, in boundary order: each
+    // boundary entry (merged over any same-path bucket) is
+    // prepended and the bucket copy removed.
+    let mut slotted = buckets;
+    for (path, winner) in boundaries {
+        let mut base = empty_slotted();
+        if let Some((_, existing)) = slotted.iter().find(|(p, _)| *p == path) {
+            base = existing.clone();
+        }
+        base.replace = Some(winner);
+        slotted.retain(|(p, _)| *p != path);
+        slotted.insert(0, (path, base));
+    }
+    // Oracle conses onto refs and List.rev at the end, i.e.
+    // suppression-event / enable order; pushes above already
+    // record in that order.
+    Resolved {
+        slotted,
+        suppressed,
+        degraded,
+    }
+}
+
+fn bucket_index(buckets: &mut Vec<(Vec<u8>, Slotted)>, path: &[u8]) -> usize {
+    if let Some(idx) = buckets.iter().position(|(p, _)| p.as_slice() == path) {
+        idx
+    } else {
+        buckets.push((path.to_vec(), empty_slotted()));
+        buckets.len() - 1
+    }
+}
+
+pub fn slotted_for(resolved: &Resolved, path: &[u8]) -> Slotted {
+    match resolved.slotted.iter().find(|(p, _)| p.as_slice() == path) {
+        Some((_, slot)) => slot.clone(),
+        None => empty_slotted(),
+    }
+}
+
+pub fn lines_of_claims(claims: &[Claim]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for claim in claims {
+        // String.split_on_char '\n': "" -> [""], trailing '\n'
+        // leaves a final empty line.
+        let mut start = 0;
+        let mut i = 0;
+        while i < claim.text.len() {
+            if claim.text[i] == b'\n' {
+                out.push(claim.text[start..i].to_vec());
+                start = i + 1;
+            }
+            i += 1;
+        }
+        out.push(claim.text[start..].to_vec());
+    }
+    out
+}
+
+// render.tsx Slot composition: before siblings, then replace
+// takeover or prepend + host children + append, then after
+// siblings.
+pub fn compose_lines(
+    resolved: &Resolved,
+    path: &[u8],
+    children: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    let slot = slotted_for(resolved, path);
+    let mut out = lines_of_claims(&slot.before);
+    match &slot.replace {
+        Some(winner) => out.extend(lines_of_claims(&[winner.clone()])),
+        None => {
+            out.extend(lines_of_claims(&slot.prepend));
+            out.extend(children.iter().cloned());
+            out.extend(lines_of_claims(&slot.append));
+        }
+    }
+    out.extend(lines_of_claims(&slot.after));
+    out
+}
+
+pub fn compose_inline(
+    resolved: &Resolved,
+    path: &[u8],
+    children: &[Vec<u8>],
+) -> Vec<u8> {
+    let lines: Vec<Vec<u8>> = compose_lines(resolved, path, children)
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect();
+    let mut out: Vec<u8> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(b"  ");
+        }
+        out.extend_from_slice(line);
+    }
+    out
+}
+
+// The mounted slot tree (SlotMap paths and where the host mounts
+// them): app and the prompt footer trio mount on both routes,
+// home.footer(.status) on home, session.composer.top /
+// session.panel / sidebar.* in a session (sidebar only while it
+// is rendered).
+pub fn mounted_paths(home: bool, sidebar: bool) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = vec![
+        b"app".to_vec(),
+        b"prompt.footer".to_vec(),
+        b"prompt.footer.status".to_vec(),
+        b"prompt.footer.file".to_vec(),
+    ];
+    if home {
+        out.push(b"home.footer".to_vec());
+        out.push(b"home.footer.status".to_vec());
+    } else {
+        out.push(b"session.composer.top".to_vec());
+        out.push(b"session.panel".to_vec());
+        if sidebar {
+            out.push(b"sidebar.content".to_vec());
+            out.push(b"sidebar.footer".to_vec());
+        }
+    }
+    out
+}

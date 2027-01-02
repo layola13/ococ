@@ -1,0 +1,271 @@
+// Port of the flags subset of OCaml lib/server_seed.ml
+// (cat-sla, frozen oracle), lines 825-955:
+// experimental.flag.get (flag/resolve.ts) -- flag_registry /
+// flag_ui / flag_opt_in_only / flag_local_only / flag_state /
+// resolve_flags / flag_ui_json. Byte strings throughout.
+//
+// Injection contracts (dependencies not ported as modules):
+// - FlagEntry is the host projection of Config_load.entry
+//   (lib/config_load.ml lines 18-31): Document / Integration /
+//   Wellknown carry the entry's experimental value, i.e. the
+//   first "experimental" value in info.extra (List.assoc_opt
+//   over Config.t.extra, lib/config.ml line 94), or None when
+//   the key is absent; Directory carries nothing. Only that
+//   value is ever read by resolve_flags, so path /
+//   integration_id / organization and the rest of Config.t
+//   stay host-side.
+// - getenv is injected (the oracle parameterizes it with a
+//   Sys.getenv_opt default; the bare binding is not ported).
+//   It is consulted exactly once per resolve_flags call, with
+//   the name "OPENCODE_FLAGS" (probe-pinned). Rc<dyn Fn> so a
+//   host closure capturing shared state can be re-entered.
+
+use std::rc::Rc;
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub enum FlagEntry {
+    Document(Option<Json>),
+    Integration(Option<Json>),
+    Wellknown(Option<Json>),
+    Directory,
+}
+
+#[derive(Clone, Drop, PartialEq)]
+pub struct FlagState {
+    pub enabled: bool,
+    pub source: Vec<u8>,
+}
+
+pub type GetenvFn = Rc<dyn Fn(&[u8]) -> Option<Vec<u8>> + Drop + 'static>;
+
+pub const FLAG_REGISTRY: &[&[u8]] = &[
+    b"todo",
+    b"media_blob",
+    b"session_asset",
+    b"artifacts",
+    b"console_watches",
+    b"model_promotions",
+    b"model_speeds",
+    b"full_codemode",
+    b"codemode_wait",
+    b"subagent_join",
+    b"codemode_repl",
+    b"codemode_shell_timeout",
+    b"codemode_agents",
+    b"machines",
+    b"home_memory",
+    b"project_overlay",
+    b"opencode_api",
+    b"idle_compaction",
+    b"compaction_jobs",
+    b"sqlite_fts",
+    b"portkey",
+    b"bifrost",
+    b"gateway_discovery",
+    b"identity_status",
+    b"browser_stream_tunnel",
+    b"rich_media",
+    b"mcp_apps",
+    b"no_project",
+    b"sidebar_multi_select",
+    b"env_secrets",
+];
+
+// v2.5.1 binary reports three UI flags; sidebar_multi_select /
+// no_project joined the registry after that build.
+pub const FLAG_UI: &[&[u8]] = &[b"full_codemode", b"mcp_apps", b"env_secrets"];
+
+pub const FLAG_OPT_IN_ONLY: &[&[u8]] = &[
+    b"todo",
+    b"codemode_wait",
+    b"env_secrets",
+    b"model_speeds",
+    b"idle_compaction",
+];
+
+pub const FLAG_LOCAL_ONLY: &[&[u8]] = &[b"opencode_api"];
+
+fn to_vecs(names: &[&[u8]]) -> Vec<Vec<u8>> {
+    names.iter().map(|name| Vec::from(*name)).collect()
+}
+
+pub fn flag_registry() -> Vec<Vec<u8>> {
+    to_vecs(FLAG_REGISTRY)
+}
+
+pub fn flag_ui() -> Vec<Vec<u8>> {
+    to_vecs(FLAG_UI)
+}
+
+pub fn flag_opt_in_only() -> Vec<Vec<u8>> {
+    to_vecs(FLAG_OPT_IN_ONLY)
+}
+
+pub fn flag_local_only() -> Vec<Vec<u8>> {
+    to_vecs(FLAG_LOCAL_ONLY)
+}
+
+fn contains(names: &[&[u8]], key: &[u8]) -> bool {
+    names.iter().any(|name| *name == key)
+}
+
+// First matching key wins (List.assoc_opt), missing is false.
+pub fn enabled_of(states: &[(Vec<u8>, FlagState)], key: &[u8]) -> bool {
+    for (name, state) in states {
+        if name.as_slice() == key {
+            return state.enabled;
+        }
+    }
+    false
+}
+
+fn experimental_of(entry: &FlagEntry) -> Option<Json> {
+    match entry {
+        FlagEntry::Document(experimental)
+        | FlagEntry::Integration(experimental)
+        | FlagEntry::Wellknown(experimental) => experimental.clone(),
+        FlagEntry::Directory => None,
+    }
+}
+
+fn is_space(byte: u8) -> bool {
+    byte == b' '
+        || byte == b'\t'
+        || byte == b'\n'
+        || byte == b'\r'
+        || byte == 0x0b
+        || byte == 0x0c
+}
+
+pub fn resolve_flags(
+    getenv: &GetenvFn,
+    channel: &[u8],
+    entries: &[FlagEntry],
+) -> Vec<(Vec<u8>, FlagState)> {
+    let overrides = getenv(b"OPENCODE_FLAGS").unwrap_or_default();
+    // A Map in the original: a repeated key's last entry wins.
+    // Split on commas, trim JS whitespace (incl. \x0b / \x0c),
+    // drop empty items, "-" prefix disables; reversing makes
+    // the first assoc match the last occurrence.
+    let mut env: Vec<(Vec<u8>, bool)> = Vec::new();
+    for item in overrides.split(|byte| *byte == b',') {
+        let mut start = 0;
+        let mut stop = item.len();
+        while start < item.len() && is_space(item[start]) {
+            start += 1;
+        }
+        while stop > start && is_space(item[stop - 1]) {
+            stop -= 1;
+        }
+        let item = &item[start..stop];
+        if item.is_empty() {
+            continue;
+        }
+        if item[0] == b'-' {
+            env.push((Vec::from(&item[1..]), false));
+        } else {
+            env.push((Vec::from(item), true));
+        }
+    }
+    env.reverse();
+    let env_lookup = |key: &[u8]| -> Option<bool> {
+        for (name, value) in &env {
+            if name.as_slice() == key {
+                return Some(*value);
+            }
+        }
+        None
+    };
+    let all = env_lookup(b"all") == Some(true);
+    // The last entry carrying an experimental value wins as a
+    // whole (per-key values are not merged across entries); a
+    // later entry without one, or a Directory, does not clear
+    // it, but a later empty / non-object value does.
+    let mut last_experimental: Option<Json> = None;
+    for entry in entries {
+        if let Some(experimental) = experimental_of(entry) {
+            last_experimental = Some(experimental);
+        }
+    }
+    // all_flags folds over every entry independently: the last
+    // boolean all_flags wins, non-boolean values are skipped.
+    let mut all_flags = false;
+    for entry in entries {
+        if let Some(experimental) = experimental_of(entry) {
+            if let Some(Json::Bool(flag)) = json::find(b"all_flags", &experimental)
+            {
+                all_flags = *flag;
+            }
+        }
+    }
+    let on_by_default = channel == b"local" || channel == b"dev";
+    let mut out: Vec<(Vec<u8>, FlagState)> = Vec::new();
+    for key in FLAG_REGISTRY {
+        let state = if contains(FLAG_LOCAL_ONLY, key) && !on_by_default {
+            // Forced off off the local/dev channels, whatever
+            // env or config says; source stays "default".
+            FlagState {
+                enabled: false,
+                source: Vec::from(&b"default"[..]),
+            }
+        } else {
+            let opt_in_only = contains(FLAG_OPT_IN_ONLY, key);
+            let override_value = match env_lookup(key) {
+                Some(value) => Some(value),
+                None => {
+                    if all && !opt_in_only {
+                        Some(true)
+                    } else {
+                        None
+                    }
+                }
+            };
+            let from_experimental = match &last_experimental {
+                Some(experimental) => match json::find(key, experimental) {
+                    Some(Json::Bool(flag)) => Some(*flag),
+                    _ => None,
+                },
+                None => None,
+            };
+            let configured = match from_experimental {
+                Some(value) => Some(value),
+                None => {
+                    if all_flags && !opt_in_only {
+                        Some(true)
+                    } else {
+                        None
+                    }
+                }
+            };
+            match override_value {
+                Some(enabled) => FlagState {
+                    enabled,
+                    source: Vec::from(&b"env"[..]),
+                },
+                None => match configured {
+                    Some(enabled) => FlagState {
+                        enabled,
+                        source: Vec::from(&b"config"[..]),
+                    },
+                    None => FlagState {
+                        enabled: !opt_in_only && on_by_default,
+                        source: Vec::from(&b"default"[..]),
+                    },
+                },
+            }
+        };
+        out.push((Vec::from(*key), state));
+    }
+    out
+}
+
+pub fn flag_ui_json(states: &[(Vec<u8>, FlagState)]) -> Json {
+    Json::Object(
+        FLAG_UI
+            .iter()
+            .map(|key| (Vec::from(*key), Json::Bool(enabled_of(states, key))))
+            .collect(),
+    )
+}

@@ -1,0 +1,524 @@
+// Port of OCaml lib/debug_log.ml (cat-sla, frozen oracle,
+// 305 lines, full module): opt-in diagnostic log enabled
+// by OPENCODE_DEBUG_LOG=1 or --log-level debug|all|trace,
+// writing <log_dir>/opencode-debug-<timestamp>-<pid>.log
+// (append, 0o600, directory created 0o755), announced on
+// stderr only for the explicit env opt-in. Default off:
+// enabled is one state read and log returns immediately.
+// redact scrubs credential shapes from free text as a
+// backstop; every written line is clock + ' ' + redact.
+//
+// Injection contracts (oracle IO is host-provided):
+// - Host.getenv is Sys.getenv_opt. Consultation order and
+//   repetition match the oracle (env_enabled is re-read
+//   for the announce after a successful open; the WSL
+//   distro name is read twice in os_description).
+// - Host.exists is Sys.file_exists; Host.mkdir is
+//   Unix.mkdir with the given mode, every error swallowed
+//   by mkdir_p (the message bytes are unused here).
+// - Host.now is Unix.gettimeofday (seconds);
+//   Host.localtime is Unix.localtime projected to civil
+//   fields (year full, mon 1..12). timestamp/clock call
+//   now once each, as the oracle does.
+// - Host.getpid is Unix.getpid; Host.executable_name is
+//   Sys.executable_name; Host.os_type is Sys.os_type.
+// - Host.log_dir is (Global_paths.current ()).log,
+//   computed by the caller (see global_paths.rt).
+// - Host.read_line is open_in + input_line for
+//   read_first_line: None on Sys_error or End_of_file,
+//   Some(raw line without the newline) otherwise; the
+//   String.trim happens here.
+// - Host.open_append is open_out_gen [Open_append;
+//   Open_creat; Open_text] with the given mode; Ok is a
+//   host handle token, Err carries the Sys_error message
+//   bytes verbatim ("<file>: Not a directory", probed).
+// - Host.write is output_string + flush of one whole
+//   line; Err (Sys_error) is swallowed and the state
+//   stays On. The oracle writes clock/space/redacted/
+//   newline as separate output calls, so a mid-line
+//   failure there can leave a partial line; the host
+//   contract here is one attempt per line.
+// - Host.close is close_out; errors swallowed.
+// - Host.eprintf is Printf.eprintf with %! flush.
+// - The oracle process-global state/mutex become a
+//   DebugLog value the caller holds (single-threaded
+//   here; the host serializes like the oracle mutex).
+// - logf is a Printf.ksprintf wrapper in the oracle;
+//   callers format, then call log with the bytes.
+// - init's optional args/version default to [] / "?" in
+//   the oracle; callers pass them explicitly here.
+//
+// Semantics pinned by diff23/probe_debug_log.out against
+// the oracle:
+// - env_enabled: exactly "1" | "true" | "TRUE" | "yes"
+//   (no trim, no other case folding).
+// - args_enabled: the first --log-level occurrence
+//   decides, pair or = form (value lowercased, one of
+//   debug/all/trace); "--log-level=" with empty value
+//   does not match the = form and scanning continues;
+//   a trailing bare "--log-level" is false; the flag
+//   name itself is case-sensitive.
+// - redact: case-insensitive prefix match anywhere
+//   (bearer<space>, sk-, sk_, ghp_, gho_, github_pat_,
+//   xoxb-, xoxp-, akia) emits the original prefix plus
+//   "[redacted]" and skips token chars
+//   [A-Za-z0-9-_.~+/=], even when no token follows
+//   ("bearer  abc" -> "bearer [redacted] abc"). URL
+//   userinfo is not scrubbed. Sensitive keys
+//   (authorization, api_key, api-key, apikey,
+//   access_token, refresh_token, token, secret,
+//   password, x-api-key) match anywhere as substrings
+//   ("tokenize=abc" -> "token[redacted]", the skip eats
+//   "ize=abc" because '=' is a token char), then
+//   separators [space \t : = " '] are emitted, then the
+//   value token is redacted; no token after the
+//   separators leaves the text untouched. A Bearer/
+//   Basic/Digest scheme word followed by space/tab is
+//   kept and the token after it redacted (any sensitive
+//   key, not just authorization); scheme with no token
+//   after the spaces redacts the scheme word itself;
+//   Digest skips to end of line. Prefixes win over keys
+//   at the same position; list order decides overlaps.
+// - truncate: <= max unchanged, else first max bytes +
+//   "...[truncated]"; negative max raises
+//   Invalid_argument "String.sub / Bytes.sub" even for
+//   empty text (Err here).
+// - contains_ci: ASCII-case-insensitive substring, empty
+//   needle is false.
+// - timestamp "%04d%02d%02d-%02d%02d%02d", clock
+//   "%02d:%02d:%02d.%03d" with ms truncated from the
+//   fractional second.
+// - os_description: ostype/osrelease first lines of
+//   /proc/sys/kernel/*, "?" when empty/missing; wsl from
+//   osrelease containing microsoft/wsl or WSL_DISTRO_NAME
+//   / WSL_INTEROP merely set (empty counts); the distro
+//   suffix appears whenever WSL_DISTRO_NAME is set.
+// - init is idempotent once On or Off (later env/args
+//   changes are ignored); enabled in Unset consults env
+//   only, and log before init writes nothing even when
+//   env-enabled. ensure inits from env only. Open
+//   failure sets Off and reports "opencode: debug log
+//   disabled, cannot open <file>: <message>" on stderr.
+//   Header lines: started version/exe/pid, os line,
+//   transport_env/sqrequest_env with "(unset)" only for
+//   unset (empty stays empty). Re-init after
+//   reset_for_test appends to the same file when
+//   timestamp+pid collide.
+// - mkdir_p has no "." guard (unlike global_paths): it
+//   relies on exists(".") being true to stop at relative
+//   ancestors; "" and "/" stop immediately.
+
+use crate::filename_util;
+
+#[derive(Clone, Copy, Drop)]
+pub struct Tm {
+    pub year: i64,
+    pub mon: i64,
+    pub mday: i64,
+    pub hour: i64,
+    pub min: i64,
+    pub sec: i64,
+}
+
+#[derive(Drop)]
+pub struct Host<'a> {
+    pub getenv: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    pub exists: &'a mut dyn FnMut(&[u8]) -> bool,
+    pub mkdir: &'a mut dyn FnMut(&[u8], i64) -> Result<(), Vec<u8>>,
+    pub now: &'a mut dyn FnMut() -> f64,
+    pub localtime: &'a mut dyn FnMut(f64) -> Tm,
+    pub getpid: &'a mut dyn FnMut() -> i64,
+    pub executable_name: Vec<u8>,
+    pub os_type: Vec<u8>,
+    pub log_dir: Vec<u8>,
+    pub read_line: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    pub open_append: &'a mut dyn FnMut(&[u8], i64) -> Result<i64, Vec<u8>>,
+    pub write: &'a mut dyn FnMut(i64, &[u8]) -> Result<(), Vec<u8>>,
+    pub close: &'a mut dyn FnMut(i64) -> Result<(), Vec<u8>>,
+    pub eprintf: &'a mut dyn FnMut(&[u8]),
+}
+
+#[derive(Clone, Drop)]
+enum State {
+    Unset,
+    Off,
+    On(i64, Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct DebugLog {
+    state: State,
+}
+
+pub fn create() -> DebugLog {
+    DebugLog { state: State::Unset }
+}
+
+pub fn env_enabled(host: &mut Host) -> bool {
+    match (host.getenv)(b"OPENCODE_DEBUG_LOG") {
+        Some(value) => {
+            value == b"1" || value == b"true" || value == b"TRUE"
+                || value == b"yes"
+        }
+        None => false,
+    }
+}
+
+fn lowercase(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+pub fn args_enabled(args: &[Vec<u8>]) -> bool {
+    let prefix: &[u8] = b"--log-level=";
+    let mut i = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == b"--log-level" && i + 1 < args.len() {
+            let value = lowercase(&args[i + 1]);
+            return value == b"debug" || value == b"all" || value == b"trace";
+        }
+        if arg.len() > prefix.len() && &arg[..prefix.len()] == prefix {
+            let value = lowercase(&arg[prefix.len()..]);
+            return value == b"debug" || value == b"all" || value == b"trace";
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn mkdir_p(host: &mut Host, dir: &[u8]) {
+    fn go(host: &mut Host, path: &[u8]) {
+        if !path.is_empty() && path != b"/" && !(host.exists)(path) {
+            go(host, &filename_util::dirname(path));
+            let _ = (host.mkdir)(path, 0o755);
+        }
+    }
+    go(host, dir);
+}
+
+pub fn format_timestamp(t: &Tm) -> Vec<u8> {
+    format!(
+        "{:04}{:02}{:02}-{:02}{:02}{:02}",
+        t.year, t.mon, t.mday, t.hour, t.min, t.sec
+    )
+    .into_bytes()
+}
+
+pub fn timestamp(host: &mut Host) -> Vec<u8> {
+    let now = (host.now)();
+    let t = (host.localtime)(now);
+    format_timestamp(&t)
+}
+
+pub fn format_clock(t: &Tm, ms: i64) -> Vec<u8> {
+    format!("{:02}:{:02}:{:02}.{:03}", t.hour, t.min, t.sec, ms).into_bytes()
+}
+
+pub fn clock(host: &mut Host) -> Vec<u8> {
+    let now = (host.now)();
+    let t = (host.localtime)(now);
+    let ms = ((now - now.floor()) * 1000.0) as i64;
+    format_clock(&t, ms)
+}
+
+// OCaml String.trim: strips ' ', '\t', '\n', '\r', '\x0c'.
+fn trim(text: &[u8]) -> Vec<u8> {
+    let is_space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end && is_space(text[start]) {
+        start += 1;
+    }
+    while end > start && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    Vec::from(&text[start..end])
+}
+
+pub fn read_first_line(host: &mut Host, path: &[u8]) -> Vec<u8> {
+    match (host.read_line)(path) {
+        Some(line) => trim(&line),
+        None => Vec::new(),
+    }
+}
+
+pub fn contains_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let h = lowercase(haystack);
+    let n = lowercase(needle);
+    if n.len() > h.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i + n.len() <= h.len() {
+        if &h[i..i + n.len()] == n.as_slice() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn os_description(host: &mut Host) -> Vec<u8> {
+    let ostype = read_first_line(host, b"/proc/sys/kernel/ostype");
+    let osrelease = read_first_line(host, b"/proc/sys/kernel/osrelease");
+    let wsl = contains_ci(&osrelease, b"microsoft")
+        || contains_ci(&osrelease, b"wsl")
+        || (host.getenv)(b"WSL_DISTRO_NAME").is_some()
+        || (host.getenv)(b"WSL_INTEROP").is_some();
+    let mut out = Vec::from(&b"os_type="[..]);
+    out.extend_from_slice(&host.os_type);
+    out.extend_from_slice(b" ostype=");
+    out.extend_from_slice(if ostype.is_empty() { b"?" } else { &ostype });
+    out.extend_from_slice(b" osrelease=");
+    out.extend_from_slice(if osrelease.is_empty() {
+        b"?"
+    } else {
+        &osrelease
+    });
+    out.extend_from_slice(if wsl { b" wsl=true" } else { b" wsl=false" });
+    if let Some(distro) = (host.getenv)(b"WSL_DISTRO_NAME") {
+        out.extend_from_slice(b" wsl_distro=");
+        out.extend_from_slice(&distro);
+    }
+    out
+}
+
+fn is_token_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(c, b'-' | b'_' | b'.' | b'~' | b'+' | b'/' | b'=')
+}
+
+pub fn redact(text: &[u8]) -> Vec<u8> {
+    let n = text.len();
+    let prefixes: [&[u8]; 9] = [
+        b"bearer ",
+        b"sk-",
+        b"sk_",
+        b"ghp_",
+        b"gho_",
+        b"github_pat_",
+        b"xoxb-",
+        b"xoxp-",
+        b"akia",
+    ];
+    let sensitive_keys: [&[u8]; 10] = [
+        b"authorization",
+        b"api_key",
+        b"api-key",
+        b"apikey",
+        b"access_token",
+        b"refresh_token",
+        b"token",
+        b"secret",
+        b"password",
+        b"x-api-key",
+    ];
+    let lower = lowercase(text);
+    let starts_with_at = |i: usize, prefix: &[u8]| {
+        i + prefix.len() <= n && &lower[i..i + prefix.len()] == prefix
+    };
+    let skip_token = |mut i: usize| {
+        while i < n && is_token_char(text[i]) {
+            i += 1;
+        }
+        i
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if let Some(prefix) = prefixes.iter().find(|p| starts_with_at(i, p)) {
+            buf.extend_from_slice(&text[i..i + prefix.len()]);
+            buf.extend_from_slice(b"[redacted]");
+            i = skip_token(i + prefix.len());
+            continue;
+        }
+        if let Some(key) = sensitive_keys.iter().find(|k| starts_with_at(i, k)) {
+            buf.extend_from_slice(&text[i..i + key.len()]);
+            let mut j = i + key.len();
+            while j < n
+                && matches!(text[j], b' ' | b'\t' | b':' | b'=' | b'"' | b'\'')
+            {
+                buf.push(text[j]);
+                j += 1;
+            }
+            if j < n && is_token_char(text[j]) {
+                let is_digest = starts_with_at(j, b"digest");
+                let scheme_len = if starts_with_at(j, b"bearer") {
+                    6
+                } else if starts_with_at(j, b"basic") {
+                    5
+                } else if is_digest {
+                    6
+                } else {
+                    0
+                };
+                let after = j + scheme_len;
+                if scheme_len > 0 && after < n
+                    && (text[after] == b' ' || text[after] == b'\t')
+                {
+                    let mut k = after;
+                    while k < n && (text[k] == b' ' || text[k] == b'\t') {
+                        k += 1;
+                    }
+                    if k < n && is_token_char(text[k]) {
+                        buf.extend_from_slice(&text[j..k]);
+                        buf.extend_from_slice(b"[redacted]");
+                        if is_digest {
+                            let mut e = k;
+                            while e < n && text[e] != b'\n' {
+                                e += 1;
+                            }
+                            i = e;
+                        } else {
+                            i = skip_token(k);
+                        }
+                    } else {
+                        buf.extend_from_slice(b"[redacted]");
+                        i = skip_token(j);
+                    }
+                } else {
+                    buf.extend_from_slice(b"[redacted]");
+                    i = skip_token(j);
+                }
+            } else {
+                i = j;
+            }
+            continue;
+        }
+        buf.push(text[i]);
+        i += 1;
+    }
+    buf
+}
+
+pub fn truncate_max(text: &[u8], max: i64) -> Result<Vec<u8>, Vec<u8>> {
+    if (text.len() as i64) <= max {
+        Ok(Vec::from(text))
+    } else if max < 0 {
+        // String.sub 0 max raises Invalid_argument.
+        Err(Vec::from(&b"String.sub / Bytes.sub"[..]))
+    } else {
+        let mut out = Vec::from(&text[..max as usize]);
+        out.extend_from_slice(b"...[truncated]");
+        Ok(out)
+    }
+}
+
+pub fn truncate(text: &[u8]) -> Vec<u8> {
+    match truncate_max(text, 500) {
+        Ok(out) => out,
+        Err(_) => Vec::from(text),
+    }
+}
+
+fn write_line(host: &mut Host, state: &State, line: &[u8]) {
+    if let State::On(handle, _) = state {
+        let mut out = clock(host);
+        out.push(b' ');
+        out.extend_from_slice(&redact(line));
+        out.push(b'\n');
+        let _ = (host.write)(*handle, &out);
+    }
+}
+
+pub fn enabled(host: &mut Host, log: &DebugLog) -> bool {
+    match log.state {
+        State::On(_, _) => true,
+        State::Off => false,
+        State::Unset => env_enabled(host),
+    }
+}
+
+pub fn log(host: &mut Host, state: &mut DebugLog, line: &[u8]) {
+    if enabled(host, state) {
+        write_line(host, &state.state, line);
+    }
+}
+
+pub fn path(state: &DebugLog) -> Option<Vec<u8>> {
+    match &state.state {
+        State::On(_, file) => Some(file.clone()),
+        _ => None,
+    }
+}
+
+pub fn init(
+    host: &mut Host,
+    state: &mut DebugLog,
+    args: &[Vec<u8>],
+    version: &[u8],
+) {
+    match state.state {
+        State::On(_, _) | State::Off => return,
+        State::Unset => {}
+    }
+    if !(env_enabled(host) || args_enabled(args)) {
+        state.state = State::Off;
+        return;
+    }
+    let log_dir = host.log_dir.clone();
+    mkdir_p(host, &log_dir);
+    let mut name = Vec::from(&b"opencode-debug-"[..]);
+    name.extend_from_slice(&timestamp(host));
+    name.push(b'-');
+    name.extend_from_slice(&(host.getpid)().to_string().into_bytes());
+    name.extend_from_slice(b".log");
+    let file = filename_util::concat(&log_dir, &name);
+    match (host.open_append)(&file, 0o600) {
+        Err(message) => {
+            state.state = State::Off;
+            let mut out =
+                Vec::from(&b"opencode: debug log disabled, cannot open "[..]);
+            out.extend_from_slice(&file);
+            out.extend_from_slice(b": ");
+            out.extend_from_slice(&message);
+            out.push(b'\n');
+            (host.eprintf)(&out);
+        }
+        Ok(handle) => {
+            state.state = State::On(handle, file.clone());
+            if env_enabled(host) {
+                let mut out = Vec::from(&b"opencode: debug log: "[..]);
+                out.extend_from_slice(&file);
+                out.push(b'\n');
+                (host.eprintf)(&out);
+            }
+            let mut started = Vec::from(&b"debug log started version="[..]);
+            started.extend_from_slice(version);
+            started.extend_from_slice(b" exe=");
+            started.extend_from_slice(&host.executable_name.clone());
+            started.extend_from_slice(b" pid=");
+            started.extend_from_slice(&(host.getpid)().to_string().into_bytes());
+            log(host, state, &started);
+            let os = os_description(host);
+            log(host, state, &os);
+            let mut transport = Vec::from(&b"transport_env="[..]);
+            match (host.getenv)(b"OPENCODE_TRANSPORT") {
+                Some(value) => transport.extend_from_slice(&value),
+                None => transport.extend_from_slice(b"(unset)"),
+            }
+            transport.extend_from_slice(b" sqrequest_env=");
+            match (host.getenv)(b"OPENCODE_SQREQUEST") {
+                Some(value) => transport.extend_from_slice(&value),
+                None => transport.extend_from_slice(b"(unset)"),
+            }
+            log(host, state, &transport);
+        }
+    }
+}
+
+pub fn ensure(host: &mut Host, state: &mut DebugLog) {
+    if let State::Unset = state.state {
+        init(host, state, &[], b"?");
+    }
+}
+
+pub fn reset_for_test(host: &mut Host, state: &mut DebugLog) {
+    if let State::On(handle, _) = state.state {
+        let _ = (host.close)(handle);
+    }
+    state.state = State::Unset;
+}

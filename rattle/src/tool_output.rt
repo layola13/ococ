@@ -1,0 +1,551 @@
+// Port of OCaml lib/tool_output.ml (cat-sla, frozen oracle,
+// 326 lines): bounded tool results. Text parts join with a
+// line break unless the text before already ends in one;
+// over the line/byte limits the preview is cut once at
+// whichever limit comes first and the full text is retained
+// under <data>/tool-output/tool_<identifier> for 7 days.
+//
+// Injection contracts (oracle globals/IO are host closures):
+// - Identifier state (last_timestamp/counter refs + mutex in
+//   the oracle) is caller-held IdentifierState; the caller
+//   serializes calls the way the oracle mutex does.
+//   identifier_create takes the timestamp explicitly (the
+//   oracle's ?timestamp; None reads int_of_float
+//   (Unix.gettimeofday () *. 1000.)) and a random closure
+//   whose each call is Random.int 256. Timestamps and the
+//   counter are OCaml 63-bit ints: the counter increments
+//   with 63-bit wraparound, and the time hex is the low 48
+//   bits of Int64.(timestamp * 0x1000 + counter) with Int64
+//   wraparound (probed: max_int/min_int/-1 timestamps).
+// - byte_boundary/truncate take a graphemes closure with
+//   Tui_util.graphemes' contract: input is a byte slice,
+//   output is the list of grapheme-cluster byte strings
+//   (UAX #29 segmentation over strict UTF-8 codepoints;
+//   an invalid byte becomes the 3-byte U+FFFD replacement
+//   inside its cluster, so cluster lengths can exceed the
+//   input slice). The host supplies the real segmenter;
+//   this module only consumes cluster lengths.
+// - Host is the FS/clock closure bundle: exists is
+//   Sys.file_exists; mkdir is Unix.mkdir dir 0o755 with
+//   EEXIST reported separately (ensure_dir swallows only
+//   that) and any other Unix_error as Other(Unix msg);
+//   write_file is open_out_bin + output_string + close_out;
+//   readdir is Sys.readdir; stat_mtime is Unix.stat's
+//   st_mtime (follows symlinks); remove is Sys.remove;
+//   wake is the create-time wake callback; now is
+//   Unix.gettimeofday (seconds); timestamp is
+//   int_of_float (gettimeofday *. 1000.) as a 63-bit int;
+//   random is Random.int 256 per call.
+// - HostError carries the oracle exception shape pre-mapped
+//   to text: Unix(message) is Unix.Unix_error with message
+//   = Unix.error_message code; Sys(message) is Sys_error
+//   with its full message; Other(message) is any other
+//   exception with message = Printexc.to_string. truncate's
+//   failure text maps them exactly as the oracle does:
+//   Unix -> the error_message, Sys -> the message's first
+//   line, Other -> the Printexc text. Where the oracle
+//   raises (ensure_dir/write_file/save/cleanup), the port
+//   returns Err(HostError); cleanup swallows Unix/Sys per
+//   entry and Sys on readdir, as the oracle's handlers do,
+//   and propagates Other.
+//
+// Probed (diff17/probe_tool_output.ml): already-truncated
+// metadata (including false / non-bool) returns as-is;
+// join separator is deducted from the bounded remainder;
+// line/byte limit whichever cuts first; CRLF/LF strip on
+// the shown preview; marker range/last-line-cut shapes
+// (including "0 lines"); bounded reassembly keeps File
+// parts in place and drops text after the marker; wake
+// raising Failure/Sys_error/Unix_error/Not_found maps to
+// the failure marker with no outputPath; ensure_dir under
+// a regular file fails ENOTDIR; cleanup keeps exactly-7d,
+// directory, fresh-symlink and dangling-symlink entries.
+
+use crate::filename_util;
+use crate::json::Json;
+
+pub const MAX_LINES: i64 = 2_000;
+pub const MAX_BYTES: i64 = 50 * 1024;
+pub const RETENTION_DAYS: i64 = 7;
+pub const DIRECTORY_NAME: &[u8] = b"tool-output";
+
+#[derive(Clone, Copy, Drop)]
+pub struct IdentifierState {
+    pub last_timestamp: i64,
+    pub counter: i64,
+}
+
+impl IdentifierState {
+    pub fn new() -> IdentifierState {
+        IdentifierState {
+            last_timestamp: 0,
+            counter: 0,
+        }
+    }
+}
+
+fn wrap63(x: i64) -> i64 {
+    x.wrapping_shl(1) >> 1
+}
+
+// Identifier.create(false, timestamp): 6 time bytes hex +
+// 14 random base62 chars (schema/identifier.ts).
+pub fn identifier_create(
+    state: &mut IdentifierState,
+    timestamp: i64,
+    random: &mut dyn FnMut() -> u8,
+) -> Vec<u8> {
+    if timestamp != state.last_timestamp {
+        state.last_timestamp = timestamp;
+        state.counter = 0;
+    }
+    state.counter = wrap63(state.counter.wrapping_add(1));
+    let current = timestamp
+        .wrapping_mul(0x1000)
+        .wrapping_add(state.counter);
+    let mut out = Vec::new();
+    for index in 0..6i64 {
+        let byte = ((current as u64) >> (40 - 8 * index)) & 0xff;
+        out.extend_from_slice(format!("{:02x}", byte).as_bytes());
+    }
+    let chars = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    for _ in 0..14 {
+        out.push(chars[(random() % 62) as usize]);
+    }
+    out
+}
+
+pub fn file_name(
+    state: &mut IdentifierState,
+    timestamp: i64,
+    random: &mut dyn FnMut() -> u8,
+) -> Vec<u8> {
+    let mut out = Vec::from(&b"tool_"[..]);
+    out.extend_from_slice(&identifier_create(state, timestamp, random));
+    out
+}
+
+#[derive(Clone, Drop)]
+pub enum Content {
+    Text(Vec<u8>),
+    File(Json),
+}
+
+#[derive(Clone, Drop)]
+pub struct Result_ {
+    pub content: Vec<Content>,
+    pub metadata: Vec<(Vec<u8>, Json)>,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Limits {
+    pub max_lines: i64,
+    pub max_bytes: i64,
+}
+
+pub type Editor = Box<dyn FnMut(&mut Limits) + Drop>;
+
+#[derive(Drop)]
+pub struct T {
+    pub directory: Vec<u8>,
+    pub limits: Limits,
+    pub transforms: Vec<Editor>,
+}
+
+#[derive(Clone, Drop)]
+pub enum HostError {
+    Unix(Vec<u8>),
+    Sys(Vec<u8>),
+    Other(Vec<u8>),
+}
+
+#[derive(Clone, Drop)]
+pub enum MkdirError {
+    Eexist,
+    Other(HostError),
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub exists: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub mkdir: Box<dyn FnMut(&[u8]) -> Result<(), MkdirError> + Drop>,
+    pub write_file: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), HostError> + Drop>,
+    pub readdir: Box<dyn FnMut(&[u8]) -> Result<Vec<Vec<u8>>, HostError> + Drop>,
+    pub stat_mtime: Box<dyn FnMut(&[u8]) -> Result<f64, HostError> + Drop>,
+    pub remove: Box<dyn FnMut(&[u8]) -> Result<(), HostError> + Drop>,
+    pub wake: Box<dyn FnMut() -> Result<(), HostError> + Drop>,
+    pub now: Box<dyn FnMut() -> f64 + Drop>,
+    pub timestamp: Box<dyn FnMut() -> i64 + Drop>,
+    pub random: Box<dyn FnMut() -> u8 + Drop>,
+}
+
+pub fn create(data: &[u8]) -> T {
+    T {
+        directory: filename_util::concat(data, DIRECTORY_NAME),
+        limits: Limits {
+            max_lines: MAX_LINES,
+            max_bytes: MAX_BYTES,
+        },
+        transforms: Vec::new(),
+    }
+}
+
+// State.transform/reload: editors replay over the initial
+// limits.
+pub fn reload(t: &mut T) {
+    t.limits.max_lines = MAX_LINES;
+    t.limits.max_bytes = MAX_BYTES;
+    match t {
+        T {
+            limits, transforms, ..
+        } => {
+            for editor in transforms.iter_mut() {
+                editor(limits);
+            }
+        }
+    }
+}
+
+pub fn transform(t: &mut T, editor: Editor) {
+    t.transforms.push(editor);
+    reload(t);
+}
+
+pub fn configure(limits: &mut Limits, max_lines: Option<i64>, max_bytes: Option<i64>) {
+    if let Some(value) = max_lines {
+        limits.max_lines = value;
+    }
+    if let Some(value) = max_bytes {
+        limits.max_bytes = value;
+    }
+}
+
+// How many lines [text] has, not counting an empty one
+// after a final line break.
+pub fn count_lines(text: &[u8]) -> i64 {
+    if text.is_empty() {
+        return 0;
+    }
+    let mut count: i64 = 1;
+    let n = text.len();
+    if n >= 2 {
+        for i in 0..n - 1 {
+            if text[i] == b'\n' {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+// Where the line after the first [count] lines starts.
+pub fn after_lines(text: &[u8], count: i64) -> usize {
+    let n = text.len();
+    let mut index = 0usize;
+    let mut line: i64 = 0;
+    while line < count {
+        match text[index..].iter().position(|&c| c == b'\n') {
+            None => return n,
+            Some(next) => {
+                index = index + next + 1;
+                line += 1;
+            }
+        }
+    }
+    index
+}
+
+// The longest start of [text] fitting [budget] UTF-8 bytes
+// without splitting a character or grapheme (byteBoundary).
+// [graphemes] is the injected Tui_util.graphemes (see the
+// module header for its contract).
+pub fn byte_boundary(
+    text: &[u8],
+    budget: i64,
+    graphemes: &mut dyn FnMut(&[u8]) -> Vec<Vec<u8>>,
+) -> usize {
+    let budget = if budget < 0 { 0 } else { budget as usize };
+    let n = text.len();
+    if budget >= n {
+        return n;
+    }
+    // Back off continuation bytes to a code point boundary.
+    let mut index = budget;
+    while index > 0 && text[index] & 0xC0 == 0x80 {
+        index -= 1;
+    }
+    if index == 0 {
+        return 0;
+    }
+    let before = text[index - 1];
+    let after = text[index];
+    if before < 0x80 && after < 0x80 {
+        if before == 13 && after == 10 {
+            index - 1
+        } else {
+            index
+        }
+    } else {
+        // Back off to the start of the grapheme the cut is
+        // in, segmenting from the start of the line with one
+        // code point past the cut as context.
+        let line_start = match text[..index].iter().rposition(|&c| c == b'\n') {
+            Some(i) => i + 1,
+            None => 0,
+        };
+        let mut slice_end = if index + 2 < n { index + 2 } else { n };
+        // index+2 may split a code point; extend to its end.
+        while slice_end < n && text[slice_end] & 0xC0 == 0x80 {
+            slice_end += 1;
+        }
+        let slice = &text[line_start..slice_end];
+        let offset = index - line_start;
+        let mut pos = 0usize;
+        for grapheme in graphemes(slice) {
+            let len = grapheme.len();
+            if offset < pos + len {
+                return line_start + pos;
+            }
+            pos += len;
+        }
+        line_start + offset
+    }
+}
+
+pub fn ensure_dir(host: &mut Host, path: &[u8]) -> Result<(), HostError> {
+    if path.is_empty() || path == b"." || (host.exists)(path) {
+        return Ok(());
+    }
+    ensure_dir(host, &filename_util::dirname(path))?;
+    match (host.mkdir)(path) {
+        Ok(()) => Ok(()),
+        Err(MkdirError::Eexist) => Ok(()),
+        Err(MkdirError::Other(error)) => Err(error),
+    }
+}
+
+pub fn write_file(host: &mut Host, path: &[u8], text: &[u8]) -> Result<(), HostError> {
+    (host.write_file)(path, text)
+}
+
+fn failure_message(error: &HostError) -> Vec<u8> {
+    match error {
+        HostError::Unix(message) => message.clone(),
+        HostError::Sys(message) => match message.iter().position(|&c| c == b'\n') {
+            Some(i) => Vec::from(&message[..i]),
+            None => message.clone(),
+        },
+        HostError::Other(message) => message.clone(),
+    }
+}
+
+fn next_file_name(host: &mut Host, ids: &mut IdentifierState) -> Vec<u8> {
+    let timestamp = (host.timestamp)();
+    file_name(ids, timestamp, &mut *host.random)
+}
+
+pub fn truncate(
+    host: &mut Host,
+    ids: &mut IdentifierState,
+    graphemes: &mut dyn FnMut(&[u8]) -> Vec<Vec<u8>>,
+    t: &T,
+    result: Result_,
+) -> Result_ {
+    // Original truncate: metadata.truncated !== undefined
+    // returns as-is, including false.
+    if result
+        .metadata
+        .iter()
+        .any(|(key, _)| key.as_slice() == b"truncated")
+    {
+        return result;
+    }
+    let metadata: Vec<(Vec<u8>, Json)> = result
+        .metadata
+        .iter()
+        .filter(|(key, _)| key.as_slice() != b"truncated")
+        .cloned()
+        .collect();
+    let mut text: Vec<u8> = Vec::new();
+    for item in &result.content {
+        if let Content::Text(part) = item {
+            if text.is_empty() || text[text.len() - 1] == b'\n' {
+                text.extend_from_slice(part);
+            } else {
+                text.push(b'\n');
+                text.extend_from_slice(part);
+            }
+        }
+    }
+    let limits = t.limits;
+    let total_lines = count_lines(&text);
+    if total_lines <= limits.max_lines && (text.len() as i64) <= limits.max_bytes {
+        let mut metadata = metadata;
+        metadata.push((Vec::from(&b"truncated"[..]), Json::Bool(false)));
+        return Result_ {
+            content: result.content,
+            metadata,
+        };
+    }
+    let end = {
+        let by_lines = after_lines(&text, limits.max_lines);
+        let by_bytes = byte_boundary(&text, limits.max_bytes, graphemes);
+        if by_lines < by_bytes {
+            by_lines
+        } else {
+            by_bytes
+        }
+    };
+    let stop = if end >= 2 && &text[end - 2..end] == b"\r\n" {
+        end - 2
+    } else if end >= 1 && text[end - 1] == b'\n' {
+        end - 1
+    } else {
+        end
+    };
+    let shown = &text[..stop];
+    let file = filename_util::concat(&t.directory, &next_file_name(host, ids));
+    let failure = match ensure_dir(host, &t.directory)
+        .and_then(|()| (host.write_file)(&file, &text))
+        .and_then(|()| (host.wake)())
+    {
+        Ok(()) => None,
+        Err(error) => Some(failure_message(&error)),
+    };
+    let shown_lines = count_lines(&text[..end]);
+    let last_line_cut = shown_lines > 0
+        && shown.len() < text.len()
+        && text[shown.len()] != b'\n'
+        && !(text.len() - shown.len() >= 2 && &text[shown.len()..shown.len() + 2] == b"\r\n");
+    let range = if shown_lines == 0 {
+        Vec::from(&b"0 lines"[..])
+    } else {
+        format!("lines 1-{}", shown_lines).into_bytes()
+    };
+    let mut marker = Vec::from(&b"[showing "[..]);
+    marker.extend_from_slice(&range);
+    marker.extend_from_slice(format!(" of {}", total_lines).as_bytes());
+    if last_line_cut {
+        marker.extend_from_slice(b" (last line cut)");
+    }
+    marker.extend_from_slice(b"; ");
+    match &failure {
+        None => {
+            marker.extend_from_slice(b"full output saved to ");
+            marker.extend_from_slice(&file);
+        }
+        Some(message) => {
+            marker.extend_from_slice(b"full output could not be saved: ");
+            marker.extend_from_slice(message);
+        }
+    }
+    marker.push(b']');
+    let mut remaining = shown.len() as i64;
+    let mut separator = false;
+    let mut marked = false;
+    let mut bounded: Vec<Content> = Vec::new();
+    for item in &result.content {
+        match item {
+            Content::File(_) => bounded.push(item.clone()),
+            Content::Text(part) => {
+                if separator && remaining > 0 {
+                    remaining -= 1;
+                }
+                separator = !part.is_empty() && part[part.len() - 1] != b'\n';
+                if !marked && remaining >= part.len() as i64 {
+                    bounded.push(item.clone());
+                    remaining -= part.len() as i64;
+                } else {
+                    if remaining > 0 {
+                        bounded.push(Content::Text(Vec::from(
+                            &part[..remaining as usize],
+                        )));
+                    }
+                    if !marked {
+                        bounded.push(Content::Text(marker.clone()));
+                    }
+                    remaining = 0;
+                    marked = true;
+                }
+            }
+        }
+    }
+    if !marked {
+        bounded.push(Content::Text(marker));
+    }
+    let mut metadata = metadata;
+    metadata.push((Vec::from(&b"truncated"[..]), Json::Bool(true)));
+    if failure.is_none() {
+        metadata.push((Vec::from(&b"outputPath"[..]), Json::String(file)));
+    }
+    Result_ {
+        content: bounded,
+        metadata,
+    }
+}
+
+pub fn save(
+    host: &mut Host,
+    ids: &mut IdentifierState,
+    t: &T,
+    bytes: &[u8],
+    extension: &[u8],
+) -> Result<Vec<u8>, HostError> {
+    let mut name = next_file_name(host, ids);
+    name.extend_from_slice(extension);
+    let file = filename_util::concat(&t.directory, &name);
+    ensure_dir(host, &t.directory)?;
+    (host.write_file)(&file, bytes)?;
+    (host.wake)()?;
+    Ok(file)
+}
+
+pub fn is_tool_output(name: &[u8]) -> bool {
+    if name.len() < 17 || &name[..5] != b"tool_" {
+        return false;
+    }
+    for i in 5..17 {
+        match name[i] {
+            b'0'..=b'9' | b'a'..=b'f' => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn readdir_or_empty(host: &mut Host, directory: &[u8]) -> Result<Vec<Vec<u8>>, HostError> {
+    match (host.readdir)(directory) {
+        Ok(entries) => Ok(entries),
+        Err(HostError::Sys(_)) => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+// FileRetention.cleanup over retained outputs older than
+// 7 days; returns how many retained files remain.
+pub fn cleanup(host: &mut Host, t: &T) -> Result<i64, HostError> {
+    let now = (host.now)();
+    let entries = readdir_or_empty(host, &t.directory)?;
+    let retained: Vec<Vec<u8>> = entries
+        .into_iter()
+        .filter(|entry| is_tool_output(entry))
+        .collect();
+    for entry in &retained {
+        let path = filename_util::concat(&t.directory, entry);
+        match (host.stat_mtime)(&path) {
+            Ok(mtime) => {
+                if now - mtime > (RETENTION_DAYS as f64) * 86400.0 {
+                    match (host.remove)(&path) {
+                        Ok(()) => {}
+                        Err(HostError::Unix(_)) | Err(HostError::Sys(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+            Err(HostError::Unix(_)) | Err(HostError::Sys(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let entries = readdir_or_empty(host, &t.directory)?;
+    Ok(entries.iter().filter(|entry| is_tool_output(entry)).count() as i64)
+}

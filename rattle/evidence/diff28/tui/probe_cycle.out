@@ -1,0 +1,8 @@
+== root-cycle
+rc=124
+== self-parent
+rc=124
+== dup-root
+Fatal error: allocation failure during minor GC
+/bin/bash: line 41:  7798 Aborted                 ( ulimit -v 524288; timeout 3 ./probe_cycle $c )
+rc=134

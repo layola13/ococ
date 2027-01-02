@@ -1,0 +1,488 @@
+// Port of OCaml lib/session_blob.ml (cat-sla, frozen
+// oracle, 248 lines, full module): session media blob
+// externalization. Inline user files (except text/plain
+// and application/x-directory, kept inline) and tool
+// data: files move into the blob store; the stored row
+// keeps a media:<hash> ref. Existing refs pass through.
+// stage publishes bytes under <blob_dir>/<sha256>,
+// read-only; an existing file already holds the same
+// bytes and is made read-only again.
+//
+// Injection contracts (oracle IO is host-provided):
+// - Host.exists is Sys.file_exists (follows symlinks,
+//   false on any error).
+// - Host.mkdir is Unix.mkdir with the given mode;
+//   MkdirError::Exists is EEXIST (swallowed by mkdir_p),
+//   Other carries the Unix_error message component --
+//   the bare function name ("mkdir"), which is what
+//   stage returns as its Error string (probed).
+// - Host.chmod is Unix.chmod; every call site swallows
+//   errors exactly as the oracle does.
+// - Host.descending_id is Message.Identifier.descending
+//   (26-char descending id; randomness/clock host-side).
+// - Host.write_excl is openfile O_WRONLY|O_CREAT|O_EXCL
+//   with the given mode, the full write loop, fsync and
+//   close; errors carry the Unix_error message component
+//   ("open" when blob_dir is a file, probed).
+// - Host.rename is Unix.rename, same error convention
+//   ("rename" probed via a hash containing '/').
+// - Host.remove is Sys.remove; cleanup swallows errors.
+//
+// Semantics pinned by diff22/probe22.out against the
+// oracle:
+// - is_hash is exactly 64 lowercase hex chars;
+//   hash_of_ref needs the "media:" prefix and a hash.
+// - split dedups by hash across the whole message, first
+//   occurrence's mime/name win; blob order is first-
+//   occurrence order. A rewritten user file object puts
+//   uri first and drops every data/uri field, other
+//   fields keep order. Kept-inline mimes, missing
+//   mime/data, and non-object files pass through.
+// - Tool files externalize only in Completed / Error
+//   (with content) states, and only data: URIs whose
+//   header ends in ";base64" exactly (case-sensitive,
+//   no parameters after it); the payload is everything
+//   after the FIRST comma, commas included. text/plain
+//   tool files are NOT kept inline (unlike user files).
+// - split with nothing pending returns the message
+//   unchanged and no blobs; other message variants pass
+//   through. externalize disabled returns the message
+//   and stages nothing, even with a bad blob_dir.
+// - stage creates blob_dir ancestors 0o700, the blob
+//   file ends 0o400; an existing target keeps its bytes
+//   (even wrong ones) and is chmodded 0o400. Losing the
+//   publish race (target appears before rename, or
+//   rename fails with target present) drops the .part
+//   and succeeds. stage_all stops at the first error.
+// - refs_of dedups by hash, first mime/name win, in
+//   encounter order; user files need both uri and mime
+//   string fields.
+
+use crate::filename_util;
+use crate::message::{AssistantContent, Message, ToolContent, ToolState};
+use crate::message_value::MessageJson;
+use crate::{mime, sha256};
+
+#[derive(Clone, Drop)]
+pub struct Blob {
+    pub hash: Vec<u8>,
+    pub bytes: Vec<u8>,
+    pub mime: Vec<u8>,
+    pub name: Option<Vec<u8>>,
+}
+
+pub fn kept_inline(mime_type: &[u8]) -> bool {
+    mime_type == b"text/plain" || mime_type == b"application/x-directory"
+}
+
+pub fn is_hash(value: &[u8]) -> bool {
+    value.len() == 64
+        && value
+            .iter()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+}
+
+pub fn ref_of_hash(hash: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"media:"[..]);
+    out.extend_from_slice(hash);
+    out
+}
+
+pub fn hash_of_ref(uri: &[u8]) -> Option<Vec<u8>> {
+    if uri.len() > 6 && &uri[..6] == b"media:" {
+        let hash = &uri[6..];
+        if is_hash(hash) {
+            return Some(Vec::from(hash));
+        }
+    }
+    None
+}
+
+pub fn hash_of_bytes(bytes: &[u8]) -> Vec<u8> {
+    sha256::sha256_hex(bytes)
+}
+
+#[derive(Clone, Drop)]
+pub enum MkdirError {
+    Exists,
+    Other(Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct Host<'a> {
+    pub exists: &'a mut dyn FnMut(&[u8]) -> bool,
+    pub mkdir: &'a mut dyn FnMut(&[u8], i64) -> Result<(), MkdirError>,
+    pub chmod: &'a mut dyn FnMut(&[u8], i64) -> Result<(), Vec<u8>>,
+    pub descending_id: &'a mut dyn FnMut() -> Vec<u8>,
+    pub write_excl:
+        &'a mut dyn FnMut(&[u8], i64, &[u8]) -> Result<(), Vec<u8>>,
+    pub rename: &'a mut dyn FnMut(&[u8], &[u8]) -> Result<(), Vec<u8>>,
+    pub remove: &'a mut dyn FnMut(&[u8]) -> Result<(), Vec<u8>>,
+}
+
+fn mkdir_p(host: &mut Host, dir: &[u8]) -> Result<(), Vec<u8>> {
+    fn go(host: &mut Host, path: &[u8]) -> Result<(), Vec<u8>> {
+        if path != b"/" && path != b"." && !path.is_empty()
+            && !(host.exists)(path)
+        {
+            go(host, &filename_util::dirname(path))?;
+            match (host.mkdir)(path, 0o700) {
+                Ok(()) => Ok(()),
+                Err(MkdirError::Exists) => Ok(()),
+                Err(MkdirError::Other(message)) => Err(message),
+            }
+        } else {
+            Ok(())
+        }
+    }
+    go(host, dir)
+}
+
+pub fn stage(
+    host: &mut Host,
+    blob_dir: &[u8],
+    blob: &Blob,
+) -> Result<(), Vec<u8>> {
+    mkdir_p(host, blob_dir)?;
+    let target = filename_util::concat(blob_dir, &blob.hash);
+    if (host.exists)(&target) {
+        let _ = (host.chmod)(&target, 0o400);
+        return Ok(());
+    }
+    let mut part_name = (host.descending_id)();
+    part_name.extend_from_slice(b".part");
+    let part = filename_util::concat(blob_dir, &part_name);
+    let cleanup = |host: &mut Host| {
+        let _ = (host.chmod)(&part, 0o600);
+        let _ = (host.remove)(&part);
+    };
+    let result = (|| -> Result<(), Vec<u8>> {
+        (host.write_excl)(&part, 0o600, &blob.bytes)?;
+        if (host.exists)(&target) {
+            cleanup(host);
+            Ok(())
+        } else {
+            let _ = (host.chmod)(&part, 0o400);
+            match (host.rename)(&part, &target) {
+                Ok(()) => Ok(()),
+                Err(message) => {
+                    if (host.exists)(&target) {
+                        cleanup(host);
+                        Ok(())
+                    } else {
+                        Err(message)
+                    }
+                }
+            }
+        }
+    })();
+    match result {
+        Ok(()) => Ok(()),
+        Err(message) => {
+            cleanup(host);
+            Err(message)
+        }
+    }
+}
+
+pub fn stage_all(
+    host: &mut Host,
+    blob_dir: &[u8],
+    blobs: &[Blob],
+) -> Result<(), Vec<u8>> {
+    for blob in blobs {
+        stage(host, blob_dir, blob)?;
+    }
+    Ok(())
+}
+
+// ---------- externalize (pure split) ----------
+
+fn take(
+    pending: &mut Vec<Blob>,
+    bytes: Vec<u8>,
+    mime_type: Vec<u8>,
+    name: Option<Vec<u8>>,
+) -> Vec<u8> {
+    let hash = hash_of_bytes(&bytes);
+    if !pending.iter().any(|blob| blob.hash == hash) {
+        pending.push(Blob {
+            hash: hash.clone(),
+            bytes,
+            mime: mime_type,
+            name,
+        });
+    }
+    ref_of_hash(&hash)
+}
+
+fn string_field(
+    name: &[u8],
+    fields: &[(Vec<u8>, MessageJson)],
+) -> Option<Vec<u8>> {
+    match fields.iter().find(|(field, _)| field.as_slice() == name) {
+        Some((_, MessageJson::String(value))) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+fn file_ref(pending: &mut Vec<Blob>, file: MessageJson) -> MessageJson {
+    match file {
+        MessageJson::Object(fields) => {
+            match (
+                string_field(b"mime", &fields),
+                string_field(b"data", &fields),
+            ) {
+                (Some(mime_type), Some(data))
+                    if !kept_inline(&mime_type) =>
+                {
+                    let uri = take(
+                        pending,
+                        mime::base64_decode(&data),
+                        mime_type,
+                        string_field(b"name", &fields),
+                    );
+                    let mut out = vec![(Vec::from(&b"uri"[..]),
+                                        MessageJson::String(uri))];
+                    out.extend(fields.into_iter().filter(|(name, _)| {
+                        name.as_slice() != b"data"
+                            && name.as_slice() != b"uri"
+                    }));
+                    MessageJson::Object(out)
+                }
+                _ => MessageJson::Object(fields),
+            }
+        }
+        other => other,
+    }
+}
+
+pub fn data_uri_payload(uri: &[u8]) -> Option<Vec<u8>> {
+    if uri.len() > 5 && &uri[..5] == b"data:" {
+        if let Some(comma) = uri.iter().position(|c| *c == b',') {
+            let header = &uri[5..comma];
+            let suffix = b";base64";
+            if header.len() >= suffix.len()
+                && &header[header.len() - suffix.len()..] == suffix
+            {
+                return Some(Vec::from(&uri[comma + 1..]));
+            }
+        }
+    }
+    None
+}
+
+fn tool_ref(pending: &mut Vec<Blob>, item: ToolContent) -> ToolContent {
+    match item {
+        ToolContent::File { uri, mime: mime_type, name } => {
+            match data_uri_payload(&uri) {
+                Some(data) => ToolContent::File {
+                    uri: take(
+                        pending,
+                        mime::base64_decode(&data),
+                        mime_type.clone(),
+                        name.clone(),
+                    ),
+                    mime: mime_type,
+                    name,
+                },
+                None => ToolContent::File {
+                    uri,
+                    mime: mime_type,
+                    name,
+                },
+            }
+        }
+        other => other,
+    }
+}
+
+fn part_refs(
+    pending: &mut Vec<Blob>,
+    part: AssistantContent,
+) -> AssistantContent {
+    match part {
+        AssistantContent::Tool {
+            id,
+            name,
+            executed,
+            native,
+            state,
+            time_created,
+            time_ran,
+            time_completed,
+        } => {
+            let state = match state {
+                ToolState::Completed { input, content, metadata } => {
+                    ToolState::Completed {
+                        input,
+                        content: content
+                            .into_iter()
+                            .map(|item| tool_ref(pending, item))
+                            .collect(),
+                        metadata,
+                    }
+                }
+                ToolState::Error { input, error, content, metadata } => {
+                    ToolState::Error {
+                        input,
+                        error,
+                        content: content.map(|items| {
+                            items
+                                .into_iter()
+                                .map(|item| tool_ref(pending, item))
+                                .collect()
+                        }),
+                        metadata,
+                    }
+                }
+                other => other,
+            };
+            AssistantContent::Tool {
+                id,
+                name,
+                executed,
+                native,
+                state,
+                time_created,
+                time_ran,
+                time_completed,
+            }
+        }
+        other => other,
+    }
+}
+
+pub fn split(message: Message) -> (Message, Vec<Blob>) {
+    let mut pending: Vec<Blob> = Vec::new();
+    let stored = match message.clone() {
+        Message::User {
+            base,
+            text,
+            files,
+            agents,
+            skills,
+        } => Message::User {
+            base,
+            text,
+            files: files.map(|files| {
+                files
+                    .into_iter()
+                    .map(|file| file_ref(&mut pending, file))
+                    .collect()
+            }),
+            agents,
+            skills,
+        },
+        Message::Assistant {
+            base,
+            agent,
+            model,
+            credential_id,
+            content,
+            snapshot,
+            finish,
+            raw_finish,
+            native,
+            cost,
+            tokens,
+            error,
+            retry,
+            time_first_token,
+            time_streamed,
+            time_completed,
+        } => Message::Assistant {
+            base,
+            agent,
+            model,
+            credential_id,
+            content: content
+                .into_iter()
+                .map(|part| part_refs(&mut pending, part))
+                .collect(),
+            snapshot,
+            finish,
+            raw_finish,
+            native,
+            cost,
+            tokens,
+            error,
+            retry,
+            time_first_token,
+            time_streamed,
+            time_completed,
+        },
+        other => other,
+    };
+    if pending.is_empty() {
+        (message, Vec::new())
+    } else {
+        (stored, pending)
+    }
+}
+
+pub fn externalize(
+    host: &mut Host,
+    enabled: bool,
+    blob_dir: &[u8],
+    message: Message,
+) -> Result<(Message, Vec<Blob>), Vec<u8>> {
+    if !enabled {
+        Ok((message, Vec::new()))
+    } else {
+        let (stored, blobs) = split(message);
+        stage_all(host, blob_dir, &blobs)?;
+        Ok((stored, blobs))
+    }
+}
+
+pub fn refs_of(
+    message: &Message,
+) -> Vec<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> {
+    let mut refs: Vec<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
+    let mut add = |uri: &[u8],
+                   mime_type: Vec<u8>,
+                   name: Option<Vec<u8>>,
+                   refs: &mut Vec<(Vec<u8>, Vec<u8>, Option<Vec<u8>>)>| {
+        if let Some(hash) = hash_of_ref(uri) {
+            if !refs.iter().any(|(existing, _, _)| *existing == hash) {
+                refs.push((hash, mime_type, name));
+            }
+        }
+    };
+    match message {
+        Message::User { files, .. } => {
+            for file in files.as_deref().unwrap_or(&[]) {
+                if let MessageJson::Object(fields) = file {
+                    if let (Some(uri), Some(mime_type)) = (
+                        string_field(b"uri", fields),
+                        string_field(b"mime", fields),
+                    ) {
+                        add(&uri, mime_type, string_field(b"name", fields),
+                            &mut refs);
+                    }
+                }
+            }
+        }
+        Message::Assistant { content, .. } => {
+            for part in content {
+                if let AssistantContent::Tool { state, .. } = part {
+                    let items: &[ToolContent] = match state {
+                        ToolState::Completed { content, .. } => content,
+                        ToolState::Error { content, .. } => {
+                            content.as_deref().unwrap_or(&[])
+                        }
+                        _ => &[],
+                    };
+                    for item in items {
+                        if let ToolContent::File { uri, mime, name } = item {
+                            add(uri, mime.clone(), name.clone(), &mut refs);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    refs
+}

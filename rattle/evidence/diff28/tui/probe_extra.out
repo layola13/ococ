@@ -1,0 +1,21 @@
+spx1 EXC:Invalid_argument("List.init")
+spx2 chunks=1 rows=0 patch=<@@ -0,0 +1,0 @@
+>
+spx3 chunks=0 
+spx4 EXC:Division_by_zero
+spx5 <none>
+fmt00 <0.2>
+fmt01 <0.8>
+fmt02 <1.2>
+fmt03 <-0.2>
+fmt04 <-0.0>
+fmt05 <0.1>
+fmt06 <1234.5>
+fmt07 <100000000000000000000.0>
+fmt08 <inf>
+fmt09 <-inf>
+fmt10 <nan>
+fmt11 <-0.0>
+fmt12 <2.7>
+fmt13 <1000000000000000000.0>
+bufneg ok

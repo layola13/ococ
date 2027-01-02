@@ -1,0 +1,802 @@
+// Port of OCaml lib/ai_speech.ml (cat-sla, frozen oracle,
+// 399 lines, full module): the speech pure layer aligned
+// with opencode packages/ai test/speech.test.ts — audio
+// description by actual requested format (OpenAI /
+// Deepgram / Google), unsupported pre-flight checks, speed
+// validation, usage-header parsing, stream-failure
+// classification (OpenAI / Cartesia / Google frames), and
+// ElevenLabs timestamped NDJSON records. Dependency:
+// crate::json only (parse / find / as_float /
+// float_of_string_opt). Byte strings are Vec<u8>; OCaml
+// int is i64 (sample rates stay inside the 63-bit range,
+// see sample_rate_of_mime).
+//
+// Injected-closure contract: none. The oracle module is
+// pure — no IO, clock, randomness, or environment — so
+// there is nothing to inject and no projection of a
+// neighbour module beyond crate::json. The one contract
+// worth stating is the optional-argument wrapping in
+// check_unsupported_full: the oracle's ?speed / ?language
+// wrap the request's own option values, so the port takes
+// Option<Option<_>> and joins them (outer None = argument
+// omitted, Some(None) = explicitly no value; both absent,
+// Some(Some v) present whatever v is, even "" or NaN).
+// ?provider is a plain Option (None derives the provider
+// from the route; Some "" is kept verbatim) and
+// ?(language_allowed = false) is an explicit bool.
+//
+// Exceptions: none. Every oracle function here is total —
+// Json.parse answers a Result the module consumes exactly
+// as the oracle does, int_of_string_opt /
+// float_of_string_opt answer options, and the one
+// List.nth is guarded by try/with -> 0. in the oracle —
+// so no Result<_, Vec<u8>> Err channel is needed and no
+// Failure payload can arise. (Rattle panic is abort; the
+// port simply never panics on oracle-reachable inputs.)
+//
+// Semantics pinned by the probe
+// (diff29/ai_speech/probe_ai_speech.out, 392 lines):
+// - mime_of_format is exact and case-sensitive ("WAV",
+//   " wav", "mulaw" all fall to application/octet-stream).
+// - describe_openai: native_format wins over format, even
+//   Some "" (octet-stream, format ""); both None is mp3;
+//   only exact "pcm" gets the pcm_s16le/24000/1 info.
+// - describe_deepgram: headerless encodings are linear16
+//   (24000) / mulaw / alaw (8000). The pcm info appears
+//   only for headerless + container Some "none" (the
+//   given sample_rate is kept verbatim, 0 and negative
+//   included). Headerless with container omitted defaults
+//   the container to "wav" and so describes as WAV, not
+//   PCM; headerless with any other container ("WAV", "",
+//   "ogg") describes under the encoding name itself
+//   (format "linear16", octet-stream). Non-headerless:
+//   container "wav" wins, else the encoding (default
+//   "mp3", Some "" kept); sample_rate is ignored outside
+//   the headerless+"none" cell.
+// - sample_rate_of_mime: ASCII-lowercases, then takes the
+//   FIRST "rate=" substring anywhere ("xrate=123" hits,
+//   "RATE=16000" hits) and the digit run after it; an
+//   empty run ("rate=;rate=16000", "rate=-5", "rate= 5")
+//   is None with no rescan. Leading zeros are fine
+//   (arbitrarily many), the value must fit OCaml's 63-bit
+//   int (4611686018427387903 ok, +1 is None), and the run
+//   stops at the first non-digit ("rate=16000.5" is
+//   16000).
+// - describe_google: base is the mime up to ';', OCaml-
+//   trimmed (' ', \x0c, \n, \r, \t — not \x0b) and
+//   ASCII-lowercased; exact "audio/wav" stays WAV with
+//   encoding/channels None. Anything else is raw PCM and
+//   the media_type is the original mime verbatim (case,
+//   spaces, \x0b, non-UTF8 all preserved; Some "" stays
+//   ""); only None synthesizes
+//   "audio/L16;codec=pcm;rate=<rate>". The rate comes
+//   from sample_rate_of_mime, default 24000 — including
+//   the first-rate=-empty and overflow fallbacks.
+// - provider_of_route: the six known routes map to their
+//   provider, anything else (including "") is itself.
+// - is_gemini_38_tts (and its alias is_gemini_38): the
+//   regex /^gemini-3\.8-.*-tts(?:-|$)/ by hand — prefix
+//   exact and case-sensitive, then a "-tts" at or after
+//   the prefix end followed by '-' or end of string;
+//   "gemini-3.8--tts" and "gemini-3.8-x-ttsfoo-tts" hit,
+//   "gemini-3.8-tts" and "gemini-3.8-x-ttsfoo" miss.
+// - check_unsupported_full field order per route (first
+//   hit wins): openai language (unless language_allowed)
+//   > timestamps > format outside mp3/opus/aac/flac/wav/
+//   pcm; google instructions > speed > timestamps >
+//   format pcm on a gemini-3.8-tts model without stream >
+//   format present and not pcm; elevenlabs instructions >
+//   stream with format wav; cartesia instructions >
+//   format outside pcm/wav/mp3 > (stream or timestamps)
+//   with a present non-pcm format; deepgram voice >
+//   language > instructions > timestamps; xai
+//   instructions > format outside mp3/wav/pcm/mulaw/alaw.
+//   Format checks are case-sensitive, format None never
+//   rejects by itself, presence is value-blind (Some ""
+//   instructions/voice/language and NaN speed all count),
+//   fields a route does not list are ignored, and an
+//   unknown route never rejects. check_unsupported is
+//   the wrapper with speed/language/provider omitted, so
+//   openai language, google speed, and deepgram language
+//   can never fire through it.
+// - valid_speed: None is valid; Some must be > 0 and
+//   finite (0, -0, NaN, +-inf invalid; the smallest
+//   subnormal valid).
+// - parse_usage_header: OCaml-trim, empty is None, then
+//   the full float_of_string_opt grammar via crate::json
+//   (hex floats, "0x10" = 16, underscores anywhere
+//   including "_1" and "1_", leading C-isspace the trim
+//   kept — "\x0b5" and "\x0b 5" parse — while trailing
+//   "\x0b" rejects); kept iff >= 0 and finite, so -0 and
+//   underflow-to--0 are kept with their sign bit, inf /
+//   nan / overflow / negatives are None.
+// - classify_openai_frame: a parse error is
+//   Invalid_output of the frame verbatim; a delta frame
+//   needs an audio string over the base64 alphabet only
+//   (empty and bare "=" pass, length unchecked, '-' '_'
+//   space newline non-ASCII fail), missing/non-string
+//   audio is Invalid_output; every other parsed shape
+//   (including non-objects) is None. Duplicate keys take
+//   the parser's first-position/last-value dedup, JSONC
+//   comments/trailing commas and a leading BOM parse.
+// - classify_cartesia_frame: only a parsed type "error"
+//   object classifies, as Invalid_request of
+//   "Cartesia stream failed (<title>): <message>" with
+//   title/message defaulting to "error" / "" when absent
+//   or non-string; parse errors and everything else are
+//   None (the asymmetry with OpenAI is the oracle's).
+// - classify_google_body: Content_filter of the body
+//   verbatim iff promptFeedback is present and itself
+//   has a blockReason field (null counts; a non-object
+//   promptFeedback has no fields); else None, parse
+//   errors included.
+// - parse_record: a parse error is None; any parsed
+//   value is Some — audio_base64 defaults to "" unless a
+//   string, alignment defaults to no items unless it
+//   carries the three arrays. characters / start / end
+//   arrays are filter-mapped independently (non-strings
+//   and non-numbers drop out and shift later indices),
+//   items follow the surviving characters with start/end
+//   by index or 0. when the float lists run short (extra
+//   floats ignored; 1e999 is +inf, -0 keeps its bit).
+// - records_of_chunks: chunks concatenate into a buffer,
+//   complete '\n' lines drain in order, each line is
+//   OCaml-trimmed before parsing (CRLF and surrounding
+//   spaces fine, a leading \x0b makes the line
+//   unparseable), unparseable and blank lines are
+//   skipped, non-object JSON lines still yield records,
+//   and a trailing partial line with no '\n' is dropped
+//   unflushed. event_types_of_records is two events per
+//   record plus a final "finish" (just ["finish"] when
+//   empty).
+
+use crate::json;
+use crate::json::Json;
+
+fn bytes(s: &[u8]) -> Vec<u8> {
+    s.to_vec()
+}
+
+fn is_trim_byte(b: u8) -> bool {
+    // OCaml String.trim: ' ', '\x0c', '\n', '\r', '\t'.
+    b == b' ' || b == 0x0c || b == b'\n' || b == b'\r' || b == b'\t'
+}
+
+fn trim(s: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = s.len();
+    while start < end && is_trim_byte(s[start]) {
+        start += 1;
+    }
+    while end > start && is_trim_byte(s[end - 1]) {
+        end -= 1;
+    }
+    &s[start..end]
+}
+
+fn lowercase_ascii(s: &[u8]) -> Vec<u8> {
+    s.iter()
+        .map(|b| if *b >= b'A' && *b <= b'Z' { b + 32 } else { *b })
+        .collect()
+}
+
+// ---------- audio description ----------
+
+#[derive(Clone, Drop)]
+pub struct AudioInfo {
+    pub format: Vec<u8>,
+    pub encoding: Option<Vec<u8>>,
+    pub sample_rate: Option<i64>,
+    pub channels: Option<i64>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Described {
+    pub media_type: Vec<u8>,
+    pub info: Option<AudioInfo>,
+}
+
+pub fn mime_of_format(format: &[u8]) -> Vec<u8> {
+    bytes(match format {
+        b"wav" => &b"audio/wav"[..],
+        b"pcm" => &b"audio/pcm"[..],
+        b"opus" => &b"audio/ogg"[..],
+        b"aac" => &b"audio/aac"[..],
+        b"flac" => &b"audio/flac"[..],
+        b"mp3" => &b"audio/mpeg"[..],
+        _ => &b"application/octet-stream"[..],
+    })
+}
+
+fn plain_info(format: &[u8]) -> Option<AudioInfo> {
+    Some(AudioInfo {
+        format: bytes(format),
+        encoding: None,
+        sample_rate: None,
+        channels: None,
+    })
+}
+
+// OpenAI: describe in the format the body actually asked
+// for (native/http body response_format wins over the
+// format field).
+pub fn describe_openai(
+    format: Option<&[u8]>,
+    native_format: Option<&[u8]>,
+) -> Described {
+    let format: &[u8] = match native_format {
+        Some(f) => f,
+        None => match format {
+            Some(f) => f,
+            None => b"mp3",
+        },
+    };
+    if format == b"pcm" {
+        Described {
+            media_type: bytes(b"audio/pcm"),
+            info: Some(AudioInfo {
+                format: bytes(b"pcm"),
+                encoding: Some(bytes(b"pcm_s16le")),
+                sample_rate: Some(24000),
+                channels: Some(1),
+            }),
+        }
+    } else {
+        Described {
+            media_type: mime_of_format(format),
+            info: plain_info(format),
+        }
+    }
+}
+
+// Deepgram: headerless encodings are linear16 (24000
+// default), mulaw/alaw (8000); raw encodings ride in a
+// default WAV container; default encoding is MP3.
+pub fn describe_deepgram(
+    encoding: Option<&[u8]>,
+    container: Option<&[u8]>,
+    sample_rate: Option<i64>,
+) -> Described {
+    // (codec, media_type, default_rate)
+    let headerless: Option<(&[u8], &[u8], i64)> = match encoding {
+        Some(b"linear16") => Some((b"pcm_s16le", b"audio/pcm", 24000)),
+        Some(b"mulaw") => Some((b"pcm_mulaw", b"audio/mulaw", 8000)),
+        Some(b"alaw") => Some((b"pcm_alaw", b"audio/alaw", 8000)),
+        _ => None,
+    };
+    let container: Option<&[u8]> = match container {
+        Some(_) => container,
+        None => {
+            if headerless.is_none() {
+                None
+            } else {
+                Some(b"wav")
+            }
+        }
+    };
+    match (headerless, container) {
+        (Some((codec, media_type, default_rate)), Some(b"none")) => Described {
+            media_type: bytes(media_type),
+            info: Some(AudioInfo {
+                format: bytes(b"pcm"),
+                encoding: Some(bytes(codec)),
+                sample_rate: Some(match sample_rate {
+                    Some(rate) => rate,
+                    None => default_rate,
+                }),
+                channels: Some(1),
+            }),
+        },
+        _ => {
+            let format: &[u8] = if container == Some(&b"wav"[..]) {
+                b"wav"
+            } else {
+                match encoding {
+                    Some(e) => e,
+                    None => b"mp3",
+                }
+            };
+            Described {
+                media_type: mime_of_format(format),
+                info: plain_info(format),
+            }
+        }
+    }
+}
+
+// OCaml int_of_string_opt over a digit run: empty is
+// None, leading zeros unlimited, overflow past the
+// 63-bit max_int (2^62 - 1) is None.
+fn int_of_digit_run(digits: &[u8]) -> Option<i64> {
+    if digits.is_empty() {
+        return None;
+    }
+    const MAX: i64 = 4611686018427387903;
+    let mut value: i64 = 0;
+    for d in digits {
+        let digit = (*d - b'0') as i64;
+        if value > (MAX - digit) / 10 {
+            return None;
+        }
+        value = value * 10 + digit;
+    }
+    Some(value)
+}
+
+pub fn sample_rate_of_mime(mime: Option<&[u8]>) -> Option<i64> {
+    let mime = mime?;
+    let lower = lowercase_ascii(mime);
+    let mut i = 0;
+    while i + 5 <= lower.len() {
+        if &lower[i..i + 5] == b"rate=" {
+            let mut j = i + 5;
+            while j < lower.len() && lower[j] >= b'0' && lower[j] <= b'9' {
+                j += 1;
+            }
+            return int_of_digit_run(&lower[i + 5..j]);
+        }
+        i += 1;
+    }
+    None
+}
+
+// Google: WAV stays WAV; anything else is raw PCM at the
+// mime's rate (24000 default), mediaType preserved.
+pub fn describe_google(mime_type: Option<&[u8]>) -> Described {
+    let sample_rate = match sample_rate_of_mime(mime_type) {
+        Some(rate) => rate,
+        None => 24000,
+    };
+    let base: Vec<u8> = match mime_type {
+        Some(mime) => {
+            let head = match mime.iter().position(|b| *b == b';') {
+                Some(i) => &mime[..i],
+                None => mime,
+            };
+            lowercase_ascii(trim(head))
+        }
+        None => Vec::new(),
+    };
+    if base.as_slice() == b"audio/wav" {
+        Described {
+            media_type: bytes(b"audio/wav"),
+            info: Some(AudioInfo {
+                format: bytes(b"wav"),
+                encoding: None,
+                sample_rate: Some(sample_rate),
+                channels: None,
+            }),
+        }
+    } else {
+        Described {
+            media_type: match mime_type {
+                Some(mime) => bytes(mime),
+                None => format!("audio/L16;codec=pcm;rate={}", sample_rate)
+                    .into_bytes(),
+            },
+            info: Some(AudioInfo {
+                format: bytes(b"pcm"),
+                encoding: Some(bytes(b"pcm_s16le")),
+                sample_rate: Some(sample_rate),
+                channels: Some(1),
+            }),
+        }
+    }
+}
+
+// ---------- unsupported pre-flight ----------
+
+#[derive(Clone, Drop)]
+pub struct Unsupported {
+    pub operation: Vec<u8>,
+    pub provider: Vec<u8>,
+    pub route: Vec<u8>,
+}
+
+pub fn provider_of_route(route: &[u8]) -> Vec<u8> {
+    bytes(match route {
+        b"openai-speech" => &b"openai"[..],
+        b"google-speech" => &b"google"[..],
+        b"elevenlabs-speech" => &b"elevenlabs"[..],
+        b"cartesia-speech" => &b"cartesia"[..],
+        b"deepgram-speech" => &b"deepgram"[..],
+        b"xai-speech" => &b"xai"[..],
+        other => other,
+    })
+}
+
+// /^gemini-3\.8-.*-tts(?:-|$)/
+pub fn is_gemini_38_tts(model: &[u8]) -> bool {
+    let prefix: &[u8] = b"gemini-3.8-";
+    let n = model.len();
+    let p = prefix.len();
+    if n < p || &model[..p] != prefix {
+        return false;
+    }
+    let mut i = p;
+    while i + 4 <= n {
+        if &model[i..i + 4] == b"-tts" && (i + 4 == n || model[i + 4] == b'-')
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn is_gemini_38(model: &[u8]) -> bool {
+    is_gemini_38_tts(model)
+}
+
+// The check_unsupported_full argument bundle. speed and
+// language keep the oracle's optional-argument wrapping
+// (see the header contract); provider None derives from
+// the route; language_allowed defaults false in the
+// oracle.
+#[derive(Clone, Drop)]
+pub struct UnsupportedQuery {
+    pub speed: Option<Option<f64>>,
+    pub language: Option<Option<Vec<u8>>>,
+    pub provider: Option<Vec<u8>>,
+    pub language_allowed: bool,
+    pub route: Vec<u8>,
+    pub model: Vec<u8>,
+    pub format: Option<Vec<u8>>,
+    pub timestamps: bool,
+    pub instructions: Option<Vec<u8>>,
+    pub voice: Option<Vec<u8>>,
+    pub stream: bool,
+}
+
+// Returns Some unsupported when the route cannot produce
+// the request; checked before any network I/O.
+// timestamps=false never asks. Field order follows each
+// protocol's `unsupported` list.
+pub fn check_unsupported_full(query: &UnsupportedQuery) -> Option<Unsupported> {
+    // Option.join on the wrapped request values.
+    let speed_present = matches!(query.speed, Some(Some(_)));
+    let language_present = matches!(&query.language, Some(Some(_)));
+    let provider: Vec<u8> = match &query.provider {
+        Some(provider) => provider.clone(),
+        None => provider_of_route(&query.route),
+    };
+    let mk = |operation: &[u8]| -> Option<Unsupported> {
+        Some(Unsupported {
+            operation: bytes(operation),
+            provider: provider.clone(),
+            route: query.route.clone(),
+        })
+    };
+    let format_is = |wanted: &[u8]| -> bool {
+        match &query.format {
+            Some(f) => f.as_slice() == wanted,
+            None => false,
+        }
+    };
+    let format_outside = |allowed: &[&[u8]]| -> bool {
+        match &query.format {
+            Some(f) => !allowed.iter().any(|a| *a == f.as_slice()),
+            None => false,
+        }
+    };
+    match query.route.as_slice() {
+        b"openai-speech" => {
+            if language_present && !query.language_allowed {
+                mk(b"media.language")
+            } else if query.timestamps {
+                mk(b"media.timestamps")
+            } else if format_outside(&[
+                b"mp3", b"opus", b"aac", b"flac", b"wav", b"pcm",
+            ]) {
+                mk(b"media.format")
+            } else {
+                None
+            }
+        }
+        b"google-speech" => {
+            if query.instructions.is_some() {
+                mk(b"media.instructions")
+            } else if speed_present {
+                mk(b"media.speed")
+            } else if query.timestamps {
+                mk(b"media.timestamps")
+            } else if format_is(b"pcm")
+                && is_gemini_38_tts(&query.model)
+                && !query.stream
+            {
+                mk(b"media.format")
+            } else if query.format.is_some() && !format_is(b"pcm") {
+                mk(b"media.format")
+            } else {
+                None
+            }
+        }
+        b"elevenlabs-speech" => {
+            if query.instructions.is_some() {
+                mk(b"media.instructions")
+            } else if query.stream && format_is(b"wav") {
+                mk(b"media.format")
+            } else {
+                None
+            }
+        }
+        b"cartesia-speech" => {
+            if query.instructions.is_some() {
+                mk(b"media.instructions")
+            } else if format_outside(&[b"pcm", b"wav", b"mp3"]) {
+                mk(b"media.format")
+            } else if (query.stream || query.timestamps)
+                && query.format.is_some()
+                && !format_is(b"pcm")
+            {
+                mk(b"media.format")
+            } else {
+                None
+            }
+        }
+        b"deepgram-speech" => {
+            if query.voice.is_some() {
+                mk(b"media.voice")
+            } else if language_present {
+                mk(b"media.language")
+            } else if query.instructions.is_some() {
+                mk(b"media.instructions")
+            } else if query.timestamps {
+                mk(b"media.timestamps")
+            } else {
+                None
+            }
+        }
+        b"xai-speech" => {
+            if query.instructions.is_some() {
+                mk(b"media.instructions")
+            } else if format_outside(&[
+                b"mp3", b"wav", b"pcm", b"mulaw", b"alaw",
+            ]) {
+                mk(b"media.format")
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn check_unsupported(
+    route: &[u8],
+    model: &[u8],
+    format: Option<&[u8]>,
+    timestamps: bool,
+    instructions: Option<&[u8]>,
+    voice: Option<&[u8]>,
+    stream: bool,
+) -> Option<Unsupported> {
+    check_unsupported_full(&UnsupportedQuery {
+        speed: None,
+        language: None,
+        provider: None,
+        language_allowed: false,
+        route: bytes(route),
+        model: bytes(model),
+        format: format.map(bytes),
+        timestamps,
+        instructions: instructions.map(bytes),
+        voice: voice.map(bytes),
+        stream,
+    })
+}
+
+pub fn valid_speed(speed: Option<f64>) -> bool {
+    match speed {
+        None => true,
+        Some(speed) => speed > 0.0 && speed.is_finite(),
+    }
+}
+
+// Usage headers: empty/whitespace/non-numeric/negative/
+// non-finite are ignored; a trimmed valid number is
+// kept.
+pub fn parse_usage_header(value: Option<&[u8]>) -> Option<f64> {
+    let raw = value?;
+    let trimmed = trim(raw);
+    if trimmed.is_empty() {
+        return None;
+    }
+    match json::float_of_string_opt(trimmed) {
+        Some(n) if n >= 0.0 && n.is_finite() => Some(n),
+        _ => None,
+    }
+}
+
+// ---------- stream failure classification ----------
+
+#[derive(Clone, Drop)]
+pub enum StreamError {
+    // truncated stream, no finish
+    ProviderIncomplete,
+    // malformed frame, body kept
+    InvalidOutput(Vec<u8>),
+    // provider error frame, body kept
+    InvalidRequest(Vec<u8>),
+    ContentFilter(Vec<u8>),
+}
+
+fn string_field<'a>(name: &[u8], value: &'a Json) -> Option<&'a [u8]> {
+    match json::find(name, value) {
+        Some(Json::String(s)) => Some(s.as_slice()),
+        _ => None,
+    }
+}
+
+pub fn classify_openai_frame(frame: &[u8]) -> Option<StreamError> {
+    let parsed = match json::parse(frame) {
+        Ok(value) => value,
+        Err(_) => return Some(StreamError::InvalidOutput(bytes(frame))),
+    };
+    if string_field(b"type", &parsed) != Some(&b"speech.audio.delta"[..]) {
+        return None;
+    }
+    match string_field(b"audio", &parsed) {
+        Some(audio) => {
+            // base64 alphabet check
+            let ok = audio.iter().all(|c| {
+                (*c >= b'A' && *c <= b'Z')
+                    || (*c >= b'a' && *c <= b'z')
+                    || (*c >= b'0' && *c <= b'9')
+                    || *c == b'+'
+                    || *c == b'/'
+                    || *c == b'='
+            });
+            if ok {
+                None
+            } else {
+                Some(StreamError::InvalidOutput(bytes(frame)))
+            }
+        }
+        None => Some(StreamError::InvalidOutput(bytes(frame))),
+    }
+}
+
+pub fn classify_cartesia_frame(frame: &[u8]) -> Option<StreamError> {
+    let parsed = match json::parse(frame) {
+        Ok(value) => value,
+        Err(_) => return None,
+    };
+    if string_field(b"type", &parsed) != Some(&b"error"[..]) {
+        return None;
+    }
+    let title: &[u8] = match string_field(b"title", &parsed) {
+        Some(s) => s,
+        None => b"error",
+    };
+    let message: &[u8] = match string_field(b"message", &parsed) {
+        Some(s) => s,
+        None => b"",
+    };
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"Cartesia stream failed (");
+    out.extend_from_slice(title);
+    out.extend_from_slice(b"): ");
+    out.extend_from_slice(message);
+    Some(StreamError::InvalidRequest(out))
+}
+
+pub fn classify_google_body(body: &[u8]) -> Option<StreamError> {
+    let parsed = match json::parse(body) {
+        Ok(value) => value,
+        Err(_) => return None,
+    };
+    match json::find(b"promptFeedback", &parsed) {
+        Some(feedback) if json::find(b"blockReason", feedback).is_some() => {
+            Some(StreamError::ContentFilter(bytes(body)))
+        }
+        _ => None,
+    }
+}
+
+// ---------- ElevenLabs timestamped records (NDJSON,
+// chunk-split) ----------
+
+#[derive(Clone, Drop)]
+pub struct TimestampItem {
+    pub text: Vec<u8>,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Record {
+    pub audio_base64: Vec<u8>,
+    pub items: Vec<TimestampItem>,
+}
+
+pub fn parse_record(line: &[u8]) -> Option<Record> {
+    let parsed = match json::parse(line) {
+        Ok(value) => value,
+        Err(_) => return None,
+    };
+    let audio: Vec<u8> = match string_field(b"audio_base64", &parsed) {
+        Some(s) => bytes(s),
+        None => Vec::new(),
+    };
+    let items: Vec<TimestampItem> = match json::find(b"alignment", &parsed) {
+        Some(alignment) => {
+            let strings = |name: &[u8]| -> Vec<Vec<u8>> {
+                match json::find(name, alignment) {
+                    Some(Json::Array(values)) => values
+                        .iter()
+                        .filter_map(|value| match value {
+                            Json::String(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            };
+            let floats = |name: &[u8]| -> Vec<f64> {
+                match json::find(name, alignment) {
+                    Some(Json::Array(values)) => {
+                        values.iter().filter_map(json::as_float).collect()
+                    }
+                    _ => Vec::new(),
+                }
+            };
+            let chars = strings(b"characters");
+            let starts = floats(b"character_start_times_seconds");
+            let ends = floats(b"character_end_times_seconds");
+            chars
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| TimestampItem {
+                    text,
+                    start_seconds: match starts.get(i) {
+                        Some(v) => *v,
+                        None => 0.0,
+                    },
+                    end_seconds: match ends.get(i) {
+                        Some(v) => *v,
+                        None => 0.0,
+                    },
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    Some(Record {
+        audio_base64: audio,
+        items,
+    })
+}
+
+// Feed network chunks; complete NDJSON lines yield
+// records in order, each record expands to audio-delta
+// then timestamps events.
+pub fn records_of_chunks(chunks: &[Vec<u8>]) -> Vec<Record> {
+    let mut buffer: Vec<u8> = Vec::new();
+    let mut records: Vec<Record> = Vec::new();
+    for chunk in chunks {
+        buffer.extend_from_slice(chunk);
+        loop {
+            let idx = match buffer.iter().position(|b| *b == b'\n') {
+                Some(idx) => idx,
+                None => break,
+            };
+            let line: Vec<u8> = buffer[..idx].to_vec();
+            buffer = buffer[idx + 1..].to_vec();
+            if let Some(record) = parse_record(trim(&line)) {
+                records.push(record);
+            }
+        }
+    }
+    records
+}
+
+pub fn event_types_of_records(records: &[Record]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for _ in records {
+        out.push(bytes(b"audio-delta"));
+        out.push(bytes(b"timestamps"));
+    }
+    out.push(bytes(b"finish"));
+    out
+}

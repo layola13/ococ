@@ -1,0 +1,842 @@
+// Port of OCaml lib/runner_multistep.ml (cat-sla, frozen
+// oracle, 230 lines, full module): shared multi-step runner
+// wiring for the run / TUI / ACP surfaces over
+// Session_runner.drain, with the compaction trigger check
+// before a drain and unified event/statistics reporting.
+// (Oracle status note: declared test/model seam, not wired
+// to run/TUI/ACP in production.)
+//
+// Dependencies are not ported here; they are injected /
+// projected, with these contracts:
+// - Permission: request/reply/mode are projection types
+//   below (request field-for-field; Message.json payloads
+//   are crate::json::Json). noninteractive_reply and
+//   auto_reply are Host closures; the host must supply the
+//   oracle semantics (Permission.noninteractive_reply /
+//   auto_reply) -- this module only fixes when each is
+//   consulted and the Permission_asked event order around
+//   it (see ask_of_mode).
+// - Session_runner: Host closure bundle. create_runner is
+//   the Session_runner.create equivalent: the host builds
+//   a runner from the RunnerCallbacks (on_event wrapping
+//   Runner events, ask from ask_of_mode) plus whatever
+//   store/agents/cwd/provider/title/sleep/formatter/tool
+//   wiring it owns, and returns an opaque RunnerHandle
+//   token. admit/drain/interrupt/is_active/pending take
+//   that token. admit receives the effective delivery
+//   (oracle default Steer already applied) and drain the
+//   effective reach_queue (default true). Their inner
+//   Result is the oracle (outcome/item, string) result;
+//   the outer Err is an oracle exception.
+// - Compaction: settings/limit/estimate/plan/trigger are
+//   projection types; estimate_prompt and plan are Host
+//   closures (oracle defaults system=[] tools=[] jobs=
+//   false are the host's to apply). Entry::Compaction
+//   projects the compaction_message to its base id;
+//   entries_of here only ever builds Entry::Message.
+// - Session_store.get + Session.history/model: store_get
+//   returns an opaque SessionHandle token (or None);
+//   session_history / session_model project that handle.
+//   store_get is called on every maybe_compact, even with
+//   no compaction config (oracle tuple evaluation order).
+// - Acp: stop_reason is a Host closure over the projected
+//   AcpTerminal; this module fixes the outcome->terminal
+//   mapping only.
+// - Message: model_ref/error projections; Message.t is
+//   projected to MessageProj { id, kind } (pass-through
+//   only: Assistant_message payload and history entries).
+//
+// stats and last_compaction are caller-held shared handles
+// (Rc<RefCell<..>>, clone shares, as in background_jobs.rt):
+// stats(t) hands back the same counters the emit wrapper
+// increments, and the increment happens before the host
+// on_event runs, so an observer sees the new count (and a
+// raising observer leaves the count incremented).
+// last_compaction is set before Compaction_completed is
+// emitted. Byte strings are Vec<u8>.
+//
+// The oracle module has no try/with: every injected
+// closure's Err (carrying the Failure payload bytes)
+// propagates to the caller unchanged, at exactly the point
+// the oracle exception would escape. No borrow is held
+// across a callback, so callbacks may re-enter (read stats
+// / last_compaction, drive runner events) as in the
+// oracle.
+//
+// Semantics pinned by diff24/probe_runner_multistep.out
+// against the oracle (substitute dependency stubs):
+// - ask_of_mode: Noninteractive and Interactive emit
+//   Permission_asked before answering; Autoaccept consults
+//   auto_reply (mode Autoaccept) first and emits only when
+//   it returns None, then delegates to the interactive
+//   ask. A raising event callback prevents the answer.
+// - create's emit counts Step_started / Retry_scheduled /
+//   Title_generated / Permission_asked /
+//   Compaction_completed (only those five), incrementing
+//   before on_event; all other events pass through
+//   uncounted. No on_event supplied still counts.
+// - maybe_compact: no config or no session is a silent
+//   Skipped (no event; store_get still called). Plan
+//   Skipped and Proceed with split=None both emit
+//   Compaction_skipped and return Skipped (summarize not
+//   called). Proceed with a split emits
+//   Compaction_started (reason auto/overflow/manual),
+//   then summarize(prompt): Some records last_compaction,
+//   emits Compaction_completed and returns Compacted;
+//   None returns Failed with no further event and
+//   last_compaction untouched. Model defaults to the
+//   empty record { id:"", providerID:"", variant:None }.
+//   History order is preserved into estimate/plan entries.
+// - prompt: admit Error short-circuits (no compaction
+//   check, no drain); admit Ok runs maybe_compact
+//   (Auto_trigger, result ignored) then drain. drain()
+//   likewise compacts before draining. A compaction
+//   exception propagates and drain is not reached.
+// - exit_code: Succeeded/No_work 0, Failed/Interrupted/
+//   Declined/Busy 1. run_prompt maps prompt Error to
+//   (1, Error) and Ok outcome to (exit_code, Ok outcome).
+// - tui_submit steers (delivery Steer through prompt);
+//   tui_queue only admits with Queue (no compaction, no
+//   drain) and returns the inbox item result as-is.
+// - acp_stop_reason terminal mapping: Succeeded/No_work
+//   -> Succeeded, Interrupted/Declined -> Interrupted,
+//   Failed/Busy -> Failed; finish/error pass through.
+//   acp_prompt returns (outcome, stop_reason) on Ok and
+//   the prompt Error unchanged (stop_reason not called).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::json::Json;
+
+pub type Error = Vec<u8>;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Surface {
+    Run,
+    Tui,
+    Acp,
+}
+
+pub fn surface_to_string(surface: Surface) -> &'static [u8] {
+    match surface {
+        Surface::Run => b"run",
+        Surface::Tui => b"tui",
+        Surface::Acp => b"acp",
+    }
+}
+
+// ---- Permission projection ----
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum PermissionReply {
+    Once,
+    Always,
+    Reject,
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum PermissionMode {
+    Prompt,
+    Autoaccept,
+}
+
+#[derive(Clone, Drop)]
+pub struct PermissionSource {
+    pub message_id: Vec<u8>,
+    pub id: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct PermissionRequest {
+    pub id: Vec<u8>,
+    pub session_id: Vec<u8>,
+    pub action: Vec<u8>,
+    pub resources: Vec<Vec<u8>>,
+    pub save: Option<Vec<Vec<u8>>>,
+    pub source: Option<PermissionSource>,
+    pub message: Option<Vec<u8>>,
+    pub required: bool,
+    pub metadata: Vec<(Vec<u8>, Vec<u8>)>,
+    pub metadata_json: Option<Vec<(Vec<u8>, Json)>>,
+    pub tool_name: Option<Vec<u8>>,
+    pub tool_input: Option<Json>,
+    pub scope: Option<Vec<u8>>,
+    pub files: Option<Json>,
+}
+
+pub type AskFn = Rc<
+    dyn Fn(&PermissionRequest) -> Result<(PermissionReply, Option<Vec<u8>>), Error>
+        + Drop
+        + 'static,
+>;
+pub type NoninteractiveReplyFn = Rc<
+    dyn Fn(bool, &PermissionRequest) -> Result<(PermissionReply, Option<Vec<u8>>), Error>
+        + Drop
+        + 'static,
+>;
+pub type AutoReplyFn = Rc<
+    dyn Fn(PermissionMode, &PermissionRequest) -> Result<Option<PermissionReply>, Error>
+        + Drop
+        + 'static,
+>;
+
+// Oracle permission_mode.
+#[derive(Clone, Drop)]
+pub enum Mode {
+    Noninteractive { auto: bool },
+    Autoaccept { ask: AskFn },
+    Interactive(AskFn),
+}
+
+// ---- Message projection ----
+
+#[derive(Clone, Drop)]
+pub struct ModelRef {
+    pub id: Vec<u8>,
+    pub provider_id: Vec<u8>,
+    pub variant: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct MessageError {
+    pub type_: Vec<u8>,
+    pub message: Vec<u8>,
+    pub status: Option<i64>,
+    pub retry_after_ms: Option<i64>,
+}
+
+#[derive(Clone, Drop)]
+pub struct MessageProj {
+    pub id: Vec<u8>,
+    pub kind: Vec<u8>,
+}
+
+// ---- Session_runner projection ----
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Delivery {
+    Steer,
+    Queue,
+}
+
+#[derive(Clone, Drop)]
+pub struct InboxItem {
+    pub id: Vec<u8>,
+    pub session_id: Vec<u8>,
+    pub text: Vec<u8>,
+    pub delivery: Delivery,
+    pub seq: i64,
+    pub time_created: i64,
+}
+
+#[derive(Clone, Drop)]
+pub enum RunnerEvent {
+    PromptAdmitted(InboxItem),
+    PromptPromoted(InboxItem),
+    StepStarted {
+        session_id: Vec<u8>,
+        step: i64,
+        attempt: i64,
+    },
+    RetryScheduled {
+        session_id: Vec<u8>,
+        attempt: i64,
+        delay_ms: i64,
+        error: MessageError,
+    },
+    AssistantMessage {
+        session_id: Vec<u8>,
+        message: MessageProj,
+    },
+    TitleGenerated {
+        session_id: Vec<u8>,
+        title: Vec<u8>,
+    },
+    Idle {
+        session_id: Vec<u8>,
+        outcome: Vec<u8>,
+        error: Option<MessageError>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub enum Outcome {
+    Succeeded,
+    Failed(MessageError),
+    Interrupted,
+    Declined,
+    Busy,
+    NoWork,
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub struct RunnerHandle(pub i64);
+
+#[derive(Clone, Drop)]
+pub struct RunnerCallbacks {
+    pub on_event: Rc<dyn Fn(RunnerEvent) -> Result<(), Error> + Drop + 'static>,
+    pub ask: AskFn,
+}
+
+// ---- Compaction projection ----
+
+#[derive(Clone, Copy, Drop)]
+pub enum CompactionBuffer {
+    Percent(f64),
+    Tokens(i64),
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct CompactionSettings {
+    pub auto: bool,
+    pub buffer: Option<CompactionBuffer>,
+    pub keep: i64,
+    pub background: bool,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct CompactionLimit {
+    pub context: i64,
+    pub input: i64,
+    pub output: i64,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct CompactionEstimate {
+    pub measured: i64,
+    pub estimated: i64,
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum TriggerReason {
+    AutoTrigger,
+    OverflowTrigger,
+    ManualTrigger,
+}
+
+#[derive(Clone, Drop)]
+pub enum CompactionEntry {
+    Message(MessageProj),
+    // Projection of Compaction.compaction_message: base id.
+    Compaction(Vec<u8>),
+}
+
+#[derive(Clone, Drop)]
+pub struct CompactionSplit {
+    pub keep_id: Option<Vec<u8>>,
+    pub kept_text: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub enum CompactionPlan {
+    Skipped,
+    Proceed {
+        budget: i64,
+        split: Option<CompactionSplit>,
+        prompt: Vec<u8>,
+        update: bool,
+    },
+}
+
+pub type SummarizeFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<Vec<u8>>, Error> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct CompactionConfig {
+    pub settings: CompactionSettings,
+    pub limit: CompactionLimit,
+    pub summarize: SummarizeFn,
+}
+
+// ---- Acp projection ----
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum AcpTerminal {
+    Succeeded,
+    Interrupted,
+    Failed,
+}
+
+pub type AcpStopReasonFn = Rc<
+    dyn Fn(AcpTerminal, Option<&[u8]>, Option<&[u8]>) -> Result<Vec<u8>, Error>
+        + Drop
+        + 'static,
+>;
+
+// ---- events / stats ----
+
+#[derive(Clone, Drop)]
+pub enum Event {
+    Runner(RunnerEvent),
+    PermissionAsked(PermissionRequest),
+    CompactionStarted {
+        session_id: Vec<u8>,
+        reason: Vec<u8>,
+    },
+    CompactionCompleted {
+        session_id: Vec<u8>,
+        summary: Vec<u8>,
+    },
+    CompactionSkipped {
+        session_id: Vec<u8>,
+    },
+}
+
+pub type EventFn = Rc<dyn Fn(&Event) -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Clone, Copy, Drop)]
+pub struct StatsInner {
+    pub steps: i64,
+    pub retries: i64,
+    pub titles: i64,
+    pub compactions: i64,
+    pub permission_asks: i64,
+}
+
+// Caller-held shared handle: clone shares the counters, as
+// the oracle stats record is shared between create's emit
+// closure and stats t.
+#[derive(Clone, Drop)]
+pub struct Stats {
+    inner: Rc<RefCell<StatsInner>>,
+}
+
+impl Stats {
+    pub fn snapshot(&self) -> StatsInner {
+        *self.inner.borrow()
+    }
+    pub fn steps(&self) -> i64 {
+        self.inner.borrow().steps
+    }
+    pub fn retries(&self) -> i64 {
+        self.inner.borrow().retries
+    }
+    pub fn titles(&self) -> i64 {
+        self.inner.borrow().titles
+    }
+    pub fn compactions(&self) -> i64 {
+        self.inner.borrow().compactions
+    }
+    pub fn permission_asks(&self) -> i64 {
+        self.inner.borrow().permission_asks
+    }
+    // The oracle record's fields are mutable for hosts.
+    pub fn set_steps(&self, value: i64) {
+        self.inner.borrow_mut().steps = value;
+    }
+    pub fn set_retries(&self, value: i64) {
+        self.inner.borrow_mut().retries = value;
+    }
+    pub fn set_titles(&self, value: i64) {
+        self.inner.borrow_mut().titles = value;
+    }
+    pub fn set_compactions(&self, value: i64) {
+        self.inner.borrow_mut().compactions = value;
+    }
+    pub fn set_permission_asks(&self, value: i64) {
+        self.inner.borrow_mut().permission_asks = value;
+    }
+}
+
+// ---- host bundle ----
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub struct SessionHandle(pub i64);
+
+pub type CreateRunnerFn =
+    Rc<dyn Fn(RunnerCallbacks) -> Result<RunnerHandle, Error> + Drop + 'static>;
+pub type AdmitFn = Rc<
+    dyn Fn(
+            RunnerHandle,
+            &[u8],
+            Option<&[u8]>,
+            Delivery,
+            &[u8],
+        ) -> Result<Result<InboxItem, Vec<u8>>, Error>
+        + Drop
+        + 'static,
+>;
+pub type DrainFn = Rc<
+    dyn Fn(RunnerHandle, &[u8], bool) -> Result<Result<Outcome, Vec<u8>>, Error>
+        + Drop
+        + 'static,
+>;
+pub type RunnerBoolFn =
+    Rc<dyn Fn(RunnerHandle, &[u8]) -> Result<bool, Error> + Drop + 'static>;
+pub type PendingFn = Rc<
+    dyn Fn(RunnerHandle, &[u8]) -> Result<Vec<InboxItem>, Error> + Drop + 'static,
+>;
+pub type StoreGetFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<SessionHandle>, Error> + Drop + 'static>;
+pub type SessionHistoryFn = Rc<
+    dyn Fn(SessionHandle) -> Result<Vec<MessageProj>, Error> + Drop + 'static,
+>;
+pub type SessionModelFn =
+    Rc<dyn Fn(SessionHandle) -> Result<Option<ModelRef>, Error> + Drop + 'static>;
+pub type EstimatePromptFn = Rc<
+    dyn Fn(&ModelRef, &[CompactionEntry]) -> Result<CompactionEstimate, Error>
+        + Drop
+        + 'static,
+>;
+pub type PlanFn = Rc<
+    dyn Fn(
+            &CompactionSettings,
+            &CompactionLimit,
+            &ModelRef,
+            TriggerReason,
+            &CompactionEstimate,
+            &[CompactionEntry],
+        ) -> Result<CompactionPlan, Error>
+        + Drop
+        + 'static,
+>;
+
+#[derive(Clone, Drop)]
+pub struct Host {
+    pub create_runner: CreateRunnerFn,
+    pub admit: AdmitFn,
+    pub drain: DrainFn,
+    pub interrupt: RunnerBoolFn,
+    pub is_active: RunnerBoolFn,
+    pub pending: PendingFn,
+    pub store_get: StoreGetFn,
+    pub session_history: SessionHistoryFn,
+    pub session_model: SessionModelFn,
+    pub estimate_prompt: EstimatePromptFn,
+    pub plan: PlanFn,
+    pub noninteractive_reply: NoninteractiveReplyFn,
+    pub auto_reply: AutoReplyFn,
+    pub acp_stop_reason: AcpStopReasonFn,
+}
+
+#[derive(Clone, Drop)]
+pub struct Multistep {
+    host: Host,
+    runner: RunnerHandle,
+    surface: Surface,
+    on_event: EventFn,
+    compaction: Option<CompactionConfig>,
+    stats: Stats,
+    last_compaction: Rc<RefCell<Option<(Vec<u8>, Vec<u8>)>>>,
+}
+
+pub fn ask_of_mode(
+    on_event: EventFn,
+    mode: Mode,
+    noninteractive_reply: NoninteractiveReplyFn,
+    auto_reply: AutoReplyFn,
+) -> AskFn {
+    match mode {
+        Mode::Noninteractive { auto } => Rc::new(move |request: &PermissionRequest| {
+            on_event(&Event::PermissionAsked(request.clone()))?;
+            noninteractive_reply(auto, request)
+        }),
+        Mode::Autoaccept { ask } => Rc::new(move |request: &PermissionRequest| {
+            match auto_reply(PermissionMode::Autoaccept, request)? {
+                Some(reply) => Ok((reply, None)),
+                None => {
+                    on_event(&Event::PermissionAsked(request.clone()))?;
+                    ask(request)
+                }
+            }
+        }),
+        Mode::Interactive(ask) => Rc::new(move |request: &PermissionRequest| {
+            on_event(&Event::PermissionAsked(request.clone()))?;
+            ask(request)
+        }),
+    }
+}
+
+// Oracle create: the store/agents/cwd/provider/title/sleep/
+// formatter/tool wiring is the host create_runner's own;
+// surface, on_event (None = oracle default ignore),
+// compaction and permission_mode are this layer's.
+pub fn create(
+    host: Host,
+    surface: Surface,
+    on_event: Option<EventFn>,
+    compaction: Option<CompactionConfig>,
+    permission_mode: Mode,
+) -> Result<Multistep, Error> {
+    let stats = Stats {
+        inner: Rc::new(RefCell::new(StatsInner {
+            steps: 0,
+            retries: 0,
+            titles: 0,
+            compactions: 0,
+            permission_asks: 0,
+        })),
+    };
+    let on_event: EventFn = match on_event {
+        Some(f) => f,
+        None => Rc::new(|_event: &Event| Ok(())),
+    };
+    let emit_stats = stats.clone();
+    let emit_on_event = on_event.clone();
+    let emit: EventFn = Rc::new(move |event: &Event| {
+        {
+            let mut inner = emit_stats.inner.borrow_mut();
+            match event {
+                Event::Runner(RunnerEvent::StepStarted { .. }) => {
+                    inner.steps += 1;
+                }
+                Event::Runner(RunnerEvent::RetryScheduled { .. }) => {
+                    inner.retries += 1;
+                }
+                Event::Runner(RunnerEvent::TitleGenerated { .. }) => {
+                    inner.titles += 1;
+                }
+                Event::PermissionAsked(_) => {
+                    inner.permission_asks += 1;
+                }
+                Event::CompactionCompleted { .. } => {
+                    inner.compactions += 1;
+                }
+                _ => {}
+            }
+        }
+        emit_on_event(event)
+    });
+    let runner_on_event = emit.clone();
+    let callbacks = RunnerCallbacks {
+        on_event: Rc::new(move |event: RunnerEvent| {
+            runner_on_event(&Event::Runner(event))
+        }),
+        ask: ask_of_mode(
+            emit.clone(),
+            permission_mode,
+            host.noninteractive_reply.clone(),
+            host.auto_reply.clone(),
+        ),
+    };
+    let runner = (host.create_runner)(callbacks)?;
+    Ok(Multistep {
+        host,
+        runner,
+        surface,
+        on_event: emit,
+        compaction,
+        stats,
+        last_compaction: Rc::new(RefCell::new(None)),
+    })
+}
+
+pub fn stats(t: &Multistep) -> Stats {
+    t.stats.clone()
+}
+
+pub fn last_compaction(t: &Multistep) -> Option<(Vec<u8>, Vec<u8>)> {
+    t.last_compaction.borrow().clone()
+}
+
+pub fn surface(t: &Multistep) -> Surface {
+    t.surface
+}
+
+pub fn runner_handle(t: &Multistep) -> RunnerHandle {
+    t.runner
+}
+
+pub fn interrupt(t: &Multistep, session_id: &[u8]) -> Result<bool, Error> {
+    (t.host.interrupt)(t.runner, session_id)
+}
+
+pub fn is_active(t: &Multistep, session_id: &[u8]) -> Result<bool, Error> {
+    (t.host.is_active)(t.runner, session_id)
+}
+
+pub fn pending(t: &Multistep, session_id: &[u8]) -> Result<Vec<InboxItem>, Error> {
+    (t.host.pending)(t.runner, session_id)
+}
+
+// ---- compaction trigger ----
+
+#[derive(Clone, Drop)]
+pub enum CompactResult {
+    Skipped,
+    Compacted(Vec<u8>),
+    Failed,
+}
+
+pub fn maybe_compact(
+    t: &Multistep,
+    session_id: &[u8],
+    reason: TriggerReason,
+) -> Result<CompactResult, Error> {
+    // Oracle evaluates Session_store.get even when there is
+    // no compaction config.
+    let session = (t.host.store_get)(session_id)?;
+    let config = match (&t.compaction, session) {
+        (Some(config), Some(session)) => (config.clone(), session),
+        _ => return Ok(CompactResult::Skipped),
+    };
+    let (config, session) = config;
+    let entries: Vec<CompactionEntry> = (t.host.session_history)(session)?
+        .into_iter()
+        .map(CompactionEntry::Message)
+        .collect();
+    let model = match (t.host.session_model)(session)? {
+        Some(model) => model,
+        None => ModelRef {
+            id: Vec::new(),
+            provider_id: Vec::new(),
+            variant: None,
+        },
+    };
+    let estimate = (t.host.estimate_prompt)(&model, &entries)?;
+    match (t.host.plan)(
+        &config.settings,
+        &config.limit,
+        &model,
+        reason,
+        &estimate,
+        &entries,
+    )? {
+        CompactionPlan::Skipped => {
+            (t.on_event)(&Event::CompactionSkipped {
+                session_id: Vec::from(session_id),
+            })?;
+            Ok(CompactResult::Skipped)
+        }
+        CompactionPlan::Proceed { split: None, .. } => {
+            (t.on_event)(&Event::CompactionSkipped {
+                session_id: Vec::from(session_id),
+            })?;
+            Ok(CompactResult::Skipped)
+        }
+        CompactionPlan::Proceed {
+            split: Some(_),
+            prompt,
+            ..
+        } => {
+            let reason_text: &[u8] = match reason {
+                TriggerReason::AutoTrigger => b"auto",
+                TriggerReason::OverflowTrigger => b"overflow",
+                TriggerReason::ManualTrigger => b"manual",
+            };
+            (t.on_event)(&Event::CompactionStarted {
+                session_id: Vec::from(session_id),
+                reason: Vec::from(reason_text),
+            })?;
+            match (config.summarize)(&prompt)? {
+                Some(summary) => {
+                    *t.last_compaction.borrow_mut() =
+                        Some((Vec::from(session_id), summary.clone()));
+                    (t.on_event)(&Event::CompactionCompleted {
+                        session_id: Vec::from(session_id),
+                        summary: summary.clone(),
+                    })?;
+                    Ok(CompactResult::Compacted(summary))
+                }
+                None => Ok(CompactResult::Failed),
+            }
+        }
+    }
+}
+
+pub fn compact_now(t: &Multistep, session_id: &[u8]) -> Result<CompactResult, Error> {
+    maybe_compact(t, session_id, TriggerReason::ManualTrigger)
+}
+
+// ---- shared prompt path ----
+
+pub fn prompt(
+    t: &Multistep,
+    session_id: &[u8],
+    id: Option<&[u8]>,
+    delivery: Option<Delivery>,
+    text: &[u8],
+) -> Result<Result<Outcome, Vec<u8>>, Error> {
+    match (t.host.admit)(
+        t.runner,
+        session_id,
+        id,
+        delivery.unwrap_or(Delivery::Steer),
+        text,
+    )? {
+        Err(message) => Ok(Err(message)),
+        Ok(_) => {
+            maybe_compact(t, session_id, TriggerReason::AutoTrigger)?;
+            (t.host.drain)(t.runner, session_id, true)
+        }
+    }
+}
+
+pub fn drain(
+    t: &Multistep,
+    session_id: &[u8],
+    reach_queue: Option<bool>,
+) -> Result<Result<Outcome, Vec<u8>>, Error> {
+    maybe_compact(t, session_id, TriggerReason::AutoTrigger)?;
+    (t.host.drain)(t.runner, session_id, reach_queue.unwrap_or(true))
+}
+
+// ---- surface outcome mapping ----
+
+pub fn exit_code_of_outcome(outcome: &Outcome) -> i64 {
+    match outcome {
+        Outcome::Succeeded | Outcome::NoWork => 0,
+        Outcome::Failed(_) | Outcome::Interrupted | Outcome::Declined
+        | Outcome::Busy => 1,
+    }
+}
+
+pub fn run_prompt(
+    t: &Multistep,
+    session_id: &[u8],
+    id: Option<&[u8]>,
+    text: &[u8],
+) -> Result<(i64, Result<Outcome, Vec<u8>>), Error> {
+    match prompt(t, session_id, id, None, text)? {
+        Err(message) => Ok((1, Err(message))),
+        Ok(outcome) => {
+            let code = exit_code_of_outcome(&outcome);
+            Ok((code, Ok(outcome)))
+        }
+    }
+}
+
+pub fn tui_submit(
+    t: &Multistep,
+    session_id: &[u8],
+    text: &[u8],
+) -> Result<Result<Outcome, Vec<u8>>, Error> {
+    prompt(t, session_id, None, Some(Delivery::Steer), text)
+}
+
+pub fn tui_queue(
+    t: &Multistep,
+    session_id: &[u8],
+    text: &[u8],
+) -> Result<Result<InboxItem, Vec<u8>>, Error> {
+    (t.host.admit)(t.runner, session_id, None, Delivery::Queue, text)
+}
+
+pub fn acp_stop_reason(
+    host: &Host,
+    outcome: &Outcome,
+    finish: Option<&[u8]>,
+    error: Option<&[u8]>,
+) -> Result<Vec<u8>, Error> {
+    let terminal = match outcome {
+        Outcome::Succeeded | Outcome::NoWork => AcpTerminal::Succeeded,
+        Outcome::Interrupted | Outcome::Declined => AcpTerminal::Interrupted,
+        Outcome::Failed(_) | Outcome::Busy => AcpTerminal::Failed,
+    };
+    (host.acp_stop_reason)(terminal, finish, error)
+}
+
+pub fn acp_prompt(
+    t: &Multistep,
+    session_id: &[u8],
+    text: &[u8],
+) -> Result<Result<(Outcome, Vec<u8>), Vec<u8>>, Error> {
+    match prompt(t, session_id, None, None, text)? {
+        Err(message) => Ok(Err(message)),
+        Ok(outcome) => {
+            let reason = acp_stop_reason(&t.host, &outcome, None, None)?;
+            Ok(Ok((outcome, reason)))
+        }
+    }
+}

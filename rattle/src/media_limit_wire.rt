@@ -1,0 +1,382 @@
+// Port of OCaml lib/media_limit_wire.ml (cat-sla, frozen
+// oracle), full module: MediaLimit wiring into the runner
+// request path (prepare applies boundMedia with the learned
+// bounds; a MediaLimit / PayloadTooLarge failure before any
+// output records the learned cap and retries with trimmed
+// media, at most MAX_MEDIA_RECOVERIES times; compaction
+// clears the session's learned caps).
+//
+// State contract: the oracle holds one process-global
+// Media_limit.service; here the caller owns a
+// media_limit::Service and passes it explicitly to
+// bound_history / record_failure / clear_session. History is
+// crate::message::Message; attachment JSON is
+// message_value::MessageJson (the oracle Message.json type —
+// note it is NOT crate::json::Json, which is lib/json.ml's
+// separate value type).
+//
+// append_notes mirrors oracle List.map2: a notes list whose
+// length differs from the history raises Invalid_argument
+// "List.map2" there and returns Err(b"List.map2") here.
+
+use crate::media_limit as ml;
+use crate::message::{AssistantContent, Message, ToolContent, ToolState};
+use crate::message_value::MessageJson;
+
+pub const MAX_MEDIA_RECOVERIES: i64 = 4;
+
+pub fn route(provider_id: &[u8], model_id: &[u8], base_url: &[u8]) -> Vec<u8> {
+    ml::route_key(
+        provider_id,
+        model_id,
+        if base_url.is_empty() {
+            None
+        } else {
+            Some(base_url)
+        },
+    )
+}
+
+// --- history <-> media_limit::Message ---
+
+fn string_field<'a>(name: &[u8], fields: &'a [(Vec<u8>, MessageJson)]) -> Option<&'a [u8]> {
+    match fields.iter().find(|(key, _)| key.as_slice() == name) {
+        Some((_, MessageJson::String(value))) => Some(value),
+        _ => None,
+    }
+}
+
+// One user attachment. Inline base64 counts toward the budget;
+// a uri source is remote and carries no local payload,
+// matching mediaBytes. The declared mime is classified by
+// essence, as mediaKind does.
+pub fn attachment_part(value: &MessageJson) -> Option<ml::Part> {
+    match value {
+        MessageJson::Object(fields) => {
+            let mime = string_field(b"mime", fields)?;
+            let source = match string_field(b"data", fields) {
+                Some(data) => ml::MediaSource::Base64(Vec::from(data)),
+                None => ml::MediaSource::Remote,
+            };
+            Some(ml::Part::Media {
+                mime: Vec::from(mime),
+                name: string_field(b"name", fields).map(Vec::from),
+                source,
+            })
+        }
+        _ => None,
+    }
+}
+
+pub fn tool_content(content: &ToolContent) -> ml::ToolContent {
+    match content {
+        ToolContent::Text { text } => ml::ToolContent::Text(text.clone()),
+        ToolContent::File { uri, mime, name } => ml::ToolContent::File {
+            uri: uri.clone(),
+            mime: mime.clone(),
+            name: name.clone(),
+        },
+    }
+}
+
+pub fn of_history(history: &[Message]) -> Vec<ml::Message> {
+    history
+        .iter()
+        .map(|message| match message {
+            Message::User { text, files, .. } => {
+                let mut content: Vec<ml::Part> = if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![ml::Part::Text(text.clone())]
+                };
+                if let Some(files) = files {
+                    content.extend(files.iter().filter_map(attachment_part));
+                }
+                ml::Message {
+                    role: Vec::from(b"user".as_slice()),
+                    content,
+                }
+            }
+            Message::Synthetic { text, .. } => ml::Message {
+                role: Vec::from(b"user".as_slice()),
+                content: vec![ml::Part::Text(text.clone())],
+            },
+            Message::System { text, .. } => ml::Message {
+                role: Vec::from(b"system".as_slice()),
+                content: vec![ml::Part::Text(text.clone())],
+            },
+            Message::Assistant { content, .. } => {
+                let mut parts: Vec<ml::Part> = Vec::new();
+                for item in content {
+                    match item {
+                        AssistantContent::Text { text, .. } => {
+                            parts.push(ml::Part::Text(text.clone()))
+                        }
+                        AssistantContent::Tool {
+                            state: ToolState::Completed { content, .. },
+                            ..
+                        } => parts.push(ml::Part::ToolResult(
+                            content.iter().map(tool_content).collect(),
+                        )),
+                        AssistantContent::Tool {
+                            state:
+                                ToolState::Error {
+                                    content: Some(content),
+                                    ..
+                                },
+                            ..
+                        } => parts.push(ml::Part::ToolResult(
+                            content.iter().map(tool_content).collect(),
+                        )),
+                        _ => {}
+                    }
+                }
+                ml::Message {
+                    role: Vec::from(b"assistant".as_slice()),
+                    content: parts,
+                }
+            }
+            Message::Skill { text, .. } => ml::Message {
+                role: Vec::from(b"user".as_slice()),
+                content: vec![ml::Part::Text(text.clone())],
+            },
+            Message::Shell {
+                command, output, ..
+            } => {
+                let mut text = command.clone();
+                if let Some(output) = output {
+                    text.push(b'\n');
+                    text.extend_from_slice(&output.output);
+                }
+                ml::Message {
+                    role: Vec::from(b"user".as_slice()),
+                    content: vec![ml::Part::Text(text)],
+                }
+            }
+            Message::LocationSwitched { location, .. } => {
+                let mut text =
+                    Vec::from(b"The working directory has been changed to ".as_slice());
+                text.extend_from_slice(&location.directory);
+                text.push(b'.');
+                ml::Message {
+                    role: Vec::from(b"user".as_slice()),
+                    content: vec![ml::Part::Text(text)],
+                }
+            }
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. } => ml::Message {
+                role: Vec::from(b"user".as_slice()),
+                content: Vec::new(),
+            },
+        })
+        .collect()
+}
+
+// The removed notes are the only text the bound introduces,
+// and they all start with "[This "; match exactly those so
+// ordinary bracketed history text is never mistaken for a
+// removal.
+pub fn is_removed_note(text: &[u8]) -> bool {
+    text.starts_with(b"[This ")
+}
+
+pub fn removed_notes(bounded: &[ml::Message]) -> Vec<Vec<Vec<u8>>> {
+    bounded
+        .iter()
+        .map(|message| {
+            let mut notes = Vec::new();
+            for part in &message.content {
+                match part {
+                    ml::Part::Text(text) if is_removed_note(text) => {
+                        notes.push(text.clone())
+                    }
+                    ml::Part::ToolResult(content) => {
+                        for item in content {
+                            if let ml::ToolContent::Text(text) = item {
+                                if is_removed_note(text) {
+                                    notes.push(text.clone());
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            notes
+        })
+        .collect()
+}
+
+pub fn append_notes(
+    history: &[Message],
+    notes: &[Vec<Vec<u8>>],
+) -> Result<Vec<Message>, Vec<u8>> {
+    if history.len() != notes.len() {
+        return Err(Vec::from(b"List.map2".as_slice()));
+    }
+    Ok(history
+        .iter()
+        .zip(notes.iter())
+        .map(|(message, notes)| {
+            if notes.is_empty() {
+                message.clone()
+            } else {
+                let mut note: Vec<u8> = Vec::new();
+                for (index, text) in notes.iter().enumerate() {
+                    if index > 0 {
+                        note.extend_from_slice(b"\n\n");
+                    }
+                    note.extend_from_slice(text);
+                }
+                match message {
+                    Message::User {
+                        base,
+                        text,
+                        agents,
+                        skills,
+                        ..
+                    } => {
+                        let text = if text.is_empty() {
+                            note
+                        } else {
+                            let mut joined = text.clone();
+                            joined.extend_from_slice(b"\n\n");
+                            joined.extend_from_slice(&note);
+                            joined
+                        };
+                        // Dropped attachments must not be measured
+                        // again on the retry; the bound already
+                        // decided the newest ones stay, but this
+                        // history copy is request-local, so
+                        // clearing files only drops the note
+                        // duplicates on re-prepare. Kept media
+                        // lowering is unchanged.
+                        Message::User {
+                            base: base.clone(),
+                            text,
+                            files: None,
+                            agents: agents.clone(),
+                            skills: skills.clone(),
+                        }
+                    }
+                    Message::Synthetic {
+                        base, text, description,
+                    } => {
+                        let mut joined = text.clone();
+                        joined.extend_from_slice(b"\n\n");
+                        joined.extend_from_slice(&note);
+                        Message::Synthetic {
+                            base: base.clone(),
+                            text: joined,
+                            description: description.clone(),
+                        }
+                    }
+                    Message::Assistant {
+                        base,
+                        agent,
+                        model,
+                        credential_id,
+                        content,
+                        snapshot,
+                        finish,
+                        raw_finish,
+                        native,
+                        cost,
+                        tokens,
+                        error,
+                        retry,
+                        time_first_token,
+                        time_streamed,
+                        time_completed,
+                    } => {
+                        let mut content = content.clone();
+                        content.push(AssistantContent::Text {
+                            text: note,
+                            native: None,
+                        });
+                        Message::Assistant {
+                            base: base.clone(),
+                            agent: agent.clone(),
+                            model: model.clone(),
+                            credential_id: credential_id.clone(),
+                            content,
+                            snapshot: snapshot.clone(),
+                            finish: finish.clone(),
+                            raw_finish: raw_finish.clone(),
+                            native: native.clone(),
+                            cost: *cost,
+                            tokens: tokens.clone(),
+                            error: error.clone(),
+                            retry: retry.clone(),
+                            time_first_token: *time_first_token,
+                            time_streamed: *time_streamed,
+                            time_completed: *time_completed,
+                        }
+                    }
+                    other => other.clone(),
+                }
+            }
+        })
+        .collect())
+}
+
+/// Bounds history for one request: default image/audio-video
+/// budgets plus the learned caps for (session, route), exactly
+/// where model-request prepare applies boundMedia. Returns the
+/// request-local history and the measured sent media (counts
+/// and inline bytes of the bounded request) for failure
+/// recording. The service is the caller's (oracle: global).
+pub fn bound_history(
+    service: &ml::Service,
+    session_id: &[u8],
+    route: &[u8],
+    history: &[Message],
+) -> (Vec<Message>, (ml::Counts, i64)) {
+    let messages = of_history(history);
+    let overrides = ml::bounds(service, session_id, route);
+    let bounded = ml::bound_media(&messages, overrides.as_ref());
+    let measured = ml::measure_media(&bounded);
+    // removed_notes yields one entry per history message, so
+    // append_notes cannot hit its map2 length error here.
+    let appended = append_notes(history, &removed_notes(&bounded))
+        .unwrap_or_else(|_| history.to_vec());
+    (appended, measured)
+}
+
+pub fn measure_history(history: &[Message]) -> (ml::Counts, i64) {
+    ml::measure_media(&of_history(history))
+}
+
+/// recoverMedia (runner/llm.ts): MediaLimit records the count
+/// cap from the provider detail, PayloadTooLarge tightens the
+/// byte budget. Returns true when the retry will send less.
+pub fn record_failure(
+    service: &mut ml::Service,
+    session_id: &[u8],
+    route: &[u8],
+    problem: &[u8],
+    message: &[u8],
+    sent: &(ml::Counts, i64),
+) -> bool {
+    let (counts, bytes) = sent;
+    if problem == b"media-limit" {
+        ml::record_count_failure(service, session_id, route, message, counts)
+    } else if problem == b"payload-too-large" {
+        ml::record_payload_failure(service, session_id, route, *bytes)
+    } else {
+        false
+    }
+}
+
+pub fn recoverable(problem: &[u8]) -> bool {
+    problem == b"media-limit" || problem == b"payload-too-large"
+}
+
+/// Compaction shrinks the history, so the session's learned
+/// caps no longer apply (runner/llm.ts clearSession on
+/// compaction).
+pub fn clear_session(service: &mut ml::Service, session_id: &[u8]) {
+    ml::clear_session(service, session_id)
+}

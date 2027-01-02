@@ -1,0 +1,11 @@
+observer_kinds=doc,doc,dir:/tmp/xhj_rattle20_fix/cfgdir,doc
+create_git shell=/bin/last snap_enabled=false snap_flag=false limits=11/22 ws_sel=- image=true/200/300/- comp=true/-/5/9 watcher=[c] worktree=/tmp/xhj_rattle20_fix/proj/sub/rel/wt entries=4 current=4 loaded=4 subs=1 home=/tmp/xhj_rattle20_fix/home dir=/tmp/xhj_rattle20_fix/proj/sub
+snap_fields dir=/tmp/xhj_rattle20_fix/proj/sub proj=/tmp/xhj_rattle20_fix/proj/sub data=/tmp/xhj_rattle20_fix/data pid=pid1 vcs=true local=true
+tool_dir=/tmp/xhj_rattle20_fix/data/tool-output
+after_add_provider shell=/bin/last snap_enabled=false snap_flag=false limits=11/22 ws_sel=provider:prov1 image=true/200/300/- comp=true/-/5/9 watcher=[c] worktree=/tmp/xhj_rattle20_fix/proj/sub/rel/wt entries=4 current=4 loaded=4 subs=1 home=/tmp/xhj_rattle20_fix/home dir=/tmp/xhj_rattle20_fix/proj/sub
+reload_sparse shell=- snap_enabled=true snap_flag=true limits=2000/51200 ws_sel=- image=true/200/999/- comp=true/true/5/9 watcher=[c] worktree=/tmp/xhj_rattle20_fix/proj/sub/rel/wt entries=1 current=1 loaded=1 subs=2 home=/tmp/xhj_rattle20_fix/home dir=/tmp/xhj_rattle20_fix/proj/sub
+fired=[extra] providers=prov1=Provider One
+reload_e3 shell=- snap_enabled=true snap_flag=true limits=2000/51200 ws_sel=disabled image=true/200/999/- comp=true/true/5/9 watcher=[] worktree=/abs/wt entries=2 current=2 loaded=2 subs=2 home=/tmp/xhj_rattle20_fix/home dir=/tmp/xhj_rattle20_fix/proj/sub
+create_plain_empty shell=- snap_enabled=false snap_flag=true limits=2000/51200 ws_sel=- image=-/-/-/- comp=-/-/-/- watcher=[] worktree=- entries=0 current=0 loaded=0 subs=1 home=/tmp/xhj_rattle20_fix/home dir=/tmp/xhj_rattle20_fix/plain
+is_git_root=false is_git_proj=true is_git_plain=false
+remaining=[other.txt,tool_0123456789ab_new,tool_short]

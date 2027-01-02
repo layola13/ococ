@@ -1,0 +1,601 @@
+// Port of OCaml lib/shell_select.ml (cat-sla, frozen
+// oracle): shell/select.ts configured/environment shell
+// resolution. The oracle's module-global platform (from
+// Sys.os_type + uname) is an explicit parameter here, so
+// Win32/Darwin branches keep their shape; the oracle
+// differential runs platform=Unix (this host), the other
+// branches are ported untested against the oracle.
+// Module-global resolve caches are caller-held
+// (ResolveCache). IO injection (host closures, oracle
+// contracts):
+// - is_executable / sys_getenv: which_util's contracts
+//   (Unix.stat S_REG + access X_OK, any error false;
+//   Sys.getenv_opt). COMSPEC and SHELL also read through
+//   sys_getenv.
+// - is_file: Unix.stat st_kind = S_REG, Unix_error false.
+// - stat_size: Unix.stat st_size, None on Unix_error.
+// - realpath: Unix.realpath, None models the raise the
+//   oracle catches, keeping the input shell.
+// - read_shells: open_in "/etc/shells" read to EOF;
+//   None models Sys_error (oracle then uses "").
+// Byte strings throughout.
+
+use crate::filename_util;
+use crate::which_util;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Platform {
+    Unix,
+    Darwin,
+    Win32,
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub is_executable: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub sys_getenv: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Drop>,
+    pub is_file: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub stat_size: Box<dyn FnMut(&[u8]) -> Option<i64> + Drop>,
+    pub realpath: Box<dyn FnMut(&[u8]) -> Option<Vec<u8>> + Drop>,
+    pub read_shells: Box<dyn FnMut() -> Option<Vec<u8>> + Drop>,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Meta {
+    pub deny: bool,
+    pub login: bool,
+    pub ps: bool,
+}
+
+pub fn meta_table() -> Vec<(Vec<u8>, Meta)> {
+    let m = |deny: bool, login: bool, ps: bool| Meta { deny, login, ps };
+    vec![
+        (Vec::from(&b"bash"[..]), m(false, true, false)),
+        (Vec::from(&b"dash"[..]), m(false, true, false)),
+        (Vec::from(&b"fish"[..]), m(true, true, false)),
+        (Vec::from(&b"ksh"[..]), m(false, true, false)),
+        (Vec::from(&b"nu"[..]), m(true, false, false)),
+        (Vec::from(&b"powershell"[..]), m(false, false, true)),
+        (Vec::from(&b"pwsh"[..]), m(false, false, true)),
+        (Vec::from(&b"sh"[..]), m(false, true, false)),
+        (Vec::from(&b"zsh"[..]), m(false, true, false)),
+    ]
+}
+
+pub fn windows_path(file: &[u8]) -> Vec<u8> {
+    file.iter()
+        .map(|&c| if c == b'\\' { b'/' } else { c })
+        .collect()
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+// Even off Windows, a backslash, a .exe suffix, or a
+// drive prefix makes a name windows-named (probed).
+pub fn is_windows_named(platform: Platform, file: &[u8]) -> bool {
+    if platform == Platform::Win32 {
+        return true;
+    }
+    let lower = lowercase_ascii(file);
+    file.contains(&b'\\')
+        || (lower.len() >= 4 && &lower[lower.len() - 4..] == b".exe")
+        || (file.len() >= 3
+            && file[0].is_ascii_alphabetic()
+            && file[1] == b':'
+            && (file[2] == b'\\' || file[2] == b'/'))
+}
+
+pub fn name(platform: Platform, file: &[u8]) -> Vec<u8> {
+    let base = if is_windows_named(platform, file) {
+        filename_util::basename(&windows_path(file))
+    } else {
+        filename_util::basename(file)
+    };
+    let lower = lowercase_ascii(&base);
+    if is_windows_named(platform, file)
+        && lower.len() > 4
+        && &lower[lower.len() - 4..] == b".exe"
+    {
+        Vec::from(&lower[..lower.len() - 4])
+    } else {
+        lower
+    }
+}
+
+pub fn meta(platform: Platform, file: &[u8]) -> Option<Meta> {
+    let n = name(platform, file);
+    for (key, value) in meta_table() {
+        if key == n {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub fn compatible(platform: Platform, file: &[u8]) -> bool {
+    match meta(platform, file) {
+        Some(m) => !m.deny,
+        None => true,
+    }
+}
+
+pub fn login(platform: Platform, file: &[u8]) -> bool {
+    match meta(platform, file) {
+        Some(m) => m.login,
+        None => false,
+    }
+}
+
+pub fn ps(platform: Platform, file: &[u8]) -> bool {
+    match meta(platform, file) {
+        Some(m) => m.ps,
+        None => false,
+    }
+}
+
+pub fn args(platform: Platform, file: &[u8], command: &[u8]) -> Vec<Vec<u8>> {
+    let n = name(platform, file);
+    if n == b"cmd" {
+        vec![Vec::from(&b"/c"[..]), Vec::from(command)]
+    } else if ps(platform, file) {
+        vec![
+            Vec::from(&b"-NoLogo"[..]),
+            Vec::from(&b"-NoProfile"[..]),
+            Vec::from(&b"-NonInteractive"[..]),
+            Vec::from(&b"-Command"[..]),
+            Vec::from(command),
+        ]
+    } else if n == b"zsh" {
+        vec![
+            Vec::from(&b"+o"[..]),
+            Vec::from(&b"nomatch"[..]),
+            Vec::from(&b"-c"[..]),
+            Vec::from(command),
+        ]
+    } else {
+        vec![Vec::from(&b"-c"[..]), Vec::from(command)]
+    }
+}
+
+pub fn find_executable(
+    host: &mut Host,
+    bin: Option<&[u8]>,
+    name: &[u8],
+) -> Option<Vec<u8>> {
+    which_util::which(
+        &mut host.is_executable,
+        &mut host.sys_getenv,
+        None,
+        bin,
+        name,
+    )
+}
+
+pub fn rooted(file: &[u8]) -> bool {
+    let path = windows_path(file);
+    !filename_util::is_relative(&path)
+        || (path.len() >= 3 && path[1] == b':' && path[2] == b'/')
+}
+
+pub fn gitbash(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+) -> Option<Vec<u8>> {
+    if platform != Platform::Win32 {
+        return None;
+    }
+    if let Some(file) = options_gitbash {
+        return Some(Vec::from(file));
+    }
+    let git = find_executable(host, bin, b"git")?;
+    let file = filename_util::concat(
+        &filename_util::dirname(&filename_util::dirname(&git)),
+        &filename_util::concat(b"bin", b"bash.exe"),
+    );
+    match (host.stat_size)(&file) {
+        Some(size) if size > 0 => Some(file),
+        _ => None,
+    }
+}
+
+pub fn full(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+    file: &[u8],
+) -> Vec<u8> {
+    if platform != Platform::Win32 {
+        return Vec::from(file);
+    }
+    let shell = windows_path(file);
+    if filename_util::dirname(&shell) != b"." {
+        if !shell.is_empty()
+            && shell[0] == b'/'
+            && name(platform, &shell) == b"bash"
+        {
+            gitbash(host, platform, options_gitbash, bin)
+                .unwrap_or(shell)
+        } else {
+            shell
+        }
+    } else if name(platform, &shell) == b"bash" {
+        match gitbash(host, platform, options_gitbash, bin) {
+            Some(file) => file,
+            None => find_executable(host, bin, &shell).unwrap_or(shell),
+        }
+    } else {
+        find_executable(host, bin, &shell).unwrap_or(shell)
+    }
+}
+
+pub fn executable(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+    file: &[u8],
+) -> Option<Vec<u8>> {
+    let shell = full(host, platform, options_gitbash, bin, file);
+    if rooted(&shell) {
+        if (host.is_file)(&shell) {
+            Some((host.realpath)(&shell).unwrap_or(shell))
+        } else {
+            None
+        }
+    } else {
+        find_executable(host, bin, &shell)
+    }
+}
+
+pub fn win(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+) -> Vec<Vec<u8>> {
+    let candidates = vec![
+        find_executable(host, bin, b"pwsh"),
+        find_executable(host, bin, b"powershell"),
+        gitbash(host, platform, options_gitbash, bin),
+        Some(
+            (host.sys_getenv)(b"COMSPEC")
+                .unwrap_or_else(|| Vec::from(&b"cmd.exe"[..])),
+        ),
+    ];
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for candidate in candidates.into_iter().flatten() {
+        let item = full(host, platform, options_gitbash, bin, &candidate);
+        if !out.contains(&item) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+// OCaml String.trim whitespace: space, \012, \n, \r, \t.
+fn trim(text: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end
+        && matches!(text[start], b' ' | 0x0c | b'\n' | b'\r' | b'\t')
+    {
+        start += 1;
+    }
+    while end > start
+        && matches!(text[end - 1], b' ' | 0x0c | b'\n' | b'\r' | b'\t')
+    {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+pub fn unix_shells(host: &mut Host) -> Vec<Vec<u8>> {
+    let text = (host.read_shells)().unwrap_or_default();
+    if !text.is_empty() {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        for line in text.split(|&c| c == b'\n') {
+            // Kept lines are NOT trimmed; a leading-space
+            // comment survives the '#' check (probed shape).
+            if !trim(line).is_empty()
+                && !(line.len() > 0 && line[0] == b'#')
+            {
+                let item = Vec::from(line);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+        out
+    } else {
+        vec![
+            Vec::from(&b"/bin/bash"[..]),
+            Vec::from(&b"/bin/zsh"[..]),
+            Vec::from(&b"/bin/sh"[..]),
+        ]
+    }
+}
+
+pub fn fallback(
+    host: &mut Host,
+    platform: Platform,
+    bin: Option<&[u8]>,
+) -> Vec<u8> {
+    if platform == Platform::Darwin {
+        Vec::from(&b"/bin/zsh"[..])
+    } else {
+        match find_executable(host, bin, b"bash") {
+            Some(bash) => bash,
+            None => Vec::from(&b"/bin/sh"[..]),
+        }
+    }
+}
+
+pub fn select(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+    compatible_only: bool,
+    file: Option<&[u8]>,
+) -> Vec<u8> {
+    let from = match file {
+        Some(file) => {
+            if compatible_only && !compatible(platform, file) {
+                None
+            } else {
+                executable(host, platform, options_gitbash, bin, file)
+            }
+        }
+        None => None,
+    };
+    match from {
+        Some(shell) => shell,
+        None => {
+            if platform == Platform::Win32 {
+                // win always carries the COMSPEC candidate.
+                win(host, platform, options_gitbash, bin)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default()
+            } else {
+                fallback(host, platform, bin)
+            }
+        }
+    }
+}
+
+pub fn environment(
+    host: &mut Host,
+    platform: Platform,
+    bin: Option<&[u8]>,
+    compatible_only: bool,
+) -> Vec<u8> {
+    let shell = (host.sys_getenv)(b"SHELL");
+    select(
+        host,
+        platform,
+        None,
+        bin,
+        compatible_only,
+        shell.as_deref(),
+    )
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Priority {
+    Config,
+    Compat,
+}
+
+// Oracle module-global default_configured/default_compatible.
+#[derive(Drop)]
+pub struct ResolveCache {
+    pub configured: Option<(Option<Vec<u8>>, Vec<u8>)>,
+    pub compatible: Option<(Option<Vec<u8>>, Vec<u8>)>,
+}
+
+impl ResolveCache {
+    pub fn new() -> ResolveCache {
+        ResolveCache {
+            configured: None,
+            compatible: None,
+        }
+    }
+}
+
+pub fn resolve_reset(cache: &mut ResolveCache) {
+    cache.configured = None;
+    cache.compatible = None;
+}
+
+pub fn resolve(
+    host: &mut Host,
+    platform: Platform,
+    cache: &mut ResolveCache,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+    priority: Priority,
+    config_shell: Option<&[u8]>,
+) -> Vec<u8> {
+    let compatible_only = priority == Priority::Compat;
+    match config_shell {
+        Some(shell) => select(
+            host,
+            platform,
+            options_gitbash,
+            bin,
+            compatible_only,
+            Some(shell),
+        ),
+        None => {
+            if options_gitbash.is_some() {
+                let shell = (host.sys_getenv)(b"SHELL");
+                select(
+                    host,
+                    platform,
+                    options_gitbash,
+                    bin,
+                    compatible_only,
+                    shell.as_deref(),
+                )
+            } else {
+                let slot = if priority == Priority::Compat {
+                    &mut cache.compatible
+                } else {
+                    &mut cache.configured
+                };
+                if let Some((cached_bin, value)) = slot {
+                    if cached_bin.as_deref() == bin {
+                        return value.clone();
+                    }
+                }
+                let value =
+                    environment(host, platform, bin, compatible_only);
+                let slot = if priority == Priority::Compat {
+                    &mut cache.compatible
+                } else {
+                    &mut cache.configured
+                };
+                *slot = Some((bin.map(Vec::from), value.clone()));
+                value
+            }
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Item {
+    pub path: Vec<u8>,
+    pub name: Vec<u8>,
+    pub acceptable: bool,
+}
+
+pub fn info(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+    file: &[u8],
+) -> Item {
+    let item = full(host, platform, options_gitbash, bin, file);
+    let n = name(platform, &item);
+    let shown_name =
+        if executable(host, platform, options_gitbash, bin, &n).is_some()
+        {
+            n
+        } else {
+            item.clone()
+        };
+    Item {
+        acceptable: compatible(platform, &item),
+        path: item,
+        name: shown_name,
+    }
+}
+
+pub fn list(
+    host: &mut Host,
+    platform: Platform,
+    options_gitbash: Option<&[u8]>,
+    bin: Option<&[u8]>,
+) -> Vec<Item> {
+    let shells = if platform == Platform::Win32 {
+        win(host, platform, options_gitbash, bin)
+    } else {
+        unix_shells(host)
+    };
+    let mut out = Vec::new();
+    for shell in shells {
+        if executable(host, platform, options_gitbash, bin, &shell)
+            .is_some()
+        {
+            out.push(info(host, platform, options_gitbash, bin, &shell));
+        }
+    }
+    out
+}
+
+// Service state: configured shell via transform editors,
+// reload replays them; resolve reads the current value
+// afresh. The oracle editor receives only a setter
+// (string -> unit); here it receives the cell and must
+// only assign Some or leave it (contract).
+#[derive(Drop)]
+pub struct Service {
+    pub shell: Option<Vec<u8>>,
+    pub transforms:
+        Vec<Box<dyn FnMut(&mut Option<Vec<u8>>) + Drop>>,
+    pub bin: Option<Vec<u8>>,
+    pub options_gitbash: Option<Vec<u8>>,
+    pub on_updated: Box<dyn FnMut() + Drop>,
+}
+
+pub fn create(
+    bin: Option<Vec<u8>>,
+    options_gitbash: Option<Vec<u8>>,
+    on_updated: Box<dyn FnMut() + Drop>,
+) -> Service {
+    Service {
+        shell: None,
+        transforms: Vec::new(),
+        bin,
+        options_gitbash,
+        on_updated,
+    }
+}
+
+pub fn reload(service: &mut Service) {
+    let before = service.shell.clone();
+    let mut editor: Option<Vec<u8>> = None;
+    for transform in service.transforms.iter_mut() {
+        transform(&mut editor);
+    }
+    service.shell = editor;
+    if service.shell != before {
+        (service.on_updated)();
+    }
+}
+
+pub fn transform(
+    service: &mut Service,
+    editor: Box<dyn FnMut(&mut Option<Vec<u8>>) + Drop>,
+) {
+    service.transforms.push(editor);
+    reload(service);
+}
+
+pub fn resolve_service(
+    host: &mut Host,
+    platform: Platform,
+    cache: &mut ResolveCache,
+    service: &Service,
+    priority: Priority,
+) -> Vec<u8> {
+    resolve(
+        host,
+        platform,
+        cache,
+        service.options_gitbash.as_deref(),
+        service.bin.as_deref(),
+        priority,
+        service.shell.as_deref(),
+    )
+}
+
+pub fn list_service(
+    host: &mut Host,
+    platform: Platform,
+    service: &Service,
+) -> Vec<Item> {
+    list(
+        host,
+        platform,
+        service.options_gitbash.as_deref(),
+        service.bin.as_deref(),
+    )
+}

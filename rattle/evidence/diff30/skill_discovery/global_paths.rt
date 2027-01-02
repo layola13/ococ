@@ -1,0 +1,253 @@
+// Port of OCaml lib/global_paths.ml (cat-sla, frozen
+// oracle): global paths mirror opencode global.ts /
+// global-roots.ts and the [debug paths] output order.
+// IO injection: env is the host getenv (Sys.getenv_opt in
+// the oracle's current, not ported); passwd_home is
+// os.homedir's passwd fallback ((Unix.getpwuid
+// (Unix.getuid ())).pw_dir, "" on Not_found/Unix_error);
+// cwd is Sys.getcwd for resolve_path/database_path;
+// exists/mkdir are Sys.file_exists and Unix.mkdir (mode
+// 0o755) for ensure_directories/ensure_dirs, with mkdir
+// reporting EEXIST separately because ensure_dirs only
+// swallows that one inside its recursion (the outer
+// per-directory catch swallows everything else).
+
+use crate::filename_util;
+
+#[derive(Clone, Drop)]
+pub struct Paths {
+    pub home: Vec<u8>,
+    pub data: Vec<u8>,
+    pub cache: Vec<u8>,
+    pub config: Vec<u8>,
+    pub state: Vec<u8>,
+    pub tmp: Vec<u8>,
+    pub bin: Vec<u8>,
+    pub log: Vec<u8>,
+    pub repos: Vec<u8>,
+    pub db: Vec<u8>,
+}
+
+pub fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    if dir.is_empty() {
+        return Vec::from(name);
+    }
+    let mut out = Vec::from(dir);
+    if dir[dir.len() - 1] != b'/' {
+        out.push(b'/');
+    }
+    out.extend_from_slice(name);
+    out
+}
+
+pub fn join_all(dir: &[u8], parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::from(dir);
+    for part in parts {
+        out = join(&out, part);
+    }
+    out
+}
+
+// JavaScript [process.env.X || fallback]: empty falls back.
+pub fn env_or<E>(env: &mut E, name: &[u8], fallback: &[u8]) -> Vec<u8>
+where
+    E: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    match env(name) {
+        Some(value) if !value.is_empty() => value,
+        _ => Vec::from(fallback),
+    }
+}
+
+// Node path.resolve(data, filename): absolute filename
+// wins, relative resolves against base, relative base
+// against cwd; "." and ".." collapse, ".." at root stays.
+pub fn resolve_path(cwd: &[u8], base: &[u8], name: &[u8]) -> Vec<u8> {
+    let path = if !name.is_empty() && name[0] == b'/' {
+        Vec::from(name)
+    } else if !base.is_empty() && base[0] == b'/' {
+        join(base, name)
+    } else {
+        join(&join(cwd, base), name)
+    };
+    let mut acc: Vec<&[u8]> = Vec::new();
+    for part in path.split(|&c| c == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                acc.pop();
+            }
+            _ => acc.push(part),
+        }
+    }
+    let mut out = vec![b'/'];
+    for (i, part) in acc.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn database_path<E>(env: &mut E, cwd: &[u8], data: &[u8]) -> Vec<u8>
+where
+    E: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    // OPENCODE_DB uses [??]: an empty value is kept and
+    // resolves to the data directory itself.
+    let filename = env(b"OPENCODE_DB").unwrap_or_else(|| Vec::from(&b"opencode.db"[..]));
+    if filename.as_slice() == b":memory:" {
+        filename
+    } else {
+        resolve_path(cwd, data, &filename)
+    }
+}
+
+// os.homedir(): $HOME when set and non-empty, else passwd.
+pub fn os_home<E, P>(env: &mut E, passwd_home: &mut P) -> Vec<u8>
+where
+    E: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    P: FnMut() -> Vec<u8> + Drop,
+{
+    match env(b"HOME") {
+        Some(value) if !value.is_empty() => value,
+        _ => passwd_home(),
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum MkdirError {
+    Eexist,
+    Other,
+}
+
+fn mkdir_p<X, M>(exists: &mut X, mkdir: &mut M, dir: &[u8])
+where
+    X: FnMut(&[u8]) -> bool + Drop,
+    M: FnMut(&[u8]) -> Result<(), MkdirError> + Drop,
+{
+    if dir.is_empty() || dir == b"/" || dir == b"." {
+        return;
+    }
+    if exists(dir) {
+        return;
+    }
+    mkdir_p(exists, mkdir, &filename_util::dirname(dir));
+    let _ = mkdir(dir);
+}
+
+// Global.acquire creates every global directory before any
+// command runs (even --help/--version).
+pub fn ensure_directories<X, M>(exists: &mut X, mkdir: &mut M, paths: &Paths)
+where
+    X: FnMut(&[u8]) -> bool + Drop,
+    M: FnMut(&[u8]) -> Result<(), MkdirError> + Drop,
+{
+    for dir in [
+        &paths.data, &paths.config, &paths.state, &paths.log, &paths.bin,
+        &paths.repos, &paths.tmp,
+    ] {
+        mkdir_p(exists, mkdir, dir);
+    }
+}
+
+fn mkdir_p_strict<X, M>(exists: &mut X, mkdir: &mut M, dir: &[u8]) -> Result<(), MkdirError>
+where
+    X: FnMut(&[u8]) -> bool + Drop,
+    M: FnMut(&[u8]) -> Result<(), MkdirError> + Drop,
+{
+    if !dir.is_empty() && dir != b"." && dir != b"/" && !exists(dir) {
+        mkdir_p_strict(exists, mkdir, &filename_util::dirname(dir))?;
+        match mkdir(dir) {
+            Ok(()) => {}
+            Err(MkdirError::Eexist) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+pub fn ensure_dirs<X, M>(exists: &mut X, mkdir: &mut M, paths: &Paths)
+where
+    X: FnMut(&[u8]) -> bool + Drop,
+    M: FnMut(&[u8]) -> Result<(), MkdirError> + Drop,
+{
+    for dir in [
+        &paths.data, &paths.config, &paths.state, &paths.log, &paths.bin,
+        &paths.repos, &paths.tmp,
+    ] {
+        let _ = mkdir_p_strict(exists, mkdir, dir);
+    }
+}
+
+pub fn of_env<E, P>(env: &mut E, passwd_home: &mut P, cwd: &[u8]) -> Paths
+where
+    E: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    P: FnMut() -> Vec<u8> + Drop,
+{
+    let root_home = os_home(env, passwd_home);
+    // OPENCODE_TEST_HOME only overrides the reported home
+    // (empty value kept); XDG roots resolve from os.homedir.
+    let home = env(b"OPENCODE_TEST_HOME").unwrap_or_else(|| root_home.clone());
+    let data = join(
+        &env_or(env, b"XDG_DATA_HOME", &join_all(&root_home, &[b".local", b"share"])),
+        b"opencode",
+    );
+    let cache = join(
+        &env_or(env, b"XDG_CACHE_HOME", &join(&root_home, b".cache")),
+        b"opencode",
+    );
+    let config_root = join(
+        &env_or(env, b"XDG_CONFIG_HOME", &join(&root_home, b".config")),
+        b"opencode",
+    );
+    // OPENCODE_CONFIG_DIR only when truthy.
+    let config = match env(b"OPENCODE_CONFIG_DIR") {
+        Some(value) if !value.is_empty() => value,
+        _ => config_root,
+    };
+    let state = join(
+        &env_or(env, b"XDG_STATE_HOME", &join_all(&root_home, &[b".local", b"state"])),
+        b"opencode",
+    );
+    let tmp = join(&env_or(env, b"TMPDIR", b"/tmp"), b"opencode");
+    let bin = join(&cache, b"bin");
+    let log = join(&data, b"log");
+    let repos = join(&data, b"repos");
+    let db = database_path(env, cwd, &data);
+    Paths { home, data, cache, config, state, tmp, bin, log, repos, db }
+}
+
+// Same order as [opencode debug paths].
+pub fn entries(paths: &Paths) -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (Vec::from(&b"home"[..]), paths.home.clone()),
+        (Vec::from(&b"data"[..]), paths.data.clone()),
+        (Vec::from(&b"cache"[..]), paths.cache.clone()),
+        (Vec::from(&b"config"[..]), paths.config.clone()),
+        (Vec::from(&b"state"[..]), paths.state.clone()),
+        (Vec::from(&b"tmp"[..]), paths.tmp.clone()),
+        (Vec::from(&b"bin"[..]), paths.bin.clone()),
+        (Vec::from(&b"log"[..]), paths.log.clone()),
+        (Vec::from(&b"repos"[..]), paths.repos.clone()),
+        (Vec::from(&b"db"[..]), paths.db.clone()),
+    ]
+}
+
+pub fn names() -> Vec<Vec<u8>> {
+    [
+        &b"db"[..], b"home", b"data", b"config", b"cache", b"state", b"tmp",
+        b"bin", b"log", b"repos",
+    ]
+    .iter()
+    .map(|n| Vec::from(*n))
+    .collect()
+}
+
+pub fn get(paths: &Paths, name: &[u8]) -> Option<Vec<u8>> {
+    entries(paths)
+        .into_iter()
+        .find(|(key, _)| key.as_slice() == name)
+        .map(|(_, value)| value)
+}

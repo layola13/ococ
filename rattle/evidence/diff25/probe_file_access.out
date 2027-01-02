@@ -1,0 +1,514 @@
+split "" []
+split "/" []
+split "a//b/" ["a"; "b"]
+split "." ["."]
+split ".." [".."]
+split "/a/./b" ["a"; "."; "b"]
+split "a\\b" ["a\\b"]
+split "//" []
+normalize "" "/"
+normalize "/" "/"
+normalize "a/b" "/a/b"
+normalize "//a///b//" "/a/b"
+normalize "/a/./b/../c" "/a/c"
+normalize "/../.." "/"
+normalize "/a/../../b" "/b"
+normalize "." "/"
+normalize ".." "/"
+normalize "/.../..a/a.." "/.../..a/a.."
+normalize "/a\\b/c" "/a\\b/c"
+normalize "/a/b/" "/a/b"
+normalize "a/./../b" "/b"
+normalize "/a//../b" "/b"
+normalize "/\000x/y" "/\000x/y"
+normalize "/a/b/../../../.." "/"
+normalize "./a" "/a"
+normalize "../a" "/a"
+is_abs "" false
+is_abs "/" true
+is_abs "a" false
+is_abs "//" true
+is_abs "\\a" false
+is_abs "~/a" false
+lexical "/a/b" "c" "/a/b/c"
+lexical "/a/b" "/c" "/c"
+lexical "a/b" "c" "/a/b/c"
+lexical "" "c" "/c"
+lexical "/a/b" "" "/a/b"
+lexical "/a/b" "." "/a/b"
+lexical "/a/b" ".." "/a"
+lexical "/a/b" "../.." "/"
+lexical "/" "a" "/a"
+lexical "/a/" "b" "/a/b"
+lexical "a" "/b" "/b"
+lexical "/a" "//b//c" "/b/c"
+lexical "/a" "b\\c" "/a/b\\c"
+dirname "" "/"
+dirname "a" "/"
+dirname "a/b" "/a"
+dirname "/" "/"
+dirname "/a" "/"
+dirname "/a/" "/"
+dirname "/a/b" "/a"
+dirname "/a/b/../c" "/a"
+dirname "//a//b//" "/a"
+dirname "." "/"
+join "/a" "b" "/a/b"
+join "/a" "" "/a"
+join "" "b" "/b"
+join "/a" "/b" "/a/b"
+join "/a" ".." "/"
+join "/a/b" "../c" "/a/c"
+join "/" "*" "/*"
+join "/a" "*" "/a/*"
+join "" "*" "/*"
+join "/a" ".git" "/a/.git"
+join "/a/" "b" "/a/b"
+join "a" "b" "/a/b"
+relative "/a/b" "/a/b" ""
+relative "/a/b" "/a/b/c" "c"
+relative "/a/b/c" "/a" "../.."
+relative "/a/b" "/c/d" "../../c/d"
+relative "/" "/a" "a"
+relative "/a" "/" ".."
+relative "/" "/" ""
+relative "/a/bc" "/a/b" "../b"
+relative "a/b" "/a/c" "../c"
+relative "" "/a" "a"
+relative "/a" "" ".."
+relative "/A/b" "/a/b" "../../a/b"
+relative "/a/..foo" "/a/..foo/bar" "bar"
+contains "/a/b" "/a/b" true
+contains "/a/b" "/a/b/c" true
+contains "/a/b" "/a/bc" false
+contains "/a" "/a/.." false
+contains "/" "/a" true
+contains "/" "/" true
+contains "/a" "/" false
+contains "/a" "/a/..foo" true
+contains "/a" "/a/..." true
+contains "/a" "/a/..x/y" true
+contains "/a/b" "/a" false
+contains "/A" "/a/b" false
+contains "" "/a" true
+contains "/a" "" false
+contains "/a" "/a/." true
+contains "/a" "/a/b/../c" true
+win32 "/cygdrive/c/foo" "C:/foo"
+win32 "/cygdrive/c" "C:/"
+win32 "/cygdrive/C:/foo" "C:/foo"
+win32 "/cygdrive/c:\\foo" "C:\\foo"
+win32 "/cygdrive/cc/foo" "/cygdrive/cc/foo"
+win32 "/cygdrive/1/foo" "/cygdrive/1/foo"
+win32 "/cygdrive/" "/cygdrive/"
+win32 "/cygdrive" "/cygdrive"
+win32 "/cygdrive/c:" "C:/"
+win32 "/cygdrive/c:x" "/cygdrive/c:x"
+win32 "/cygdrive/c//x" "C://x"
+win32 "/mnt/d/x" "D:/x"
+win32 "/mnt/dd/x" "/mnt/dd/x"
+win32 "/mnt/" "/mnt/"
+win32 "/mnt/d" "D:/"
+win32 "/c/x" "C:/x"
+win32 "/c" "C:/"
+win32 "/C:/x" "C:/x"
+win32 "/c:" "C:/"
+win32 "/c:\\x" "C:\\x"
+win32 "/cc/x" "/cc/x"
+win32 "/1/x" "/1/x"
+win32 "/" "/"
+win32 "/ab" "/ab"
+win32 "c:/x" "c:/x"
+win32 "cygdrive/c/x" "cygdrive/c/x"
+win32 "/CYGDRIVE/c/x" "/CYGDRIVE/c/x"
+win32 "/Mnt/c/x" "/Mnt/c/x"
+win32 "/cygdrive/c/foo/bar" "C:/foo/bar"
+win32 "" ""
+win32 "~" "~"
+win32 "~/x" "~/x"
+win32 "/z" "Z:/"
+win32 "/Z:/" "Z:/"
+nowin "/cygdrive/c/foo" "/cygdrive/c/foo"
+nowin "/c/x" "/c/x"
+nowin "C:\\x" "C:\\x"
+win_default_is_false true
+resolve_path win=false home="/home/u" dir="/work" in="~" "/home/u"
+resolve_path win=false home="/home/u" dir="/work" in="~/x" "/home/u/x"
+resolve_path win=false home="/home/u" dir="/work" in="~/" "/home/u"
+resolve_path win=false home="/home/u" dir="/work" in="~/../x" "/home/x"
+resolve_path win=false home="/home/u" dir="/work" in="~/a/../../b" "/home/b"
+resolve_path win=false home="relhome" dir="/work" in="~" "/work/relhome"
+resolve_path win=false home="relhome" dir="/work" in="~/x" "/relhome/x"
+resolve_path win=false home="" dir="/work" in="~" "/work"
+resolve_path win=false home="" dir="/work" in="~/x" "/x"
+resolve_path win=false home="~" dir="/work" in="~" "/work/~"
+resolve_path win=false home="/home/u" dir="/work" in="~user/x" "/work/~user/x"
+resolve_path win=false home="/home/u" dir="/work" in="~~" "/work/~~"
+resolve_path win=false home="/home/u" dir="/work" in="~\\x" "/work/~\\x"
+resolve_path win=true home="/home/u" dir="/work" in="~\\x" "/home/u/x"
+resolve_path win=true home="/home/u" dir="/work" in="~\\" "/home/u"
+resolve_path win=true home="/home/u" dir="/work" in="/cygdrive/c/foo" "/work/C:/foo"
+resolve_path win=true home="/home/u" dir="/work" in="/c/foo" "/work/C:/foo"
+resolve_path win=false home="/home/u" dir="/work" in="/cygdrive/c/foo" "/cygdrive/c/foo"
+resolve_path win=false home="/home/u" dir="/work" in="" "/work"
+resolve_path win=false home="/home/u" dir="/work" in="/" "/"
+resolve_path win=false home="/home/u/" dir="/work" in="~/x" "/home/u/x"
+resolve_path win=false home="/home/u" dir="reldir" in="x" "/reldir/x"
+resolve_path win=false home="C:/Users/u" dir="/work" in="~" "/work/C:/Users/u"
+resolve_path win=true home="C:/Users/u" dir="/work" in="~/x" "/C:/Users/u/x"
+req.empty none
+req.noext none
+req.one_save action="external_directory" resources=["/r/*"] save=some:["/s/*"]
+req.one_nosave action="external_directory" resources=["/r"] save=none
+req.dup_resource_first_wins action="external_directory" resources=["/r/*"] save=some:["/first/*"]
+req.dup_nosave_first action="external_directory" resources=["/r/*"] save=none
+req.mixed_save action="external_directory" resources=["/a/*"; "/b"; "/c/*"] save=none
+req.all_save_order action="external_directory" resources=["/b/*"; "/a/*"] save=some:["/b/*"; "/a/*"]
+req.bogus_action action="external_directory" resources=["/r"] save=some:["/s"]
+req.empty_save_string action="external_directory" resources=["/r"] save=some:[""]
+key.basic "4:env1:/a/b"
+key.empty_env "0::/a"
+key.colon_env "3:a:b:/x"
+key.utf8_env "5:\195\169\226\130\172:/x"
+key.empty_abs "1:e:"
+always.none "*"
+always.machine "m1:*"
+always.empty_machine ":*"
+parent.basic dir="/a/b" env="env9"
+parent.root dir="/" env="env9"
+parent.relative dir="/a" env="env9"
+parent.empty dir="/" env="env9"
+parent.unnorm dir="/b" env="env9"
+pr.git_at_self some:/a/b/c
+pr.git_at_self.log "exists /a/b/c/.git"
+pr.hg_ancestor some:/a
+pr.hg_ancestor.log "exists /a/b/c/.git"
+pr.hg_ancestor.log "exists /a/b/c/.hg"
+pr.hg_ancestor.log "exists /a/b/.git"
+pr.hg_ancestor.log "exists /a/b/.hg"
+pr.hg_ancestor.log "exists /a/.git"
+pr.hg_ancestor.log "exists /a/.hg"
+pr.both_git_first some:/a/b
+pr.both_git_first.log "exists /a/b/.git"
+pr.none_to_root none
+pr.none_to_root.log "exists /a/b/.git"
+pr.none_to_root.log "exists /a/b/.hg"
+pr.none_to_root.log "exists /a/.git"
+pr.none_to_root.log "exists /a/.hg"
+pr.none_to_root.log "exists /.git"
+pr.none_to_root.log "exists /.hg"
+pr.root_marker some:/
+pr.root_marker.log "exists /a/.git"
+pr.root_marker.log "exists /a/.hg"
+pr.root_marker.log "exists /.git"
+pr.root_dir some:/
+pr.root_dir.log "exists /.git"
+pr.root_dir.log "exists /.hg"
+pr.root_none none
+pr.root_none.log "exists /.git"
+pr.root_none.log "exists /.hg"
+pr.unnorm_dir some:/a/b
+pr.unnorm_dir.log "exists /a/b/.git"
+pr.relative_dir some:/a
+pr.relative_dir.log "exists /a/b/.git"
+pr.relative_dir.log "exists /a/b/.hg"
+pr.relative_dir.log "exists /a/.git"
+pr.empty_dir some:/
+pr.empty_dir.log "exists /.git"
+pr.nearest_wins some:/a/b
+pr.nearest_wins.log "exists /a/b/c/.git"
+pr.nearest_wins.log "exists /a/b/c/.hg"
+pr.nearest_wins.log "exists /a/b/.git"
+pr.raise "failure:boom-exists"
+pr.raise.log "exists /a/b/.git"
+pr.raise.log "exists /a/b/.hg"
+pr.raise.log "exists /a/.git"
+eb.kind_dir_ready action="external_directory" directory="/ext/dir" resource="/ext/dir/*" save=some:/ext/*
+eb.kind_dir_ready.log "exists /ext/dir/.git"
+eb.kind_dir_ready.log "exists /ext/dir/.hg"
+eb.kind_dir_ready.log "exists /ext/.git"
+eb.kind_file_ready_root action="external_directory" directory="/ext" resource="/ext/*" save=some:/*
+eb.kind_file_ready_root.log "exists /ext/.git"
+eb.kind_file_ready_root.log "exists /ext/.hg"
+eb.kind_file_ready_root.log "exists /.git"
+eb.kind_file_no_root action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+eb.kind_file_no_root.log "exists /ext/.git"
+eb.kind_file_no_root.log "exists /ext/.hg"
+eb.kind_file_no_root.log "exists /.git"
+eb.kind_file_no_root.log "exists /.hg"
+eb.kind_none_type_dir action="external_directory" directory="/ext/dir" resource="/ext/dir/*" save=some:/ext/*
+eb.kind_none_type_dir.log "type /ext/dir"
+eb.kind_none_type_dir.log "exists /ext/dir/.git"
+eb.kind_none_type_dir.log "exists /ext/dir/.hg"
+eb.kind_none_type_dir.log "exists /ext/.git"
+eb.kind_none_type_dir.log "exists /ext/.hg"
+eb.kind_none_type_file action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+eb.kind_none_type_file.log "type /ext/file.txt"
+eb.kind_none_type_file.log "exists /ext/.git"
+eb.kind_none_type_file.log "exists /ext/.hg"
+eb.kind_none_type_file.log "exists /.git"
+eb.kind_none_type_file.log "exists /.hg"
+eb.kind_none_type_none_ready action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+eb.kind_none_type_none_ready.log "type /ext/ghost"
+eb.kind_none_type_none_ready.log "exists /ext/.git"
+eb.kind_none_type_none_ready.log "exists /ext/.hg"
+eb.kind_none_type_none_ready.log "exists /.git"
+eb.kind_none_type_none_ready.log "exists /.hg"
+eb.cold_kind_none action="external_directory" directory="/ext/ghost" resource="/ext/ghost" save=none
+eb.cold_kind_file action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+eb.cold_kind_dir action="external_directory" directory="/ext/dir" resource="/ext/dir/*" save=some:/ext/dir/*
+eb.unnorm_dir_kind action="external_directory" directory="/a/../b" resource="/b/*" save=some:/b/*
+eb.unnorm_dir_kind.log "exists /b/.git"
+eb.unnorm_dir_kind.log "exists /b/.hg"
+eb.unnorm_dir_kind.log "exists /.git"
+eb.unnorm_dir_kind.log "exists /.hg"
+eb.unnorm_file_kind action="external_directory" directory="/b" resource="/b/*" save=some:/b/*
+eb.unnorm_file_kind.log "exists /b/.git"
+eb.unnorm_file_kind.log "exists /b/.hg"
+eb.unnorm_file_kind.log "exists /.git"
+eb.unnorm_file_kind.log "exists /.hg"
+eb.unnorm_cold action="external_directory" directory="/a/../b" resource="/a/../b" save=none
+eb.root_file action="external_directory" directory="/" resource="/*" save=some:/*
+eb.root_file.log "exists /.git"
+eb.root_file.log "exists /.hg"
+eb.root_dir action="external_directory" directory="/" resource="/*" save=some:/*
+eb.root_dir.log "exists /.git"
+eb.root_dir.log "exists /.hg"
+eb.root_cold action="external_directory" directory="/" resource="/" save=none
+eb.empty_file action="external_directory" directory="/" resource="/*" save=some:/*
+eb.empty_file.log "exists /.git"
+eb.empty_file.log "exists /.hg"
+eb.empty_dir action="external_directory" directory="" resource="/*" save=some:/*
+eb.empty_dir.log "exists /.git"
+eb.empty_dir.log "exists /.hg"
+eb.empty_cold action="external_directory" directory="" resource="" save=none
+eb.raise_type "failure:boom-type"
+eb.raise_type.log "type /ext/x"
+eb.raise_type_not_called_kind_some action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+eb.raise_type_not_called_kind_some.log "exists /ext/.git"
+eb.raise_type_not_called_kind_some.log "exists /ext/.hg"
+eb.raise_type_not_called_kind_some.log "exists /.git"
+eb.raise_type_not_called_kind_some.log "exists /.hg"
+eb.raise_exists "failure:boom-exists"
+eb.raise_exists.log "exists /ext/.git"
+eb.raise_exists_cold_not_called action="external_directory" directory="/ext" resource="/ext/*" save=some:/ext/*
+real_prefix /tmp/fa-probe25/proj/file.txt "/tmp/fa-probe25/proj/file.txt"
+real_prefix /tmp/fa-probe25/proj "/tmp/fa-probe25/proj"
+real_prefix /tmp/fa-probe25/proj/nope/deeper "/tmp/fa-probe25/proj/nope/deeper"
+real_prefix /tmp/fa-probe25/proj/link_out "/tmp/fa-probe25/outside"
+real_prefix /tmp/fa-probe25/proj/link_out/deep "/tmp/fa-probe25/outside/deep"
+real_prefix /tmp/fa-probe25/proj/link_out/nope/x "/tmp/fa-probe25/outside/nope/x"
+real_prefix /tmp/fa-probe25/out_link/sub "/tmp/fa-probe25/proj/sub"
+real_prefix /tmp/fa-probe25/proj/chain/deep "/tmp/fa-probe25/outside/deep"
+real_prefix /tmp/fa-probe25/proj/file_link "/tmp/fa-probe25/proj/file.txt"
+real_prefix /tmp/fa-probe25/proj/file_link/suffix "/tmp/fa-probe25/proj/file.txt/suffix"
+real_prefix /tmp/fa-probe25/proj/dangling "/tmp/fa-probe25/nope-target"
+real_prefix /tmp/fa-probe25/proj/dangling/suffix "/tmp/fa-probe25/nope-target/suffix"
+real_prefix /tmp/fa-probe25/proj/dangling_rel "/tmp/fa-probe25/gone/x"
+real_prefix /tmp/fa-probe25/proj/dangling_rel/suffix "/tmp/fa-probe25/gone/x/suffix"
+real_prefix /tmp/fa-probe25/loop1 "/tmp/fa-probe25/loop1"
+real_prefix /tmp/fa-probe25/loop1/suffix "/tmp/fa-probe25/loop1/suffix"
+real_prefix /tmp/fa-probe25/selfloop "/tmp/fa-probe25/selfloop"
+real_prefix / "/"
+real_prefix /tmp "/tmp"
+real_prefix  "/"
+real_prefix a/b "/a/b"
+real_prefix /tmp/fa-probe25/proj/link_out/../file.txt "/tmp/fa-probe25/proj/file.txt"
+real_prefix /tmp/fa-probe25/proj/./sub/../file.txt "/tmp/fa-probe25/proj/file.txt"
+real_prefix /fa-nonexistent-xyz/a/b "/fa-nonexistent-xyz/a/b"
+real_prefix /tmp/fa-probe25/proj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "/tmp/fa-probe25/proj/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+real_prefix_depth_39_loop "/tmp/fa-probe25/loop2"
+real_prefix_depth_40_loop "/tmp/fa-probe25/loop1"
+real_prefix_depth_41_loop "/tmp/fa-probe25/loop1"
+real_prefix_depth_100_dangling "/tmp/fa-probe25/proj/dangling"
+real_prefix.nul "/tmp/a\000b"
+rs.internal_rel absolute="/tmp/fa-probe25/proj/sub/file.txt" resource="sub/file.txt" env="env1" machine=none
+rs.internal_rel.external none
+rs.internal_self absolute="/tmp/fa-probe25/proj" resource="." env="env1" machine=none
+rs.internal_self.external none
+rs.internal_dot absolute="/tmp/fa-probe25/proj" resource="." env="env1" machine=none
+rs.internal_dot.external none
+rs.internal_abs absolute="/tmp/fa-probe25/proj/sub" resource="sub" env="env1" machine=none
+rs.internal_abs.external none
+rs.worktree_only_resource absolute="/tmp/fa-probe25/proj/other" resource="../other" env="env1" machine=none
+rs.worktree_only_resource.external none
+rs.escape_dotdot absolute="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" env="env1" machine=none
+rs.escape_dotdot.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.escape_dotdot.log "type /tmp/fa-probe25/outside/out.txt"
+rs.escape_dotdot.log "exists /tmp/fa-probe25/outside/.git"
+rs.escape_dotdot.log "exists /tmp/fa-probe25/outside/.hg"
+rs.escape_dotdot.log "exists /tmp/fa-probe25/.git"
+rs.escape_dotdot.log "exists /tmp/fa-probe25/.hg"
+rs.escape_dotdot.log "exists /tmp/.git"
+rs.escape_dotdot.log "exists /tmp/.hg"
+rs.escape_dotdot.log "exists /.git"
+rs.escape_dotdot.log "exists /.hg"
+rs.external_abs absolute="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" env="env1" machine=none
+rs.external_abs.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.external_abs.log "type /tmp/fa-probe25/outside/out.txt"
+rs.external_abs.log "exists /tmp/fa-probe25/outside/.git"
+rs.external_kind_dir absolute="/tmp/fa-probe25/outside/deep" resource="/tmp/fa-probe25/outside/deep" env="env1" machine=none
+rs.external_kind_dir.external action="external_directory" directory="/tmp/fa-probe25/outside/deep" resource="/tmp/fa-probe25/outside/deep/*" save=some:/tmp/fa-probe25/outside/deep/*
+rs.external_kind_dir.log "exists /tmp/fa-probe25/outside/deep/.git"
+rs.external_kind_dir.log "exists /tmp/fa-probe25/outside/deep/.hg"
+rs.external_kind_dir.log "exists /tmp/fa-probe25/outside/.git"
+rs.external_kind_dir.log "exists /tmp/fa-probe25/outside/.hg"
+rs.external_kind_dir.log "exists /tmp/fa-probe25/.git"
+rs.external_kind_dir.log "exists /tmp/fa-probe25/.hg"
+rs.external_kind_dir.log "exists /tmp/.git"
+rs.external_kind_dir.log "exists /tmp/.hg"
+rs.external_kind_dir.log "exists /.git"
+rs.external_kind_dir.log "exists /.hg"
+rs.external_kind_file absolute="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" env="env1" machine=none
+rs.external_kind_file.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.external_kind_file.log "exists /tmp/fa-probe25/outside/.git"
+rs.external_kind_file.log "exists /tmp/fa-probe25/outside/.hg"
+rs.external_kind_file.log "exists /tmp/fa-probe25/.git"
+rs.external_kind_file.log "exists /tmp/fa-probe25/.hg"
+rs.external_kind_file.log "exists /tmp/.git"
+rs.external_kind_file.log "exists /tmp/.hg"
+rs.external_kind_file.log "exists /.git"
+rs.external_kind_file.log "exists /.hg"
+rs.external_type_dir absolute="/tmp/fa-probe25/outside/deep" resource="/tmp/fa-probe25/outside/deep" env="env1" machine=none
+rs.external_type_dir.external action="external_directory" directory="/tmp/fa-probe25/outside/deep" resource="/tmp/fa-probe25/outside/deep/*" save=some:/tmp/fa-probe25/outside/deep/*
+rs.external_type_dir.log "type /tmp/fa-probe25/outside/deep"
+rs.external_type_dir.log "exists /tmp/fa-probe25/outside/deep/.git"
+rs.external_type_dir.log "exists /tmp/fa-probe25/outside/deep/.hg"
+rs.external_type_dir.log "exists /tmp/fa-probe25/outside/.git"
+rs.external_type_dir.log "exists /tmp/fa-probe25/outside/.hg"
+rs.external_type_dir.log "exists /tmp/fa-probe25/.git"
+rs.external_type_dir.log "exists /tmp/fa-probe25/.hg"
+rs.external_type_dir.log "exists /tmp/.git"
+rs.external_type_dir.log "exists /tmp/.hg"
+rs.external_type_dir.log "exists /.git"
+rs.external_type_dir.log "exists /.hg"
+rs.external_cold absolute="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" env="env1" machine=none
+rs.external_cold.external action="external_directory" directory="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" save=none
+rs.external_cold_kind_file absolute="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" env="env1" machine=none
+rs.external_cold_kind_file.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.symlink_escape absolute="/tmp/fa-probe25/proj/link_out/out.txt" resource="/tmp/fa-probe25/proj/link_out/out.txt" env="env1" machine=none
+rs.symlink_escape.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.symlink_escape.log "type /tmp/fa-probe25/outside/out.txt"
+rs.symlink_escape.log "exists /tmp/fa-probe25/outside/.git"
+rs.symlink_escape.log "exists /tmp/fa-probe25/outside/.hg"
+rs.symlink_escape.log "exists /tmp/fa-probe25/.git"
+rs.symlink_escape.log "exists /tmp/fa-probe25/.hg"
+rs.symlink_escape.log "exists /tmp/.git"
+rs.symlink_escape.log "exists /tmp/.hg"
+rs.symlink_escape.log "exists /.git"
+rs.symlink_escape.log "exists /.hg"
+rs.symlink_escape_kind_file absolute="/tmp/fa-probe25/proj/link_out/out.txt" resource="/tmp/fa-probe25/proj/link_out/out.txt" env="env1" machine=none
+rs.symlink_escape_kind_file.external action="external_directory" directory="/tmp/fa-probe25/outside" resource="/tmp/fa-probe25/outside/*" save=some:/tmp/fa-probe25/outside/*
+rs.symlink_escape_kind_file.log "exists /tmp/fa-probe25/outside/.git"
+rs.symlink_escape_kind_file.log "exists /tmp/fa-probe25/outside/.hg"
+rs.symlink_escape_kind_file.log "exists /tmp/fa-probe25/.git"
+rs.symlink_escape_kind_file.log "exists /tmp/fa-probe25/.hg"
+rs.symlink_escape_kind_file.log "exists /tmp/.git"
+rs.symlink_escape_kind_file.log "exists /tmp/.hg"
+rs.symlink_escape_kind_file.log "exists /.git"
+rs.symlink_escape_kind_file.log "exists /.hg"
+rs.symlink_escape_cold absolute="/tmp/fa-probe25/proj/link_out/out.txt" resource="/tmp/fa-probe25/proj/link_out/out.txt" env="env1" machine=none
+rs.symlink_escape_cold.external action="external_directory" directory="/tmp/fa-probe25/outside/out.txt" resource="/tmp/fa-probe25/outside/out.txt" save=none
+rs.outside_link_in absolute="/tmp/fa-probe25/out_link/sub" resource="/tmp/fa-probe25/out_link/sub" env="env1" machine=none
+rs.outside_link_in.external action="external_directory" directory="/tmp/fa-probe25/out_link" resource="/tmp/fa-probe25/out_link/*" save=some:/tmp/fa-probe25/out_link/*
+rs.outside_link_in.log "type /tmp/fa-probe25/out_link/sub"
+rs.outside_link_in.log "exists /tmp/fa-probe25/out_link/.git"
+rs.outside_link_in.log "exists /tmp/fa-probe25/out_link/.hg"
+rs.outside_link_in.log "exists /tmp/fa-probe25/.git"
+rs.outside_link_in.log "exists /tmp/fa-probe25/.hg"
+rs.outside_link_in.log "exists /tmp/.git"
+rs.outside_link_in.log "exists /tmp/.hg"
+rs.outside_link_in.log "exists /.git"
+rs.outside_link_in.log "exists /.hg"
+rs.dangling_inside absolute="/tmp/fa-probe25/proj/dangling" resource="/tmp/fa-probe25/proj/dangling" env="env1" machine=none
+rs.dangling_inside.external action="external_directory" directory="/tmp/fa-probe25" resource="/tmp/fa-probe25/*" save=some:/tmp/fa-probe25/*
+rs.dangling_inside.log "type /tmp/fa-probe25/nope-target"
+rs.dangling_inside.log "exists /tmp/fa-probe25/.git"
+rs.dangling_inside.log "exists /tmp/fa-probe25/.hg"
+rs.dangling_inside.log "exists /tmp/.git"
+rs.dangling_inside.log "exists /tmp/.hg"
+rs.dangling_inside.log "exists /.git"
+rs.dangling_inside.log "exists /.hg"
+rs.dangling_suffix absolute="/tmp/fa-probe25/proj/dangling/x" resource="/tmp/fa-probe25/proj/dangling/x" env="env1" machine=none
+rs.dangling_suffix.external action="external_directory" directory="/tmp/fa-probe25/nope-target" resource="/tmp/fa-probe25/nope-target/*" save=some:/tmp/fa-probe25/nope-target/*
+rs.dangling_suffix.log "type /tmp/fa-probe25/nope-target/x"
+rs.dangling_suffix.log "exists /tmp/fa-probe25/nope-target/.git"
+rs.dangling_suffix.log "exists /tmp/fa-probe25/nope-target/.hg"
+rs.dangling_suffix.log "exists /tmp/fa-probe25/.git"
+rs.dangling_suffix.log "exists /tmp/fa-probe25/.hg"
+rs.dangling_suffix.log "exists /tmp/.git"
+rs.dangling_suffix.log "exists /tmp/.hg"
+rs.dangling_suffix.log "exists /.git"
+rs.dangling_suffix.log "exists /.hg"
+rs.loop_inside absolute="/tmp/fa-probe25/loop1" resource="loop1" env="env1" machine=none
+rs.loop_inside.external none
+rs.home_tilde absolute="/home/u/x" resource="/home/u/x" env="env1" machine=none
+rs.home_tilde.external action="external_directory" directory="/home/u" resource="/home/u/*" save=some:/home/u/*
+rs.home_tilde.log "type /home/u/x"
+rs.home_tilde.log "exists /home/u/.git"
+rs.home_tilde.log "exists /home/u/.hg"
+rs.home_tilde.log "exists /home/.git"
+rs.home_tilde.log "exists /home/.hg"
+rs.home_tilde.log "exists /.git"
+rs.home_tilde.log "exists /.hg"
+rs.home_tilde_exact absolute="/tmp/fa-probe25/proj" resource="." env="env1" machine=none
+rs.home_tilde_exact.external none
+rs.home_tilde_backslash absolute="/tmp/fa-probe25/proj/~\\x" resource="~\\x" env="env1" machine=none
+rs.home_tilde_backslash.external none
+rs.windows_literal absolute="/cygdrive/c/foo" resource="/cygdrive/c/foo" env="env1" machine=none
+rs.windows_literal.external action="external_directory" directory="/cygdrive/c" resource="/cygdrive/c/*" save=some:/cygdrive/c/*
+rs.windows_literal.log "type /cygdrive/c/foo"
+rs.windows_literal.log "exists /cygdrive/c/.git"
+rs.windows_literal.log "exists /cygdrive/c/.hg"
+rs.windows_literal.log "exists /cygdrive/.git"
+rs.windows_literal.log "exists /cygdrive/.hg"
+rs.windows_literal.log "exists /.git"
+rs.windows_literal.log "exists /.hg"
+rs.working_override absolute="/tmp/fa-probe25/outside/out.txt" resource="out.txt" env="env1" machine=none
+rs.working_override.external none
+rs.working_override_escape absolute="/tmp/fa-probe25/proj/file.txt" resource="../proj/file.txt" env="env1" machine=none
+rs.working_override_escape.external none
+rs.worktree_root_excluded absolute="/fa-nonexistent-xyz/b" resource="/fa-nonexistent-xyz/b" env="env1" machine=none
+rs.worktree_root_excluded.external action="external_directory" directory="/fa-nonexistent-xyz" resource="/fa-nonexistent-xyz/*" save=some:/fa-nonexistent-xyz/*
+rs.worktree_root_excluded.log "type /fa-nonexistent-xyz/b"
+rs.worktree_root_excluded.log "exists /fa-nonexistent-xyz/.git"
+rs.worktree_root_excluded.log "exists /fa-nonexistent-xyz/.hg"
+rs.worktree_root_excluded.log "exists /.git"
+rs.worktree_root_excluded.log "exists /.hg"
+rs.directory_root absolute="/fa-nonexistent-xyz/b" resource="fa-nonexistent-xyz/b" env="env1" machine=none
+rs.directory_root.external none
+rs.project_empty absolute="/fa-nonexistent-xyz/b" resource="/fa-nonexistent-xyz/b" env="env1" machine=none
+rs.project_empty.external action="external_directory" directory="/fa-nonexistent-xyz" resource="/fa-nonexistent-xyz/*" save=some:/fa-nonexistent-xyz/*
+rs.project_empty.log "type /fa-nonexistent-xyz/b"
+rs.project_empty.log "exists /fa-nonexistent-xyz/.git"
+rs.project_empty.log "exists /fa-nonexistent-xyz/.hg"
+rs.project_empty.log "exists /.git"
+rs.project_empty.log "exists /.hg"
+rs.project_relative absolute="/fa-nonexistent-xyz/b" resource="../b" env="env1" machine=none
+rs.project_relative.external none
+rs.directory_empty absolute="/x" resource="x" env="env1" machine=none
+rs.directory_empty.external none
+rs.internal_raise_probes_not_called absolute="/tmp/fa-probe25/proj/sub/file.txt" resource="sub/file.txt" env="env1" machine=none
+rs.internal_raise_probes_not_called.external none
+rs.external_raise_type "failure:boom-type"
+rs.external_raise_type.log "type /tmp/fa-probe25/outside/out.txt"
+rs.external_raise_exists_kind_some "failure:boom-exists"
+rs.external_raise_exists_kind_some.log "exists /tmp/fa-probe25/outside/.git"
+rs.nul_input absolute="/tmp/fa-probe25/proj/a\000b" resource="a\000b" env="env1" machine=none
+rs.nul_input.external none
+rs.nul_working absolute="/fa-nonexistent-xyz/b" resource="/fa-nonexistent-xyz/b" env="env1" machine=none
+rs.nul_working.external action="external_directory" directory="/fa-nonexistent-xyz" resource="/fa-nonexistent-xyz/*" save=some:/fa-nonexistent-xyz/*
+rs.nul_working.log "type /fa-nonexistent-xyz/b"
+rs.nul_working.log "exists /fa-nonexistent-xyz/.git"
+rs.nul_working.log "exists /fa-nonexistent-xyz/.hg"
+rs.nul_working.log "exists /.git"
+rs.nul_working.log "exists /.hg"
+rs.nul_project absolute="/fa-nonexistent-xyz/b" resource="/fa-nonexistent-xyz/b" env="env1" machine=none
+rs.nul_project.external action="external_directory" directory="/fa-nonexistent-xyz" resource="/fa-nonexistent-xyz/*" save=some:/fa-nonexistent-xyz/*
+rs.nul_project.log "type /fa-nonexistent-xyz/b"
+rs.nul_project.log "exists /fa-nonexistent-xyz/.git"
+rs.nul_project.log "exists /fa-nonexistent-xyz/.hg"
+rs.nul_project.log "exists /.git"
+rs.nul_project.log "exists /.hg"
+rs.nul_project_internal_via_working absolute="/tmp/fa-probe25/proj/sub/file.txt" resource="sub/file.txt" env="env1" machine=none
+rs.nul_project_internal_via_working.external none

@@ -1,0 +1,686 @@
+// Port of the SSE subset of OCaml lib/stream.ml (cat-sla,
+// frozen oracle): the strict Message.json decoder used for
+// terminal sniffing (first matching key wins, no JSONC
+// comments/trailing commas — unlike lib/json.ml), the
+// terminal predicates, and the WHATWG SSE parser
+// (create/feed/finish/parse_all/parse_all_result).
+// The rest of stream.ml is not ported yet.
+//
+// Framing errors (64MiB line/event caps) travel on the Err
+// channel carrying the oracle Framing_error message
+// (panic=abort precedent); parse_all_result folds them to
+// Error exactly like the oracle.
+
+use crate::json;
+use crate::message_value::MessageJson;
+
+// --- strict JSON decoder (stream.ml module Json) ---
+
+#[derive(Drop)]
+struct Decoder<'a> {
+    input: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Decoder<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.input.get(self.pos).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.pos += 1;
+        }
+    }
+
+    fn expect(&mut self, c: u8) -> Result<(), ()> {
+        self.skip_ws();
+        if self.peek() == Some(c) {
+            self.pos += 1;
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+
+    fn literal(&mut self, word: &[u8], result: MessageJson) -> Result<MessageJson, ()> {
+        if self.input.len() - self.pos >= word.len()
+            && &self.input[self.pos..self.pos + word.len()] == word
+        {
+            self.pos += word.len();
+            Ok(result)
+        } else {
+            Err(())
+        }
+    }
+
+    fn hex4(&self, at: usize) -> Result<i64, ()> {
+        // Oracle: int_of_string ("0x" ^ hex); probe-pinned to
+        // plain hex digits (underscore/sign forms fail).
+        let mut value: i64 = 0;
+        for i in 0..4 {
+            let c = *self.input.get(at + i).ok_or(())?;
+            let digit = match c {
+                b'0'..=b'9' => (c - b'0') as i64,
+                b'a'..=b'f' => (c - b'a' + 10) as i64,
+                b'A'..=b'F' => (c - b'A' + 10) as i64,
+                _ => return Err(()),
+            };
+            value = value * 16 + digit;
+        }
+        Ok(value)
+    }
+
+    fn string(&mut self) -> Result<Vec<u8>, ()> {
+        self.pos += 1; // opening quote
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            match self.peek() {
+                None => return Err(()),
+                Some(b'"') => {
+                    self.pos += 1;
+                    return Ok(buf);
+                }
+                Some(b'\\') => {
+                    self.pos += 1;
+                    match self.peek() {
+                        Some(b'"') => buf.push(b'"'),
+                        Some(b'\\') => buf.push(b'\\'),
+                        Some(b'/') => buf.push(b'/'),
+                        Some(b'b') => buf.push(0x08),
+                        Some(b'f') => buf.push(0x0c),
+                        Some(b'n') => buf.push(b'\n'),
+                        Some(b'r') => buf.push(b'\r'),
+                        Some(b't') => buf.push(b'\t'),
+                        Some(b'u') => {
+                            if self.pos + 4 >= self.input.len() {
+                                return Err(());
+                            }
+                            let mut code = self.hex4(self.pos + 1)?;
+                            self.pos += 4;
+                            if (0xd800..=0xdbff).contains(&code) {
+                                if self.pos + 6 < self.input.len()
+                                    && self.input[self.pos + 1] == b'\\'
+                                    && self.input[self.pos + 2] == b'u'
+                                {
+                                    let low = self.hex4(self.pos + 3)?;
+                                    if (0xdc00..=0xdfff).contains(&low) {
+                                        self.pos += 6;
+                                        code = 0x10000
+                                            + ((code - 0xd800) << 10)
+                                            + (low - 0xdc00);
+                                    } else {
+                                        code = 0xfffd;
+                                    }
+                                } else {
+                                    code = 0xfffd;
+                                }
+                            } else if (0xdc00..=0xdfff).contains(&code) {
+                                code = 0xfffd;
+                            }
+                            push_utf8(&mut buf, code);
+                        }
+                        _ => return Err(()),
+                    }
+                    self.pos += 1;
+                }
+                Some(c) => {
+                    buf.push(c);
+                    self.pos += 1;
+                }
+            }
+        }
+    }
+
+    fn number(&mut self) -> Result<MessageJson, ()> {
+        let start = self.pos;
+        while matches!(
+            self.peek(),
+            Some(b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')
+        ) {
+            self.pos += 1;
+        }
+        let text = &self.input[start..self.pos];
+        if let Some(i) = int_of_string_opt(text) {
+            return Ok(MessageJson::Int(i));
+        }
+        match json::float_of_string_opt(text) {
+            Some(f) => Ok(MessageJson::Float(f)),
+            None => Err(()),
+        }
+    }
+
+    fn value(&mut self) -> Result<MessageJson, ()> {
+        self.skip_ws();
+        match self.peek() {
+            Some(b'{') => {
+                self.pos += 1;
+                self.skip_ws();
+                if self.peek() == Some(b'}') {
+                    self.pos += 1;
+                    return Ok(MessageJson::Object(Vec::new()));
+                }
+                let mut members: Vec<(Vec<u8>, MessageJson)> = Vec::new();
+                loop {
+                    let key = match self.value()? {
+                        MessageJson::String(s) => s,
+                        _ => return Err(()),
+                    };
+                    self.expect(b':')?;
+                    let v = self.value()?;
+                    members.push((key, v));
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(b',') => self.pos += 1,
+                        Some(b'}') => {
+                            self.pos += 1;
+                            return Ok(MessageJson::Object(members));
+                        }
+                        _ => return Err(()),
+                    }
+                }
+            }
+            Some(b'[') => {
+                self.pos += 1;
+                self.skip_ws();
+                if self.peek() == Some(b']') {
+                    self.pos += 1;
+                    return Ok(MessageJson::Array(Vec::new()));
+                }
+                let mut items: Vec<MessageJson> = Vec::new();
+                loop {
+                    items.push(self.value()?);
+                    self.skip_ws();
+                    match self.peek() {
+                        Some(b',') => self.pos += 1,
+                        Some(b']') => {
+                            self.pos += 1;
+                            return Ok(MessageJson::Array(items));
+                        }
+                        _ => return Err(()),
+                    }
+                }
+            }
+            Some(b'"') => Ok(MessageJson::String(self.string()?)),
+            Some(b't') => self.literal(b"true", MessageJson::Bool(true)),
+            Some(b'f') => self.literal(b"false", MessageJson::Bool(false)),
+            Some(b'n') => self.literal(b"null", MessageJson::Null),
+            Some(b'-' | b'0'..=b'9') => self.number(),
+            _ => Err(()),
+        }
+    }
+}
+
+fn push_utf8(buf: &mut Vec<u8>, code: i64) {
+    if code < 0x80 {
+        buf.push(code as u8);
+    } else if code < 0x800 {
+        buf.push((0xc0 | (code >> 6)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    } else if code < 0x10000 {
+        buf.push((0xe0 | (code >> 12)) as u8);
+        buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    } else {
+        buf.push((0xf0 | (code >> 18)) as u8);
+        buf.push((0x80 | ((code >> 12) & 0x3f)) as u8);
+        buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (code & 0x3f)) as u8);
+    }
+}
+
+// OCaml int_of_string_opt over the number token charset:
+// optional sign then digits (0x/underscore forms cannot
+// appear in a token), 63-bit range.
+fn int_of_string_opt(text: &[u8]) -> Option<i64> {
+    let (negative, digits) = match text.first() {
+        Some(b'-') => (true, &text[1..]),
+        Some(b'+') => (false, &text[1..]),
+        _ => (false, text),
+    };
+    if digits.is_empty() || !digits.iter().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut value: i64 = 0;
+    for &c in digits {
+        value = value.checked_mul(10)?.checked_sub((c - b'0') as i64)?;
+    }
+    // value is <= 0; OCaml int range is [-2^62, 2^62-1].
+    if negative {
+        if value >= -(1i64 << 62) {
+            Some(value)
+        } else {
+            None
+        }
+    } else if value >= -((1i64 << 62) - 1) {
+        Some(-value)
+    } else {
+        None
+    }
+}
+
+pub fn parse_opt(input: &[u8]) -> Option<MessageJson> {
+    let mut decoder = Decoder { input, pos: 0 };
+    let result = decoder.value().ok()?;
+    decoder.skip_ws();
+    if decoder.pos != input.len() {
+        return None;
+    }
+    Some(result)
+}
+
+// --- terminal predicates ---
+
+pub fn done_terminal(payload: &[u8]) -> bool {
+    payload == b"[DONE]"
+}
+
+fn mentions_quoted(payload: &[u8], literals: &[&[u8]]) -> bool {
+    let mut i = 0;
+    while i < payload.len() {
+        if payload[i] == b'"' {
+            for literal in literals {
+                if payload.len() - i >= literal.len()
+                    && &payload[i..i + literal.len()] == *literal
+                {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn json_string_field(name: &[u8], value: &MessageJson) -> Option<Vec<u8>> {
+    match value {
+        MessageJson::Object(fields) => {
+            for (key, field) in fields {
+                if key.as_slice() == name {
+                    return match field {
+                        MessageJson::String(s) => Some(s.clone()),
+                        _ => None,
+                    };
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+pub fn responses_terminal_types() -> Vec<Vec<u8>> {
+    vec![
+        b"error".to_vec(),
+        b"response.completed".to_vec(),
+        b"response.incomplete".to_vec(),
+        b"response.failed".to_vec(),
+    ]
+}
+
+pub fn responses_terminal(payload: &[u8]) -> bool {
+    mentions_quoted(
+        payload,
+        &[
+            b"\"error\"",
+            b"\"response.completed\"",
+            b"\"response.incomplete\"",
+            b"\"response.failed\"",
+        ],
+    ) && match parse_opt(payload) {
+        Some(value) => match json_string_field(b"type", &value) {
+            Some(type_) => responses_terminal_types().contains(&type_),
+            None => false,
+        },
+        None => false,
+    }
+}
+
+pub fn cohere_terminal(payload: &[u8]) -> bool {
+    mentions_quoted(payload, &[b"\"message-end\""])
+        && match parse_opt(payload) {
+            Some(value) => {
+                json_string_field(b"type", &value).as_deref() == Some(&b"message-end"[..])
+            }
+            None => false,
+        }
+}
+
+fn interaction_status(value: &MessageJson) -> Option<Vec<u8>> {
+    match value {
+        MessageJson::Object(fields) => {
+            for (key, field) in fields {
+                if key.as_slice() == b"interaction" {
+                    return json_string_field(b"status", field);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+pub fn google_interactions_terminal(payload: &[u8]) -> bool {
+    mentions_quoted(payload, &[b"\"interaction.completed\""])
+        && match parse_opt(payload) {
+            Some(value) => {
+                json_string_field(b"event_type", &value).as_deref()
+                    == Some(&b"interaction.completed"[..])
+                    && interaction_status(&value).as_deref()
+                        != Some(&b"requires_continuation"[..])
+            }
+            None => false,
+        }
+}
+
+pub fn default_terminal(payload: &[u8]) -> bool {
+    done_terminal(payload)
+        || (mentions_quoted(
+            payload,
+            &[
+                b"\"error\"",
+                b"\"response.completed\"",
+                b"\"response.incomplete\"",
+                b"\"response.failed\"",
+                b"\"message-end\"",
+                b"\"interaction.completed\"",
+            ],
+        ) && match parse_opt(payload) {
+            Some(value) => {
+                (match json_string_field(b"type", &value) {
+                    Some(type_) => {
+                        responses_terminal_types().contains(&type_)
+                            || type_ == b"message-end"
+                    }
+                    None => false,
+                }) || (json_string_field(b"event_type", &value).as_deref()
+                    == Some(&b"interaction.completed"[..])
+                    && interaction_status(&value).as_deref()
+                        != Some(&b"requires_continuation"[..]))
+            }
+            None => false,
+        })
+}
+
+pub fn never_terminal(_payload: &[u8]) -> bool {
+    false
+}
+
+// --- SSE parser ---
+
+pub const MAX_LINE_BYTES: i64 = 64 * 1024 * 1024;
+
+#[derive(Drop)]
+pub struct Parser {
+    include_done: bool,
+    events: Option<Vec<Vec<u8>>>,
+    terminal: Option<Box<dyn FnMut(&[u8]) -> bool + Drop>>,
+    buf: Vec<u8>,
+    offset: usize,
+    scan: usize,
+    data_lines: Vec<Vec<u8>>,
+    data_bytes: i64,
+    event_name: Vec<u8>,
+    stopped: bool,
+    bom_checked: bool,
+    held: Vec<u8>,
+}
+
+pub fn create(
+    include_done: bool,
+    events: Option<Vec<Vec<u8>>>,
+    terminal: Option<Box<dyn FnMut(&[u8]) -> bool + Drop>>,
+) -> Parser {
+    Parser {
+        include_done,
+        events,
+        terminal,
+        buf: Vec::new(),
+        offset: 0,
+        scan: 0,
+        data_lines: Vec::new(),
+        data_bytes: 0,
+        event_name: b"message".to_vec(),
+        stopped: false,
+        bom_checked: false,
+        held: Vec::new(),
+    }
+}
+
+pub fn stopped(parser: &Parser) -> bool {
+    parser.stopped
+}
+
+fn dispatch(parser: &mut Parser, out: &mut Vec<Vec<u8>>) {
+    let lines = std::mem::take(&mut parser.data_lines);
+    let name = std::mem::replace(&mut parser.event_name, b"message".to_vec());
+    parser.data_bytes = 0;
+    if lines.is_empty() {
+        return;
+    }
+    let mut data: Vec<u8> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            data.push(b'\n');
+        }
+        data.extend_from_slice(line);
+    }
+    let name_ok = match &parser.events {
+        None => true,
+        Some(names) => names.contains(&name),
+    };
+    if name_ok
+        && !data.is_empty()
+        && data != b"null"
+        && data != b": keepalive"
+        && (data != b"[DONE]"
+            || parser.include_done
+            || (parser.events.is_some() && name != b"message"))
+    {
+        let terminal = match &mut parser.terminal {
+            Some(predicate) => predicate(&data),
+            None => default_terminal(&data),
+        };
+        out.push(data);
+        if terminal {
+            parser.stopped = true;
+        }
+    }
+}
+
+fn add_data(parser: &mut Parser, value: &[u8]) -> Result<(), Vec<u8>> {
+    parser.data_bytes += value.len() as i64 + 1;
+    if parser.data_bytes > MAX_LINE_BYTES {
+        return Err(format!("SSE event exceeds {} bytes", MAX_LINE_BYTES).into_bytes());
+    }
+    parser.data_lines.push(value.to_vec());
+    Ok(())
+}
+
+fn handle_line(
+    parser: &mut Parser,
+    out: &mut Vec<Vec<u8>>,
+    line: &[u8],
+) -> Result<(), Vec<u8>> {
+    if line.is_empty() {
+        dispatch(parser, out);
+        return Ok(());
+    }
+    if line[0] == b':' {
+        return Ok(());
+    }
+    match line.iter().position(|&c| c == b':') {
+        None => {
+            if line == b"data" {
+                add_data(parser, b"")?;
+            } else if line == b"event" {
+                parser.event_name = Vec::new();
+            }
+            Ok(())
+        }
+        Some(i) => {
+            let field = &line[..i];
+            let mut value = &line[i + 1..];
+            if value.first() == Some(&b' ') {
+                value = &value[1..];
+            }
+            if field == b"data" {
+                add_data(parser, value)?;
+            } else if field == b"event" {
+                parser.event_name = value.to_vec();
+            }
+            Ok(())
+        }
+    }
+}
+
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+fn strip_bom(parser: &mut Parser, chunk: &[u8]) -> Vec<u8> {
+    if parser.bom_checked {
+        return chunk.to_vec();
+    }
+    let mut text = std::mem::take(&mut parser.held);
+    text.extend_from_slice(chunk);
+    let n = text.len();
+    if n < 3 && &BOM[..n] == text.as_slice() {
+        parser.held = text;
+        Vec::new()
+    } else {
+        parser.bom_checked = true;
+        if n >= 3 && &text[..3] == BOM {
+            text[3..].to_vec()
+        } else {
+            text
+        }
+    }
+}
+
+fn check_line(line_length: usize) -> Result<(), Vec<u8>> {
+    if line_length as i64 > MAX_LINE_BYTES {
+        Err(format!("SSE line exceeds {} bytes", MAX_LINE_BYTES).into_bytes())
+    } else {
+        Ok(())
+    }
+}
+
+pub fn feed(parser: &mut Parser, chunk: &[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    if parser.stopped {
+        return Ok(Vec::new());
+    }
+    let chunk = strip_bom(parser, chunk);
+    if chunk.is_empty() {
+        return Ok(Vec::new());
+    }
+    parser.buf.extend_from_slice(&chunk);
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let length = parser.buf.len();
+    let base = parser.scan;
+    let tail: Vec<u8> = parser.buf[base..].to_vec();
+    let tail_length = tail.len();
+    let mut next_cr = tail.iter().position(|&c| c == b'\r');
+    let mut next_lf = tail.iter().position(|&c| c == b'\n');
+    let mut pos = 0usize;
+    loop {
+        if parser.stopped {
+            parser.buf.clear();
+            parser.offset = 0;
+            parser.scan = 0;
+            break;
+        }
+        if let Some(i) = next_cr {
+            if i < pos {
+                next_cr = tail[pos..]
+                    .iter()
+                    .position(|&c| c == b'\r')
+                    .map(|j| pos + j);
+            }
+        }
+        if let Some(i) = next_lf {
+            if i < pos {
+                next_lf = tail[pos..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map(|j| pos + j);
+            }
+        }
+        let terminator = match (next_cr, next_lf) {
+            (None, None) => None,
+            (Some(i), None) => Some(i),
+            (None, Some(i)) => Some(i),
+            (Some(i), Some(j)) => Some(std::cmp::min(i, j)),
+        };
+        match terminator {
+            Some(i) if tail[i] == b'\r' && i + 1 == tail_length => {
+                parser.scan = base + i;
+                check_line(base + i - parser.offset)?;
+                break;
+            }
+            Some(i) => {
+                let terminator_length =
+                    if tail[i] == b'\r' && tail[i + 1] == b'\n' {
+                        2
+                    } else {
+                        1
+                    };
+                let line_end = base + i;
+                check_line(line_end - parser.offset)?;
+                let line: Vec<u8> = parser.buf[parser.offset..line_end].to_vec();
+                parser.offset = line_end + terminator_length;
+                parser.scan = parser.offset;
+                handle_line(parser, &mut out, &line)?;
+                pos = i + terminator_length;
+            }
+            None => {
+                parser.scan = length;
+                check_line(length - parser.offset)?;
+                break;
+            }
+        }
+    }
+    let remaining = parser.buf.len() - parser.offset;
+    if remaining == 0 {
+        parser.buf.clear();
+        parser.offset = 0;
+        parser.scan = 0;
+    } else if parser.offset >= 65536 && parser.offset >= remaining {
+        let rest: Vec<u8> = parser.buf[parser.offset..].to_vec();
+        parser.scan -= parser.offset;
+        parser.buf = rest;
+        parser.offset = 0;
+    }
+    Ok(out)
+}
+
+pub fn finish(parser: &mut Parser) -> Vec<Vec<u8>> {
+    parser.held = Vec::new();
+    parser.bom_checked = false;
+    parser.buf.clear();
+    parser.offset = 0;
+    parser.scan = 0;
+    parser.data_lines = Vec::new();
+    parser.data_bytes = 0;
+    parser.event_name = b"message".to_vec();
+    Vec::new()
+}
+
+pub fn parse_all(
+    include_done: bool,
+    events: Option<Vec<Vec<u8>>>,
+    terminal: Option<Box<dyn FnMut(&[u8]) -> bool + Drop>>,
+    body: &[u8],
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    let mut parser = create(include_done, events, terminal);
+    let payloads = feed(&mut parser, body)?;
+    let _ = finish(&mut parser);
+    Ok(payloads)
+}
+
+pub fn parse_all_result(
+    include_done: bool,
+    events: Option<Vec<Vec<u8>>>,
+    terminal: Option<Box<dyn FnMut(&[u8]) -> bool + Drop>>,
+    body: &[u8],
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    parse_all(include_done, events, terminal, body)
+}

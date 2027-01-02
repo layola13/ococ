@@ -1,0 +1,1517 @@
+// Port of OCaml lib/plugin_transform.ml domain segments
+// (cat-sla, frozen oracle, lines 1-572 and 816-1174):
+// agent/command/skill/provider/model editors, the
+// replayable transform Registry, the session/credential
+// client API surface (reverse_handler), and the domain
+// registry over State (create_registry / registry_* /
+// apply_snapshot). The State segment (oracle 573-815)
+// lives in plugin_transform_state.rt and is not redone.
+//
+// Oracle strings are byte strings (Vec<u8>); state values
+// are JSON. Editor update callbacks receive a clone
+// (parse(to_string), falling back to the value itself)
+// and id fields are forced back by prepending, exactly
+// as the oracle editors do. Oracle exceptions (a raising
+// update callback, client call, on_event or report) are
+// the Err channel carrying the Failure message bytes:
+// - an editor update whose callback raises leaves the
+//   editor's current state as it was before the call,
+//   except the provider editor's entry creation, which
+//   appends an empty-provider entry before the callback
+//   runs and keeps it in the editor's internal current
+//   on failure (the *_editor_ref sync runs only after a
+//   successful op, so the cell does not see it until a
+//   later successful sync copies the whole current).
+// - duplicate keys: replace operations replace every
+//   matching entry in place, remove drops every match,
+//   get/list selection is first match, appends go last.
+// Closures are Fn (shared) because callbacks may
+// reenter the editor; no borrow is held across a
+// callback, and post-callback writes read the then-
+// current state where the oracle does (stale-record
+// writes in the provider/model editors included).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::json::{self, Json};
+use crate::plugin_transform_state::{self, EditorValue, State};
+
+pub type Error = plugin_transform_state::Error;
+pub type UpdateFn = Rc<dyn Fn(&Json) -> Result<Json, Error> + Drop + 'static>;
+
+fn bytes(s: &[u8]) -> Vec<u8> {
+    Vec::from(s)
+}
+
+fn concat(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+// First matching field wins; non-objects have no fields.
+pub fn field(name: &[u8], value: &Json) -> Option<Json> {
+    json::find(name, value).cloned()
+}
+
+pub fn string_field(name: &[u8], value: &Json) -> Option<Vec<u8>> {
+    match field(name, value) {
+        Some(Json::String(s)) => Some(s),
+        _ => None,
+    }
+}
+
+// Prepend (name, replacement), dropping every existing
+// field of that name; non-objects pass through unchanged.
+pub fn set_field(name: &[u8], replacement: Json, value: Json) -> Json {
+    match value {
+        Json::Object(fields) => {
+            let mut out = vec![(bytes(name), replacement)];
+            for (key, item) in fields {
+                if key.as_slice() != name {
+                    out.push((key, item));
+                }
+            }
+            Json::Object(out)
+        }
+        other => other,
+    }
+}
+
+// Oracle clone: parse(to_string); on parse failure the
+// value itself. Normalizes duplicate keys (first
+// position, last value) and string escapes.
+pub fn clone_json(value: &Json) -> Json {
+    match json::parse(&json::to_string(value)) {
+        Ok(copy) => copy,
+        Err(_) => value.clone(),
+    }
+}
+
+fn assoc<V: Clone + Drop>(list: &[(Vec<u8>, V)], key: &[u8]) -> Option<V> {
+    list.iter()
+        .find(|(k, _)| k.as_slice() == key)
+        .map(|(_, v)| v.clone())
+}
+
+fn mem_assoc<V: Drop>(list: &[(Vec<u8>, V)], key: &[u8]) -> bool {
+    list.iter().any(|(k, _)| k.as_slice() == key)
+}
+
+// Replace every entry with the key in place, else append.
+fn replace_or_append<V: Clone + Drop>(
+    list: &mut Vec<(Vec<u8>, V)>,
+    key: &[u8],
+    value: V,
+) {
+    if mem_assoc(list, key) {
+        for (k, v) in list.iter_mut() {
+            if k.as_slice() == key {
+                *v = value.clone();
+            }
+        }
+    } else {
+        list.push((bytes(key), value));
+    }
+}
+
+// Replace every entry with the key in place; absent is
+// a no-op (the oracle List.map replace).
+fn replace_all<V: Clone + Drop>(list: &mut Vec<(Vec<u8>, V)>, key: &[u8], value: V) {
+    for (k, v) in list.iter_mut() {
+        if k.as_slice() == key {
+            *v = value.clone();
+        }
+    }
+}
+
+fn remove_all<V: Drop>(list: &mut Vec<(Vec<u8>, V)>, key: &[u8]) {
+    list.retain(|(k, _)| k.as_slice() != key);
+}
+
+// ---------- agent editor ----------
+
+#[derive(Clone, Drop)]
+pub struct AgentState {
+    pub agents: Vec<(Vec<u8>, Json)>,
+    pub default: Option<Vec<u8>>,
+}
+
+pub fn empty_agents() -> AgentState {
+    AgentState {
+        agents: Vec::new(),
+        default: None,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct AgentEditor {
+    pub list: Rc<dyn Fn() -> Vec<Json> + Drop + 'static>,
+    pub get: Rc<dyn Fn(&[u8]) -> Option<Json> + Drop + 'static>,
+    pub default: Rc<dyn Fn(Option<Vec<u8>>) + Drop + 'static>,
+    pub update: Rc<dyn Fn(&[u8], UpdateFn) -> Result<(), Error> + Drop + 'static>,
+    pub remove: Rc<dyn Fn(&[u8]) + Drop + 'static>,
+}
+
+pub fn agent_editor(
+    state: AgentState,
+) -> (AgentEditor, Rc<dyn Fn() -> AgentState + Drop + 'static>) {
+    let current = Rc::new(RefCell::new(state));
+    let list_current = current.clone();
+    let get_current = current.clone();
+    let default_current = current.clone();
+    let update_current = current.clone();
+    let remove_current = current.clone();
+    let editor = AgentEditor {
+        list: Rc::new(move || {
+            list_current
+                .borrow()
+                .agents
+                .iter()
+                .map(|(_, agent)| agent.clone())
+                .collect()
+        }),
+        get: Rc::new(move |id: &[u8]| assoc(&get_current.borrow().agents, id)),
+        default: Rc::new(move |id: Option<Vec<u8>>| {
+            default_current.borrow_mut().default = id;
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            // core/agent.ts: update creates Info.default(id)
+            // when absent, then forces current.id = id. A
+            // raising callback inserts nothing.
+            let existing = match assoc(&update_current.borrow().agents, id) {
+                Some(agent) => agent,
+                None => Json::Object(vec![(bytes(b"id"), Json::String(bytes(id)))]),
+            };
+            let updated = set_field(
+                b"id",
+                Json::String(bytes(id)),
+                update(&clone_json(&existing))?,
+            );
+            replace_or_append(&mut update_current.borrow_mut().agents, id, updated);
+            Ok(())
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            remove_all(&mut remove_current.borrow_mut().agents, id);
+        }),
+    };
+    let get = Rc::new(move || current.borrow().clone());
+    (editor, get)
+}
+
+// Selected default: configured default if selectable,
+// else build, else first selectable.
+pub fn selectable(agent: &Json) -> bool {
+    string_field(b"mode", agent).as_deref() != Some(&b"subagent"[..])
+        && !matches!(field(b"hidden", agent), Some(Json::Bool(true)))
+}
+
+pub fn agent_selected_default(state: &AgentState) -> Option<Json> {
+    let pick = |id: &[u8]| match assoc(&state.agents, id) {
+        Some(agent) if selectable(&agent) => Some(agent),
+        _ => None,
+    };
+    if let Some(default) = &state.default {
+        if let Some(found) = pick(default) {
+            return Some(found);
+        }
+    }
+    if let Some(found) = pick(b"build") {
+        return Some(found);
+    }
+    state
+        .agents
+        .iter()
+        .find_map(|(_, agent)| {
+            if selectable(agent) {
+                Some(agent.clone())
+            } else {
+                None
+            }
+        })
+}
+
+pub fn agent_list_sorted(state: &AgentState) -> Vec<Json> {
+    let agents: Vec<Json> = state
+        .agents
+        .iter()
+        .map(|(_, agent)| agent.clone())
+        .collect();
+    match agent_selected_default(state) {
+        None => agents,
+        Some(selected) => {
+            let selected_id = string_field(b"id", &selected);
+            let mut out = vec![selected];
+            for agent in agents {
+                if string_field(b"id", &agent) != selected_id {
+                    out.push(agent);
+                }
+            }
+            out
+        }
+    }
+}
+
+// ---------- command editor ----------
+
+pub type CommandState = Vec<(Vec<u8>, Json)>;
+
+#[derive(Clone, Drop)]
+pub struct CommandEditor {
+    pub add: Rc<dyn Fn(&Json) + Drop + 'static>,
+}
+
+pub fn command_editor(
+    state: CommandState,
+) -> (CommandEditor, Rc<dyn Fn() -> CommandState + Drop + 'static>) {
+    let current = Rc::new(RefCell::new(state));
+    let add_current = current.clone();
+    let editor = CommandEditor {
+        add: Rc::new(move |definition: &Json| {
+            if let Some(name) = string_field(b"name", definition) {
+                let mut fields = vec![(bytes(b"name"), Json::String(name.clone()))];
+                if let Some(description) = field(b"description", definition) {
+                    fields.push((bytes(b"description"), description));
+                }
+                replace_or_append(
+                    &mut add_current.borrow_mut(),
+                    &name,
+                    Json::Object(fields),
+                );
+            }
+        }),
+    };
+    let get = Rc::new(move || current.borrow().clone());
+    (editor, get)
+}
+
+pub fn command_not_found(name: &[u8]) -> Vec<u8> {
+    concat(&[b"Command not found: ", name])
+}
+
+// ---------- skill editor ----------
+
+// add replaces by id keeping the first position; update
+// is a no-op for an absent id (callback not called) and
+// forces info.id back; a skill added without inline
+// string content is listed with content "" (set_field,
+// so content moves to the front).
+pub type SkillState = Vec<(Vec<u8>, Json)>;
+
+#[derive(Clone, Drop)]
+pub struct SkillEditor {
+    pub list: Rc<dyn Fn() -> Vec<Json> + Drop + 'static>,
+    pub get: Rc<dyn Fn(&[u8]) -> Option<Json> + Drop + 'static>,
+    pub add: Rc<dyn Fn(&Json) + Drop + 'static>,
+    pub update: Rc<dyn Fn(&[u8], UpdateFn) -> Result<(), Error> + Drop + 'static>,
+    pub remove: Rc<dyn Fn(&[u8]) + Drop + 'static>,
+}
+
+pub fn skill_editor(
+    state: SkillState,
+) -> (SkillEditor, Rc<dyn Fn() -> SkillState + Drop + 'static>) {
+    let current = Rc::new(RefCell::new(state));
+    let list_current = current.clone();
+    let get_current = current.clone();
+    let add_current = current.clone();
+    let update_current = current.clone();
+    let remove_current = current.clone();
+    let editor = SkillEditor {
+        list: Rc::new(move || {
+            list_current
+                .borrow()
+                .iter()
+                .map(|(_, skill)| skill.clone())
+                .collect()
+        }),
+        get: Rc::new(move |id: &[u8]| assoc(&get_current.borrow(), id)),
+        add: Rc::new(move |skill: &Json| {
+            if let Some(id) = string_field(b"id", skill) {
+                let skill = match field(b"content", skill) {
+                    Some(Json::String(_)) => skill.clone(),
+                    _ => set_field(
+                        b"content",
+                        Json::String(Vec::new()),
+                        skill.clone(),
+                    ),
+                };
+                replace_or_append(&mut add_current.borrow_mut(), &id, skill);
+            }
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            let existing = assoc(&update_current.borrow(), id);
+            match existing {
+                None => Ok(()),
+                Some(existing) => {
+                    let updated = set_field(
+                        b"id",
+                        Json::String(bytes(id)),
+                        update(&clone_json(&existing))?,
+                    );
+                    replace_all(&mut update_current.borrow_mut(), id, updated);
+                    Ok(())
+                }
+            }
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            remove_all(&mut remove_current.borrow_mut(), id);
+        }),
+    };
+    let get = Rc::new(move || current.borrow().clone());
+    (editor, get)
+}
+
+// ---------- provider editor ----------
+
+#[derive(Clone, Drop)]
+pub struct ProviderRecord {
+    pub provider: Json,
+    pub models: Vec<(Vec<u8>, Json)>,
+    pub source_connection: Option<Json>,
+}
+
+pub type ProviderState = Vec<(Vec<u8>, ProviderRecord)>;
+
+#[derive(Clone, Drop)]
+pub struct ProviderEditor {
+    pub list: Rc<dyn Fn() -> Vec<ProviderRecord> + Drop + 'static>,
+    pub get: Rc<dyn Fn(&[u8]) -> Option<ProviderRecord> + Drop + 'static>,
+    pub add: Rc<dyn Fn(&ProviderRecord) + Drop + 'static>,
+    pub update: Rc<dyn Fn(&[u8], UpdateFn) -> Result<(), Error> + Drop + 'static>,
+    pub remove: Rc<dyn Fn(&[u8]) + Drop + 'static>,
+    pub models_set: Rc<dyn Fn(&[u8], &[Json]) + Drop + 'static>,
+    pub models_update:
+        Rc<dyn Fn(&[u8], &[u8], UpdateFn) -> Result<(), Error> + Drop + 'static>,
+    pub models_remove: Rc<dyn Fn(&[u8], &[u8]) + Drop + 'static>,
+}
+
+pub fn empty_provider(id: &[u8]) -> Json {
+    Json::Object(vec![(bytes(b"id"), Json::String(bytes(id)))])
+}
+
+pub fn index_models(models: &[Json]) -> Vec<(Vec<u8>, Json)> {
+    let mut out = Vec::new();
+    for model in models {
+        if let Some(id) = string_field(b"id", model) {
+            out.push((id, clone_json(model)));
+        }
+    }
+    out
+}
+
+// entry(id): the existing record, or a fresh empty one
+// appended to current as a side effect (kept even when
+// the operation that created it then raises).
+fn provider_entry(
+    current: &Rc<RefCell<ProviderState>>,
+    id: &[u8],
+) -> ProviderRecord {
+    if let Some(record) = assoc(&current.borrow(), id) {
+        return record;
+    }
+    let record = ProviderRecord {
+        provider: empty_provider(id),
+        models: Vec::new(),
+        source_connection: None,
+    };
+    current.borrow_mut().push((bytes(id), record.clone()));
+    record
+}
+
+pub fn provider_editor(
+    state: ProviderState,
+) -> (ProviderEditor, Rc<dyn Fn() -> ProviderState + Drop + 'static>) {
+    let current = Rc::new(RefCell::new(state));
+    let list_current = current.clone();
+    let get_current = current.clone();
+    let add_current = current.clone();
+    let update_current = current.clone();
+    let remove_current = current.clone();
+    let set_current = current.clone();
+    let models_update_current = current.clone();
+    let models_remove_current = current.clone();
+    let editor = ProviderEditor {
+        list: Rc::new(move || {
+            list_current
+                .borrow()
+                .iter()
+                .map(|(_, record)| record.clone())
+                .collect()
+        }),
+        get: Rc::new(move |id: &[u8]| assoc(&get_current.borrow(), id)),
+        add: Rc::new(move |record: &ProviderRecord| {
+            if let Some(id) = string_field(b"id", &record.provider) {
+                let record = ProviderRecord {
+                    provider: clone_json(&record.provider),
+                    models: record.models.clone(),
+                    source_connection: record.source_connection.clone(),
+                };
+                replace_or_append(&mut add_current.borrow_mut(), &id, record);
+            }
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            let record = provider_entry(&update_current, id);
+            let provider = set_field(
+                b"id",
+                Json::String(bytes(id)),
+                update(&clone_json(&record.provider))?,
+            );
+            replace_all(
+                &mut update_current.borrow_mut(),
+                id,
+                ProviderRecord {
+                    provider,
+                    models: record.models.clone(),
+                    source_connection: record.source_connection.clone(),
+                },
+            );
+            Ok(())
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            remove_all(&mut remove_current.borrow_mut(), id);
+        }),
+        models_set: Rc::new(move |id: &[u8], models: &[Json]| {
+            let record = provider_entry(&set_current, id);
+            replace_all(
+                &mut set_current.borrow_mut(),
+                id,
+                ProviderRecord {
+                    provider: record.provider.clone(),
+                    models: index_models(models),
+                    source_connection: record.source_connection.clone(),
+                },
+            );
+        }),
+        models_update: Rc::new(
+            move |provider_id: &[u8], model_id: &[u8], update: UpdateFn| {
+                let record = provider_entry(&models_update_current, provider_id);
+                let existing = match assoc(&record.models, model_id) {
+                    Some(model) => clone_json(&model),
+                    None => Json::Object(vec![
+                        (bytes(b"id"), Json::String(bytes(model_id))),
+                        (
+                            bytes(b"providerID"),
+                            Json::String(bytes(provider_id)),
+                        ),
+                    ]),
+                };
+                // Only id is forced here, not providerID.
+                let model =
+                    set_field(b"id", Json::String(bytes(model_id)), update(&existing)?);
+                let mut models = record.models.clone();
+                replace_or_append(&mut models, model_id, model);
+                replace_all(
+                    &mut models_update_current.borrow_mut(),
+                    provider_id,
+                    ProviderRecord {
+                        provider: record.provider.clone(),
+                        models,
+                        source_connection: record.source_connection.clone(),
+                    },
+                );
+                Ok(())
+            },
+        ),
+        models_remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            let record = assoc(&models_remove_current.borrow(), provider_id);
+            if let Some(record) = record {
+                let mut models = record.models.clone();
+                remove_all(&mut models, model_id);
+                replace_all(
+                    &mut models_remove_current.borrow_mut(),
+                    provider_id,
+                    ProviderRecord {
+                        provider: record.provider.clone(),
+                        models,
+                        source_connection: record.source_connection.clone(),
+                    },
+                );
+            }
+        }),
+    };
+    let get = Rc::new(move || current.borrow().clone());
+    (editor, get)
+}
+
+// ---------- model editor ----------
+
+#[derive(Clone, Drop)]
+pub struct ModelState {
+    pub models: Vec<(Vec<u8>, Vec<(Vec<u8>, Json)>)>,
+    pub default_model: Option<(Vec<u8>, Vec<u8>)>,
+    pub providers: ProviderState,
+}
+
+#[derive(Clone, Drop)]
+pub struct ModelEditor {
+    pub list: Rc<dyn Fn(Option<&[u8]>) -> Vec<Json> + Drop + 'static>,
+    pub get: Rc<dyn Fn(&[u8], &[u8]) -> Option<Json> + Drop + 'static>,
+    pub update:
+        Rc<dyn Fn(&[u8], &[u8], UpdateFn) -> Result<(), Error> + Drop + 'static>,
+    pub remove: Rc<dyn Fn(&[u8], &[u8]) + Drop + 'static>,
+    pub default_get: Rc<dyn Fn() -> Option<(Vec<u8>, Vec<u8>)> + Drop + 'static>,
+    pub default_set: Rc<dyn Fn(&[u8], &[u8]) + Drop + 'static>,
+    pub provider_list: Rc<dyn Fn() -> Vec<ProviderRecord> + Drop + 'static>,
+    pub provider_get: Rc<dyn Fn(&[u8]) -> Option<ProviderRecord> + Drop + 'static>,
+}
+
+pub fn model_editor(
+    state: ModelState,
+) -> (ModelEditor, Rc<dyn Fn() -> ModelState + Drop + 'static>) {
+    let current = Rc::new(RefCell::new(state));
+    let list_current = current.clone();
+    let get_current = current.clone();
+    let update_current = current.clone();
+    let remove_current = current.clone();
+    let default_get_current = current.clone();
+    let default_set_current = current.clone();
+    let provider_list_current = current.clone();
+    let provider_get_current = current.clone();
+    let editor = ModelEditor {
+        list: Rc::new(move |provider_id: Option<&[u8]>| {
+            let state = list_current.borrow();
+            let ids: Vec<Vec<u8>> = match provider_id {
+                Some(id) => vec![bytes(id)],
+                None => state.models.iter().map(|(id, _)| id.clone()).collect(),
+            };
+            let mut out = Vec::new();
+            for id in &ids {
+                if let Some(models) = assoc(&state.models, id) {
+                    for (_, model) in &models {
+                        out.push(clone_json(model));
+                    }
+                }
+            }
+            out
+        }),
+        get: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            match assoc(&get_current.borrow().models, provider_id) {
+                Some(models) => assoc(&models, model_id).map(|m| clone_json(&m)),
+                None => None,
+            }
+        }),
+        update: Rc::new(
+            move |provider_id: &[u8], model_id: &[u8], update: UpdateFn| {
+                // core/model.ts: edits cannot create/enable
+                // a provider; absent provider is a no-op and
+                // the callback is not called.
+                let models = match assoc(&update_current.borrow().models, provider_id)
+                {
+                    None => return Ok(()),
+                    Some(models) => models,
+                };
+                let existing = match assoc(&models, model_id) {
+                    Some(model) => clone_json(&model),
+                    None => Json::Object(vec![
+                        (bytes(b"id"), Json::String(bytes(model_id))),
+                        (
+                            bytes(b"providerID"),
+                            Json::String(bytes(provider_id)),
+                        ),
+                    ]),
+                };
+                // id forced first, then providerID, so the
+                // final order is providerID, id, rest.
+                let model = set_field(
+                    b"providerID",
+                    Json::String(bytes(provider_id)),
+                    set_field(b"id", Json::String(bytes(model_id)), update(&existing)?),
+                );
+                let mut models = models;
+                replace_or_append(&mut models, model_id, model);
+                replace_all(
+                    &mut update_current.borrow_mut().models,
+                    provider_id,
+                    models,
+                );
+                Ok(())
+            },
+        ),
+        remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            let models = assoc(&remove_current.borrow().models, provider_id);
+            if let Some(models) = models {
+                let mut models = models;
+                remove_all(&mut models, model_id);
+                replace_all(
+                    &mut remove_current.borrow_mut().models,
+                    provider_id,
+                    models,
+                );
+            }
+        }),
+        default_get: Rc::new(move || default_get_current.borrow().default_model.clone()),
+        default_set: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            default_set_current.borrow_mut().default_model =
+                Some((bytes(provider_id), bytes(model_id)));
+        }),
+        provider_list: Rc::new(move || {
+            provider_list_current
+                .borrow()
+                .providers
+                .iter()
+                .map(|(_, record)| record.clone())
+                .collect()
+        }),
+        provider_get: Rc::new(move |id: &[u8]| {
+            assoc(&provider_get_current.borrow().providers, id)
+        }),
+    };
+    let get = Rc::new(move || current.borrow().clone());
+    (editor, get)
+}
+
+// ---------- replayable transform registry ----------
+
+#[derive(Drop)]
+struct RegistryInner<E: Drop + 'static> {
+    initial: Rc<dyn Fn() -> E + Drop + 'static>,
+    callbacks: Vec<(i64, Rc<dyn Fn(&E) -> Result<(), Error> + Drop + 'static>)>,
+    next_id: i64,
+}
+
+#[derive(Drop)]
+pub struct Registry<E: Drop + 'static> {
+    inner: Rc<RefCell<RegistryInner<E>>>,
+}
+
+impl<E: Drop + 'static> Clone for Registry<E> {
+    fn clone(&self) -> Self {
+        Registry {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+pub fn registry<E: Drop + 'static>(initial: Rc<dyn Fn() -> E + Drop + 'static>) -> Registry<E> {
+    Registry {
+        inner: Rc::new(RefCell::new(RegistryInner {
+            initial,
+            callbacks: Vec::new(),
+            next_id: 1,
+        })),
+    }
+}
+
+// Registering does not call the callback; it only
+// appends it for the next rebuild. The returned dispose
+// removes only this registration (further calls no-op).
+pub fn register<E: Drop + 'static>(
+    registry: &Registry<E>,
+    callback: Rc<dyn Fn(&E) -> Result<(), Error> + Drop + 'static>,
+) -> Box<dyn FnMut() + Drop> {
+    let id = {
+        let mut inner = registry.inner.borrow_mut();
+        let id = inner.next_id;
+        inner.next_id = id + 1;
+        inner.callbacks.push((id, callback));
+        id
+    };
+    let registry = registry.clone();
+    Box::new(move || {
+        registry
+            .inner
+            .borrow_mut()
+            .callbacks
+            .retain(|(key, _)| *key != id);
+    })
+}
+
+// Replay the surviving callbacks, in registration order,
+// over a fresh initial editor. The callback list is the
+// snapshot at rebuild start; a raising callback stops
+// the replay and propagates.
+pub fn rebuild<E: Drop + 'static>(registry: &Registry<E>) -> Result<E, Error> {
+    let (initial, callbacks) = {
+        let inner = registry.inner.borrow();
+        (inner.initial.clone(), inner.callbacks.clone())
+    };
+    let editor = initial();
+    for (_, callback) in &callbacks {
+        callback(&editor)?;
+    }
+    Ok(editor)
+}
+
+// Oracle reload, renamed reload_registry on the Rattle
+// side: plugin_transform_state::reload is State.reload.
+pub fn reload_registry<E: Drop + 'static>(registry: &Registry<E>) -> Result<E, Error> {
+    rebuild(registry)
+}
+
+// ---------- session / credential client API ----------
+
+pub fn session_methods() -> Vec<Vec<u8>> {
+    [
+        &b"list"[..],
+        b"create",
+        b"get",
+        b"remove",
+        b"switchAgent",
+        b"switchModel",
+        b"prompt",
+        b"generate",
+        b"command",
+        b"compact",
+        b"synthetic",
+        b"interrupt",
+        b"update",
+        b"move",
+        b"context",
+        b"wait",
+    ]
+    .iter()
+    .map(|name| bytes(name))
+    .collect()
+}
+
+pub fn session_form_methods() -> Vec<Vec<u8>> {
+    [&b"list"[..], b"create", b"get", b"reply", b"cancel"]
+        .iter()
+        .map(|name| bytes(name))
+        .collect()
+}
+
+pub fn session_instruction_methods() -> Vec<Vec<u8>> {
+    [&b"list"[..], b"put", b"remove"]
+        .iter()
+        .map(|name| bytes(name))
+        .collect()
+}
+
+pub fn credential_methods() -> Vec<Vec<u8>> {
+    vec![bytes(b"activate")]
+}
+
+// Client calls return Ok(inner) for a completed call
+// (inner Err is the oracle (json, string) result Error)
+// and Err(payload) for a raising call.
+pub type ClientResult = Result<Result<Json, Vec<u8>>, Error>;
+
+#[derive(Clone, Drop)]
+pub struct Client {
+    pub session: Rc<dyn Fn(&[u8], &Json) -> ClientResult + Drop + 'static>,
+    pub credential_activate: Rc<dyn Fn(&Json) -> ClientResult + Drop + 'static>,
+    pub agent_list: Rc<dyn Fn(&Json) -> ClientResult + Drop + 'static>,
+    pub agent_get: Rc<dyn Fn(&[u8]) -> ClientResult + Drop + 'static>,
+    pub provider_list: Rc<dyn Fn() -> ClientResult + Drop + 'static>,
+    pub provider_get: Rc<dyn Fn(&[u8]) -> ClientResult + Drop + 'static>,
+    pub model_list: Rc<dyn Fn(&Json) -> ClientResult + Drop + 'static>,
+    pub model_default: Rc<dyn Fn() -> ClientResult + Drop + 'static>,
+    pub command_list: Rc<dyn Fn() -> ClientResult + Drop + 'static>,
+    pub reload: Rc<dyn Fn(&[u8]) -> ClientResult + Drop + 'static>,
+}
+
+pub fn not_found(kind: &[u8], id: &[u8]) -> Result<Json, Vec<u8>> {
+    Err(concat(&[kind, b" not found: ", id]))
+}
+
+fn unavailable(method: &[u8]) -> ClientResult {
+    Ok(Err(concat(&[b"Reverse RPC is not available: ", method])))
+}
+
+// Reverse-RPC dispatch for the client domains. Unknown
+// methods reject (inner Err) with the host wording;
+// session.command renames [name] to [command] (prepended,
+// name kept). Method splitting is OCaml split_on_char '.'
+// (empty segments kept).
+pub fn reverse_handler(
+    client: &Client,
+    method: &[u8],
+    params: &Json,
+) -> ClientResult {
+    let parts: Vec<&[u8]> = method.split(|b| *b == b'.').collect();
+    match parts.as_slice() {
+        [b"session", name] => {
+            if session_methods().iter().any(|m| m.as_slice() == *name) {
+                let renamed;
+                let params = if *name == &b"command"[..] {
+                    match field(b"name", params) {
+                        Some(command) => {
+                            renamed = set_field(b"command", command, params.clone());
+                            &renamed
+                        }
+                        None => params,
+                    }
+                } else {
+                    params
+                };
+                (client.session)(name, params)
+            } else {
+                unavailable(&concat(&[b"session.", name]))
+            }
+        }
+        [b"session", b"form", name] => {
+            if session_form_methods().iter().any(|m| m.as_slice() == *name) {
+                (client.session)(&concat(&[b"form.", name]), params)
+            } else {
+                unavailable(method)
+            }
+        }
+        [b"session", b"instructions", b"entry", name] => {
+            if session_instruction_methods()
+                .iter()
+                .any(|m| m.as_slice() == *name)
+            {
+                (client.session)(&concat(&[b"instructions.entry.", name]), params)
+            } else {
+                unavailable(method)
+            }
+        }
+        [b"credential", b"activate"] => (client.credential_activate)(params),
+        [b"agent", b"list"] => (client.agent_list)(params),
+        [b"agent", b"get"] => match string_field(b"agentID", params) {
+            Some(id) => (client.agent_get)(&id),
+            None => Ok(Err(bytes(b"Agent not found: "))),
+        },
+        [b"provider", b"list"] => (client.provider_list)(),
+        [b"provider", b"get"] => match string_field(b"providerID", params) {
+            Some(id) => (client.provider_get)(&id),
+            None => Ok(Err(bytes(b"Provider not found: "))),
+        },
+        [b"model", b"list"] => (client.model_list)(params),
+        [b"model", b"default"] => (client.model_default)(),
+        [b"command", b"list"] => (client.command_list)(),
+        [domain, b"reload"]
+            if [&b"agent"[..], b"command", b"provider", b"model"]
+                .iter()
+                .any(|d| *d == *domain) =>
+        {
+            (client.reload)(domain)
+        }
+        _ => unavailable(method),
+    }
+}
+
+// ---------- domain registry ----------
+
+#[derive(Clone, Drop)]
+pub struct DomainRegistry {
+    pub agents: State<Rc<RefCell<AgentState>>>,
+    pub commands: State<Rc<RefCell<CommandState>>>,
+    pub skills: State<Rc<RefCell<SkillState>>>,
+    pub providers: State<Rc<RefCell<ProviderState>>>,
+    pub models: State<Rc<RefCell<ModelState>>>,
+    pub events: Rc<RefCell<Vec<Vec<u8>>>>,
+}
+
+// Seed parsing is asymmetric per domain, as the oracle:
+// agent nests under "agents" (array keyed by id, or an
+// object taken as-is), command/skill are the value
+// itself (array keyed by name/id, or object as-is),
+// provider records need a "provider" field, and model
+// "models" is object-only (an array yields no models).
+pub fn agent_state_of_json(value: &Json) -> AgentState {
+    let agents = match field(b"agents", value) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|agent| {
+                string_field(b"id", agent).map(|id| (id, agent.clone()))
+            })
+            .collect(),
+        Some(Json::Object(fields)) => fields,
+        _ => Vec::new(),
+    };
+    AgentState {
+        agents,
+        default: string_field(b"default", value),
+    }
+}
+
+pub fn command_state_of_json(value: &Json) -> CommandState {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .filter_map(|command| {
+                string_field(b"name", command).map(|name| (name, command.clone()))
+            })
+            .collect(),
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn skill_state_of_json(value: &Json) -> SkillState {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .filter_map(|skill| {
+                string_field(b"id", skill).map(|id| (id, skill.clone()))
+            })
+            .collect(),
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn provider_record_of_json(value: &Json) -> Option<ProviderRecord> {
+    let provider = field(b"provider", value)?;
+    let models = match field(b"models", value) {
+        Some(Json::Array(items)) => index_models(&items),
+        Some(Json::Object(fields)) => fields,
+        _ => Vec::new(),
+    };
+    let source_connection = match field(b"sourceConnection", value) {
+        Some(Json::Null) | None => None,
+        Some(other) => Some(other),
+    };
+    Some(ProviderRecord {
+        provider,
+        models,
+        source_connection,
+    })
+}
+
+pub fn provider_state_of_json(value: &Json) -> ProviderState {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .filter_map(|item| {
+                let record = provider_record_of_json(item)?;
+                string_field(b"id", &record.provider).map(|id| (id, record))
+            })
+            .collect(),
+        Json::Object(fields) => fields
+            .iter()
+            .filter_map(|(id, item)| {
+                provider_record_of_json(item).map(|record| (id.clone(), record))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn model_state_of_json(providers: ProviderState, value: &Json) -> ModelState {
+    let models = match field(b"models", value) {
+        Some(Json::Object(fields)) => fields
+            .iter()
+            .map(|(provider_id, models)| {
+                let models = match models {
+                    Json::Array(items) => index_models(items),
+                    Json::Object(fields) => fields.clone(),
+                    _ => Vec::new(),
+                };
+                (provider_id.clone(), models)
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let default_model = match field(b"defaultModel", value) {
+        Some(default) => match (
+            string_field(b"providerID", &default),
+            string_field(b"modelID", &default),
+        ) {
+            (Some(provider_id), Some(model_id)) => Some((provider_id, model_id)),
+            _ => None,
+        },
+        None => None,
+    };
+    ModelState {
+        models,
+        default_model,
+        providers,
+    }
+}
+
+// Editors mutate a ref cell so State rebuilds produce
+// fresh state values while earlier reads stay untouched.
+// The wrapper editor is built from the cell's current
+// value; list/get read the editor's internal current,
+// mutating ops sync the cell after success only (a
+// raising update does not sync -- see the module header
+// for the provider entry side effect this exposes).
+pub fn agent_editor_ref(cell: &Rc<RefCell<AgentState>>) -> AgentEditor {
+    let (editor, get) = agent_editor(cell.borrow().clone());
+    let default_editor = editor.clone();
+    let default_get = get.clone();
+    let default_cell = cell.clone();
+    let update_editor = editor.clone();
+    let update_get = get.clone();
+    let update_cell = cell.clone();
+    let remove_editor = editor.clone();
+    let remove_cell = cell.clone();
+    AgentEditor {
+        list: editor.list.clone(),
+        get: editor.get.clone(),
+        default: Rc::new(move |id: Option<Vec<u8>>| {
+            (default_editor.default)(id);
+            *default_cell.borrow_mut() = default_get();
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            (update_editor.update)(id, update)?;
+            *update_cell.borrow_mut() = update_get();
+            Ok(())
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            (remove_editor.remove)(id);
+            *remove_cell.borrow_mut() = get();
+        }),
+    }
+}
+
+pub fn command_editor_ref(cell: &Rc<RefCell<CommandState>>) -> CommandEditor {
+    let (editor, get) = command_editor(cell.borrow().clone());
+    let cell = cell.clone();
+    CommandEditor {
+        add: Rc::new(move |definition: &Json| {
+            (editor.add)(definition);
+            *cell.borrow_mut() = get();
+        }),
+    }
+}
+
+pub fn skill_editor_ref(cell: &Rc<RefCell<SkillState>>) -> SkillEditor {
+    let (editor, get) = skill_editor(cell.borrow().clone());
+    let add_editor = editor.clone();
+    let add_get = get.clone();
+    let add_cell = cell.clone();
+    let update_editor = editor.clone();
+    let update_get = get.clone();
+    let update_cell = cell.clone();
+    let remove_editor = editor.clone();
+    let remove_cell = cell.clone();
+    SkillEditor {
+        list: editor.list.clone(),
+        get: editor.get.clone(),
+        add: Rc::new(move |skill: &Json| {
+            (add_editor.add)(skill);
+            *add_cell.borrow_mut() = add_get();
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            (update_editor.update)(id, update)?;
+            *update_cell.borrow_mut() = update_get();
+            Ok(())
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            (remove_editor.remove)(id);
+            *remove_cell.borrow_mut() = get();
+        }),
+    }
+}
+
+pub fn provider_editor_ref(cell: &Rc<RefCell<ProviderState>>) -> ProviderEditor {
+    let (editor, get) = provider_editor(cell.borrow().clone());
+    let add_editor = editor.clone();
+    let add_get = get.clone();
+    let add_cell = cell.clone();
+    let update_editor = editor.clone();
+    let update_get = get.clone();
+    let update_cell = cell.clone();
+    let remove_editor = editor.clone();
+    let remove_get = get.clone();
+    let remove_cell = cell.clone();
+    let set_editor = editor.clone();
+    let set_get = get.clone();
+    let set_cell = cell.clone();
+    let models_update_editor = editor.clone();
+    let models_update_get = get.clone();
+    let models_update_cell = cell.clone();
+    let models_remove_editor = editor.clone();
+    let models_remove_cell = cell.clone();
+    ProviderEditor {
+        list: editor.list.clone(),
+        get: editor.get.clone(),
+        add: Rc::new(move |record: &ProviderRecord| {
+            (add_editor.add)(record);
+            *add_cell.borrow_mut() = add_get();
+        }),
+        update: Rc::new(move |id: &[u8], update: UpdateFn| {
+            (update_editor.update)(id, update)?;
+            *update_cell.borrow_mut() = update_get();
+            Ok(())
+        }),
+        remove: Rc::new(move |id: &[u8]| {
+            (remove_editor.remove)(id);
+            *remove_cell.borrow_mut() = remove_get();
+        }),
+        models_set: Rc::new(move |id: &[u8], models: &[Json]| {
+            (set_editor.models_set)(id, models);
+            *set_cell.borrow_mut() = set_get();
+        }),
+        models_update: Rc::new(
+            move |provider_id: &[u8], model_id: &[u8], update: UpdateFn| {
+                (models_update_editor.models_update)(provider_id, model_id, update)?;
+                *models_update_cell.borrow_mut() = models_update_get();
+                Ok(())
+            },
+        ),
+        models_remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            (models_remove_editor.models_remove)(provider_id, model_id);
+            *models_remove_cell.borrow_mut() = get();
+        }),
+    }
+}
+
+pub fn model_editor_ref(cell: &Rc<RefCell<ModelState>>) -> ModelEditor {
+    let (editor, get) = model_editor(cell.borrow().clone());
+    let update_editor = editor.clone();
+    let update_get = get.clone();
+    let update_cell = cell.clone();
+    let remove_editor = editor.clone();
+    let remove_get = get.clone();
+    let remove_cell = cell.clone();
+    let default_set_editor = editor.clone();
+    let default_set_cell = cell.clone();
+    ModelEditor {
+        list: editor.list.clone(),
+        get: editor.get.clone(),
+        update: Rc::new(move |provider_id: &[u8], model_id: &[u8], update: UpdateFn| {
+            (update_editor.update)(provider_id, model_id, update)?;
+            *update_cell.borrow_mut() = update_get();
+            Ok(())
+        }),
+        remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            (remove_editor.remove)(provider_id, model_id);
+            *remove_cell.borrow_mut() = remove_get();
+        }),
+        default_get: editor.default_get.clone(),
+        default_set: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+            (default_set_editor.default_set)(provider_id, model_id);
+            *default_set_cell.borrow_mut() = get();
+        }),
+        provider_list: editor.provider_list.clone(),
+        provider_get: editor.provider_get.clone(),
+    }
+}
+
+type OnEvent = Rc<dyn Fn(&[u8]) -> Result<(), Error> + Drop + 'static>;
+
+// publish appends to events first, then calls on_event;
+// an on_event failure propagates after the append.
+fn publish_fn(
+    events: &Rc<RefCell<Vec<Vec<u8>>>>,
+    on_event: &Option<OnEvent>,
+    event: &'static [u8],
+) -> Rc<dyn Fn() -> Result<(), Error> + Drop + 'static> {
+    let events = events.clone();
+    let on_event = on_event.clone();
+    Rc::new(move || {
+        events.borrow_mut().push(bytes(event));
+        match &on_event {
+            Some(on_event) => on_event(event),
+            None => Ok(()),
+        }
+    })
+}
+
+pub fn create_registry(
+    seed: Option<Json>,
+    on_event: Option<Rc<dyn Fn(&[u8]) -> Result<(), Error> + Drop + 'static>>,
+) -> DomainRegistry {
+    let seed = seed.unwrap_or(Json::Object(Vec::new()));
+    let seed_field = |name: &[u8]| field(name, &seed).unwrap_or(Json::Object(Vec::new()));
+    let agent_seed = agent_state_of_json(&seed_field(b"agent"));
+    let command_seed = command_state_of_json(&seed_field(b"command"));
+    let skill_seed = skill_state_of_json(&seed_field(b"skill"));
+    let provider_seed = provider_state_of_json(&seed_field(b"provider"));
+    let model_seed = model_state_of_json(provider_seed.clone(), &seed_field(b"model"));
+    let events: Rc<RefCell<Vec<Vec<u8>>>> = Rc::new(RefCell::new(Vec::new()));
+
+    // agent/command/skill publish through changes_result
+    // (projection dedupe); provider/model publish directly.
+    let agent_publish = publish_fn(&events, &on_event, b"agent.updated");
+    let agents = plugin_transform_state::create(
+        b"agent",
+        Rc::new(move || Rc::new(RefCell::new(agent_seed.clone()))),
+        Rc::new(|cell: &Rc<RefCell<AgentState>>| -> EditorValue {
+            Rc::new(agent_editor_ref(cell))
+        }),
+        Some(plugin_transform_state::changes_result(
+            |cell: &Rc<RefCell<AgentState>>| {
+                Json::Array(agent_list_sorted(&cell.borrow()))
+            },
+            move |_: &Rc<RefCell<AgentState>>| agent_publish(),
+        )),
+    );
+    let command_publish = publish_fn(&events, &on_event, b"command.updated");
+    let commands = plugin_transform_state::create(
+        b"command",
+        Rc::new(move || Rc::new(RefCell::new(command_seed.clone()))),
+        Rc::new(|cell: &Rc<RefCell<CommandState>>| -> EditorValue {
+            Rc::new(command_editor_ref(cell))
+        }),
+        Some(plugin_transform_state::changes_result(
+            |cell: &Rc<RefCell<CommandState>>| {
+                Json::Array(
+                    cell.borrow()
+                        .iter()
+                        .map(|(_, command)| command.clone())
+                        .collect(),
+                )
+            },
+            move |_: &Rc<RefCell<CommandState>>| command_publish(),
+        )),
+    );
+    let skill_publish = publish_fn(&events, &on_event, b"skill.updated");
+    let skills = plugin_transform_state::create(
+        b"skill",
+        Rc::new(move || Rc::new(RefCell::new(skill_seed.clone()))),
+        Rc::new(|cell: &Rc<RefCell<SkillState>>| -> EditorValue {
+            Rc::new(skill_editor_ref(cell))
+        }),
+        Some(plugin_transform_state::changes_result(
+            |cell: &Rc<RefCell<SkillState>>| {
+                Json::Array(
+                    cell.borrow()
+                        .iter()
+                        .map(|(_, skill)| skill.clone())
+                        .collect(),
+                )
+            },
+            move |_: &Rc<RefCell<SkillState>>| skill_publish(),
+        )),
+    );
+    let provider_publish = publish_fn(&events, &on_event, b"provider.updated");
+    let providers = plugin_transform_state::create(
+        b"provider",
+        Rc::new(move || Rc::new(RefCell::new(provider_seed.clone()))),
+        Rc::new(|cell: &Rc<RefCell<ProviderState>>| -> EditorValue {
+            Rc::new(provider_editor_ref(cell))
+        }),
+        Some(Rc::new(move |_: &Rc<RefCell<ProviderState>>| {
+            provider_publish()
+        })),
+    );
+    let model_publish = publish_fn(&events, &on_event, b"model.updated");
+    let models = plugin_transform_state::create(
+        b"model",
+        Rc::new(move || Rc::new(RefCell::new(model_seed.clone()))),
+        Rc::new(|cell: &Rc<RefCell<ModelState>>| -> EditorValue {
+            Rc::new(model_editor_ref(cell))
+        }),
+        Some(Rc::new(move |_: &Rc<RefCell<ModelState>>| model_publish())),
+    );
+    DomainRegistry {
+        agents,
+        commands,
+        skills,
+        providers,
+        models,
+        events,
+    }
+}
+
+pub fn registry_agents(registry: &DomainRegistry) -> Result<AgentState, Error> {
+    Ok(plugin_transform_state::get(&registry.agents)?
+        .borrow()
+        .clone())
+}
+
+pub fn registry_commands(registry: &DomainRegistry) -> Result<CommandState, Error> {
+    Ok(plugin_transform_state::get(&registry.commands)?
+        .borrow()
+        .clone())
+}
+
+pub fn registry_skills(registry: &DomainRegistry) -> Result<SkillState, Error> {
+    Ok(plugin_transform_state::get(&registry.skills)?
+        .borrow()
+        .clone())
+}
+
+pub fn registry_providers(registry: &DomainRegistry) -> Result<ProviderState, Error> {
+    Ok(plugin_transform_state::get(&registry.providers)?
+        .borrow()
+        .clone())
+}
+
+pub fn registry_models(registry: &DomainRegistry) -> Result<ModelState, Error> {
+    Ok(plugin_transform_state::get(&registry.models)?
+        .borrow()
+        .clone())
+}
+
+pub fn registry_events(registry: &DomainRegistry) -> Vec<Vec<u8>> {
+    registry.events.borrow().clone()
+}
+
+fn provider_json(id: &[u8], record: &ProviderRecord) -> (Vec<u8>, Json) {
+    let mut fields = vec![
+        (bytes(b"provider"), record.provider.clone()),
+        (bytes(b"models"), Json::Object(record.models.clone())),
+    ];
+    if let Some(connection) = &record.source_connection {
+        fields.push((bytes(b"sourceConnection"), connection.clone()));
+    }
+    (bytes(id), Json::Object(fields))
+}
+
+// Seed shape plugin_js load expects. model.providers is
+// the current providers state, not models.providers.
+pub fn registry_seed_json(registry: &DomainRegistry) -> Result<Json, Error> {
+    let agents = registry_agents(registry)?;
+    let providers = registry_providers(registry)?;
+    let models = registry_models(registry)?;
+    let commands = registry_commands(registry)?;
+    let skills = registry_skills(registry)?;
+    let provider_fields: Vec<(Vec<u8>, Json)> = providers
+        .iter()
+        .map(|(id, record)| provider_json(id, record))
+        .collect();
+    let mut agent_fields = vec![(bytes(b"agents"), Json::Object(agents.agents.clone()))];
+    if let Some(default) = &agents.default {
+        agent_fields.push((bytes(b"default"), Json::String(default.clone())));
+    }
+    let mut model_fields = vec![
+        (
+            bytes(b"models"),
+            Json::Object(
+                models
+                    .models
+                    .iter()
+                    .map(|(id, models)| (id.clone(), Json::Object(models.clone())))
+                    .collect(),
+            ),
+        ),
+        (bytes(b"providers"), Json::Object(provider_fields.clone())),
+    ];
+    if let Some((provider_id, model_id)) = &models.default_model {
+        model_fields.push((
+            bytes(b"defaultModel"),
+            Json::Object(vec![
+                (bytes(b"providerID"), Json::String(provider_id.clone())),
+                (bytes(b"modelID"), Json::String(model_id.clone())),
+            ]),
+        ));
+    }
+    Ok(Json::Object(vec![
+        (bytes(b"agent"), Json::Object(agent_fields)),
+        (bytes(b"command"), Json::Object(commands)),
+        (bytes(b"skill"), Json::Object(skills)),
+        (bytes(b"provider"), Json::Object(provider_fields)),
+        (bytes(b"model"), Json::Object(model_fields)),
+    ]))
+}
+
+// Apply one plugin's transform snapshot as a grouped
+// registration per domain, inside one batch: the
+// snapshot replaces the seeded entries it names, exactly
+// the editor operations the plugin performed. A failure
+// while replaying disables the group and reports through
+// report(state, cause) before the refresh thunk runs;
+// dispose removes the plugin's contribution in reverse
+// registration order inside one batch. A domain field
+// present with any shape (even null) still registers its
+// transform; model entries apply only to provider keys
+// already in the model state.
+pub fn apply_snapshot(
+    registry: &DomainRegistry,
+    report: Rc<dyn Fn(&[u8], &[u8]) -> Result<(), Error> + Drop + 'static>,
+    snapshot: &Json,
+) -> Result<Box<dyn FnMut() -> Result<(), Error> + Drop>, Error> {
+    let group = plugin_transform_state::group(Rc::new(
+        move |failure: &plugin_transform_state::Failure,
+              refresh: plugin_transform_state::NotifyThunk| {
+            report(&failure.state, &failure.cause)?;
+            refresh()
+        },
+    ));
+    let disposers: Rc<
+        RefCell<Vec<Box<dyn FnMut() -> Result<(), Error> + Drop>>>,
+    > = Rc::new(RefCell::new(Vec::new()));
+    let snapshot = snapshot.clone();
+    let registry = registry.clone();
+    let register_disposers = disposers.clone();
+    plugin_transform_state::with_group(&group, move || {
+        plugin_transform_state::batch(move || {
+            if let Some(agent) = field(b"agent", &snapshot) {
+                let state = agent_state_of_json(&agent);
+                let dispose = plugin_transform_state::transform(
+                    &registry.agents,
+                    Rc::new(move |editor: &EditorValue| {
+                        let editor = editor.downcast_ref::<AgentEditor>().unwrap();
+                        for (id, value) in &state.agents {
+                            let value = value.clone();
+                            (editor.update)(
+                                id,
+                                Rc::new(move |_: &Json| Ok(clone_json(&value))),
+                            )?;
+                        }
+                        if let Some(id) = &state.default {
+                            (editor.default)(Some(id.clone()));
+                        }
+                        Ok(())
+                    }),
+                )?;
+                register_disposers.borrow_mut().push(dispose);
+            }
+            if let Some(command) = field(b"command", &snapshot) {
+                let state = command_state_of_json(&command);
+                let dispose = plugin_transform_state::transform(
+                    &registry.commands,
+                    Rc::new(move |editor: &EditorValue| {
+                        let editor = editor.downcast_ref::<CommandEditor>().unwrap();
+                        for (_, value) in &state {
+                            (editor.add)(&clone_json(value));
+                        }
+                        Ok(())
+                    }),
+                )?;
+                register_disposers.borrow_mut().push(dispose);
+            }
+            if let Some(skill) = field(b"skill", &snapshot) {
+                let state = skill_state_of_json(&skill);
+                let dispose = plugin_transform_state::transform(
+                    &registry.skills,
+                    Rc::new(move |editor: &EditorValue| {
+                        let editor = editor.downcast_ref::<SkillEditor>().unwrap();
+                        for (_, value) in &state {
+                            (editor.add)(&clone_json(value));
+                        }
+                        Ok(())
+                    }),
+                )?;
+                register_disposers.borrow_mut().push(dispose);
+            }
+            if let Some(provider) = field(b"provider", &snapshot) {
+                let state = provider_state_of_json(&provider);
+                let dispose = plugin_transform_state::transform(
+                    &registry.providers,
+                    Rc::new(move |editor: &EditorValue| {
+                        let editor = editor.downcast_ref::<ProviderEditor>().unwrap();
+                        for (_, record) in &state {
+                            (editor.add)(record);
+                        }
+                        Ok(())
+                    }),
+                )?;
+                register_disposers.borrow_mut().push(dispose);
+            }
+            if let Some(model) = field(b"model", &snapshot) {
+                let state = model_state_of_json(Vec::new(), &model);
+                let dispose = plugin_transform_state::transform(
+                    &registry.models,
+                    Rc::new(move |editor: &EditorValue| {
+                        let editor = editor.downcast_ref::<ModelEditor>().unwrap();
+                        for (provider_id, models) in &state.models {
+                            for (model_id, value) in models {
+                                let value = value.clone();
+                                (editor.update)(
+                                    provider_id,
+                                    model_id,
+                                    Rc::new(move |_: &Json| Ok(clone_json(&value))),
+                                )?;
+                            }
+                        }
+                        if let Some((provider_id, model_id)) = &state.default_model {
+                            (editor.default_set)(provider_id, model_id);
+                        }
+                        Ok(())
+                    }),
+                )?;
+                register_disposers.borrow_mut().push(dispose);
+            }
+            Ok(())
+        })
+    })?;
+    Ok(Box::new(move || {
+        plugin_transform_state::batch(|| {
+            for dispose in disposers.borrow_mut().iter_mut().rev() {
+                dispose()?;
+            }
+            Ok(())
+        })
+    }))
+}

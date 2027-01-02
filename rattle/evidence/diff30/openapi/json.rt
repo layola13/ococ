@@ -1,0 +1,965 @@
+// Port of OCaml lib/json.ml (cat-sla, frozen oracle): the [t]
+// value type, find, as_string/as_bool/as_array/as_object,
+// as_float/as_int, equal, compact to_string with escape_into,
+// to_string_pretty, the JSONC parser (comments and trailing
+// commas, slice 4), and the error / syntax_error_string surface.
+// Numbers keep their source
+// text exactly as in OCaml, so printing round-trips verbatim;
+// strings are byte strings (Vec<u8>), escapes follow the oracle:
+// quote, backslash, \n \r \t \b \f, other bytes < 0x20 as
+// \u00xx (lowercase hex), every other byte raw (including 0x7f
+// and non-UTF-8 bytes).
+
+#[derive(Clone, Drop)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Number(Vec<u8>),
+    String(Vec<u8>),
+    Array(Vec<Json>),
+    Object(Vec<(Vec<u8>, Json)>),
+}
+
+// First matching field wins; non-objects have no fields.
+pub fn find<'a>(key: &[u8], value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => {
+            for (k, v) in fields {
+                if k.as_slice() == key {
+                    return Some(v);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+pub fn as_string(value: &Json) -> Option<Vec<u8>> {
+    match value {
+        Json::String(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+pub fn as_bool(value: &Json) -> Option<bool> {
+    match value {
+        Json::Bool(b) => Some(*b),
+        _ => None,
+    }
+}
+
+pub fn as_array(value: &Json) -> Option<Vec<Json>> {
+    match value {
+        Json::Array(items) => Some(items.clone()),
+        _ => None,
+    }
+}
+
+pub fn as_object(value: &Json) -> Option<Vec<(Vec<u8>, Json)>> {
+    match value {
+        Json::Object(fields) => Some(fields.clone()),
+        _ => None,
+    }
+}
+
+// OCaml float_of_string_opt grammar, pinned by oracle probes
+// (diff3, whitespace slice29): leading C isspace bytes (space,
+// \t, \n, \x0b, \x0c, \r) are skipped, then optional sign; then
+// inf / infinity / nan (case-insensitive, sign applies, so
+// -nan keeps its sign bit); a decimal with underscores allowed
+// anywhere inside digit runs (even leading, "_1", or in the
+// exponent, "1e_5"), digits on at least one side of an optional
+// dot, optional e/E exponent; or a hex float
+// 0x<hex>[.<hex>][p<exp>] where the p exponent is optional
+// ("0x10" = 16). Trailing whitespace (and whitespace between
+// sign and digits) is rejected. Overflow gives infinity,
+// underflow gives signed zero. The normalized
+// decimal is parsed with the correctly-rounded std parser; hex
+// mantissas accumulate in f64, which can double-round for
+// mantissas wider than 53 bits (JSON numbers are never hex, so
+// the equal/as_float path on parsed JSON stays exact).
+pub fn float_of_string_opt(text: &[u8]) -> Option<f64> {
+    let mut i = 0;
+    // Leading C isspace is skipped (oracle probe slice29:
+    // each of space/\t/\n/\x0b/\x0c/\r, runs of them, and
+    // before the sign; trailing whitespace stays rejected).
+    while i < text.len()
+        && (text[i] == b' '
+            || text[i] == b'\t'
+            || text[i] == b'\n'
+            || text[i] == 0x0b
+            || text[i] == 0x0c
+            || text[i] == b'\r')
+    {
+        i += 1;
+    }
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    let rest = &text[i..];
+    let lower: Vec<u8> = rest
+        .iter()
+        .map(|b| if *b >= b'A' && *b <= b'Z' { b + 32 } else { *b })
+        .collect();
+    if lower == b"inf" || lower == b"infinity" {
+        return Some(if negative {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        });
+    }
+    if lower == b"nan" {
+        return Some(if negative { -f64::NAN } else { f64::NAN });
+    }
+    if rest.len() >= 2 && rest[0] == b'0' && (rest[1] == b'x' || rest[1] == b'X') {
+        return parse_hex_float(&rest[2..], negative);
+    }
+    parse_decimal_float(rest, negative)
+}
+
+fn is_digit_run_byte(b: u8) -> bool {
+    b.is_ascii_digit() || b == b'_'
+}
+
+fn parse_decimal_float(text: &[u8], negative: bool) -> Option<f64> {
+    let mut i = 0;
+    let mut digits = 0usize;
+    let mut normalized: Vec<u8> = Vec::new();
+    if negative {
+        normalized.push(b'-');
+    }
+    // Integer part (may be empty when a fraction follows).
+    let int_start = normalized.len();
+    while i < text.len() && is_digit_run_byte(text[i]) {
+        if text[i] != b'_' {
+            normalized.push(text[i]);
+            digits += 1;
+        }
+        i += 1;
+    }
+    if normalized.len() == int_start {
+        normalized.push(b'0');
+    }
+    if i < text.len() && text[i] == b'.' {
+        i += 1;
+        normalized.push(b'.');
+        let frac_start = normalized.len();
+        while i < text.len() && is_digit_run_byte(text[i]) {
+            if text[i] != b'_' {
+                normalized.push(text[i]);
+                digits += 1;
+            }
+            i += 1;
+        }
+        if normalized.len() == frac_start {
+            normalized.push(b'0');
+        }
+    }
+    if digits == 0 {
+        return None;
+    }
+    if i < text.len() && (text[i] == b'e' || text[i] == b'E') {
+        i += 1;
+        normalized.push(b'e');
+        if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+            normalized.push(text[i]);
+            i += 1;
+        }
+        let mut exp_digits = 0usize;
+        while i < text.len() && is_digit_run_byte(text[i]) {
+            if text[i] != b'_' {
+                normalized.push(text[i]);
+                exp_digits += 1;
+            }
+            i += 1;
+        }
+        if exp_digits == 0 {
+            return None;
+        }
+    }
+    if i != text.len() {
+        return None;
+    }
+    match String::from_utf8(normalized) {
+        Ok(s) => s.parse::<f64>().ok(),
+        Err(_) => None,
+    }
+}
+
+fn hex_value(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_hex_float(text: &[u8], negative: bool) -> Option<f64> {
+    let mut i = 0;
+    let mut digits = 0usize;
+    let mut value = 0.0f64;
+    while i < text.len() && (hex_value(text[i]).is_some() || text[i] == b'_') {
+        if let Some(d) = hex_value(text[i]) {
+            value = value * 16.0 + d as f64;
+            digits += 1;
+        }
+        i += 1;
+    }
+    if i < text.len() && text[i] == b'.' {
+        i += 1;
+        let mut scale = 1.0f64 / 16.0;
+        while i < text.len() && (hex_value(text[i]).is_some() || text[i] == b'_') {
+            if let Some(d) = hex_value(text[i]) {
+                value += d as f64 * scale;
+                scale /= 16.0;
+                digits += 1;
+            }
+            i += 1;
+        }
+    }
+    if digits == 0 {
+        return None;
+    }
+    let mut exponent: i64 = 0;
+    if i < text.len() && (text[i] == b'p' || text[i] == b'P') {
+        i += 1;
+        let mut exp_negative = false;
+        if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+            exp_negative = text[i] == b'-';
+            i += 1;
+        }
+        let mut exp_digits = 0usize;
+        while i < text.len() && is_digit_run_byte(text[i]) {
+            if text[i] != b'_' {
+                exponent = exponent
+                    .saturating_mul(10)
+                    .saturating_add((text[i] - b'0') as i64);
+                exp_digits += 1;
+            }
+            i += 1;
+        }
+        if exp_digits == 0 {
+            return None;
+        }
+        if exp_negative {
+            exponent = -exponent;
+        }
+    }
+    if i != text.len() {
+        return None;
+    }
+    // Scale by 2^exponent in exact power-of-two steps.
+    let mut remaining = exponent;
+    while remaining > 0 {
+        let step = remaining.min(512);
+        value *= (2.0f64).powi(step as i32);
+        remaining -= step;
+        if value.is_infinite() {
+            break;
+        }
+    }
+    while remaining < 0 {
+        let step = (-remaining).min(512);
+        value /= (2.0f64).powi(step as i32);
+        remaining += step;
+        if value == 0.0 {
+            break;
+        }
+    }
+    Some(if negative { -value } else { value })
+}
+
+pub fn as_float(value: &Json) -> Option<f64> {
+    match value {
+        Json::Number(raw) => float_of_string_opt(raw),
+        _ => None,
+    }
+}
+
+// OCaml: integer-valued float with |f| < 2^53, truncated to int.
+// Returned as i64; the bound keeps it inside OCaml's 63-bit int.
+pub fn as_int(value: &Json) -> Option<i64> {
+    match as_float(value) {
+        Some(f) if f.is_finite() && f.trunc() == f && f.abs() < 9.007199254740992e15 => {
+            Some(f as i64)
+        }
+        _ => None,
+    }
+}
+
+// Structural equality with the oracle's number rule: two Number
+// raws compare as floats when both parse (so "1" = "1.0",
+// "-0" = "0", "nan" <> "nan"), else as raw bytes. Objects
+// compare by length plus find-per-key, so key order does not
+// matter but duplicate keys keep the oracle's first-match
+// behaviour.
+pub fn equal(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Null, Json::Null) => true,
+        (Json::Bool(x), Json::Bool(y)) => x == y,
+        (Json::Number(x), Json::Number(y)) => {
+            match (float_of_string_opt(x), float_of_string_opt(y)) {
+                (Some(fx), Some(fy)) => fx == fy,
+                _ => x == y,
+            }
+        }
+        (Json::String(x), Json::String(y)) => x == y,
+        (Json::Array(xs), Json::Array(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().zip(ys.iter()).all(|(x, y)| equal(x, y))
+        }
+        (Json::Object(xs), Json::Object(ys)) => {
+            xs.len() == ys.len()
+                && xs.iter().all(|(key, value)| match find(key, b) {
+                    Some(other) => equal(value, other),
+                    None => false,
+                })
+        }
+        _ => false,
+    }
+}
+
+pub fn escape_into(buf: &mut Vec<u8>, s: &[u8]) {
+    buf.push(b'"');
+    for &c in s {
+        match c {
+            b'"' => buf.extend_from_slice(b"\\\""),
+            b'\\' => buf.extend_from_slice(b"\\\\"),
+            b'\n' => buf.extend_from_slice(b"\\n"),
+            b'\r' => buf.extend_from_slice(b"\\r"),
+            b'\t' => buf.extend_from_slice(b"\\t"),
+            0x08 => buf.extend_from_slice(b"\\b"),
+            0x0c => buf.extend_from_slice(b"\\f"),
+            c if c < 0x20 => {
+                buf.extend_from_slice(format!("\\u{:04x}", c).as_bytes());
+            }
+            c => buf.push(c),
+        }
+    }
+    buf.push(b'"');
+}
+
+fn write_into(buf: &mut Vec<u8>, value: &Json) {
+    match value {
+        Json::Null => buf.extend_from_slice(b"null"),
+        Json::Bool(true) => buf.extend_from_slice(b"true"),
+        Json::Bool(false) => buf.extend_from_slice(b"false"),
+        Json::Number(raw) => buf.extend_from_slice(raw),
+        Json::String(s) => escape_into(buf, s),
+        Json::Array(items) => {
+            buf.push(b'[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    buf.push(b',');
+                }
+                write_into(buf, item);
+            }
+            buf.push(b']');
+        }
+        Json::Object(fields) => {
+            buf.push(b'{');
+            for (i, (key, item)) in fields.iter().enumerate() {
+                if i > 0 {
+                    buf.push(b',');
+                }
+                escape_into(buf, key);
+                buf.push(b':');
+                write_into(buf, item);
+            }
+            buf.push(b'}');
+        }
+    }
+}
+
+pub fn to_string(value: &Json) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    write_into(&mut buf, value);
+    buf
+}
+
+// --- pretty printing (slice 4) ---
+
+fn write_pretty(buf: &mut Vec<u8>, indent: usize, value: &Json) {
+    match value {
+        Json::Array(items) if items.is_empty() => buf.extend_from_slice(b"[]"),
+        Json::Object(fields) if fields.is_empty() => buf.extend_from_slice(b"{}"),
+        Json::Array(items) => {
+            buf.extend_from_slice(b"[\n");
+            for (i, item) in items.iter().enumerate() {
+                for _ in 0..indent + 2 {
+                    buf.push(b' ');
+                }
+                write_pretty(buf, indent + 2, item);
+                if i + 1 < items.len() {
+                    buf.push(b',');
+                }
+                buf.push(b'\n');
+            }
+            for _ in 0..indent {
+                buf.push(b' ');
+            }
+            buf.push(b']');
+        }
+        Json::Object(fields) => {
+            buf.extend_from_slice(b"{\n");
+            for (i, (key, item)) in fields.iter().enumerate() {
+                for _ in 0..indent + 2 {
+                    buf.push(b' ');
+                }
+                escape_into(buf, key);
+                buf.extend_from_slice(b": ");
+                write_pretty(buf, indent + 2, item);
+                if i + 1 < fields.len() {
+                    buf.push(b',');
+                }
+                buf.push(b'\n');
+            }
+            for _ in 0..indent {
+                buf.push(b' ');
+            }
+            buf.push(b'}');
+        }
+        scalar => buf.extend_from_slice(&to_string(scalar)),
+    }
+}
+
+pub fn to_string_pretty(value: &Json) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    write_pretty(&mut buf, 0, value);
+    buf
+}
+
+// --- errors (slice 4) ---
+
+#[derive(Clone, Drop)]
+pub struct Error {
+    pub message: Vec<u8>,
+    pub offset: usize,
+    pub line: usize,
+    pub column: usize,
+}
+
+fn bytes(s: &str) -> Vec<u8> {
+    Vec::from(s.as_bytes())
+}
+
+pub fn error_to_string(error: &Error) -> Vec<u8> {
+    let mut out = error.message.clone();
+    out.extend_from_slice(
+        format!(" at line {} column {}", error.line, error.column).as_bytes(),
+    );
+    out
+}
+
+// Bun JSON.parse SyntaxError wording, exactly as the oracle
+// classifies it (including its heuristics): empty/whitespace-only
+// input and end-of-input errors are "Unexpected EOF"; an odd
+// count of quotes not preceded by a backslash is "Unterminated
+// string" (checked before the offset classes); a '}' whose
+// previous non-space byte is ',' is "Property name must be a
+// string literal"; '{' input with no ':' anywhere is
+// "Expected '}'"; a letter at the offset starts an identifier
+// run of letters only. Token bytes are emitted raw.
+pub fn syntax_error_string(text: &[u8], error: &Error) -> Vec<u8> {
+    let is_trim = |b: u8| b == b' ' || b == 0x0c || b == b'\n' || b == b'\r' || b == b'\t';
+    let mut lo = 0;
+    let mut hi = text.len();
+    while lo < hi && is_trim(text[lo]) {
+        lo += 1;
+    }
+    while hi > lo && is_trim(text[hi - 1]) {
+        hi -= 1;
+    }
+    let trimmed = &text[lo..hi];
+    let detail: Vec<u8> = if trimmed.is_empty() {
+        bytes("Unexpected EOF")
+    } else if {
+        let mut quotes = 0usize;
+        for i in 0..text.len() {
+            if text[i] == b'"' && (i == 0 || text[i - 1] != b'\\') {
+                quotes += 1;
+            }
+        }
+        quotes % 2 == 1
+    } {
+        bytes("Unterminated string")
+    } else if error.offset >= text.len() {
+        bytes("Unexpected EOF")
+    } else {
+        let c = text[error.offset];
+        match c {
+            b'}' | b']' | b':' | b',' => {
+                let property = c == b'}' && error.offset > 0 && {
+                    let mut j = error.offset;
+                    let mut found = false;
+                    while j > 0 {
+                        j -= 1;
+                        let b = text[j];
+                        if b == b' ' || b == b'\n' || b == b'\t' || b == b'\r' {
+                            continue;
+                        }
+                        found = b == b',';
+                        break;
+                    }
+                    found
+                };
+                if property {
+                    bytes("Property name must be a string literal")
+                } else {
+                    let mut d = bytes("Unexpected token '");
+                    d.push(c);
+                    d.push(b'\'');
+                    d
+                }
+            }
+            _ => {
+                if trimmed[0] == b'{' && !trimmed.contains(&b':') {
+                    bytes("Expected '}'")
+                } else if c.is_ascii_alphabetic() {
+                    let mut j = error.offset;
+                    while j < text.len() && text[j].is_ascii_alphabetic() {
+                        j += 1;
+                    }
+                    let mut d = bytes("Unexpected identifier \"");
+                    d.extend_from_slice(&text[error.offset..j]);
+                    d.push(b'"');
+                    d
+                } else {
+                    let mut d = bytes("Unexpected token '");
+                    d.push(c);
+                    d.push(b'\'');
+                    d
+                }
+            }
+        }
+    };
+    let mut out = bytes("SyntaxError: JSON Parse error: ");
+    out.extend_from_slice(&detail);
+    out
+}
+
+// --- JSONC parser (slice 4) ---
+//
+// Faithful to the oracle, including error offsets: a leading
+// UTF-8 BOM is skipped only at offset 0; // and /* */ comments
+// and trailing commas are accepted; numbers keep source text
+// (leading zero ends the number, so "01" is trailing content);
+// duplicate object keys keep first position and last value;
+// \u escapes combine surrogate pairs, a lone surrogate becomes
+// U+FFFD, and a high surrogate followed by a non-low \u escape
+// consumes that escape and still emits only U+FFFD; invalid
+// unicode escapes fail at the first hex digit position; invalid
+// escapes fail after the escape byte; nesting beyond depth 512
+// fails before skipping whitespace at that value. The oracle's
+// cooperative Thread.yield on large inputs is scheduling only
+// and is not reproduced. dedup_fields uses the oracle's small
+// fold for every size (same result, O(n^2) on huge objects).
+
+#[derive(Drop)]
+struct Parser<'a> {
+    input: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn fail_at(&self, offset: usize, message: Vec<u8>) -> Error {
+        let mut line = 1usize;
+        let mut line_start = 0usize;
+        let upto = offset.min(self.input.len());
+        for i in 0..upto {
+            if self.input[i] == b'\n' {
+                line += 1;
+                line_start = i + 1;
+            }
+        }
+        Error {
+            message,
+            offset,
+            line,
+            column: offset - line_start + 1,
+        }
+    }
+
+    fn fail(&self, message: Vec<u8>) -> Error {
+        self.fail_at(self.pos, message)
+    }
+
+    fn at_end(&self) -> bool {
+        self.pos >= self.input.len()
+    }
+
+    fn peek_is(&self, c: u8) -> bool {
+        self.pos < self.input.len() && self.input[self.pos] == c
+    }
+
+    fn skip_space_and_comments(&mut self) -> Result<(), Error> {
+        loop {
+            if self.pos == 0
+                && self.input.len() >= 3
+                && self.input[0] == 0xef
+                && self.input[1] == 0xbb
+                && self.input[2] == 0xbf
+            {
+                self.pos = 3;
+            } else if self.peek_is(b' ')
+                || self.peek_is(b'\t')
+                || self.peek_is(b'\n')
+                || self.peek_is(b'\r')
+            {
+                self.pos += 1;
+            } else if self.peek_is(b'/')
+                && self.pos + 1 < self.input.len()
+                && self.input[self.pos + 1] == b'/'
+            {
+                while !self.at_end() && self.input[self.pos] != b'\n' {
+                    self.pos += 1;
+                }
+            } else if self.peek_is(b'/')
+                && self.pos + 1 < self.input.len()
+                && self.input[self.pos + 1] == b'*'
+            {
+                let start = self.pos;
+                self.pos += 2;
+                loop {
+                    if self.pos + 1 >= self.input.len() {
+                        return Err(self.fail_at(start, bytes("Unterminated comment")));
+                    } else if self.input[self.pos] == b'*'
+                        && self.input[self.pos + 1] == b'/'
+                    {
+                        self.pos += 2;
+                        break;
+                    } else {
+                        self.pos += 1;
+                    }
+                }
+            } else {
+                return Ok(());
+            }
+        }
+    }
+
+    fn expect_char(&mut self, c: u8) -> Result<(), Error> {
+        if self.peek_is(c) {
+            self.pos += 1;
+            Ok(())
+        } else {
+            let mut m = bytes("Expected '");
+            m.push(c);
+            m.push(b'\'');
+            Err(self.fail(m))
+        }
+    }
+
+    fn parse_hex4(&mut self) -> Result<u32, Error> {
+        if self.pos + 4 > self.input.len() {
+            return Err(self.fail(bytes("Invalid unicode escape")));
+        }
+        let mut value = 0u32;
+        for i in 0..4 {
+            let c = self.input[self.pos + i];
+            let digit = match hex_value(c) {
+                Some(d) => d as u32,
+                None => return Err(self.fail(bytes("Invalid unicode escape"))),
+            };
+            value = value * 16 + digit;
+        }
+        self.pos += 4;
+        Ok(value)
+    }
+
+    fn parse_string(&mut self) -> Result<Vec<u8>, Error> {
+        self.expect_char(b'"')?;
+        let mut buf: Vec<u8> = Vec::new();
+        loop {
+            let start = self.pos;
+            while !self.at_end() {
+                let c = self.input[self.pos];
+                if c == b'"' || c == b'\\' || c < 0x20 {
+                    break;
+                }
+                self.pos += 1;
+            }
+            if self.pos > start {
+                buf.extend_from_slice(&self.input[start..self.pos]);
+            }
+            if self.at_end() {
+                return Err(self.fail(bytes("Unterminated string")));
+            }
+            match self.input[self.pos] {
+                b'"' => {
+                    self.pos += 1;
+                    return Ok(buf);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    if self.at_end() {
+                        return Err(self.fail(bytes("Unterminated string")));
+                    }
+                    let esc = self.input[self.pos];
+                    self.pos += 1;
+                    match esc {
+                        b'"' => buf.push(b'"'),
+                        b'\\' => buf.push(b'\\'),
+                        b'/' => buf.push(b'/'),
+                        b'b' => buf.push(0x08),
+                        b'f' => buf.push(0x0c),
+                        b'n' => buf.push(b'\n'),
+                        b'r' => buf.push(b'\r'),
+                        b't' => buf.push(b'\t'),
+                        b'u' => {
+                            let code = self.parse_hex4()?;
+                            if (0xd800..=0xdbff).contains(&code) {
+                                if self.pos + 1 < self.input.len()
+                                    && self.input[self.pos] == b'\\'
+                                    && self.input[self.pos + 1] == b'u'
+                                {
+                                    self.pos += 2;
+                                    let low = self.parse_hex4()?;
+                                    if (0xdc00..=0xdfff).contains(&low) {
+                                        utf8_encode(
+                                            &mut buf,
+                                            0x10000
+                                                + ((code - 0xd800) << 10)
+                                                + (low - 0xdc00),
+                                        );
+                                    } else {
+                                        utf8_encode(&mut buf, 0xfffd);
+                                    }
+                                } else {
+                                    utf8_encode(&mut buf, 0xfffd);
+                                }
+                            } else if (0xdc00..=0xdfff).contains(&code) {
+                                utf8_encode(&mut buf, 0xfffd);
+                            } else {
+                                utf8_encode(&mut buf, code);
+                            }
+                        }
+                        _ => return Err(self.fail(bytes("Invalid escape sequence"))),
+                    }
+                }
+                _ => return Err(self.fail(bytes("Control character in string"))),
+            }
+        }
+    }
+
+    fn parse_number(&mut self) -> Result<Json, Error> {
+        let start = self.pos;
+        let digit_at = |p: &Parser, i: usize| {
+            i < p.input.len() && p.input[i].is_ascii_digit()
+        };
+        if self.peek_is(b'-') {
+            self.pos += 1;
+        }
+        if self.at_end() {
+            return Err(self.fail_at(start, bytes("Invalid number")));
+        }
+        match self.input[self.pos] {
+            b'0' => self.pos += 1,
+            b'1'..=b'9' => {
+                while digit_at(self, self.pos) {
+                    self.pos += 1;
+                }
+            }
+            _ => return Err(self.fail_at(start, bytes("Invalid number"))),
+        }
+        if self.peek_is(b'.') {
+            self.pos += 1;
+            if !digit_at(self, self.pos) {
+                return Err(self.fail(bytes("Invalid number")));
+            }
+            while digit_at(self, self.pos) {
+                self.pos += 1;
+            }
+        }
+        if !self.at_end() && (self.input[self.pos] == b'e' || self.input[self.pos] == b'E')
+        {
+            self.pos += 1;
+            if self.peek_is(b'+') || self.peek_is(b'-') {
+                self.pos += 1;
+            }
+            if !digit_at(self, self.pos) {
+                return Err(self.fail(bytes("Invalid number")));
+            }
+            while digit_at(self, self.pos) {
+                self.pos += 1;
+            }
+        }
+        Ok(Json::Number(Vec::from(&self.input[start..self.pos])))
+    }
+
+    fn parse_literal(&mut self, word: &[u8], value: Json) -> Result<Json, Error> {
+        let start = self.pos;
+        if self.pos + word.len() <= self.input.len()
+            && &self.input[self.pos..self.pos + word.len()] == word
+        {
+            self.pos += word.len();
+            Ok(value)
+        } else {
+            let mut m = bytes("Expected ");
+            m.extend_from_slice(word);
+            Err(self.fail_at(start, m))
+        }
+    }
+
+    fn parse_value(&mut self, depth: usize) -> Result<Json, Error> {
+        if depth > 512 {
+            return Err(self.fail(bytes("Maximum JSON nesting depth exceeded")));
+        }
+        self.skip_space_and_comments()?;
+        if self.at_end() {
+            return Err(self.fail(bytes("Unexpected end of input")));
+        }
+        match self.input[self.pos] {
+            b'{' => self.parse_object(depth),
+            b'[' => self.parse_array(depth),
+            b'"' => Ok(Json::String(self.parse_string()?)),
+            b't' => self.parse_literal(b"true", Json::Bool(true)),
+            b'f' => self.parse_literal(b"false", Json::Bool(false)),
+            b'n' => self.parse_literal(b"null", Json::Null),
+            b'-' | b'0'..=b'9' => self.parse_number(),
+            c => {
+                let mut m = bytes("Unexpected character '");
+                m.push(c);
+                m.push(b'\'');
+                Err(self.fail(m))
+            }
+        }
+    }
+
+    fn parse_array(&mut self, depth: usize) -> Result<Json, Error> {
+        self.expect_char(b'[')?;
+        self.skip_space_and_comments()?;
+        if self.peek_is(b']') {
+            self.pos += 1;
+            return Ok(Json::Array(Vec::new()));
+        }
+        let mut items: Vec<Json> = Vec::new();
+        loop {
+            let value = self.parse_value(depth + 1)?;
+            items.push(value);
+            self.skip_space_and_comments()?;
+            if self.at_end() {
+                return Err(self.fail(bytes("Expected ',' or ']'")));
+            }
+            match self.input[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip_space_and_comments()?;
+                    if self.peek_is(b']') {
+                        self.pos += 1;
+                        return Ok(Json::Array(items));
+                    }
+                }
+                b']' => {
+                    self.pos += 1;
+                    return Ok(Json::Array(items));
+                }
+                _ => return Err(self.fail(bytes("Expected ',' or ']'"))),
+            }
+        }
+    }
+
+    fn parse_object(&mut self, depth: usize) -> Result<Json, Error> {
+        self.expect_char(b'{')?;
+        self.skip_space_and_comments()?;
+        if self.peek_is(b'}') {
+            self.pos += 1;
+            return Ok(Json::Object(Vec::new()));
+        }
+        let mut fields: Vec<(Vec<u8>, Json)> = Vec::new();
+        loop {
+            self.skip_space_and_comments()?;
+            let key = if self.peek_is(b'"') {
+                self.parse_string()?
+            } else {
+                return Err(self.fail(bytes("Expected string key")));
+            };
+            self.skip_space_and_comments()?;
+            self.expect_char(b':')?;
+            let value = self.parse_value(depth + 1)?;
+            fields.push((key, value));
+            self.skip_space_and_comments()?;
+            if self.at_end() {
+                return Err(self.fail(bytes("Expected ',' or '}'")));
+            }
+            match self.input[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip_space_and_comments()?;
+                    if self.peek_is(b'}') {
+                        self.pos += 1;
+                        return Ok(Json::Object(dedup_fields(fields)));
+                    }
+                }
+                b'}' => {
+                    self.pos += 1;
+                    return Ok(Json::Object(dedup_fields(fields)));
+                }
+                _ => return Err(self.fail(bytes("Expected ',' or '}'"))),
+            }
+        }
+    }
+}
+
+fn utf8_encode(buf: &mut Vec<u8>, code: u32) {
+    if code < 0x80 {
+        buf.push(code as u8);
+    } else if code < 0x800 {
+        buf.push(0xc0 | (code >> 6) as u8);
+        buf.push(0x80 | (code & 0x3f) as u8);
+    } else if code < 0x10000 {
+        buf.push(0xe0 | (code >> 12) as u8);
+        buf.push(0x80 | ((code >> 6) & 0x3f) as u8);
+        buf.push(0x80 | (code & 0x3f) as u8);
+    } else {
+        buf.push(0xf0 | (code >> 18) as u8);
+        buf.push(0x80 | ((code >> 12) & 0x3f) as u8);
+        buf.push(0x80 | ((code >> 6) & 0x3f) as u8);
+        buf.push(0x80 | (code & 0x3f) as u8);
+    }
+}
+
+// JS object semantics: a duplicate key keeps its first position
+// and takes the last value.
+fn dedup_fields(fields: Vec<(Vec<u8>, Json)>) -> Vec<(Vec<u8>, Json)> {
+    if fields.len() < 2 {
+        return fields;
+    }
+    let mut acc: Vec<(Vec<u8>, Json)> = Vec::new();
+    for (key, value) in fields {
+        if acc.iter().any(|(k, _)| *k == key) {
+            for entry in acc.iter_mut() {
+                if entry.0 == key {
+                    entry.1 = value.clone();
+                }
+            }
+        } else {
+            acc.push((key, value));
+        }
+    }
+    acc
+}
+
+pub fn parse(input: &[u8]) -> Result<Json, Error> {
+    let mut parser = Parser { input, pos: 0 };
+    let value = parser.parse_value(0)?;
+    parser.skip_space_and_comments()?;
+    if parser.pos != input.len() {
+        return Err(parser.fail(bytes("Unexpected trailing content")));
+    }
+    Ok(value)
+}
+
+// OCaml parse_exn raises Failure (error_to_string e). The Rattle
+// port panics with the same text (lossy only when the message
+// carries a raw non-UTF-8 byte, e.g. an unexpected 0xef).
+pub fn parse_exn(input: &[u8]) -> Json {
+    match parse(input) {
+        Ok(value) => value,
+        Err(error) => panic!("{}", String::from_utf8_lossy(&error_to_string(&error))),
+    }
+}

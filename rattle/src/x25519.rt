@@ -1,0 +1,263 @@
+// Port of OCaml lib/x25519.ml (cat-sla, frozen oracle):
+// RFC 7748 X25519 software ladder over base-2^16 limbs
+// modulo 2^255-19. Inputs are never mutated; non-32-byte
+// keys are the Err channel carrying the oracle
+// Invalid_argument message (panic=abort precedent).
+// Scalar is checked before the u-coordinate; derive checks
+// "private key" before scalar_mult's own checks.
+
+type Fe = [u64; 16];
+
+fn p() -> Fe {
+    let mut a = [0xffffu64; 16];
+    a[0] = 0xffed;
+    a[15] = 0x7fff;
+    a
+}
+
+fn zero() -> Fe {
+    [0; 16]
+}
+
+fn one() -> Fe {
+    let mut a = zero();
+    a[0] = 1;
+    a
+}
+
+fn compare_fe(a: &Fe, b: &Fe) -> i64 {
+    let mut i = 15i64;
+    while i >= 0 {
+        if a[i as usize] != b[i as usize] {
+            return if a[i as usize] < b[i as usize] { -1 } else { 1 };
+        }
+        i -= 1;
+    }
+    0
+}
+
+// a - b, assuming a >= b
+fn sub_raw(a: &Fe, b: &Fe) -> Fe {
+    let mut r = zero();
+    let mut borrow = 0u64;
+    for i in 0..16 {
+        let v = a[i] as i64 - b[i] as i64 - borrow as i64;
+        if v < 0 {
+            r[i] = (v + 65536) as u64;
+            borrow = 1;
+        } else {
+            r[i] = v as u64;
+            borrow = 0;
+        }
+    }
+    r
+}
+
+fn addmod(a: &Fe, b: &Fe) -> Fe {
+    let mut r = zero();
+    let mut carry = 0u64;
+    for i in 0..16 {
+        let v = a[i] + b[i] + carry;
+        r[i] = v & 0xffff;
+        carry = v >> 16;
+    }
+    // r may be >= p (carry out means r + 2^256, and
+    // 2^256 mod p = 38)
+    if carry != 0 {
+        let mut carry = 38u64;
+        for i in 0..16 {
+            let v = r[i] + carry;
+            r[i] = v & 0xffff;
+            carry = v >> 16;
+        }
+    }
+    if compare_fe(&r, &p()) >= 0 {
+        sub_raw(&r, &p())
+    } else {
+        r
+    }
+}
+
+fn submod(a: &Fe, b: &Fe) -> Fe {
+    if compare_fe(a, b) >= 0 {
+        sub_raw(a, b)
+    } else {
+        // a + p - b, computed raw: a + p < 2^256
+        let pp = p();
+        let mut sum = zero();
+        let mut carry = 0u64;
+        for i in 0..16 {
+            let v = a[i] + pp[i] + carry;
+            sum[i] = v & 0xffff;
+            carry = v >> 16;
+        }
+        sub_raw(&sum, b)
+    }
+}
+
+fn mulmod(a: &Fe, b: &Fe) -> Fe {
+    // schoolbook product, then fold high limbs:
+    // 2^256 mod p = 38
+    let mut prod = [0u64; 32];
+    for i in 0..16 {
+        for j in 0..16 {
+            prod[i + j] += a[i] * b[j];
+        }
+    }
+    fn normalize(limbs: &mut [u64]) -> u64 {
+        let mut carry = 0u64;
+        for i in 0..limbs.len() {
+            let v = limbs[i] + carry;
+            limbs[i] = v & 0xffff;
+            carry = v >> 16;
+        }
+        carry
+    }
+    normalize(&mut prod);
+    // fold limbs 16..31 into 0..15 multiplied by 38
+    let mut folded = [0u64; 17];
+    for i in 0..16 {
+        folded[i] = prod[i] + 38 * prod[i + 16];
+    }
+    let carry = normalize(&mut folded);
+    let mut result = zero();
+    result.copy_from_slice(&folded[..16]);
+    // remaining carry (limb 16 and beyond) folds by 38 again
+    let extra = (folded[16] + (carry << 16)) * 38;
+    let mut carry = extra;
+    for i in 0..16 {
+        let v = result[i] + carry;
+        result[i] = v & 0xffff;
+        carry = v >> 16;
+    }
+    if carry != 0 {
+        let mut carry = carry * 38;
+        for i in 0..16 {
+            let v = result[i] + carry;
+            result[i] = v & 0xffff;
+            carry = v >> 16;
+        }
+    }
+    if compare_fe(&result, &p()) >= 0 {
+        sub_raw(&result, &p())
+    } else {
+        result
+    }
+}
+
+fn sqr(a: &Fe) -> Fe {
+    mulmod(a, a)
+}
+
+fn invmod(a: &Fe) -> Fe {
+    // a^(p-2) by square-and-multiply; p-2 = 2^255-21
+    let mut exp = p();
+    exp[0] -= 2;
+    let mut result = one();
+    let mut acc = *a;
+    for i in 0..255usize {
+        let bit = (exp[i / 16] >> (i % 16)) & 1;
+        if bit == 1 {
+            result = mulmod(&result, &acc);
+        }
+        acc = sqr(&acc);
+    }
+    result
+}
+
+fn decode_u(s: &[u8]) -> Fe {
+    let mut a = zero();
+    for i in 0..16 {
+        a[i] = s[2 * i] as u64 | ((s[2 * i + 1] as u64) << 8);
+    }
+    // mask the top bit, then reduce mod p
+    a[15] &= 0x7fff;
+    if compare_fe(&a, &p()) >= 0 {
+        sub_raw(&a, &p())
+    } else {
+        a
+    }
+}
+
+fn encode(a: &Fe) -> Vec<u8> {
+    let mut buf = vec![0u8; 32];
+    for i in 0..16 {
+        buf[2 * i] = (a[i] & 0xff) as u8;
+        buf[2 * i + 1] = (a[i] >> 8) as u8;
+    }
+    buf
+}
+
+fn clamp(k: &[u8]) -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    bytes.copy_from_slice(k);
+    bytes[0] &= 248;
+    bytes[31] = (bytes[31] & 127) | 64;
+    bytes
+}
+
+fn check_length(name: &[u8], s: &[u8]) -> Result<(), Vec<u8>> {
+    if s.len() != 32 {
+        let mut msg = Vec::from(name);
+        msg.extend_from_slice(b" must be 32 bytes");
+        Err(msg)
+    } else {
+        Ok(())
+    }
+}
+
+pub fn base_point() -> Vec<u8> {
+    let mut b = vec![0u8; 32];
+    b[0] = 9;
+    b
+}
+
+// RFC 7748 Montgomery ladder, a24 = 121665
+pub fn scalar_mult(k: &[u8], u: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    check_length(b"scalar", k)?;
+    check_length(b"u-coordinate", u)?;
+    let scalar = clamp(k);
+    let x1 = decode_u(u);
+    let mut x2 = one();
+    let mut z2 = zero();
+    let mut x3 = x1;
+    let mut z3 = one();
+    let mut swap = 0u64;
+    let mut a24 = zero();
+    a24[0] = 121665 & 0xffff;
+    a24[1] = 121665 >> 16;
+    let mut t = 254i64;
+    while t >= 0 {
+        let bit = ((scalar[(t / 8) as usize] >> (t % 8)) & 1) as u64;
+        swap ^= bit;
+        if swap == 1 {
+            std::mem::swap(&mut x2, &mut x3);
+            std::mem::swap(&mut z2, &mut z3);
+        }
+        swap = bit;
+        let a = addmod(&x2, &z2);
+        let aa = sqr(&a);
+        let b = submod(&x2, &z2);
+        let bb = sqr(&b);
+        let e = submod(&aa, &bb);
+        let c = addmod(&x3, &z3);
+        let d = submod(&x3, &z3);
+        let da = mulmod(&d, &a);
+        let cb = mulmod(&c, &b);
+        x3 = sqr(&addmod(&da, &cb));
+        z3 = mulmod(&x1, &sqr(&submod(&da, &cb)));
+        x2 = mulmod(&aa, &bb);
+        z2 = mulmod(&e, &addmod(&aa, &mulmod(&a24, &e)));
+        t -= 1;
+    }
+    if swap == 1 {
+        std::mem::swap(&mut x2, &mut x3);
+        std::mem::swap(&mut z2, &mut z3);
+    }
+    Ok(encode(&mulmod(&x2, &invmod(&z2))))
+}
+
+pub fn derive_public_key(k: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    check_length(b"private key", k)?;
+    scalar_mult(k, &base_point())
+}

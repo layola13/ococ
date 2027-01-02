@@ -1,0 +1,522 @@
+// Port of OCaml lib/config_update.ml (cat-sla, frozen
+// oracle, 319 lines), full module: global config patching
+// (shell / agents.<id>.model / experimental.mcp_apps /
+// env_secrets) over jsonc_edit in-place edits, plus
+// update() choosing the last existing global candidate.
+// Byte strings; Json and Jsonc_edit (this slice),
+// Config_discovery.names and Filename.concat/dirname
+// reused.
+//
+// Semantics probed on the oracle before porting
+// (diff27/probe27.ml, ce/cu/upd cases): patch lookup is
+// JS-object last-key-wins while the document edit replaces
+// or deletes the last occurrence only, so deleting a
+// duplicated shell leaves the earlier copy live; a null
+// patch field deletes, an absent field is untouched, a
+// non-string non-null agent model is silently skipped; a
+// non-object document root is replaced by the nested
+// object a set needs (pretty-printed) and left alone by a
+// delete, malformed JSONC is the Json parse error string;
+// legacy agent/mode blocks are edited in place only when
+// no native agents.<id> object exists (a non-object
+// native entry does not count), mode outranks agent for
+// the set target but a clear sweeps both roots and prunes
+// emptied blocks; model#variant splits at the first '#'
+// only on the legacy path (native keeps the whole
+// string), an empty variant deletes a legacy variant key;
+// clearing title with a legacy small_model (or any legacy
+// model) leaves an explicit empty agents.title so the
+// legacy value does not resurface; update patches the
+// last existing candidate (opencode.jsonc over
+// opencode.json, a directory candidate does not count),
+// else creates opencode.jsonc starting from "{}\n", and
+// always ends the file with a newline.
+//
+// Injected host effects (Host closure bundle; the oracle
+// update_lock Mutex is a caller-held UpdateLock token --
+// &mut makes re-entry unrepresentable where the oracle
+// would deadlock, and the host must not re-enter update
+// from a callback):
+// - stat_is_file: Unix.stat follows symlinks, true iff
+//   st_kind = S_REG, any error is false.
+// - read_file: open_in_bin + read whole file. Errors are
+//   FsError::Sys(message) for Sys_error (open/read
+//   failure, message as the oracle carries it) or
+//   FsError::Unix{kind, message} for Unix_error, message
+//   being Unix.error_message. read_safe maps Sys_error
+//   with the path absent and Unix EACCES to absent, other
+//   errors surface as their message.
+// - file_exists: Sys.file_exists (for the read_safe
+//   absent check, consulted only on Sys_error).
+// - exists / mkdir: Sys.file_exists / Unix.mkdir 0o755
+//   for mkdir_p (Global_paths.mkdir_p: ancestors created,
+//   every mkdir error swallowed).
+// - write_file: open_out_bin + write whole content +
+//   close; errors as read_file's shapes.
+// - current_config_dir: Global_paths.current().config,
+//   consulted only when update gets no directory.
+
+use crate::config_discovery;
+use crate::filename_util;
+use crate::json::{self, Json};
+use crate::jsonc_edit;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum UnixKind {
+    Eacces,
+    Other,
+}
+
+#[derive(Clone, Drop)]
+pub enum FsError {
+    Sys(Vec<u8>),
+    Unix { kind: UnixKind, message: Vec<u8> },
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub stat_is_file: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub read_file: Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, FsError> + Drop>,
+    pub file_exists: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub exists: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub mkdir: Box<dyn FnMut(&[u8]) -> Result<(), FsError> + Drop>,
+    pub write_file: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), FsError> + Drop>,
+    pub current_config_dir: Box<dyn FnMut() -> Vec<u8> + Drop>,
+}
+
+// Caller-held update_lock token (see header).
+#[derive(Drop)]
+pub struct UpdateLock {
+    _private: (),
+}
+
+impl UpdateLock {
+    pub fn new() -> UpdateLock {
+        UpdateLock { _private: () }
+    }
+}
+
+// JS object lookup: a repeated key keeps its last value.
+pub fn lookup<'a>(key: &[u8], value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => {
+            let mut acc = None;
+            for (name, value) in fields {
+                if name.as_slice() == key {
+                    acc = Some(value);
+                }
+            }
+            acc
+        }
+        _ => None,
+    }
+}
+
+fn own_record<'a>(parent: &'a Json, key: &[u8]) -> Option<&'a Json> {
+    match lookup(key, parent) {
+        Some(value @ Json::Object(_)) => Some(value),
+        _ => None,
+    }
+}
+
+fn has_own(parent: &Json, key: &[u8]) -> bool {
+    lookup(key, parent).is_some()
+}
+
+// editConfigJson: modify/remove with tabSize 2; None value
+// deletes. A document the JSONC scanner cannot walk is
+// replaced by the nested object a set needs, or left
+// alone by a delete; malformed JSONC is an error.
+pub fn edit(
+    text: &[u8],
+    path: &[Vec<u8>],
+    value: Option<&Json>,
+) -> Result<Vec<u8>, Vec<u8>> {
+    let edited = match value {
+        Some(value) => jsonc_edit::modify(text, path, value),
+        None => jsonc_edit::remove(text, path),
+    };
+    match edited {
+        Some(updated) => Ok(updated),
+        None => match json::parse(text) {
+            Err(error) => Err(json::error_to_string(&error)),
+            Ok(_) => match value {
+                None => Ok(Vec::from(text)),
+                Some(value) => {
+                    fn nest(path: &[Vec<u8>], value: &Json) -> Json {
+                        if path.is_empty() {
+                            value.clone()
+                        } else {
+                            Json::Object(vec![(
+                                path[0].clone(),
+                                nest(&path[1..], value),
+                            )])
+                        }
+                    }
+                    Ok(json::to_string_pretty(&nest(path, value)))
+                }
+            },
+        },
+    }
+}
+
+fn split_model_variant(model: &[u8]) -> (Vec<u8>, Option<Vec<u8>>) {
+    match model.iter().position(|&c| c == b'#') {
+        None => (Vec::from(model), None),
+        Some(hash) => {
+            let variant = &model[hash + 1..];
+            (
+                Vec::from(&model[..hash]),
+                if variant.is_empty() {
+                    None
+                } else {
+                    Some(Vec::from(variant))
+                },
+            )
+        }
+    }
+}
+
+// `mode` outranks `agent`, so list it first.
+fn legacy_agent_roots(parsed: &Json, id: &[u8]) -> Vec<&'static [u8]> {
+    let mut roots = Vec::new();
+    let mode = lookup(b"mode", parsed).cloned().unwrap_or(Json::Null);
+    if own_record(&mode, id).is_some() {
+        roots.push(&b"mode"[..]);
+    }
+    let agent = lookup(b"agent", parsed).cloned().unwrap_or(Json::Null);
+    if own_record(&agent, id).is_some() {
+        roots.push(&b"agent"[..]);
+    }
+    roots
+}
+
+fn has_legacy_agent_model(parsed: &Json, id: &[u8]) -> bool {
+    (id == b"title"
+        && matches!(lookup(b"small_model", parsed), Some(Json::String(_))))
+        || legacy_agent_roots(parsed, id).iter().any(|root| {
+            let parent = lookup(root, parsed).cloned().unwrap_or(Json::Null);
+            match own_record(&parent, id) {
+                Some(entry) => has_own(entry, b"model"),
+                None => false,
+            }
+        })
+}
+
+fn prune_empty_object_path(
+    text: &[u8],
+    root_key: &[u8],
+    child_key: &[u8],
+) -> Result<Vec<u8>, Vec<u8>> {
+    match json::parse(text) {
+        Ok(parsed @ Json::Object(_)) => match lookup(root_key, &parsed) {
+            Some(root @ Json::Object(root_fields)) => {
+                let child = lookup(child_key, root);
+                let empty_child = matches!(child, Some(Json::Object(f)) if f.is_empty());
+                let without_child = if empty_child {
+                    edit(
+                        text,
+                        &[Vec::from(root_key), Vec::from(child_key)],
+                        None,
+                    )?
+                } else {
+                    Vec::from(text)
+                };
+                let remaining = root_fields
+                    .iter()
+                    .filter(|(key, _)| key.as_slice() != child_key || !empty_child)
+                    .count();
+                if remaining == 0 {
+                    edit(&without_child, &[Vec::from(root_key)], None)
+                } else {
+                    Ok(without_child)
+                }
+            }
+            _ => Ok(Vec::from(text)),
+        },
+        _ => Ok(Vec::from(text)),
+    }
+}
+
+pub fn apply_agent_model_patch(
+    text: &[u8],
+    id: &[u8],
+    model: Option<&[u8]>,
+) -> Result<Vec<u8>, Vec<u8>> {
+    let parsed = json::parse(text);
+    match parsed {
+        Ok(parsed @ Json::Object(_)) => {
+            let agents = lookup(b"agents", &parsed).cloned().unwrap_or(Json::Null);
+            let native_agent = own_record(&agents, id).cloned();
+            let legacy_roots = legacy_agent_roots(&parsed, id);
+            if native_agent.is_none() && !legacy_roots.is_empty() {
+                match model {
+                    Some(model) => {
+                        let target = legacy_roots[0];
+                        let parent =
+                            lookup(target, &parsed).cloned().unwrap_or(Json::Null);
+                        let entry = own_record(&parent, id)
+                            .cloned()
+                            .unwrap_or(Json::Null);
+                        let (base, variant) = split_model_variant(model);
+                        let with_model = edit(
+                            text,
+                            &[
+                                Vec::from(target),
+                                Vec::from(id),
+                                b"model".to_vec(),
+                            ],
+                            Some(&Json::String(base)),
+                        )?;
+                        match variant {
+                            Some(variant) => edit(
+                                &with_model,
+                                &[
+                                    Vec::from(target),
+                                    Vec::from(id),
+                                    b"variant".to_vec(),
+                                ],
+                                Some(&Json::String(variant)),
+                            ),
+                            None => {
+                                if has_own(&entry, b"variant") {
+                                    edit(
+                                        &with_model,
+                                        &[
+                                            Vec::from(target),
+                                            Vec::from(id),
+                                            b"variant".to_vec(),
+                                        ],
+                                        None,
+                                    )
+                                } else {
+                                    Ok(with_model)
+                                }
+                            }
+                        }
+                    }
+                    None => {
+                        let mut current = Vec::from(text);
+                        for root in &legacy_roots {
+                            let parent =
+                                lookup(root, &parsed).cloned().unwrap_or(Json::Null);
+                            let entry = own_record(&parent, id).cloned();
+                            if let Some(entry) = &entry {
+                                if has_own(entry, b"model") {
+                                    current = edit(
+                                        &current,
+                                        &[
+                                            Vec::from(*root),
+                                            Vec::from(id),
+                                            b"model".to_vec(),
+                                        ],
+                                        None,
+                                    )?;
+                                }
+                            }
+                            if let Some(entry) = &entry {
+                                if has_own(entry, b"variant") {
+                                    current = edit(
+                                        &current,
+                                        &[
+                                            Vec::from(*root),
+                                            Vec::from(id),
+                                            b"variant".to_vec(),
+                                        ],
+                                        None,
+                                    )?;
+                                }
+                            }
+                            current = prune_empty_object_path(&current, root, id)?;
+                        }
+                        if id == b"title"
+                            && matches!(
+                                lookup(b"small_model", &parsed),
+                                Some(Json::String(_))
+                            )
+                        {
+                            edit(
+                                &current,
+                                &[b"agents".to_vec(), b"title".to_vec()],
+                                Some(&Json::Object(Vec::new())),
+                            )
+                        } else {
+                            Ok(current)
+                        }
+                    }
+                }
+            } else {
+                match model {
+                    Some(model) => edit(
+                        text,
+                        &[b"agents".to_vec(), Vec::from(id), b"model".to_vec()],
+                        Some(&Json::String(Vec::from(model))),
+                    ),
+                    None => {
+                        let mut without_model = Vec::from(text);
+                        if let Some(entry) = &native_agent {
+                            if has_own(entry, b"model") {
+                                without_model = edit(
+                                    text,
+                                    &[
+                                        b"agents".to_vec(),
+                                        Vec::from(id),
+                                        b"model".to_vec(),
+                                    ],
+                                    None,
+                                )?;
+                            }
+                        }
+                        if has_legacy_agent_model(&parsed, id) {
+                            if native_agent.is_some() {
+                                Ok(without_model)
+                            } else {
+                                edit(
+                                    &without_model,
+                                    &[b"agents".to_vec(), Vec::from(id)],
+                                    Some(&Json::Object(Vec::new())),
+                                )
+                            }
+                        } else if native_agent.is_some() {
+                            prune_empty_object_path(&without_model, b"agents", id)
+                        } else {
+                            Ok(without_model)
+                        }
+                    }
+                }
+            }
+        }
+        _ => match model {
+            Some(model) => edit(
+                text,
+                &[b"agents".to_vec(), Vec::from(id), b"model".to_vec()],
+                Some(&Json::String(Vec::from(model))),
+            ),
+            None => Ok(Vec::from(text)),
+        },
+    }
+}
+
+// Config.Patch: shell, agents.<id>.model and
+// experimental.mcp_apps/env_secrets; absent fields are
+// untouched, null deletes.
+pub fn apply_patch(text: &[u8], patch: &Json) -> Result<Vec<u8>, Vec<u8>> {
+    let mut current = match lookup(b"shell", patch) {
+        None => Vec::from(text),
+        Some(Json::Null) => edit(text, &[b"shell".to_vec()], None)?,
+        Some(value) => edit(text, &[b"shell".to_vec()], Some(value))?,
+    };
+    if let Some(Json::Object(agents)) = lookup(b"agents", patch) {
+        for (id, agent) in agents {
+            current = match lookup(b"model", agent) {
+                None => current,
+                Some(Json::Null) => apply_agent_model_patch(&current, id, None)?,
+                Some(Json::String(model)) => {
+                    apply_agent_model_patch(&current, id, Some(model))?
+                }
+                Some(_) => current,
+            };
+        }
+    }
+    for name in [&b"mcp_apps"[..], &b"env_secrets"[..]] {
+        if let Some(experimental @ Json::Object(_)) = lookup(b"experimental", patch) {
+            current = match lookup(name, experimental) {
+                None => current,
+                Some(Json::Null) => {
+                    edit(&current, &[b"experimental".to_vec(), Vec::from(name)], None)?
+                }
+                Some(value) => edit(
+                    &current,
+                    &[b"experimental".to_vec(), Vec::from(name)],
+                    Some(value),
+                )?,
+            };
+        }
+    }
+    Ok(current)
+}
+
+fn read_safe(
+    host: &mut Host,
+    path: &[u8],
+) -> Result<Option<Vec<u8>>, Vec<u8>> {
+    match (host.read_file)(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(FsError::Sys(message)) => {
+            if !(host.file_exists)(path) {
+                Ok(None)
+            } else {
+                Err(message)
+            }
+        }
+        Err(FsError::Unix {
+            kind: UnixKind::Eacces,
+            ..
+        }) => Ok(None),
+        Err(FsError::Unix { message, .. }) => Err(message),
+    }
+}
+
+fn mkdir_p(host: &mut Host, dir: &[u8]) {
+    if dir.is_empty() || dir == b"/" || dir == b"." {
+        return;
+    }
+    if (host.exists)(dir) {
+        return;
+    }
+    mkdir_p(host, &filename_util::dirname(dir));
+    let _ = (host.mkdir)(dir);
+}
+
+fn write_with_dirs(
+    host: &mut Host,
+    path: &[u8],
+    content: &[u8],
+) -> Result<(), Vec<u8>> {
+    mkdir_p(host, &filename_util::dirname(path));
+    match (host.write_file)(path, content) {
+        Ok(()) => Ok(()),
+        Err(FsError::Sys(message)) => Err(message),
+        Err(FsError::Unix { message, .. }) => Err(message),
+    }
+}
+
+// Config.update: patch the last existing global candidate,
+// else create opencode.jsonc in the global config
+// directory. Reloading after the write is the caller's
+// side.
+pub fn update(
+    host: &mut Host,
+    lock: &mut UpdateLock,
+    directory: Option<&[u8]>,
+    patch: &Json,
+) -> Result<Vec<u8>, Vec<u8>> {
+    let _ = lock;
+    let directory = match directory {
+        Some(directory) => Vec::from(directory),
+        None => (host.current_config_dir)(),
+    };
+    let candidates: Vec<Vec<u8>> = config_discovery::names()
+        .iter()
+        .map(|name| filename_util::concat(&directory, name))
+        .collect();
+    let existing: Vec<&Vec<u8>> = candidates
+        .iter()
+        .filter(|path| (host.stat_is_file)(path))
+        .collect();
+    let filepath = match existing.last() {
+        None => filename_util::concat(&directory, b"opencode.jsonc"),
+        Some(path) => (*path).clone(),
+    };
+    let text = read_safe(host, &filepath)?.unwrap_or_else(|| b"{}\n".to_vec());
+    let updated = apply_patch(&text, patch)?;
+    let updated = if updated.ends_with(b"\n") {
+        updated
+    } else {
+        let mut updated = updated;
+        updated.push(b'\n');
+        updated
+    };
+    write_with_dirs(host, &filepath, &updated)?;
+    Ok(filepath)
+}

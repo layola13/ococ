@@ -1,0 +1,83 @@
+// Port of OCaml lib/which_util.ml (cat-sla, frozen oracle):
+// util/which.ts PATH search with the global bin directory
+// appended, Windows Path/PathExt casing fallbacks.
+// IO injection: is_executable is a host closure with the
+// oracle contract (Unix.stat S_REG and access X_OK, any
+// Unix_error is false; stat follows symlinks); sys_getenv
+// is the host Sys.getenv_opt. The env assoc list mirrors
+// the oracle's ?env parameter. Note the oracle fallback
+// quirk, preserved: when ?env is given but has neither
+// PATH nor Path, the search still falls back to the real
+// Sys PATH/Path. PATHEXT extensions are not in the oracle
+// (is_app_execution_alias is always false off Windows).
+
+use crate::filename_util;
+
+pub fn is_app_execution_alias(_file: &[u8]) -> bool {
+    false
+}
+
+fn assoc<'a>(env: &'a [(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<&'a [u8]> {
+    for (key, value) in env {
+        if key.as_slice() == name {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub fn which<E, S>(
+    is_executable: &mut E,
+    sys_getenv: &mut S,
+    env: Option<&[(Vec<u8>, Vec<u8>)]>,
+    bin: Option<&[u8]>,
+    cmd: &[u8],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+    S: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    // Oracle getenv: assoc list when ?env given, else Sys.
+    let mut getenv = |name: &[u8]| -> Option<Vec<u8>> {
+        match env {
+            Some(env) => assoc(env, name).map(Vec::from),
+            None => sys_getenv(name),
+        }
+    };
+    let base = match getenv(b"PATH") {
+        Some(path) => path,
+        None => match getenv(b"Path") {
+            Some(path) => path,
+            None => match sys_getenv(b"PATH") {
+                Some(path) => path,
+                None => sys_getenv(b"Path").unwrap_or_default(),
+            },
+        },
+    };
+    let search = match bin {
+        Some(bin) if !base.is_empty() && !bin.is_empty() => {
+            let mut s = base.clone();
+            s.push(b':');
+            s.extend_from_slice(bin);
+            s
+        }
+        Some(bin) if base.is_empty() => Vec::from(bin),
+        _ => base,
+    };
+    if cmd.contains(&b'/') {
+        if is_executable(cmd) {
+            Some(Vec::from(cmd))
+        } else {
+            None
+        }
+    } else {
+        for directory in search.split(|&c| c == b':') {
+            let directory: &[u8] = if directory.is_empty() { b"." } else { directory };
+            let candidate = filename_util::concat(directory, cmd);
+            if is_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+}

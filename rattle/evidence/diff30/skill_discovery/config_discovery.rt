@@ -1,0 +1,286 @@
+// Port of OCaml lib/config_discovery.ml (cat-sla, frozen
+// oracle): config discovery, Linux paths. IO injection:
+// cwd is Sys.getcwd (normalize joins relative paths
+// against it); realpath is Unix.realpath (None on
+// Unix_error, resolve then falls back to lexical
+// normalize); exists is Sys.file_exists; is_dir is
+// Sys.is_directory with Sys_error mapped to false.
+// Probed: normalize("") is the cwd, ".." collapses to
+// "/", directories_up is nearest-first to the root,
+// dedup keeps first occurrences. Candidate order per
+// directory: .claude, .agents, .opencode, then names
+// reversed (opencode.jsonc before opencode.json);
+// direct/project/claude/agents lists are reversed to
+// farthest-first; with global enabled, entries resolving
+// exactly to a global root/file are hidden, with global
+// disabled, entries resolving under a global root are
+// hidden (prefix rule) and system/global report None
+// while claude/agents drop their global heads.
+
+use crate::filename_util;
+use crate::global_paths;
+
+pub fn names() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"opencode.json"[..]),
+        Vec::from(&b"opencode.jsonc"[..]),
+    ]
+}
+
+#[derive(Clone, Drop)]
+pub struct Sources {
+    pub system: Option<(Vec<u8>, bool)>,
+    pub global: Option<Vec<u8>>,
+    pub explicit: Option<Vec<u8>>,
+    pub direct: Vec<Vec<u8>>,
+    pub project: Vec<(Vec<u8>, bool)>,
+    pub claude: Vec<Vec<u8>>,
+    pub agents: Vec<Vec<u8>>,
+}
+
+pub const SYSTEM_DIRECTORY: &[u8] = b"/etc/opencode";
+
+pub fn normalize(cwd: &[u8], path: &[u8]) -> Vec<u8> {
+    let absolute = if !path.is_empty() && path[0] == b'/' {
+        Vec::from(path)
+    } else {
+        global_paths::join(cwd, path)
+    };
+    let mut acc: Vec<&[u8]> = Vec::new();
+    for part in absolute.split(|&c| c == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                acc.pop();
+            }
+            part => acc.push(part),
+        }
+    }
+    let mut out = vec![b'/'];
+    for (i, part) in acc.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn resolve<R>(cwd: &[u8], realpath: &mut R, path: &[u8]) -> Vec<u8>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    match realpath(path) {
+        Some(resolved) => resolved,
+        None => normalize(cwd, path),
+    }
+}
+
+pub fn parent(cwd: &[u8], dir: &[u8]) -> Vec<u8> {
+    let dir = normalize(cwd, dir);
+    if dir.as_slice() == b"/" {
+        dir
+    } else {
+        filename_util::dirname(&dir)
+    }
+}
+
+pub fn directories_up(cwd: &[u8], start: &[u8]) -> Vec<Vec<u8>> {
+    let mut acc = Vec::new();
+    let mut dir = normalize(cwd, start);
+    loop {
+        acc.push(dir.clone());
+        let up = parent(cwd, &dir);
+        if up == dir {
+            break;
+        }
+        dir = up;
+    }
+    acc
+}
+
+pub fn dedup(list: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for item in list {
+        if !out.contains(item) {
+            out.push(item.clone());
+        }
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+pub struct DiscoverOptions {
+    pub global_enabled: bool,
+    pub project_enabled: bool,
+    pub claude_enabled: bool,
+    pub explicit: Option<Vec<u8>>,
+}
+
+pub fn discover<R, X, D>(
+    cwd: &[u8],
+    realpath: &mut R,
+    exists: &mut X,
+    is_dir: &mut D,
+    options: &DiscoverOptions,
+    paths: &global_paths::Paths,
+    start: &[u8],
+) -> Sources
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    X: FnMut(&[u8]) -> bool + Drop,
+    D: FnMut(&[u8]) -> bool + Drop,
+{
+    let global_directory = paths.config.clone();
+    let global_claude = global_paths::join(&paths.home, b".claude");
+    let global_agents = global_paths::join(&paths.home, b".agents");
+    let config_directories = vec![
+        Vec::from(SYSTEM_DIRECTORY),
+        global_directory.clone(),
+    ];
+    let mut global_roots = Vec::new();
+    for dir in config_directories
+        .iter()
+        .chain([&global_claude, &global_agents])
+    {
+        global_roots.push(resolve(cwd, realpath, dir));
+    }
+    let mut global_file_list = Vec::new();
+    for dir in &config_directories {
+        for name in names() {
+            global_file_list.push(resolve(
+                cwd,
+                realpath,
+                &global_paths::join(dir, &name),
+            ));
+        }
+    }
+    let current = resolve(cwd, realpath, start);
+    let directories = if !options.project_enabled {
+        Vec::new()
+    } else if config_directories
+        .iter()
+        .any(|dir| resolve(cwd, realpath, dir) == current)
+    {
+        vec![normalize(cwd, start)]
+    } else {
+        directories_up(cwd, start)
+    };
+    let mut candidates = vec![
+        Vec::from(&b".claude"[..]),
+        Vec::from(&b".agents"[..]),
+        Vec::from(&b".opencode"[..]),
+    ];
+    candidates.extend(names().into_iter().rev());
+    // (item, resolved, missing)
+    let mut discovered: Vec<(Vec<u8>, Vec<u8>, bool)> = Vec::new();
+    for dir in &directories {
+        for name in &candidates {
+            let item = global_paths::join(dir, name);
+            let resolved = resolve(cwd, realpath, &item);
+            let missing = !exists(&item);
+            discovered.push((item, resolved, missing));
+        }
+    }
+    let visible_entries: Vec<(Vec<u8>, Vec<u8>, bool)> = discovered
+        .into_iter()
+        .filter(|(_, resolved, _)| {
+            if options.global_enabled {
+                !global_roots.contains(resolved)
+                    && !global_file_list.contains(resolved)
+            } else {
+                !global_roots.iter().any(|root| {
+                    resolved == root
+                        || (resolved.len() > root.len()
+                            && resolved[root.len()] == b'/'
+                            && &resolved[..root.len()] == root.as_slice())
+                })
+            }
+        })
+        .collect();
+    let visible: Vec<Vec<u8>> =
+        visible_entries.iter().map(|(item, _, _)| item.clone()).collect();
+    let basename_is = |item: &[u8], name: &[u8]| {
+        filename_util::basename(item).as_slice() == name
+    };
+    let reversed_filtered = |name: &[u8]| -> Vec<Vec<u8>> {
+        visible
+            .iter()
+            .filter(|item| basename_is(item, name))
+            .rev()
+            .cloned()
+            .collect()
+    };
+    Sources {
+        system: if options.global_enabled {
+            Some((
+                Vec::from(SYSTEM_DIRECTORY),
+                is_dir(SYSTEM_DIRECTORY),
+            ))
+        } else {
+            None
+        },
+        global: if options.global_enabled {
+            Some(global_directory)
+        } else {
+            None
+        },
+        explicit: options
+            .explicit
+            .as_ref()
+            .map(|path| normalize(cwd, path)),
+        direct: if !options.project_enabled {
+            Vec::new()
+        } else {
+            visible
+                .iter()
+                .filter(|item| {
+                    !basename_is(item, b".agents")
+                        && !basename_is(item, b".claude")
+                        && !basename_is(item, b".opencode")
+                })
+                .rev()
+                .cloned()
+                .collect()
+        },
+        project: if !options.project_enabled {
+            Vec::new()
+        } else {
+            visible_entries
+                .iter()
+                .filter(|(item, _, _)| basename_is(item, b".opencode"))
+                .rev()
+                .map(|(item, _, missing)| {
+                    (item.clone(), if *missing { false } else { is_dir(item) })
+                })
+                .collect()
+        },
+        claude: if !options.claude_enabled {
+            Vec::new()
+        } else {
+            let mut list = if options.global_enabled {
+                vec![global_claude.clone()]
+            } else {
+                Vec::new()
+            };
+            list.extend(reversed_filtered(b".claude"));
+            dedup(&list)
+        },
+        agents: {
+            let mut list = if options.global_enabled {
+                vec![global_agents.clone()]
+            } else {
+                Vec::new()
+            };
+            list.extend(reversed_filtered(b".agents"));
+            dedup(&list)
+        },
+    }
+}
+
+pub fn global_files(paths: &global_paths::Paths) -> Vec<Vec<u8>> {
+    names()
+        .iter()
+        .map(|name| global_paths::join(&paths.config, name))
+        .collect()
+}

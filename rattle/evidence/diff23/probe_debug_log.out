@@ -1,0 +1,264 @@
+env-init-none.OPENCODE_DEBUG_LOG true
+env-init-none.WSL_DISTRO_NAME true
+env-init-none.WSL_INTEROP true
+env-init-none.OPENCODE_TRANSPORT true
+env-init-none.OPENCODE_SQREQUEST true
+env-init-none.XDG_DATA_HOME true
+sys.os_type "Unix"
+sys.executable_name "./probe_debug_log"
+sys.pid 28398
+env.unset false
+env.1 true
+env.true true
+env.TRUE true
+env.yes true
+env.True false
+env.YES false
+env.Yes false
+env.0 false
+env.false false
+env.empty false
+env. 1 false
+env.1  false
+env.on false
+env.2 false
+env.true
+ false
+args.empty false
+args.pair-debug true
+args.pair-all true
+args.pair-trace true
+args.pair-DEBUG true
+args.pair-Debug true
+args.pair-info false
+args.pair-warn false
+args.pair-error false
+args.pair-off false
+args.pair-empty false
+args.pair-space false
+args.pair-trail false
+args.pair-alone false
+args.pair-later true
+args.first-wins-off false
+args.first-wins-on true
+args.eq-debug true
+args.eq-all true
+args.eq-trace true
+args.eq-ALL true
+args.eq-info false
+args.eq-empty false
+args.eq-empty-then-debug true
+args.eq-double false
+args.eq-space false
+args.eq-trail false
+args.eq-first-wins-off false
+args.eq-then-pair-off false
+args.pair-then-eq-off false
+args.upper-flag false
+args.upper-flag-pair false
+args.single-dash false
+args.bare-debug false
+args.debug-flag false
+args.log-level-prefix false
+args.value-is-flag false
+args.eq-in-value false
+redact.plain "hello world, nothing here"
+redact.empty ""
+redact.bearer "Authorization: Bearer [redacted]"
+redact.bearer-lower "bearer [redacted]"
+redact.bearer-upper "BEARER [redacted]"
+redact.bearer-tab "bearer\tabc123"
+redact.bearer-nospace "Bearerabc123"
+redact.bearer-end "bearer [redacted]"
+redact.bearer-punct "bearer [redacted]!abc"
+redact.bearer-two-spaces "bearer [redacted] abc"
+redact.sk "key is sk-[redacted] end"
+redact.sk-upper "SK-[redacted]"
+redact.sk-underscore "sk_[redacted]"
+redact.sk-empty "sk-[redacted] end"
+redact.sk-at "sk-[redacted]@def.example"
+redact.sk-tokenchars "sk-[redacted] end"
+redact.sk-colon "sk-[redacted]:def"
+redact.sk-in-word "ask-[redacted] bar"
+redact.ghp "ghp_[redacted]"
+redact.gho "gho_[redacted]"
+redact.github-pat "github_pat_[redacted]"
+redact.xoxb "xoxb-[redacted]"
+redact.xoxp "xoxp-[redacted]"
+redact.akia "AKIA[redacted]"
+redact.akia-lower "akia[redacted]"
+redact.akia-in-word "xakia[redacted]"
+redact.url-creds "https://user:pass123@example.com/path?x=1"
+redact.url-token-q "https://example.com/?token=[redacted]&y=2"
+redact.kv-token "token=[redacted]"
+redact.kv-token-space "token = [redacted] done"
+redact.kv-token-colon "token: [redacted]"
+redact.kv-token-quoted "\"token\": \"[redacted]\""
+redact.kv-token-squote "token='[redacted]'"
+redact.kv-TOKEN "TOKEN=[redacted]"
+redact.kv-api-key "api_key=[redacted]"
+redact.kv-api-dash "api-key: [redacted]"
+redact.kv-apikey "apikey=[redacted]"
+redact.kv-x-api-key "x-api-key: [redacted]"
+redact.kv-access "access_token=[redacted]"
+redact.kv-refresh "refresh_token=[redacted]"
+redact.kv-secret "secret=[redacted]"
+redact.kv-password "password=[redacted]"
+redact.kv-authorization-raw "authorization: [redacted]"
+redact.kv-in-word "mytoken=[redacted]"
+redact.kv-tokenize "token[redacted]"
+redact.kv-tokenize-space "token[redacted] abc"
+redact.kv-no-value-end "token:"
+redact.kv-no-value-punct "token: !abc"
+redact.kv-seps-only "token := \"' [redacted]"
+redact.kv-tab-sep "token\t=\t[redacted]"
+redact.kv-value-tokenchars "token=[redacted] rest"
+redact.kv-value-at "token=[redacted]@def"
+redact.kv-overlap "token=[redacted]"
+redact.kv-two "token=[redacted] secret=[redacted]"
+redact.auth-basic "authorization: Basic [redacted]"
+redact.auth-basic-lower "authorization: basic [redacted]"
+redact.auth-bearer-tab "authorization: Bearer\t[redacted]"
+redact.auth-bearer-multispace "authorization: Bearer   [redacted] x"
+redact.auth-bearer-noval "authorization: [redacted] "
+redact.auth-bearer-punct "authorization: [redacted] !x"
+redact.auth-bearer-attached "authorization: [redacted]"
+redact.auth-bearer-colon "authorization: [redacted]: abc123"
+redact.auth-bearer-end "authorization: [redacted]"
+redact.token-bearer "token: Bearer [redacted]"
+redact.password-basic "password: basic [redacted]"
+redact.auth-digest "authorization: Digest [redacted]"
+redact.auth-digest-nl "authorization: Digest [redacted]\nnext line token=[redacted]"
+redact.auth-digest-noval "authorization: [redacted] "
+redact.auth-digest-attached "authorization: [redacted]"
+redact.digest-bare "Digest username=\"u\""
+redact.prefix-in-value "token=[redacted]"
+redact.key-after-prefix-skip "sk-[redacted] token=[redacted]"
+redact.newline-plain "line1\nline2 token=[redacted]\nline3"
+redact.nul "a\000token=[redacted]\000b"
+redact.utf8 "caf\195\169 token=[redacted] \226\130\172"
+redact.percent "token=[redacted]%20def"
+redact.semicolon "token=[redacted]; other=1"
+redact.comma "token=[redacted],other"
+redact.hash "token=[redacted]#frag"
+redact.question "token=[redacted]?x"
+redact.amp "token=[redacted]&x=1"
+redact.bracket "[token=[redacted]]"
+redact.secretary "secret[redacted]"
+redact.passwords "password[redacted]"
+redact.authorizations "authorization[redacted]: Bearer [redacted]"
+trunc.short "abc"
+trunc.exact500 "###"
+trunc.len500 500
+trunc.len501 514
+trunc.tail501 "aaaaa...[truncated]"
+trunc.max0 "...[truncated]"
+trunc.max0-empty ""
+trunc.max3 "abc...[truncated]"
+trunc.max3-exact "abc"
+trunc.neg-invalid "String.sub / Bytes.sub"
+trunc.neg-empty-invalid "String.sub / Bytes.sub"
+ci.hit true
+ci.hit-upper-needle true
+ci.miss false
+ci.empty-needle false
+ci.empty-both false
+ci.empty-hay false
+ci.longer false
+ci.exact true
+ci.substr-end true
+ci.wsl true
+ci.nonascii false
+ts.masked "########-######"
+ts.len 15
+ts.bracket true
+clock.masked "##:##:##.###"
+clock.len 12
+clock.bracket true
+os.unset "os_type=Unix ostype=Linux osrelease=7.0.0-58-generic wsl=false"
+os.interop "os_type=Unix ostype=Linux osrelease=7.0.0-58-generic wsl=true"
+os.distro "os_type=Unix ostype=Linux osrelease=7.0.0-58-generic wsl=true wsl_distro=Ubuntu"
+os.distro-empty "os_type=Unix ostype=Linux osrelease=7.0.0-58-generic wsl=true wsl_distro="
+state.unset-enabled false
+state.unset-path-none true
+state.off-stderr ""
+state.off-enabled false
+state.off-path-none true
+state.off-idempotent-stderr ""
+state.off-idempotent-enabled false
+state.off-ensure-enabled false
+state.off-no-dir true
+args-on.stderr ""
+args-on.enabled true
+args-on.path-masked "/tmp/xhj_rattle##_dbg/data#/opencode/log/opencode-debug-########-######-#####.log"
+args-on.path-dir true
+args-on.path-pid true
+args-on.file-perm 384
+args-on.dir-perm 488
+args-on.dir-list "opencode-debug-########-######-#####.log"
+args-on.header0 "##:##:##.### debug log started version=#.#.# exe=./probe_debug_log pid=#####"
+args-on.header1 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+args-on.header2 "##:##:##.### transport_env=(unset) sqrequest_env=(unset)"
+args-on.header3 ""
+args-on.enabled-after-env0 true
+args-on.reinit-stderr ""
+args-on.reinit-same-path true
+args-on.line0 "##:##:##.### debug log started version=#.#.# exe=./probe_debug_log pid=#####"
+args-on.line1 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+args-on.line2 "##:##:##.### transport_env=(unset) sqrequest_env=(unset)"
+args-on.line3 "##:##:##.### hello token=[redacted] world"
+args-on.line4 "##:##:##.### fmt x ##"
+args-on.line5 "##:##:##.### multi"
+args-on.line6 "line secret=[redacted] end"
+args-on.line7 "##:##:##.### authorization: Digest [redacted]"
+args-on.line8 "after digest"
+args-on.line9 ""
+args-on.bytes 390
+env-on.unset-enabled true
+env-on.unset-path-none true
+env-on.log-before-init-no-file true
+env-on.stderr-masked "opencode: debug log: /tmp/xhj_rattle##_dbg/data#/opencode/log/opencode-debug-########-######-#####.log\n"
+env-on.path-masked "/tmp/xhj_rattle##_dbg/data#/opencode/log/opencode-debug-########-######-#####.log"
+env-on.same-file-as-args true
+env-on.line0 "##:##:##.### debug log started version=#.#.# exe=./probe_debug_log pid=#####"
+env-on.line1 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+env-on.line2 "##:##:##.### transport_env=(unset) sqrequest_env=(unset)"
+env-on.line3 "##:##:##.### hello token=[redacted] world"
+env-on.line4 "##:##:##.### fmt x ##"
+env-on.line5 "##:##:##.### multi"
+env-on.line6 "line secret=[redacted] end"
+env-on.line7 "##:##:##.### authorization: Digest [redacted]"
+env-on.line8 "after digest"
+env-on.line9 "##:##:##.### debug log started version=? exe=./probe_debug_log pid=#####"
+env-on.line10 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+env-on.line11 "##:##:##.### transport_env=(unset) sqrequest_env=(unset)"
+env-on.line12 ""
+ensure.stderr-masked "opencode: debug log: /tmp/xhj_rattle##_dbg/deep/a/b/opencode/log/opencode-debug-########-######-#####.log\n"
+ensure.enabled true
+ensure.path-masked "/tmp/xhj_rattle##_dbg/deep/a/b/opencode/log/opencode-debug-########-######-#####.log"
+ensure.deep-dir true
+ensure-off.stderr ""
+ensure-off.enabled false
+transport.empty-masked "##:##:##.### transport_env= sqrequest_env=/tmp/sq req"
+transport.ws-masked "##:##:##.### transport_env=ws sqrequest_env="
+fail-ancestor.stderr-masked "opencode: debug log disabled, cannot open /tmp/xhj_rattle##_dbg/blocker/opencode/log/opencode-debug-########-######-#####.log: /tmp/xhj_rattle##_dbg/blocker/opencode/log/opencode-debug-########-######-#####.log: Not a directory\n"
+fail-ancestor.enabled false
+fail-ancestor.path-none true
+fail-ancestor.reinit-stderr ""
+fail-ancestor.ensure-enabled false
+fail-logfile.stderr-masked "opencode: debug log disabled, cannot open /tmp/xhj_rattle##_dbg/data#/opencode/log/opencode-debug-########-######-#####.log: /tmp/xhj_rattle##_dbg/data#/opencode/log/opencode-debug-########-######-#####.log: Not a directory\n"
+fail-logfile.enabled false
+append.same-path true
+append.dir-masked "opencode-debug-########-######-#####.log"
+append.line0 "##:##:##.### debug log started version=a exe=./probe_debug_log pid=#####"
+append.line1 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+append.line2 "##:##:##.### transport_env=ws sqrequest_env="
+append.line3 "##:##:##.### first"
+append.line4 "##:##:##.### debug log started version=b exe=./probe_debug_log pid=#####"
+append.line5 "##:##:##.### os_type=Unix ostype=Linux osrelease=#.#.#-##-generic wsl=true wsl_distro="
+append.line6 "##:##:##.### transport_env=ws sqrequest_env="
+append.line7 ""
+reset.enabled-env1 true
+reset.path-none true
+reset.enabled-env0 false
+PROBE_DONE

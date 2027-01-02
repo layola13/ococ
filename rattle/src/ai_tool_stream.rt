@@ -1,0 +1,353 @@
+// Port of OCaml lib/ai_tool_stream.ml (cat-sla, frozen
+// oracle, 196 lines), full module: the shared accumulation
+// of streamed tool-call input deltas. A delta starts a tool
+// when its key is new, appends text otherwise, and exposes
+// the cumulative partial input (partial-JSON parsed, {}
+// when unparseable). Finishing parses the final input
+// strictly: a local call with incomplete/malformed input
+// becomes a tool-input-error event, a provider-executed
+// one fails. Byte strings throughout; Json from
+// crate::json, parse_partial from crate::ai_core (slice 19
+// subset). The oracle's ~adapter argument is ignored there
+// (~adapter:_), so it is omitted here. The caller's
+// missing-tool error is generic (the oracle's 'a in
+// ('b, 'a) result): append_or_start / append_existing take
+// missing: E and return Result<_, E>; finish / finish_all
+// keep the oracle's string error as Vec<u8>. State is the
+// insertion-ordered association list, passed by value as
+// in the oracle. String.trim is the OCaml set (space, tab,
+// LF, CR, FF; VT is not trimmed, probed in
+// diff19/probe_tst.out), so a VT-only final input is
+// malformed, not empty.
+
+use crate::ai_core;
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub enum Event {
+    InputStart { id: Vec<u8>, name: Vec<u8> },
+    InputDelta {
+        id: Vec<u8>,
+        name: Vec<u8>,
+        text: Vec<u8>,
+        input: Json,
+    },
+    InputEnd { id: Vec<u8>, name: Vec<u8> },
+    InputError {
+        id: Vec<u8>,
+        name: Vec<u8>,
+        raw: Vec<u8>,
+    },
+    Call {
+        id: Vec<u8>,
+        name: Vec<u8>,
+        input: Json,
+        provider_executed: bool,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct Entry {
+    pub id: Vec<u8>,
+    pub name: Vec<u8>,
+    pub text: Vec<u8>,
+    pub provider_executed: bool,
+}
+
+// Insertion-ordered, like the original record keyed by
+// index/item.
+pub type State = Vec<(Vec<u8>, Entry)>;
+
+pub fn empty() -> State {
+    Vec::new()
+}
+
+fn field(name: &[u8], value: Json) -> (Vec<u8>, Json) {
+    (Vec::from(name), value)
+}
+
+pub fn event_to_json(event: &Event) -> Json {
+    match event {
+        Event::InputStart { id, name } => Json::Object(vec![
+            field(b"type", Json::String(Vec::from(&b"tool-input-start"[..]))),
+            field(b"id", Json::String(id.clone())),
+            field(b"name", Json::String(name.clone())),
+        ]),
+        Event::InputDelta {
+            id,
+            name,
+            text,
+            input,
+        } => Json::Object(vec![
+            field(b"type", Json::String(Vec::from(&b"tool-input-delta"[..]))),
+            field(b"id", Json::String(id.clone())),
+            field(b"name", Json::String(name.clone())),
+            field(b"text", Json::String(text.clone())),
+            field(b"input", input.clone()),
+        ]),
+        Event::InputEnd { id, name } => Json::Object(vec![
+            field(b"type", Json::String(Vec::from(&b"tool-input-end"[..]))),
+            field(b"id", Json::String(id.clone())),
+            field(b"name", Json::String(name.clone())),
+        ]),
+        Event::InputError { id, name, raw } => Json::Object(vec![
+            field(b"type", Json::String(Vec::from(&b"tool-input-error"[..]))),
+            field(b"id", Json::String(id.clone())),
+            field(b"name", Json::String(name.clone())),
+            field(b"raw", Json::String(raw.clone())),
+        ]),
+        Event::Call {
+            id,
+            name,
+            input,
+            provider_executed,
+        } => {
+            let mut fields = vec![
+                field(b"type", Json::String(Vec::from(&b"tool-call"[..]))),
+                field(b"id", Json::String(id.clone())),
+                field(b"name", Json::String(name.clone())),
+                field(b"input", input.clone()),
+            ];
+            if *provider_executed {
+                fields.push(field(b"providerExecuted", Json::Bool(true)));
+            }
+            Json::Object(fields)
+        }
+    }
+}
+
+fn trim_is_empty(text: &[u8]) -> bool {
+    text.iter()
+        .all(|c| b" \t\n\r\x0c".contains(c))
+}
+
+pub fn partial_input(text: &[u8]) -> Json {
+    if trim_is_empty(text) {
+        Json::Object(Vec::new())
+    } else {
+        match ai_core::parse_partial(text) {
+            Ok(value) => value,
+            Err(_) => Json::Object(Vec::new()),
+        }
+    }
+}
+
+pub fn replace(mut state: State, key: &[u8], entry: Entry) -> State {
+    if state.iter().any(|(k, _)| k.as_slice() == key) {
+        for (k, existing) in state.iter_mut() {
+            if k.as_slice() == key {
+                *existing = entry.clone();
+            }
+        }
+        state
+    } else {
+        state.push((Vec::from(key), entry));
+        state
+    }
+}
+
+// start: register a tool under key with its initial input
+// text (oracle optional input defaults to "", optional
+// provider_executed to false; both explicit here).
+pub fn start(
+    state: State,
+    key: &[u8],
+    id: &[u8],
+    name: &[u8],
+    input: &[u8],
+    provider_executed: bool,
+) -> State {
+    replace(
+        state,
+        key,
+        Entry {
+            id: Vec::from(id),
+            name: Vec::from(name),
+            text: Vec::from(input),
+            provider_executed,
+        },
+    )
+}
+
+#[derive(Clone, Drop)]
+pub struct Delta {
+    pub id: Option<Vec<u8>>,
+    pub name: Option<Vec<u8>>,
+    pub text: Vec<u8>,
+}
+
+fn lookup<'a>(state: &'a State, key: &[u8]) -> Option<&'a Entry> {
+    for (k, entry) in state {
+        if k.as_slice() == key {
+            return Some(entry);
+        }
+    }
+    None
+}
+
+// appendOrStart: a new key starts the tool (input-start
+// then input-delta); an existing key appends, keeping the
+// accumulated identity whatever the delta carries. A delta
+// for a new key without identity (missing or empty id or
+// name) is the caller's missing-tool error.
+pub fn append_or_start<E: Drop>(
+    state: State,
+    key: &[u8],
+    delta: &Delta,
+    missing: E,
+) -> Result<(State, Vec<Event>), E> {
+    match lookup(&state, key) {
+        Some(existing) => {
+            let mut entry = existing.clone();
+            entry.text.extend_from_slice(&delta.text);
+            let event = Event::InputDelta {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                text: delta.text.clone(),
+                input: partial_input(&entry.text),
+            };
+            Ok((replace(state, key, entry), vec![event]))
+        }
+        None => match (&delta.id, &delta.name) {
+            (Some(id), Some(name)) if !id.is_empty() && !name.is_empty() => {
+                let entry = Entry {
+                    id: id.clone(),
+                    name: name.clone(),
+                    text: delta.text.clone(),
+                    provider_executed: false,
+                };
+                let events = vec![
+                    Event::InputStart {
+                        id: id.clone(),
+                        name: name.clone(),
+                    },
+                    Event::InputDelta {
+                        id: id.clone(),
+                        name: name.clone(),
+                        text: delta.text.clone(),
+                        input: partial_input(&delta.text),
+                    },
+                ];
+                Ok((replace(state, key, entry), events))
+            }
+            _ => Err(missing),
+        },
+    }
+}
+
+// appendExisting: the provider must have started the tool.
+pub fn append_existing<E: Drop>(
+    state: State,
+    key: &[u8],
+    text: &[u8],
+    missing: E,
+) -> Result<(State, Vec<Event>), E> {
+    match lookup(&state, key) {
+        None => Err(missing),
+        Some(existing) => {
+            let mut entry = existing.clone();
+            entry.text.extend_from_slice(text);
+            let event = Event::InputDelta {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                text: Vec::from(text),
+                input: partial_input(&entry.text),
+            };
+            Ok((replace(state, key, entry), vec![event]))
+        }
+    }
+}
+
+pub fn finish_entry(
+    entry: &Entry,
+    final_input: Option<&[u8]>,
+) -> Result<Vec<Event>, Vec<u8>> {
+    let raw: &[u8] = final_input.unwrap_or(&entry.text);
+    let parsed: Result<Json, Vec<u8>> = if trim_is_empty(raw) {
+        Ok(Json::Object(Vec::<(Vec<u8>, Json)>::new()))
+    } else {
+        crate::json::parse(raw).map_err(|_| Vec::new())
+    };
+    match parsed {
+        Ok(input) => Ok(vec![
+            Event::InputEnd {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+            },
+            Event::Call {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                input,
+                provider_executed: entry.provider_executed,
+            },
+        ]),
+        Err(_) => {
+            if entry.provider_executed {
+                let mut error =
+                    Vec::from(&b"Invalid tool input for "[..]);
+                error.extend_from_slice(&entry.name);
+                error.extend_from_slice(b": ");
+                error.extend_from_slice(raw);
+                Err(error)
+            } else {
+                Ok(vec![
+                    Event::InputEnd {
+                        id: entry.id.clone(),
+                        name: entry.name.clone(),
+                    },
+                    Event::InputError {
+                        id: entry.id.clone(),
+                        name: entry.name.clone(),
+                        raw: Vec::from(raw),
+                    },
+                ])
+            }
+        }
+    }
+}
+
+// finish: one tool, removed from state (even when the
+// provider-executed error fires, the oracle has already
+// filtered it out; the Err channel carries no state, so
+// the caller keeps its pre-finish state on error, exactly
+// as the oracle's Result does). final_input overrides the
+// accumulated text without losing it for the error raw. A
+// missing key is Ok with no events and the state intact.
+pub fn finish(
+    state: State,
+    key: &[u8],
+    final_input: Option<&[u8]>,
+) -> Result<(State, Vec<Event>), Vec<u8>> {
+    match lookup(&state, key) {
+        None => Ok((state, Vec::new())),
+        Some(existing) => {
+            let entry = existing.clone();
+            let remaining: State = state
+                .into_iter()
+                .filter(|(k, _)| k.as_slice() != key)
+                .collect();
+            match finish_entry(&entry, final_input) {
+                Ok(events) => Ok((remaining, events)),
+                Err(error) => Err(error),
+            }
+        }
+    }
+}
+
+// finishAll: every tool in insertion order; one malformed
+// local call does not drop valid parallel calls, but a
+// malformed provider-executed call fails the whole batch
+// (events accumulated so far are discarded with the Err,
+// as in the oracle).
+pub fn finish_all(
+    state: State,
+) -> Result<(State, Vec<Event>), Vec<u8>> {
+    let mut events = Vec::new();
+    for (_, entry) in &state {
+        match finish_entry(entry, None) {
+            Ok(mut entry_events) => events.append(&mut entry_events),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok((Vec::new(), events))
+}

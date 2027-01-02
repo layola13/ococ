@@ -1,0 +1,749 @@
+// Port of OCaml lib/openapi.ml (cat-sla, frozen oracle,
+// 402 lines, full module): OpenAPI document post-processing
+// (liftParameterDescriptions + stabilizeOpenApi, pure JSON
+// transforms) plus the bundled document / web-shell snapshot
+// decoding (base64 + external gzip). Byte strings are
+// Vec<u8>; JSON is crate::json::Json with field order and
+// duplicate keys preserved exactly as in the oracle (the
+// parser's first-position/last-value dedup is crate::json's,
+// direct construction keeps duplicates and every map below
+// rewrites ALL occurrences while every find/assoc reads the
+// FIRST — probe-pinned).
+//
+// Dependencies: crate::json (find / to_string),
+// crate::sha256::sha256_hex (Provider_bedrock.sha256_hex),
+// crate::which_util::which, crate::web_shell_snapshot
+// (gzip_base64 / raw_length, real ported table).
+//
+// Injected contracts (neighbours not ported / process IO):
+// - Openapi_snapshot is NOT ported (726-line base64 table):
+//   document_text takes snapshot_gzip_base64 /
+//   snapshot_raw_length from the caller, who must pass
+//   Openapi_snapshot.gzip_base64 / .raw_length verbatim
+//   (571048 raw bytes) once that module is ported.
+// - Global_paths.current is not ported: gunzip_text /
+//   document_text / web_shell_text take `bin`, the host's
+//   (Global_paths.current ()).bin, plus the which_util host
+//   closures is_executable (Unix.stat S_REG + access X_OK,
+//   any Unix_error false) and sys_getenv (Sys.getenv_opt);
+//   the which search itself is crate::which_util::which
+//   with env omitted, exactly the oracle's
+//   Which_util.which ~bin "gzip".
+// - run_gzip is the host process spawn: run
+//   [gzip; "-dc"] with stdin = text, stdout captured,
+//   stderr to /dev/null, feeding stdin concurrently with
+//   draining stdout (oracle writer thread); answer
+//   Some(stdout) iff the process exits WEXITED 0, None on
+//   any spawn/IO failure or nonzero/signal exit — trailing
+//   garbage after a valid member is None even though
+//   stdout was produced (probe-pinned). gunzip_text only
+//   calls it when which found a gzip, passing that path.
+// - The oracle's process-global document_cache /
+//   web_shell_cache refs are caller-held state:
+//   DocumentCache below, one per process, initially both
+//   None. A failed decode leaves the cache None (retry on
+//   next call); a success is cached and later calls answer
+//   it without touching gzip (probe: nogzip mode None,
+//   success then cached).
+//
+// Exceptions: canonical / shape / stabilize can raise the
+// oracle's two failwiths; they return Result<_, Vec<u8>>
+// with Err carrying the Failure message bytes verbatim
+// ("Recursive anonymous OpenAPI component: <name>" /
+// "Content-addressed OpenAPI component collision:
+// <target>"). collapse_copies uses shape with no inline
+// components, which cannot raise, so it stays total.
+// Everything else is total (gunzip/document/web_shell
+// swallow every failure into None, as the oracle does).
+//
+// Semantics pinned by the probe
+// (diff30/openapi/probe_openapi.out, 309 lines):
+// - lift_parameter: a parameter already carrying any
+//   "description" field (null/0 count) or without an object
+//   "schema" is unchanged. Description source priority: the
+//   FIRST lone-{description} allOf member, else schema's
+//   own string description; non-string descriptions never
+//   lift. On lift, schema loses ALL description and allOf
+//   fields, all lone-{description} allOf members drop (not
+//   just the source), kept members collapse: none -> rest
+//   object, exactly one with empty rest -> that member
+//   verbatim (even a string/null/array), otherwise rest
+//   with ("allOf", kept) appended LAST. The lifted
+//   description is appended at the END of the parameter;
+//   every "schema" field is replaced in place (duplicates
+//   included, value computed from the first).
+// - lift_parameter_descriptions rewrites only
+//   paths.<item>.<operation>.parameters arrays; every
+//   other shape passes through; duplicate paths/parameters
+//   keys: first is read, all are replaced.
+// - rename_refs renames only "$ref" string values starting
+//   with the exact prefix (name may be empty or contain
+//   '/'); other strings/keys untouched, recursion into
+//   arrays/objects everywhere.
+// - canonical sorts object keys bytewise (stable for
+//   duplicate keys), arrays keep order; a "$ref" to an
+//   inline component is replaced BY ITS CONTENT under the
+//   same "$ref" key (canonicalized recursively, seen-set
+//   per path so siblings may reuse, recursion through any
+//   key raises). Inline lookup is first-match. shape is
+//   Json.to_string of canonical (number text verbatim, so
+//   1 and 1.0 have different shapes).
+// - strip_underscore_digits removes one trailing "_<digits>"
+//   or a lone trailing '_' ("a_1_" -> "a_1", "__" -> "_");
+//   encoded_base therefore also fires on "FooEncoded_"
+//   and bare "Encoded_2". strip_suffix_digits removes all
+//   trailing digits ("Union_12" -> "Union_").
+// - schemas_of is [] for every missing/non-object level;
+//   with_schemas replaces "schemas" in every object
+//   "components" that has one, inserts nothing, and leaves
+//   non-object components/documents unchanged.
+// - collapse_copies folds <base>_<digits> (or <base>_)
+//   into <base> when the base exists and shapes match with
+//   refs to copies resolved through the copy chain;
+//   pruning iterates to a fixpoint (a copy kept only via
+//   another copy drops when that copy drops, and a chain
+//   Foo_1_2 -> Foo_1 survives Foo_1 itself not folding).
+//   Refs document-wide resolve to the final original;
+//   folded schema entries (all duplicates of the name)
+//   are removed, order otherwise kept. No copies: the
+//   document is returned untouched.
+// - stabilize: anonymous = schemas whose strip_suffix_
+//   digits is a present family base (Union_/Objects_/
+//   Arrays_ — the bases themselves are anonymous too) or
+//   whose strip_underscore_digits is an encoded base
+//   derived from any <X>Encoded_<digits> name (so both
+//   FooEncoded and FooEncoded_2 rename when either _N
+//   sibling exists). Rename is strip_underscore_digits
+//   ^ "_" ^ first 12 hex of sha256(shape with anonymous
+//   inlined); recursive anonymous refs raise. The stable
+//   schema list dedups by target name keeping the FIRST,
+//   raising collision when a later same-target schema's
+//   plain shape differs (identical anonymous content
+//   dedups silently); it is then sorted by name and
+//   collapse_copies runs last. With no schemas at all a
+//   non-object "schemas" is still replaced by {} (stable
+//   list is []), while a document without components is
+//   unchanged apart from identity ref renaming.
+// - base64_decode: length must be a multiple of 4; '='
+//   is padding only in the c/d slots with the oracle's
+//   quirks — "QQ=Q" decodes to "A" (d dropped), padding
+//   groups may repeat ("QQ==QQ==" -> "AA"), '=' in a/b
+//   or any non-alphabet byte (incl. whitespace, '-_',
+//   >= 0x80) is None; non-canonical trailing bits are
+//   accepted ("QR==" -> "A").
+// - gunzip_text: valid member(s) concatenate, empty
+//   member is Some(""), empty input / garbage / truncated
+//   / trailing garbage are None; no gzip on the which
+//   search is None. document_text/web_shell_text are
+//   Some only when decode+gunzip succeed AND the length
+//   equals the snapshot raw_length exactly.
+
+use crate::json;
+use crate::json::Json;
+use crate::sha256;
+use crate::web_shell_snapshot;
+use crate::which_util;
+
+pub type Fields = Vec<(Vec<u8>, Json)>;
+
+fn assoc<'a>(name: &[u8], fields: &'a [(Vec<u8>, Json)]) -> Option<&'a Json> {
+    for (k, v) in fields {
+        if k.as_slice() == name {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn mem_assoc(name: &[u8], fields: &[(Vec<u8>, Json)]) -> bool {
+    assoc(name, fields).is_some()
+}
+
+pub fn remove_field(name: &[u8], fields: &Fields) -> Fields {
+    fields
+        .iter()
+        .filter(|(k, _)| k.as_slice() != name)
+        .cloned()
+        .collect()
+}
+
+pub fn is_description(node: &Json) -> bool {
+    match node {
+        Json::Object(fields) if fields.len() == 1 => {
+            fields[0].0.as_slice() == b"description"
+                && matches!(fields[0].1, Json::String(_))
+        }
+        _ => false,
+    }
+}
+
+pub fn description_of(node: &Json) -> Option<Vec<u8>> {
+    match node {
+        Json::Object(fields) if fields.len() == 1 => {
+            if fields[0].0.as_slice() == b"description" {
+                match &fields[0].1 {
+                    Json::String(s) => Some(s.clone()),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+// liftParameterDescriptions: move schema.description (or a lone
+// {description} allOf member) onto the parameter itself.
+pub fn lift_parameter(parameter: &Json) -> Json {
+    let fields = match parameter {
+        Json::Object(fields) => fields,
+        _ => return parameter.clone(),
+    };
+    if json::find(b"description", parameter).is_some() {
+        return parameter.clone();
+    }
+    let schema = match json::find(b"schema", parameter) {
+        Some(Json::Object(schema)) => schema.clone(),
+        _ => return parameter.clone(),
+    };
+    let all_of: Vec<Json> = match assoc(b"allOf", &schema) {
+        Some(Json::Array(members)) => members.clone(),
+        _ => Vec::new(),
+    };
+    let mut description: Option<Vec<u8>> = None;
+    for member in &all_of {
+        if let Some(d) = description_of(member) {
+            description = Some(d);
+            break;
+        }
+    }
+    if description.is_none() {
+        if let Some(Json::String(s)) = assoc(b"description", &schema) {
+            description = Some(s.clone());
+        }
+    }
+    let description = match description {
+        Some(d) => d,
+        None => return parameter.clone(),
+    };
+    let rest = remove_field(b"allOf", &remove_field(b"description", &schema));
+    let kept: Vec<Json> = all_of
+        .iter()
+        .filter(|m| !is_description(m))
+        .cloned()
+        .collect();
+    let schema_prime = if kept.is_empty() {
+        Json::Object(rest)
+    } else if kept.len() == 1 && rest.is_empty() {
+        kept[0].clone()
+    } else {
+        let mut fields = rest;
+        fields.push((b"allOf".to_vec(), Json::Array(kept)));
+        Json::Object(fields)
+    };
+    let mut out: Fields = fields
+        .iter()
+        .map(|(k, v)| {
+            if k.as_slice() == b"schema" {
+                (k.clone(), schema_prime.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
+    out.push((b"description".to_vec(), Json::String(description)));
+    Json::Object(out)
+}
+
+pub fn lift_parameter_descriptions(document: &Json) -> Json {
+    let fields = match document {
+        Json::Object(fields) => fields,
+        _ => return document.clone(),
+    };
+    let paths = match json::find(b"paths", document) {
+        Some(Json::Object(paths)) => paths.clone(),
+        _ => return document.clone(),
+    };
+    let paths: Fields = paths
+        .iter()
+        .map(|(path, item)| match item {
+            Json::Object(operations) => {
+                let operations: Fields = operations
+                    .iter()
+                    .map(|(method, operation)| match operation {
+                        Json::Object(op_fields) => {
+                            match json::find(b"parameters", operation) {
+                                Some(Json::Array(params)) => {
+                                    let lifted: Vec<Json> =
+                                        params.iter().map(lift_parameter).collect();
+                                    let op_fields: Fields = op_fields
+                                        .iter()
+                                        .map(|(k, v)| {
+                                            if k.as_slice() == b"parameters" {
+                                                (
+                                                    k.clone(),
+                                                    Json::Array(lifted.clone()),
+                                                )
+                                            } else {
+                                                (k.clone(), v.clone())
+                                            }
+                                        })
+                                        .collect();
+                                    (method.clone(), Json::Object(op_fields))
+                                }
+                                _ => (method.clone(), operation.clone()),
+                            }
+                        }
+                        _ => (method.clone(), operation.clone()),
+                    })
+                    .collect();
+                (path.clone(), Json::Object(operations))
+            }
+            _ => (path.clone(), item.clone()),
+        })
+        .collect();
+    Json::Object(
+        fields
+            .iter()
+            .map(|(k, v)| {
+                if k.as_slice() == b"paths" {
+                    (k.clone(), Json::Object(paths.clone()))
+                } else {
+                    (k.clone(), v.clone())
+                }
+            })
+            .collect(),
+    )
+}
+
+// --- stabilizeOpenApi ---
+
+pub const PREFIX: &[u8] = b"#/components/schemas/";
+
+pub fn prefix() -> Vec<u8> {
+    PREFIX.to_vec()
+}
+
+pub fn starts_with(p: &[u8], s: &[u8]) -> bool {
+    s.len() >= p.len() && &s[..p.len()] == p
+}
+
+pub fn ref_name(node: &Json) -> Option<Vec<u8>> {
+    match node {
+        Json::String(value) if starts_with(PREFIX, value) => {
+            Some(value[PREFIX.len()..].to_vec())
+        }
+        _ => None,
+    }
+}
+
+pub fn rename_refs<R>(rename: &mut R, node: &Json) -> Json
+where
+    R: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    match node {
+        Json::Array(items) => {
+            Json::Array(items.iter().map(|i| rename_refs(rename, i)).collect())
+        }
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    let name = if key.as_slice() == b"$ref" {
+                        ref_name(value)
+                    } else {
+                        None
+                    };
+                    match name {
+                        Some(name) => {
+                            let mut renamed = PREFIX.to_vec();
+                            renamed.extend_from_slice(&rename(&name));
+                            (key.clone(), Json::String(renamed))
+                        }
+                        None => (key.clone(), rename_refs(rename, value)),
+                    }
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+// Sorted keys, references to inline components replaced by content.
+// Err carries the oracle Failure message.
+pub fn canonical(inline: &[(Vec<u8>, Json)], seen: &[Vec<u8>], node: &Json) -> Result<Json, Vec<u8>> {
+    match node {
+        Json::Array(items) => {
+            let mut out = Vec::new();
+            for item in items {
+                out.push(canonical(inline, seen, item)?);
+            }
+            Ok(Json::Array(out))
+        }
+        Json::Object(fields) => {
+            let mut sorted = fields.clone();
+            // OCaml List.sort is stable; sort_by is stable too.
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out: Fields = Vec::new();
+            for (key, value) in &sorted {
+                let name = if key.as_slice() == b"$ref" {
+                    ref_name(value)
+                } else {
+                    None
+                };
+                match name {
+                    Some(name) if mem_assoc(&name, inline) => {
+                        if seen.iter().any(|s| s == &name) {
+                            let mut msg =
+                                b"Recursive anonymous OpenAPI component: ".to_vec();
+                            msg.extend_from_slice(&name);
+                            return Err(msg);
+                        }
+                        let mut seen2 = seen.to_vec();
+                        seen2.push(name.clone());
+                        let content = assoc(&name, inline).unwrap().clone();
+                        out.push((key.clone(), canonical(inline, &seen2, &content)?));
+                    }
+                    _ => out.push((key.clone(), canonical(inline, seen, value)?)),
+                }
+            }
+            Ok(Json::Object(out))
+        }
+        other => Ok(other.clone()),
+    }
+}
+
+// Oracle shape ?(inline = []): pass &[] for the default.
+pub fn shape(inline: &[(Vec<u8>, Json)], node: &Json) -> Result<Vec<u8>, Vec<u8>> {
+    Ok(json::to_string(&canonical(inline, &[], node)?))
+}
+
+pub fn strip_suffix_digits(name: &[u8]) -> Vec<u8> {
+    let mut i = name.len();
+    while i > 0 && name[i - 1] >= b'0' && name[i - 1] <= b'9' {
+        i -= 1;
+    }
+    name[..i].to_vec()
+}
+
+pub fn strip_underscore_digits(name: &[u8]) -> Vec<u8> {
+    // name.replace(/_\d+$/, "") / name.replace(/_\d*$/, "") variants
+    let n = name.len();
+    let mut i = n;
+    while i > 0 && name[i - 1] >= b'0' && name[i - 1] <= b'9' {
+        i -= 1;
+    }
+    if i < n && i > 0 && name[i - 1] == b'_' {
+        name[..i - 1].to_vec()
+    } else if i == n && n > 0 && name[n - 1] == b'_' {
+        name[..n - 1].to_vec()
+    } else {
+        name.to_vec()
+    }
+}
+
+pub fn encoded_base(name: &[u8]) -> Option<Vec<u8>> {
+    // /^(.+Encoded)_\d+$/
+    let base = strip_underscore_digits(name);
+    if base.as_slice() != name
+        && base.len() >= 7
+        && &base[base.len() - 7..] == b"Encoded"
+    {
+        Some(base)
+    } else {
+        None
+    }
+}
+
+pub fn schemas_of(document: &Json) -> Fields {
+    match json::find(b"components", document) {
+        Some(components) => match json::find(b"schemas", components) {
+            Some(Json::Object(schemas)) => schemas.clone(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    }
+}
+
+pub fn with_schemas(document: &Json, schemas: &Fields) -> Json {
+    match document {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| {
+                    if k.as_slice() == b"components" {
+                        match v {
+                            Json::Object(comp) => (
+                                k.clone(),
+                                Json::Object(
+                                    comp.iter()
+                                        .map(|(k2, v2)| {
+                                            if k2.as_slice() == b"schemas" {
+                                                (
+                                                    k2.clone(),
+                                                    Json::Object(schemas.clone()),
+                                                )
+                                            } else {
+                                                (k2.clone(), v2.clone())
+                                            }
+                                        })
+                                        .collect(),
+                                ),
+                            ),
+                            _ => (k.clone(), v.clone()),
+                        }
+                    } else {
+                        (k.clone(), v.clone())
+                    }
+                })
+                .collect(),
+        ),
+        _ => document.clone(),
+    }
+}
+
+fn resolve_copy(copies: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Vec<u8> {
+    for (copy, original) in copies {
+        if copy.as_slice() == name {
+            return resolve_copy(copies, original);
+        }
+    }
+    name.to_vec()
+}
+
+// collapseCopies: fold <Name>_<N> into <Name> only when deeply equal,
+// treating references to copies as references to originals while
+// those copies still fold.
+pub fn collapse_copies(document: &Json) -> Json {
+    let schemas = schemas_of(document);
+    let mut copies: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for (name, _) in &schemas {
+        let original = strip_underscore_digits(name);
+        if original.as_slice() != name.as_slice() && mem_assoc(&original, &schemas) {
+            copies.push((name.clone(), original));
+        }
+    }
+    // prune to a fixpoint; shape with no inline cannot raise.
+    loop {
+        let kept: Vec<(Vec<u8>, Vec<u8>)> = copies
+            .iter()
+            .filter(|(copy, original)| {
+                let folded = |n: &[u8]| -> Vec<u8> {
+                    let schema = assoc(n, &schemas).unwrap().clone();
+                    let renamed = rename_refs(
+                        &mut |name: &[u8]| resolve_copy(&copies, name),
+                        &schema,
+                    );
+                    shape(&[], &renamed).unwrap_or_default()
+                };
+                folded(copy) == folded(original)
+            })
+            .cloned()
+            .collect();
+        if kept.len() == copies.len() {
+            break;
+        }
+        copies = kept;
+    }
+    if copies.is_empty() {
+        return document.clone();
+    }
+    let result = rename_refs(
+        &mut |name: &[u8]| resolve_copy(&copies, name),
+        document,
+    );
+    let remaining: Fields = schemas_of(&result)
+        .into_iter()
+        .filter(|(name, _)| !copies.iter().any(|(c, _)| c == name))
+        .collect();
+    with_schemas(&result, &remaining)
+}
+
+pub fn stabilize(document: &Json) -> Result<Json, Vec<u8>> {
+    let schemas = schemas_of(document);
+    let families: Vec<Vec<u8>> = [b"Union_".as_slice(), b"Objects_".as_slice(), b"Arrays_".as_slice()]
+        .iter()
+        .filter(|name| mem_assoc(name, &schemas))
+        .map(|name| name.to_vec())
+        .collect();
+    let encoded: Vec<Vec<u8>> = schemas
+        .iter()
+        .filter_map(|(name, _)| encoded_base(name))
+        .collect();
+    let anonymous: Fields = schemas
+        .iter()
+        .filter(|(name, _)| {
+            families.iter().any(|f| f == &strip_suffix_digits(name))
+                || encoded
+                    .iter()
+                    .any(|e| e == &strip_underscore_digits(name))
+        })
+        .cloned()
+        .collect();
+    let mut renames: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for (name, schema) in &anonymous {
+        let hash = sha256::sha256_hex(&shape(&anonymous, schema)?);
+        let mut target = strip_underscore_digits(name);
+        target.push(b'_');
+        target.extend_from_slice(&hash[..12]);
+        renames.push((name.clone(), target));
+    }
+    let rename = |name: &[u8]| -> Vec<u8> {
+        for (from, to) in &renames {
+            if from.as_slice() == name {
+                return to.clone();
+            }
+        }
+        name.to_vec()
+    };
+    let result = rename_refs(&mut |name: &[u8]| rename(name), document);
+    let mut stable: Fields = Vec::new();
+    for (name, schema) in schemas_of(&result) {
+        let target = rename(&name);
+        if let Some(previous) = assoc(&target, &stable) {
+            if shape(&[], previous)? != shape(&[], &schema)? {
+                let mut msg =
+                    b"Content-addressed OpenAPI component collision: ".to_vec();
+                msg.extend_from_slice(&target);
+                return Err(msg);
+            }
+        }
+        if !mem_assoc(&target, &stable) {
+            stable.push((target, schema));
+        }
+    }
+    stable.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(collapse_copies(&with_schemas(&result, &stable)))
+}
+
+// --- bundled document (full schema snapshot) ---
+
+pub fn base64_decode(text: &[u8]) -> Option<Vec<u8>> {
+    fn value(c: u8) -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => -1,
+            _ => -2,
+        }
+    }
+    let length = text.len();
+    if length % 4 != 0 {
+        return None;
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < length {
+        let a = value(text[i]);
+        let b = value(text[i + 1]);
+        let c = value(text[i + 2]);
+        let d = value(text[i + 3]);
+        if a < 0 || b < 0 || c == -2 || d == -2 {
+            return None;
+        }
+        buf.push(((a << 2) | (b >> 4)) as u8);
+        if c >= 0 {
+            buf.push((((b & 15) << 4) | (c >> 2)) as u8);
+        }
+        if d >= 0 && c >= 0 {
+            buf.push((((c & 3) << 6) | d) as u8);
+        }
+        i += 4;
+    }
+    Some(buf)
+}
+
+pub fn gunzip_text<E, S, G>(
+    is_executable: &mut E,
+    sys_getenv: &mut S,
+    run_gzip: &mut G,
+    bin: &[u8],
+    text: &[u8],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+    S: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    G: FnMut(&[u8], &[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let gzip = which_util::which(is_executable, sys_getenv, None, Some(bin), b"gzip")?;
+    run_gzip(&gzip, text)
+}
+
+// Caller-held replacement for the oracle's document_cache /
+// web_shell_cache process-global refs.
+#[derive(Clone, Drop)]
+pub struct DocumentCache {
+    pub document: Option<Vec<u8>>,
+    pub web_shell: Option<Vec<u8>>,
+}
+
+impl DocumentCache {
+    pub fn new() -> DocumentCache {
+        DocumentCache {
+            document: None,
+            web_shell: None,
+        }
+    }
+}
+
+// The full HttpApi document text, decoded once. None only when
+// gzip is unavailable; callers fall back to the generated
+// paths-only document. Snapshot data injected (see header).
+pub fn document_text<E, S, G>(
+    cache: &mut DocumentCache,
+    is_executable: &mut E,
+    sys_getenv: &mut S,
+    run_gzip: &mut G,
+    bin: &[u8],
+    snapshot_gzip_base64: &[u8],
+    snapshot_raw_length: i64,
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+    S: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    G: FnMut(&[u8], &[u8]) -> Option<Vec<u8>> + Drop,
+{
+    if let Some(text) = &cache.document {
+        return Some(text.clone());
+    }
+    let decoded = base64_decode(snapshot_gzip_base64)?;
+    let text = gunzip_text(is_executable, sys_getenv, run_gzip, bin, &decoded)?;
+    if text.len() as i64 == snapshot_raw_length {
+        cache.document = Some(text.clone());
+        Some(text)
+    } else {
+        None
+    }
+}
+
+// The web UI shell HTML (original GET /doc fallback), decoded
+// once. None only when gzip is unavailable; callers fall back
+// to the minimal shell. Snapshot is crate::web_shell_snapshot.
+pub fn web_shell_text<E, S, G>(
+    cache: &mut DocumentCache,
+    is_executable: &mut E,
+    sys_getenv: &mut S,
+    run_gzip: &mut G,
+    bin: &[u8],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+    S: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    G: FnMut(&[u8], &[u8]) -> Option<Vec<u8>> + Drop,
+{
+    if let Some(text) = &cache.web_shell {
+        return Some(text.clone());
+    }
+    let decoded = base64_decode(&web_shell_snapshot::gzip_base64())?;
+    let text = gunzip_text(is_executable, sys_getenv, run_gzip, bin, &decoded)?;
+    if text.len() as i64 == web_shell_snapshot::raw_length() {
+        cache.web_shell = Some(text.clone());
+        Some(text)
+    } else {
+        None
+    }
+}

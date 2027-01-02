@@ -1,0 +1,760 @@
+// Differential driver, slice 15: x25519 / project_id /
+// shell_select / codemode_fetch. Mirrors
+// diff15/oracle_main15.ml scenario for scenario; host
+// closures run on the same /tmp/xhj_rattle15_fix fixture
+// (real FS), env is a fake map mirroring oracle putenv.
+pub mod codemode_fetch;
+pub mod filename_util;
+pub mod json;
+pub mod project_id;
+pub mod sha1;
+pub mod shell_select;
+pub mod which_util;
+pub mod x25519;
+
+use std::cell::RefCell;
+use std::os::unix::fs::PermissionsExt;
+use std::rc::Rc;
+
+use json::Json;
+use shell_select::{Platform, Priority};
+
+const FIX: &[u8] = b"/tmp/xhj_rattle15_fix";
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for &c in s {
+        out.push_str(&format!("{:02x}", c));
+    }
+    out
+}
+
+fn opt(value: &Option<Vec<u8>>) -> String {
+    match value {
+        None => "None".to_string(),
+        Some(s) => format!("Some({})", hex(s)),
+    }
+}
+
+fn path_str(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).into_owned()
+}
+
+fn unhex(h: &str) -> Vec<u8> {
+    let bytes = h.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let hi = (bytes[i] as char).to_digit(16).unwrap() as u8;
+        let lo = (bytes[i + 1] as char).to_digit(16).unwrap() as u8;
+        out.push(hi * 16 + lo);
+        i += 2;
+    }
+    out
+}
+
+fn main() {
+    // x25519
+    println!("x base={}", hex(&x25519::base_point()));
+    let pairs: Vec<(&str, &str)> = vec![
+        (
+            "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+            "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+        ),
+        (
+            "4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4b3e3e3f2b3e3",
+            "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+        ),
+        (
+            "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+            "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+        ),
+        (
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+        ),
+        (
+            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        ),
+        (
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "0900000000000000000000000000000000000000000000000000000000000080",
+        ),
+        (
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        ),
+        (
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        ),
+    ];
+    for (k, u) in &pairs {
+        let out = x25519::scalar_mult(&unhex(k), &unhex(u)).unwrap();
+        println!("x sm {} {} => {}", k, u, hex(&out));
+    }
+    fn gen_case(seed: i64) -> Vec<u8> {
+        let mut b = vec![0u8; 32];
+        let mut s = seed;
+        for i in 0..32 {
+            s = (s.wrapping_mul(1103515245).wrapping_add(12345))
+                & 0x7fffffff;
+            b[i] = ((s >> 16) & 0xff) as u8;
+        }
+        b
+    }
+    for i in 1..13i64 {
+        let a = gen_case(i * 7919);
+        let b = gen_case(i * 104729 + 13);
+        let pa = x25519::derive_public_key(&a).unwrap();
+        let pb = x25519::derive_public_key(&b).unwrap();
+        let shared_a = x25519::scalar_mult(&a, &pb).unwrap();
+        let shared_b = x25519::scalar_mult(&b, &pa).unwrap();
+        println!(
+            "x gen {} pub_a={} pub_b={} shared_eq={} shared={}",
+            i,
+            hex(&pa),
+            hex(&pb),
+            shared_a == shared_b,
+            hex(&shared_a)
+        );
+    }
+    let show_err = |r: Result<Vec<u8>, Vec<u8>>| match r {
+        Ok(v) => hex(&v),
+        Err(m) => format!("IA:{}", String::from_utf8_lossy(&m)),
+    };
+    println!(
+        "x err both={}",
+        show_err(x25519::scalar_mult(b"a", b"b"))
+    );
+    println!(
+        "x err u={}",
+        show_err(x25519::scalar_mult(&vec![b'k'; 32], b"b"))
+    );
+    println!(
+        "x err priv={}",
+        show_err(x25519::derive_public_key(b""))
+    );
+    println!(
+        "x err 33={}",
+        show_err(x25519::scalar_mult(&vec![b'k'; 33], &vec![b'u'; 32]))
+    );
+
+    // project_id normalize_remote table
+    let norms: Vec<&[u8]> = vec![
+        b"https://github.com/Owner/Repo.git",
+        b"https://user:pass@GitHub.COM:8443/a/b.git",
+        b"git@github.com:Owner/Repo.git",
+        b"github.com:Owner/Repo",
+        b"file:///tmp/repo",
+        b"",
+        b"   ",
+        b"no-colon",
+        b"https://github.com",
+        b"https://github.com/.git",
+        b"git@github.com:",
+        b":path",
+        b"@host:path",
+        b"a@b@c:path",
+        b"https://github.com//double//slash//",
+        b"https://github.com/a.git.git",
+        b"https://github.com/a.GIT",
+        b"C:\\path\\repo",
+        b"https://github.com/a/b?query=1",
+        b"https://@github.com/a",
+        b"user@host:/abs/path.git",
+        b"host:~/repo",
+        b"\t https://github.com/a/b \r\n",
+        b"https://github.com/a/.git/",
+    ];
+    for s in &norms {
+        println!(
+            "pi norm {} => {}",
+            hex(s),
+            opt(&project_id::normalize_remote(s))
+        );
+    }
+    // project_id on fixture: real FS host closures
+    let mut read_file = |path: &[u8]| -> Option<Vec<u8>> {
+        std::fs::read(path_str(path)).ok()
+    };
+    let mut exists = |path: &[u8]| -> bool {
+        std::fs::metadata(path_str(path)).is_ok()
+    };
+    let mut is_directory = |path: &[u8]| -> bool {
+        std::fs::metadata(path_str(path))
+            .map(|m| m.is_dir())
+            .unwrap_or(false)
+    };
+    let mut realpath = |path: &[u8]| -> Option<Vec<u8>> {
+        std::fs::canonicalize(path_str(path))
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned().into_bytes())
+    };
+    let mut root_commit = |root: &[u8]| -> Option<Vec<u8>> {
+        // Single-commit fixture repo: HEAD ref target is
+        // the root commit (oracle runs git rev-list).
+        let head = std::fs::read(path_str(root) + "/.git/HEAD").ok()?;
+        let head = String::from_utf8_lossy(&head).trim().to_string();
+        let refname = head.strip_prefix("ref: ")?;
+        let hash =
+            std::fs::read(path_str(root) + "/.git/" + refname).ok()?;
+        let hash = String::from_utf8_lossy(&hash).trim().to_string();
+        if hash.len() == 40 {
+            Some(hash.into_bytes())
+        } else {
+            None
+        }
+    };
+    let fix = String::from_utf8_lossy(FIX).into_owned();
+    let dirs = vec![
+        format!("{}/repo1", fix),
+        format!("{}/repo1/sub/deep", fix),
+        format!("{}/repo2", fix),
+        format!("{}/repo3", fix),
+        format!("{}/repo3/sub", fix),
+        format!("{}/repo4", fix),
+        format!("{}/repo5", fix),
+        format!("{}/repo6", fix),
+        format!("{}/plain", fix),
+        format!("{}/plain/nested", fix),
+        format!("{}/nonexistent-dir", fix),
+        format!("{}/repo1/.git", fix),
+        "/".to_string(),
+    ];
+    for dir in &dirs {
+        let resolved = project_id::resolve(
+            &mut read_file,
+            &mut exists,
+            &mut is_directory,
+            &mut realpath,
+            &mut root_commit,
+            dir.as_bytes(),
+        );
+        let origin = project_id::origin_normalized(
+            &mut read_file,
+            &mut exists,
+            &mut is_directory,
+            &mut realpath,
+            dir.as_bytes(),
+        );
+        let gitdir = project_id::git_dir_of(
+            &mut read_file,
+            &mut exists,
+            &mut is_directory,
+            &mut realpath,
+            dir.as_bytes(),
+        );
+        let gitdir_s = match &gitdir {
+            None => "None".to_string(),
+            Some((root, gd)) => format!("{}|{}", hex(root), hex(gd)),
+        };
+        println!(
+            "pi resolve {} => {} origin={} gitdir={}",
+            dir,
+            hex(&resolved),
+            opt(&origin),
+            gitdir_s
+        );
+    }
+    println!(
+        "pi origin_url repo6={}",
+        opt(&project_id::origin_url(
+            &mut read_file,
+            format!("{}/repo6/.git", fix).as_bytes()
+        ))
+    );
+    println!(
+        "pi cached repo2={} repo5={}",
+        opt(&project_id::cached_id(
+            &mut read_file,
+            format!("{}/repo2/.git", fix).as_bytes()
+        )),
+        opt(&project_id::cached_id(
+            &mut read_file,
+            format!("{}/repo5/.git", fix).as_bytes()
+        ))
+    );
+
+    // shell_select
+    let env: Rc<RefCell<Vec<(Vec<u8>, Vec<u8>)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let set_env = |env: &Rc<RefCell<Vec<(Vec<u8>, Vec<u8>)>>>,
+                   key: &[u8],
+                   value: &[u8]| {
+        let mut env = env.borrow_mut();
+        env.retain(|(k, _)| k.as_slice() != key);
+        env.push((Vec::from(key), Vec::from(value)));
+    };
+    set_env(
+        &env,
+        b"PATH",
+        format!("{}/bin1:{}/bin2", fix, fix).as_bytes(),
+    );
+    let env_get = env.clone();
+    let mut host = shell_select::Host {
+        is_executable: Box::new(|path: &[u8]| {
+            std::fs::metadata(path_str(path))
+                .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+        }),
+        sys_getenv: Box::new(move |name: &[u8]| {
+            env_get
+                .borrow()
+                .iter()
+                .find(|(k, _)| k.as_slice() == name)
+                .map(|(_, v)| v.clone())
+        }),
+        is_file: Box::new(|path: &[u8]| {
+            std::fs::metadata(path_str(path))
+                .map(|m| m.is_file())
+                .unwrap_or(false)
+        }),
+        stat_size: Box::new(|path: &[u8]| {
+            std::fs::metadata(path_str(path))
+                .ok()
+                .map(|m| m.len() as i64)
+        }),
+        realpath: Box::new(|path: &[u8]| {
+            std::fs::canonicalize(path_str(path))
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned().into_bytes())
+        }),
+        read_shells: Box::new(|| std::fs::read("/etc/shells").ok()),
+    };
+    let platform = Platform::Unix;
+    let names: Vec<&[u8]> = vec![
+        b"/bin/bash",
+        b"bash",
+        b"BASH.EXE",
+        b"C:\\bin\\pwsh.exe",
+        b"fish",
+        b"/usr/bin/nu",
+        b"cmd",
+        b"cmd.exe",
+        b"/bin/zsh",
+        b"powershell",
+        b"unknown-shell",
+        b"",
+        b"/",
+        b"a/b/",
+        b".exe",
+        b"x.exe",
+        b"C:/tools/fish.exe",
+        b"rel\\path\\dash",
+        b"/bin/sh.exe",
+        b"pwsh",
+    ];
+    for f in &names {
+        let args: Vec<String> = shell_select::args(platform, f, b"CMD")
+            .iter()
+            .map(|a| hex(a))
+            .collect();
+        println!(
+            "ss name {} => {} compat={} login={} ps={} args={}",
+            hex(f),
+            hex(&shell_select::name(platform, f)),
+            shell_select::compatible(platform, f),
+            shell_select::login(platform, f),
+            shell_select::ps(platform, f),
+            args.join(",")
+        );
+    }
+    let shells: Vec<String> = shell_select::unix_shells(&mut host)
+        .iter()
+        .map(|s| hex(s))
+        .collect();
+    println!("ss unix_shells={}", shells.join(","));
+    let items: Vec<String> =
+        shell_select::list(&mut host, platform, None, None)
+            .iter()
+            .map(|it| {
+                format!(
+                    "{}|{}|{}",
+                    hex(&it.path),
+                    hex(&it.name),
+                    it.acceptable
+                )
+            })
+            .collect();
+    println!("ss list={}", items.join(","));
+    let bin2 = format!("{}/bin2", fix);
+    let exec_cases: Vec<(&str, Option<&[u8]>, &[u8])> = vec![
+        ("bash-path", None, b"bash"),
+        ("fish-path", None, b"fish"),
+        ("zsh-bin2", None, b"zsh"),
+        ("missing", None, b"no-such-shell-xhj"),
+        ("abs-sh", None, b"/bin/sh"),
+        ("abs-missing", None, b"/nope-xhj/sh"),
+        ("abs-dir", None, b"/tmp"),
+        ("rel-slash", None, b"bin1/bash"),
+        ("bin-override", Some(bin2.as_bytes()), b"bash"),
+        ("empty", None, b""),
+    ];
+    for (label, bin, file) in &exec_cases {
+        println!(
+            "ss exec {} => {}",
+            label,
+            opt(&shell_select::executable(
+                &mut host, platform, None, *bin, file
+            ))
+        );
+    }
+    let select_cases: Vec<(&str, &[u8], Option<&[u8]>, bool)> = vec![
+        ("config-bash", b"/bin/sh", Some(b"bash"), false),
+        ("config-fish-compat", b"/bin/sh", Some(b"fish"), true),
+        ("config-fish", b"/bin/sh", Some(b"fish"), false),
+        ("config-missing", b"zsh", Some(b"nope-xhj"), false),
+        ("none-shell-zsh", b"zsh", None, false),
+        ("none-shell-empty", b"", None, false),
+        ("none-shell-fish-compat", b"fish", None, true),
+        ("none-shell-abs", b"/bin/sh", None, false),
+    ];
+    for (label, shell_env, file, compat) in &select_cases {
+        set_env(&env, b"SHELL", shell_env);
+        println!(
+            "ss select {} => {} env={}",
+            label,
+            hex(&shell_select::select(
+                &mut host, platform, None, None, *compat, *file
+            )),
+            hex(&shell_select::environment(
+                &mut host, platform, None, *compat
+            ))
+        );
+    }
+    let mut cache = shell_select::ResolveCache::new();
+    shell_select::resolve_reset(&mut cache);
+    set_env(&env, b"SHELL", b"bash");
+    println!(
+        "ss resolve1={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Config,
+            None
+        ))
+    );
+    set_env(&env, b"SHELL", b"zsh");
+    println!(
+        "ss resolve2-cached={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Config,
+            None
+        ))
+    );
+    println!(
+        "ss resolve3-compat={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Compat,
+            None
+        ))
+    );
+    println!(
+        "ss resolve4-bin={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            Some(bin2.as_bytes()),
+            Priority::Config,
+            None
+        ))
+    );
+    shell_select::resolve_reset(&mut cache);
+    println!(
+        "ss resolve5-after-reset={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Config,
+            None
+        ))
+    );
+    println!(
+        "ss resolve6-config={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Config,
+            Some(b"fish")
+        ))
+    );
+    println!(
+        "ss resolve7-config-compat={}",
+        hex(&shell_select::resolve(
+            &mut host,
+            platform,
+            &mut cache,
+            None,
+            None,
+            Priority::Compat,
+            Some(b"fish")
+        ))
+    );
+    let updates = Rc::new(RefCell::new(0i64));
+    let updates_cb = updates.clone();
+    let mut svc = shell_select::create(
+        None,
+        None,
+        Box::new(move || {
+            *updates_cb.borrow_mut() += 1;
+        }),
+    );
+    println!(
+        "ss svc0 shell={} updates={}",
+        opt(&svc.shell),
+        updates.borrow()
+    );
+    shell_select::transform(
+        &mut svc,
+        Box::new(|cell: &mut Option<Vec<u8>>| {
+            *cell = Some(Vec::from(&b"bash"[..]));
+        }),
+    );
+    println!(
+        "ss svc1 shell={} updates={} resolve={}",
+        opt(&svc.shell),
+        updates.borrow(),
+        hex(&shell_select::resolve_service(
+            &mut host,
+            platform,
+            &mut cache,
+            &svc,
+            Priority::Config
+        ))
+    );
+    shell_select::transform(
+        &mut svc,
+        Box::new(|cell: &mut Option<Vec<u8>>| {
+            *cell = Some(Vec::from(&b"fish"[..]));
+        }),
+    );
+    println!(
+        "ss svc2 shell={} updates={} resolve={} compat={}",
+        opt(&svc.shell),
+        updates.borrow(),
+        hex(&shell_select::resolve_service(
+            &mut host,
+            platform,
+            &mut cache,
+            &svc,
+            Priority::Config
+        )),
+        hex(&shell_select::resolve_service(
+            &mut host,
+            platform,
+            &mut cache,
+            &svc,
+            Priority::Compat
+        ))
+    );
+    shell_select::reload(&mut svc);
+    println!("ss svc3 reload-same updates={}", updates.borrow());
+    let svc_items: Vec<String> =
+        shell_select::list_service(&mut host, platform, &svc)
+            .iter()
+            .map(|it| hex(&it.path))
+            .collect();
+    println!("ss svc list={}", svc_items.join(","));
+    for f in [
+        &b"/bin/bash"[..],
+        b"bash",
+        b"fish",
+        b"/nope-xhj/fish",
+        b"nope-xhj",
+    ] {
+        let it = shell_select::info(&mut host, platform, None, None, f);
+        println!(
+            "ss info {} => {}|{}|{}",
+            hex(f),
+            hex(&it.path),
+            hex(&it.name),
+            it.acceptable
+        );
+    }
+
+    // codemode_fetch
+    fn j(s: &[u8]) -> Json {
+        json::parse(s).unwrap()
+    }
+    let cf_args: Vec<&[u8]> = vec![
+        b"[\"https://x\"]",
+        b"[\"https://x\",{\"method\":\"post\"}]",
+        b"[\"https://x\",{\"method\":\" head \"}]",
+        b"[\"https://x\",{\"method\":123}]",
+        b"[\"https://x\",{\"method\":null}]",
+        b"[\"https://x\",null]",
+        b"[]",
+        b"[123]",
+        b"[null,{\"method\":[\"a\",null,true,{\"x\":1},[1]]}]",
+        b"[{\"a\":1},{\"method\":{\"b\":2}}]",
+        b"[\"u\",{\"method\":\"delete\"},\"extra\"]",
+        b"[[1,\"a\",null,false]]",
+        b"[\"u\",{\"method\":\"get\",\"method\":\"post\"}]",
+    ];
+    for s in &cf_args {
+        let args = match j(s) {
+            Json::Array(a) => a,
+            v => vec![v],
+        };
+        let (m, u) = codemode_fetch::display(&args);
+        println!(
+            "cf {} idem={} display={}|{}",
+            hex(s),
+            codemode_fetch::idempotent(&args),
+            hex(&m),
+            hex(&u)
+        );
+    }
+    for u in [
+        &b"https://example.com/a#frag"[..],
+        b"file:///etc/passwd",
+        b"FILE:///x",
+        b"https://user:pass@example.com/",
+        b"opencode://api",
+        b"no-scheme",
+        b":foo",
+        b"",
+        b"mailto:a@b.c",
+    ] {
+        let shown = match codemode_fetch::validate_initial(u) {
+            Ok(s) => format!("Ok({})", hex(&s)),
+            Err(e) => format!("Err({})", hex(&e)),
+        };
+        println!("cf vi {} => {}", hex(u), shown);
+    }
+    for u in [
+        &b"https://example.com/b#frag"[..],
+        b"https://user@example.com/",
+        b"file:///etc/passwd",
+        b"/relative",
+        b"",
+        b"data:text/plain,hi",
+    ] {
+        let shown = match codemode_fetch::validate_redirect(u) {
+            Ok(s) => format!("Ok({})", hex(&s)),
+            Err(e) => format!("Err({})", hex(&e)),
+        };
+        println!("cf vr {} => {}", hex(u), shown);
+    }
+    for (st, m) in [
+        (301i64, &b"POST"[..]),
+        (302, b"post"),
+        (303, b"HEAD"),
+        (303, b"PUT"),
+        (307, b"POST"),
+        (200, b"POST"),
+    ] {
+        let (m2, drop) = codemode_fetch::redirected_method(st, m);
+        println!(
+            "cf rm {} {} => {} drop={} redir={}",
+            st,
+            String::from_utf8_lossy(m),
+            String::from_utf8_lossy(&m2),
+            drop,
+            codemode_fetch::is_redirect_status(st)
+        );
+    }
+    for u in [
+        &b"https://User@Example.COM:8443/a/b"[..],
+        b"https://example.com",
+        b"file:///etc/passwd",
+        b"no-scheme",
+        b"https://a@b@c/d",
+        b":foo",
+        b"",
+    ] {
+        println!(
+            "cf origin {} => {}",
+            hex(u),
+            hex(&codemode_fetch::origin_of(u))
+        );
+    }
+    println!(
+        "cf enc={}",
+        hex(&codemode_fetch::encode_uri_component(
+            b"a b/c?d=e&f\xc3\xa9\x01~!*'()"
+        ))
+    );
+    let hdr_cases: Vec<(&[u8], &[u8], Vec<(Vec<u8>, Vec<u8>)>)> = vec![
+        (b"/tmp/a b", b"/api", vec![]),
+        (
+            b"/tmp/a",
+            b"/api",
+            vec![
+                (Vec::from(&b"X-Custom"[..]), Vec::from(&b"1"[..])),
+                (Vec::from(&b"x-custom"[..]), Vec::from(&b"2"[..])),
+            ],
+        ),
+        (
+            b"/tmp/a",
+            b"/api",
+            vec![
+                (
+                    Vec::from(&b"X-OpenCode-Directory"[..]),
+                    Vec::from(&b"keep"[..]),
+                ),
+                (Vec::from(&b"A"[..]), Vec::from(&b"1"[..])),
+            ],
+        ),
+        (
+            b"/tmp/a",
+            b"/api?location[directory]=/x",
+            vec![(Vec::from(&b"A"[..]), Vec::from(&b"1"[..]))],
+        ),
+        (
+            b"",
+            b"/api",
+            vec![
+                (Vec::from(&b"B"[..]), Vec::from(&b"2"[..])),
+                (Vec::from(&b"a"[..]), Vec::from(&b"1"[..])),
+                (Vec::from(&b"B"[..]), Vec::from(&b"3"[..])),
+            ],
+        ),
+    ];
+    for (dir, path, hdrs) in &hdr_cases {
+        let out: Vec<String> =
+            codemode_fetch::opencode_headers(dir, path, hdrs)
+                .iter()
+                .map(|(k, v)| format!("{}={}", hex(k), hex(v)))
+                .collect();
+        println!(
+            "cf hdrs {} {} => {}",
+            hex(dir),
+            hex(path),
+            out.join(",")
+        );
+    }
+    let statuses: Vec<String> = codemode_fetch::redirect_statuses()
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    println!(
+        "cf consts {} {} {}",
+        codemode_fetch::TIMEOUT_MS,
+        codemode_fetch::MAX_REDIRECTS,
+        statuses.join(",")
+    );
+}

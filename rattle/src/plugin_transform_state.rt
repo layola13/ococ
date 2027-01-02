@@ -1,22 +1,47 @@
 // Subset of OCaml lib/plugin_transform.ml module State
 // (cat-sla, frozen oracle, lines 573-806): create / get /
 // transform / reload / revision / batch / shutdown /
-// changes. The group machinery (with_group, disable,
-// grouped registrations) is not ported yet; transforms
-// registered here always run. Oracle exceptions (a
-// raising transform or listener) are the Err channel
-// carrying the Failure message bytes: get leaves dirty
-// set so a retry raises again, transform registers
-// before notifying so a raising notify returns no
-// dispose, and batch runs notifications even when the
-// body raised with the body's error winning (all
-// probed). Closures are Fn (shared) because notify is
-// reentered by reentrant transforms; the batch registry
-// is the oracle's module-global current_batch, here
-// thread-local. The editor type is erased to
-// Rc<dyn Any> (State is single-generic over the state
-// type; capturing a two-generic handle into the batch /
-// dispose closures does not typecheck in Rattle).
+// changes, plus the group machinery (group /
+// group_failed / with_group / disable). A transform
+// registered under current_group (with_group) joins that
+// group; registering into a failed group is a no-op
+// registration returning a no-op dispose (no changed).
+// When a grouped transform raises during get's replay,
+// disable detaches every group registration in reverse
+// registration order (each detach invalidates its owner),
+// then calls report(failure, notify_thunk) once with
+// failure.state the failing State's name and
+// failure.cause the Printexc.to_string form
+// Failure(<OCaml %S quoting>) of the payload; the thunk
+// changed-notifies each owner once (deduplicated by
+// owner, order by descending last-registration position)
+// whenever report calls it, however often, and a raising
+// listener skips the remaining owners and propagates
+// through report/disable/get. After a successful disable
+// the read restarts from a fresh candidate without the
+// group (the failing pass does not continue, partial
+// edits are discarded); a raising report propagates
+// after detaching, leaving the State dirty for a later
+// get. Oracle quirk kept: dispose does not remove the
+// registration from its group (the oracle filter compares
+// option blocks physically and never matches), so
+// disable still thunk-notifies owners of disposed
+// registrations, though their detach is a no-op. Oracle
+// exceptions (a raising transform, listener or report)
+// are the Err channel carrying the Failure message
+// bytes: an ungrouped raising transform leaves dirty set
+// so a retry raises again, transform registers before
+// notifying so a raising notify returns no dispose, and
+// batch runs notifications even when the body raised
+// with the body's error winning (all probed). Closures
+// are Fn (shared) because notify is reentered by
+// reentrant transforms; the batch and group registries
+// are the oracle's module-global current_batch /
+// current_group, here thread-local. The editor type is
+// erased to Rc<dyn Any> (State is single-generic over
+// the state type; capturing a two-generic handle into
+// the batch / dispose closures does not typecheck in
+// Rattle).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -27,10 +52,124 @@ use crate::json::{self, Json};
 pub type EditorValue = Rc<dyn Any + Drop>;
 pub type Error = Vec<u8>;
 
+#[derive(Clone, Drop)]
+pub struct Failure {
+    pub state: Vec<u8>,
+    // Printexc.to_string of the oracle cause exn; the Err
+    // channel carries Failure payloads, so this is always
+    // Failure(<OCaml %S quoting>) here.
+    pub cause: Vec<u8>,
+}
+
+pub type NotifyThunk = Rc<dyn Fn() -> Result<(), Error> + Drop + 'static>;
+pub type GroupReport =
+    Rc<dyn Fn(&Failure, NotifyThunk) -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+struct Registration {
+    remove: Rc<dyn Fn() -> bool + Drop + 'static>,
+    notify: NotifyThunk,
+    // Owning State id, for per-owner notification dedupe.
+    owner: i64,
+}
+
 #[derive(Drop)]
+struct GroupInner {
+    failed: bool,
+    // Most recent first (oracle cons list); never shrinks
+    // (see the dispose quirk in the module header).
+    registrations: Vec<Registration>,
+    report: GroupReport,
+}
+
+#[derive(Clone, Drop)]
+pub struct Group {
+    inner: Rc<RefCell<GroupInner>>,
+}
+
+pub fn group(report: GroupReport) -> Group {
+    Group {
+        inner: Rc::new(RefCell::new(GroupInner {
+            failed: false,
+            registrations: Vec::new(),
+            report,
+        })),
+    }
+}
+
+pub fn group_failed(group: &Group) -> bool {
+    group.inner.borrow().failed
+}
+
+// Disable once: mark failed first, detach every
+// registration in reverse registration order, then
+// report with the owner-deduplicated notify thunk. A
+// raising report (or listener via the thunk) propagates
+// after detaching; later disables are no-ops.
+pub fn disable(group: &Group, failure: Failure) -> Result<(), Error> {
+    let (registrations, report) = {
+        let mut inner = group.inner.borrow_mut();
+        if inner.failed {
+            return Ok(());
+        }
+        inner.failed = true;
+        (inner.registrations.clone(), inner.report.clone())
+    };
+    let mut notifications: Vec<(i64, NotifyThunk)> = Vec::new();
+    for registration in &registrations {
+        (registration.remove)();
+        if !notifications
+            .iter()
+            .any(|(owner, _)| *owner == registration.owner)
+        {
+            notifications.insert(0, (registration.owner, registration.notify.clone()));
+        }
+    }
+    notifications.reverse();
+    let thunk: NotifyThunk = Rc::new(move || {
+        for (_, notify) in &notifications {
+            notify()?;
+        }
+        Ok(())
+    });
+    report(&failure, thunk)
+}
+
+fn quote_ocaml(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+fn failure_cause(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"Failure("[..]);
+    out.extend_from_slice(&quote_ocaml(payload));
+    out.push(b')');
+    out
+}
+
+#[derive(Clone, Drop)]
 struct Transform {
     id: i64,
     run: Rc<dyn Fn(&EditorValue) -> Result<(), Error> + Drop + 'static>,
+    group: Option<Group>,
 }
 
 #[derive(Drop)]
@@ -46,8 +185,6 @@ struct Inner<S: 'static> {
     version: i64,
     id: i64,
     next_transform_id: i64,
-    applying_ids: Vec<i64>,
-    removed_during_apply: Vec<i64>,
 }
 
 #[derive(Clone, Drop)]
@@ -58,6 +195,25 @@ pub struct State<S: 'static> {
 thread_local! {
     static NEXT_STATE_ID: RefCell<i64> = RefCell::new(0);
     static CURRENT_BATCH: RefCell<Option<Rc<RefCell<Batch>>>> = RefCell::new(None);
+    static CURRENT_GROUP: RefCell<Option<Group>> = RefCell::new(None);
+}
+
+// Run with current_group set to group, restoring the
+// previous group afterwards even when the body raises
+// (Err); nested with_group restores the outer group.
+pub fn with_group<T: Drop, F>(group: &Group, run: F) -> Result<T, Error>
+where
+    F: FnOnce() -> Result<T, Error>,
+{
+    let previous = CURRENT_GROUP.with(|current| {
+        let mut current = current.borrow_mut();
+        let previous = current.clone();
+        *current = Some(group.clone());
+        previous
+    });
+    let result = run();
+    CURRENT_GROUP.with(|current| *current.borrow_mut() = previous);
+    result
 }
 
 #[derive(Drop)]
@@ -92,8 +248,6 @@ pub fn create<S>(
             version: 0,
             id,
             next_transform_id: 0,
-            applying_ids: Vec::new(),
-            removed_during_apply: Vec::new(),
         })),
     }
 }
@@ -109,53 +263,46 @@ fn invalidate<S>(inner: &mut Inner<S>) {
 
 pub fn get<S: Clone + Drop + 'static>(state: &State<S>) -> Result<S, Error> {
     loop {
+        // Snapshot the transform list for this pass (the
+        // oracle applies over the captured list); the live
+        // list stays in place so a reentrant get (disable
+        // thunk, listener, transform body) rebuilds from
+        // the current registrations.
         let (started, initial, editor, transforms) = {
-            let mut inner = state.inner.borrow_mut();
+            let inner = state.inner.borrow();
             if inner.closed || !inner.dirty {
                 return Ok(inner.value.clone());
             }
-            let started = inner.version;
-            let transforms = std::mem::take(&mut inner.transforms);
-            inner.applying_ids = transforms.iter().map(|t| t.id).collect();
-            inner.removed_during_apply.clear();
             (
-                started,
+                inner.version,
                 inner.initial.clone(),
                 inner.editor.clone(),
-                transforms,
+                inner.transforms.clone(),
             )
         };
         let next = initial();
         let editor_value = editor(&next);
-        let mut outcome = Ok(());
         for transform in &transforms {
-            outcome = transform.run.as_ref()(&editor_value);
-            if outcome.is_err() {
-                break;
+            if let Err(payload) = transform.run.as_ref()(&editor_value) {
+                match &transform.group {
+                    None => return Err(payload),
+                    Some(group) => {
+                        let name = state.inner.borrow().name.clone();
+                        disable(
+                            group,
+                            Failure {
+                                state: name,
+                                cause: failure_cause(&payload),
+                            },
+                        )?;
+                    }
+                }
             }
             if state.inner.borrow().version != started {
                 break;
             }
         }
-        // Merge back: snapshot transforms minus any removed
-        // during apply, then transforms registered during
-        // apply (oracle list order).
-        let version_now = {
-            let mut inner = state.inner.borrow_mut();
-            let removed = std::mem::take(&mut inner.removed_during_apply);
-            inner.applying_ids.clear();
-            let mut merged: Vec<Transform> = Vec::new();
-            for transform in transforms {
-                if !removed.contains(&transform.id) {
-                    merged.push(transform);
-                }
-            }
-            merged.append(&mut inner.transforms);
-            inner.transforms = merged;
-            inner.version
-        };
-        outcome?;
-        if version_now != started {
+        if state.inner.borrow().version != started {
             continue;
         }
         let mut inner = state.inner.borrow_mut();
@@ -212,20 +359,18 @@ fn remove_transform<S: Drop>(state: &State<S>, id: i64) -> bool {
         inner.transforms.retain(|t| t.id != id);
         invalidate(&mut inner);
         true
-    } else if inner.applying_ids.contains(&id)
-        && !inner.removed_during_apply.contains(&id)
-    {
-        inner.removed_during_apply.push(id);
-        invalidate(&mut inner);
-        true
     } else {
         false
     }
 }
 
-// Registers a transform and returns its dispose. A
-// raising notify propagates as Err and no dispose is
-// returned (the transform stays registered).
+// Registers a transform and returns its dispose. Under
+// with_group the transform joins that group (unless the
+// group already failed: a no-op registration with a
+// no-op dispose and no changed). A raising notify
+// propagates as Err and no dispose is returned (the
+// transform stays registered, unless its group failed
+// and detached it during that notify).
 pub fn transform<S: Clone + Drop + 'static>(
     state: &State<S>,
     update: Rc<dyn Fn(&EditorValue) -> Result<(), Error> + Drop + 'static>,
@@ -233,13 +378,33 @@ pub fn transform<S: Clone + Drop + 'static>(
 where
     State<S>: 'static,
 {
+    let group = CURRENT_GROUP.with(|current| current.borrow().clone());
+    if let Some(group) = &group {
+        if group_failed(group) {
+            return Ok(Box::new(|| Ok(())));
+        }
+    }
     let id = {
         let mut inner = state.inner.borrow_mut();
         inner.next_transform_id += 1;
         let id = inner.next_transform_id;
-        inner.transforms.push(Transform { id, run: update });
+        inner.transforms.push(Transform {
+            id,
+            run: update,
+            group: group.clone(),
+        });
         id
     };
+    if let Some(group) = &group {
+        let remove_state = state.clone();
+        let notify_state = state.clone();
+        let registration = Registration {
+            remove: Rc::new(move || remove_transform(&remove_state, id)),
+            notify: Rc::new(move || changed(&notify_state)),
+            owner: state.inner.borrow().id,
+        };
+        group.inner.borrow_mut().registrations.insert(0, registration);
+    }
     changed(state)?;
     let state_clone = state.clone();
     Ok(Box::new(move || {
@@ -276,6 +441,33 @@ where
     })
 }
 
+// Fallible State.changes (slice 26 addition for the
+// domain registry's publish path): same semantics as
+// changes -- the first call always runs, later calls run
+// only when the serialized projection changed, and
+// published is updated BEFORE notify runs (oracle order),
+// so a notify that raises still records the projection
+// as published and an unchanged retry does not re-run.
+pub fn changes_result<S, P, N>(
+    project: P,
+    notify: N,
+) -> Rc<dyn Fn(&S) -> Result<(), Error> + Drop + 'static>
+where
+    P: Fn(&S) -> Json + Drop + 'static,
+    N: Fn(&S) -> Result<(), Error> + Drop + 'static,
+{
+    let published: Rc<RefCell<Option<Vec<u8>>>> = Rc::new(RefCell::new(None));
+    Rc::new(move |state: &S| {
+        let next = json::to_string(&project(state));
+        if published.borrow().as_deref() != Some(next.as_slice()) {
+            *published.borrow_mut() = Some(next);
+            notify(state)
+        } else {
+            Ok(())
+        }
+    })
+}
+
 fn run_batch<T: Drop, F>(shutdown: bool, run: F) -> Result<T, Error>
 where
     F: FnOnce() -> Result<T, Error>,
@@ -300,7 +492,12 @@ where
         std::mem::take(&mut batch.notifications)
     };
     let mut first_error = None;
-    for (_, mut notify) in notifications.into_iter().rev() {
+    // FIFO: the oracle conses notifications and List.rev's
+    // before iterating (oldest first); push order here is
+    // already oldest first. (Slice 26 fix: was LIFO, which
+    // single-State batches in slices 10/17 could not see;
+    // apply_snapshot's five-domain event order exposed it.)
+    for (_, mut notify) in notifications.into_iter() {
         if let Err(error) = notify() {
             if first_error.is_none() {
                 first_error = Some(error);

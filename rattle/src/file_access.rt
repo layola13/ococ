@@ -1,0 +1,644 @@
+// Port of OCaml lib/file_access.ml (cat-sla, frozen
+// oracle, 320 lines, full module): file access path
+// resolution aligned with opencode FileAccess.resolve /
+// resolvePath / externalDirectoryRequest / key / always /
+// parent, local-environment subset (cross-environment
+// machine placement lives in the machine lines).
+//
+// Injection contract:
+// - Context carries the oracle record fields verbatim
+//   (directory / project_directory / home /
+//   environment_id / ready) plus its two injected probes:
+//   type_following (Some kind when the target exists
+//   following symlinks, None when it does not) and exists.
+//   Both are Rc closures returning Result<_, Error>; an
+//   Err carries the oracle exception's payload bytes
+//   (Failure message) and propagates unchanged at exactly
+//   the point the oracle exception would escape. The
+//   oracle module has no try/with around them.
+// - Context.fs is the one addition to the oracle record:
+//   the oracle hard-wires Unix.lstat / Unix.realpath /
+//   Unix.readlink inside real_prefix; here they are the
+//   FsHost closure bundle so a memory driver answers
+//   exactly like the host. Each closure returns
+//   Ok(Some ..) on success, Ok(None) for the oracle's
+//   caught Unix.Unix_error (any errno: ENOENT, ENOTDIR,
+//   ELOOP, ENAMETOOLONG, EINVAL for an embedded NUL, ...),
+//   and Err(payload) for any other oracle exception,
+//   which propagates. lstat yields the st_kind as
+//   StatKind; only Link vs non-Link is ever distinguished
+//   (the dangling-symlink branch), the other variants are
+//   for host fidelity. realpath/readlink yield the raw
+//   bytes the syscalls return (readlink target unresolved,
+//   possibly relative). No borrow is held across a
+//   callback, so callbacks may re-enter.
+// - Filename.concat (oracle stdlib, used to fold the
+//   lexical suffix onto a real prefix / link target) is
+//   crate::filename_util::concat; the driver must declare
+//   pub mod filename_util alongside pub mod file_access.
+//
+// Byte strings are Vec<u8> throughout; paths are raw
+// bytes (embedded NULs and non-UTF-8 segments pass
+// through the lexical helpers untouched). Optional
+// oracle arguments become explicit parameters:
+// windows_path(win32, ..) and resolve_path(win32, ..)
+// take the oracle's ?win32 default (false) explicitly,
+// resolve takes kind / working_directory as Options.
+//
+// Semantics pinned by diff25/probe_file_access.out
+// against the oracle:
+// - Lexical helpers are POSIX-shaped but root-relative:
+//   normalize_absolute("") = "/", relative input is
+//   treated as root-relative ("a/b" -> "/a/b"), "." and
+//   empty segments drop, ".." pops and clamps at the
+//   root, "..." / "..a" / backslash segments are literal.
+//   join appends even an absolute-looking name
+//   (join "/a" "/b" = "/a/b"). dirname normalizes first
+//   (dirname "" = dirname "a" = "/"). relative is
+//   segment-wise common-prefix; contains is defined via
+//   relative ("" / not ".." / not "../"-prefixed), so
+//   "..foo" children are contained and case matters.
+// - windows_path is identity unless win32; then only
+//   /cygdrive/<d>, /mnt/<d> and /<d> single-letter drive
+//   forms convert (letter uppercased, ":" inserted, "/"
+//   supplied for a bare letter, backslash after the
+//   colon preserved, rest verbatim). Prefixes are exact
+//   and case-sensitive, the prefix must be strictly
+//   longer than the matched text ("/cygdrive/" and "/"
+//   stay), a second letter or a non-letter drive stays.
+// - resolve_path expands "~" to home verbatim (a relative
+//   home then resolves against directory) and "~/x" via
+//   join home x (always root-anchored, directory
+//   ignored, ".." climbs out of home); "~user" and "~~"
+//   are literal segments; "~\\x" expands only on win32.
+//   Quirk: on win32 a converted "C:/foo" is not absolute
+//   to resolve_lexical, so it is appended under directory
+//   ("/work/C:/foo"). resolve itself never passes win32,
+//   so "/cygdrive/c/foo" and "~\\x" stay literal there.
+// - external_directory_request dedups by resource (first
+//   occurrence wins, order preserved), reports the action
+//   as the constant "external_directory" whatever the
+//   items carry, and save is Some only when every kept
+//   item has a save (empty-string save counts).
+// - key is "<byte-length>:<environment_id>:<absolute>"
+//   (length in bytes, so UTF-8 ids count bytes); always
+//   is "<machine>:*" or "*"; parent is dirname of the
+//   normalized absolute (a relative absolute roots it)
+//   paired with the environment id.
+// - project_root walks ancestors upward probing
+//   join(current, ".git") then ".hg" (short-circuit),
+//   nearest wins, root itself is probed before giving
+//   up; the start directory is normalized first.
+// - external_boundary: kind Some suppresses the
+//   type_following probe; kind None probes only when
+//   ready. Cold + unknown type narrows to the path
+//   itself (directory and resource are the absolute
+//   verbatim, unnormalized, save None, exists never
+//   probed). Directory kind (or narrow) keeps absolute
+//   as directory, otherwise dirname(absolute); resource
+//   is join(directory, "*") (normalized) unless narrow.
+//   When ready, project_root(directory) is probed (type
+//   probe first) and save is join(root, "*") or the
+//   resource; when not ready but kind is known, save is
+//   Some(resource) with no exists probing.
+// - real_prefix normalizes first (so ".." through a
+//   symlink collapses lexically before any probe), then
+//   walks to the longest existing prefix: realpath of
+//   that prefix with the lexical suffix folded on via
+//   Filename.concat, normalized. A dangling symlink
+//   (realpath Unix_error, lstat Link, depth < 40) is
+//   judged by its readlink target resolved against its
+//   own directory plus suffix, recursing at depth + 1;
+//   loops and depth >= 40 keep the lexical form. A
+//   readlink Unix_error also keeps the lexical form.
+//   Nonexistent paths fall back to the lexical form.
+// - resolve: absolute via resolve_path(home, working)
+//   with working defaulting to context.directory;
+//   internal requires BOTH lexical containment (working,
+//   or worktree unless worktree is "/") AND real
+//   containment of real_prefix(absolute) under
+//   real_prefix(working) / real_prefix(worktree) (the
+//   worktree real probe is short-circuited when the
+//   working real containment already holds; the working
+//   real probe always runs). Internal resource is
+//   relative(working, absolute) or "." -- relative to
+//   working even when containment came from the
+//   worktree alone, so it can start with "../".
+//   External resource and absolute stay lexical; the
+//   boundary is computed on the lexical absolute when
+//   real containment held (outside link pointing in)
+//   and on the real absolute otherwise (symlink escape,
+//   dangling link judged by target). Probes
+//   (type_following / exists) run only in the external
+//   branch; machine is always None, environment_id
+//   passes through.
+
+use std::rc::Rc;
+
+use crate::filename_util;
+
+pub type Error = Vec<u8>;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Kind {
+    File,
+    Directory,
+}
+
+#[derive(Clone, Drop, PartialEq)]
+pub struct ExternalDirectory {
+    pub action: Vec<u8>,
+    pub directory: Vec<u8>,
+    pub resource: Vec<u8>,
+    pub save: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop, PartialEq)]
+pub struct Target {
+    pub absolute: Vec<u8>,
+    pub resource: Vec<u8>,
+    pub external_directory: Option<ExternalDirectory>,
+    pub environment_id: Vec<u8>,
+    pub machine: Option<Vec<u8>>,
+}
+
+// Oracle external_directory_request tuple, as a struct.
+#[derive(Clone, Drop, PartialEq)]
+pub struct ExternalDirectoryRequest {
+    pub action: Vec<u8>,
+    pub resources: Vec<Vec<u8>>,
+    pub save: Option<Vec<Vec<u8>>>,
+}
+
+// Unix st_kind projection for FsHost::lstat.
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum StatKind {
+    File,
+    Directory,
+    Link,
+    Char,
+    Block,
+    Fifo,
+    Socket,
+}
+
+pub type TypeFollowingFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<Kind>, Error> + Drop + 'static>;
+pub type ExistsFn = Rc<dyn Fn(&[u8]) -> Result<bool, Error> + Drop + 'static>;
+pub type LstatFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<StatKind>, Error> + Drop + 'static>;
+pub type RealpathFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<Vec<u8>>, Error> + Drop + 'static>;
+pub type ReadlinkFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<Vec<u8>>, Error> + Drop + 'static>;
+
+// The Unix probes the oracle hard-wires in real_prefix.
+#[derive(Clone, Drop)]
+pub struct FsHost {
+    pub lstat: LstatFn,
+    pub realpath: RealpathFn,
+    pub readlink: ReadlinkFn,
+}
+
+#[derive(Clone, Drop)]
+pub struct Context {
+    pub directory: Vec<u8>,
+    pub project_directory: Vec<u8>,
+    pub home: Vec<u8>,
+    pub environment_id: Vec<u8>,
+    pub type_following: TypeFollowingFn,
+    pub exists: ExistsFn,
+    pub ready: bool,
+    pub fs: FsHost,
+}
+
+// ---- lexical POSIX path helpers ----
+
+pub fn split(path: &[u8]) -> Vec<Vec<u8>> {
+    path.split(|&c| c == b'/')
+        .filter(|part| !part.is_empty())
+        .map(|part| Vec::from(part))
+        .collect()
+}
+
+pub fn normalize_absolute(path: &[u8]) -> Vec<u8> {
+    let mut acc: Vec<Vec<u8>> = Vec::new();
+    for part in split(path) {
+        if part.as_slice() == b"." {
+            // drop
+        } else if part.as_slice() == b".." {
+            acc.pop();
+        } else {
+            acc.push(part);
+        }
+    }
+    let mut out = vec![b'/'];
+    for (i, part) in acc.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn is_absolute(path: &[u8]) -> bool {
+    !path.is_empty() && path[0] == b'/'
+}
+
+pub fn resolve_lexical(directory: &[u8], input: &[u8]) -> Vec<u8> {
+    if is_absolute(input) {
+        normalize_absolute(input)
+    } else {
+        let mut joined = Vec::from(directory);
+        joined.push(b'/');
+        joined.extend_from_slice(input);
+        normalize_absolute(&joined)
+    }
+}
+
+pub fn dirname(path: &[u8]) -> Vec<u8> {
+    let path = normalize_absolute(path);
+    match path.iter().rposition(|&c| c == b'/') {
+        Some(0) => vec![b'/'],
+        Some(index) => Vec::from(&path[..index]),
+        None => vec![b'/'],
+    }
+}
+
+pub fn join(directory: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut joined = Vec::from(directory);
+    joined.push(b'/');
+    joined.extend_from_slice(name);
+    normalize_absolute(&joined)
+}
+
+pub fn relative(from: &[u8], target: &[u8]) -> Vec<u8> {
+    let from_parts = split(&normalize_absolute(from));
+    let target_parts = split(&normalize_absolute(target));
+    let mut common = 0;
+    while common < from_parts.len()
+        && common < target_parts.len()
+        && from_parts[common] == target_parts[common]
+    {
+        common += 1;
+    }
+    let mut pieces: Vec<Vec<u8>> = Vec::new();
+    for _ in common..from_parts.len() {
+        pieces.push(Vec::from(&b".."[..]));
+    }
+    for part in &target_parts[common..] {
+        pieces.push(part.clone());
+    }
+    let mut out: Vec<u8> = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(piece);
+    }
+    out
+}
+
+// FSUtil.contains
+pub fn contains(parent: &[u8], child: &[u8]) -> bool {
+    let result = relative(parent, child);
+    result.is_empty()
+        || (!is_absolute(&result)
+            && result.as_slice() != b".."
+            && !(result.len() >= 3 && &result[..3] == b"../"))
+}
+
+// FSUtil.windowsPath: identity off win32.
+pub fn windows_path(win32: bool, path: &[u8]) -> Vec<u8> {
+    if !win32 {
+        return Vec::from(path);
+    }
+    fn drive(rest: &[u8]) -> Option<Vec<u8>> {
+        if rest.is_empty() {
+            return None;
+        }
+        let letter = rest[0];
+        if (b'a' <= letter && letter <= b'z')
+            || (b'A' <= letter && letter <= b'Z')
+        {
+            let mut out = vec![letter.to_ascii_uppercase(), b':'];
+            if rest.len() == 1 {
+                out.push(b'/');
+            } else {
+                out.extend_from_slice(&rest[1..]);
+            }
+            Some(out)
+        } else {
+            None
+        }
+    }
+    fn strip_prefix<'a>(prefix: &[u8], path: &'a [u8]) -> Option<&'a [u8]> {
+        if path.len() > prefix.len() && &path[..prefix.len()] == prefix {
+            Some(&path[prefix.len()..])
+        } else {
+            None
+        }
+    }
+    fn after_drive(rest: &[u8]) -> Option<Vec<u8>> {
+        // rest starts at the drive letter; require / or end
+        // after it (or :/ for the /C:/ form).
+        if rest.len() == 1 {
+            drive(rest)
+        } else if rest[1] == b'/' {
+            drive(rest)
+        } else if rest[1] == b':'
+            && (rest.len() == 2 || rest[2] == b'/' || rest[2] == b'\\')
+        {
+            let mut stripped = vec![rest[0]];
+            stripped.extend_from_slice(&rest[2..]);
+            drive(&stripped)
+        } else {
+            None
+        }
+    }
+    for prefix in [&b"/cygdrive/"[..], &b"/mnt/"[..], &b"/"[..]] {
+        if let Some(rest) = strip_prefix(prefix, path) {
+            return match after_drive(rest) {
+                Some(converted) => converted,
+                None => Vec::from(path),
+            };
+        }
+    }
+    Vec::from(path)
+}
+
+// Expand a leading ~ and normalize Windows shell paths
+// before lexical resolution.
+pub fn resolve_path(
+    win32: bool,
+    home: &[u8],
+    directory: &[u8],
+    input: &[u8],
+) -> Vec<u8> {
+    let normalized = windows_path(win32, input);
+    let expanded = if normalized.as_slice() == b"~" {
+        Vec::from(home)
+    } else if normalized.len() >= 2 && &normalized[..2] == b"~/" {
+        join(home, &normalized[2..])
+    } else if win32 && normalized.len() >= 2 && &normalized[..2] == b"~\\" {
+        join(home, &normalized[2..])
+    } else {
+        normalized
+    };
+    resolve_lexical(directory, &expanded)
+}
+
+pub fn external_directory_request(
+    targets: &[Target],
+) -> Option<ExternalDirectoryRequest> {
+    let mut external_items: Vec<ExternalDirectory> = Vec::new();
+    for target in targets {
+        if let Some(item) = &target.external_directory {
+            if !external_items
+                .iter()
+                .any(|seen| seen.resource == item.resource)
+            {
+                external_items.push(item.clone());
+            }
+        }
+    }
+    if external_items.is_empty() {
+        None
+    } else {
+        let resources = external_items
+            .iter()
+            .map(|item| item.resource.clone())
+            .collect();
+        let save = if external_items.iter().all(|item| item.save.is_some()) {
+            Some(
+                external_items
+                    .iter()
+                    .filter_map(|item| item.save.clone())
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        Some(ExternalDirectoryRequest {
+            action: Vec::from(&b"external_directory"[..]),
+            resources,
+            save,
+        })
+    }
+}
+
+// The same path in two environments is two files; the
+// id's length comes first so no id and path can read as
+// another pair's key.
+pub fn key(environment_id: &[u8], absolute: &[u8]) -> Vec<u8> {
+    let mut out = format!("{}:", environment_id.len()).into_bytes();
+    out.extend_from_slice(environment_id);
+    out.push(b':');
+    out.extend_from_slice(absolute);
+    out
+}
+
+pub fn always(target: &Target) -> Vec<u8> {
+    match &target.machine {
+        Some(machine) => {
+            let mut out = machine.clone();
+            out.extend_from_slice(b":*");
+            out
+        }
+        None => Vec::from(&b"*"[..]),
+    }
+}
+
+pub fn parent(target: &Target) -> (Vec<u8>, Vec<u8>) {
+    (dirname(&target.absolute), target.environment_id.clone())
+}
+
+// Project.root: nearest ancestor holding a .git or .hg
+// marker.
+pub fn project_root(
+    exists: &ExistsFn,
+    directory: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let mut current = normalize_absolute(directory);
+    loop {
+        if (exists)(&join(&current, b".git"))?
+            || (exists)(&join(&current, b".hg"))?
+        {
+            return Ok(Some(current));
+        }
+        let parent = dirname(&current);
+        if parent == current {
+            return Ok(None);
+        }
+        current = parent;
+    }
+}
+
+pub fn external_boundary(
+    context: &Context,
+    absolute: &[u8],
+    kind: Option<Kind>,
+) -> Result<ExternalDirectory, Error> {
+    let type_ = match kind {
+        Some(_) => kind,
+        None => {
+            if context.ready {
+                (context.type_following)(absolute)?
+            } else {
+                None
+            }
+        }
+    };
+    // When a cold sandbox's target type is unknown, narrow
+    // the boundary to the path itself rather than widening
+    // to its parent directory.
+    let narrow_cold = !context.ready && type_.is_none();
+    let directory = if type_ == Some(Kind::Directory) || narrow_cold {
+        Vec::from(absolute)
+    } else {
+        dirname(absolute)
+    };
+    let contents = if narrow_cold {
+        Vec::from(absolute)
+    } else {
+        join(&directory, b"*")
+    };
+    let root = if context.ready {
+        project_root(&context.exists, &directory)?
+    } else {
+        None
+    };
+    let save = if narrow_cold {
+        None
+    } else {
+        Some(match &root {
+            Some(root) => join(root, b"*"),
+            None => contents.clone(),
+        })
+    };
+    Ok(ExternalDirectory {
+        action: Vec::from(&b"external_directory"[..]),
+        directory,
+        resource: contents,
+        save,
+    })
+}
+
+// Real path of the longest existing prefix plus the
+// lexical suffix, so a symlink inside the project
+// pointing outside is judged by where it actually lands
+// (audit S3). Nonexistent (memory-driver) paths fall
+// back to the lexical form.
+pub fn real_prefix_depth(
+    fs: &FsHost,
+    depth: i64,
+    path: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let path = normalize_absolute(path);
+    let mut current = path.clone();
+    let mut suffix: Vec<Vec<u8>> = Vec::new();
+    loop {
+        match (fs.lstat)(&current)? {
+            Some(stat_kind) => match (fs.realpath)(&current)? {
+                Some(real) => {
+                    let mut folded = real;
+                    for segment in &suffix {
+                        folded = filename_util::concat(&folded, segment);
+                    }
+                    return Ok(normalize_absolute(&folded));
+                }
+                None => {
+                    // A dangling symlink (or a chain ending
+                    // in one): realpath fails, but a write
+                    // through the link still lands where it
+                    // points, so judge by the link target
+                    // resolved against its own directory,
+                    // not by the lexical path inside the
+                    // workspace. Loops give up at the depth
+                    // cap and keep the lexical form; the
+                    // eventual open fails with ELOOP
+                    // either way.
+                    if stat_kind == StatKind::Link && depth < 40 {
+                        match (fs.readlink)(&current)? {
+                            Some(target) => {
+                                let mut folded =
+                                    resolve_lexical(&dirname(&current), &target);
+                                for segment in &suffix {
+                                    folded =
+                                        filename_util::concat(&folded, segment);
+                                }
+                                return real_prefix_depth(fs, depth + 1, &folded);
+                            }
+                            None => return Ok(path),
+                        }
+                    } else {
+                        return Ok(path);
+                    }
+                }
+            },
+            None => {
+                let parent = dirname(&current);
+                if parent == current {
+                    return Ok(path);
+                }
+                let offset = parent.len() + if parent.as_slice() == b"/" { 0 } else { 1 };
+                suffix.insert(0, Vec::from(&current[offset..]));
+                current = parent;
+            }
+        }
+    }
+}
+
+pub fn real_prefix(fs: &FsHost, path: &[u8]) -> Result<Vec<u8>, Error> {
+    real_prefix_depth(fs, 0, path)
+}
+
+pub fn resolve(
+    context: &Context,
+    kind: Option<Kind>,
+    working_directory: Option<&[u8]>,
+    input: &[u8],
+) -> Result<Target, Error> {
+    let working: &[u8] = match working_directory {
+        Some(working) => working,
+        None => &context.directory,
+    };
+    let absolute = resolve_path(false, &context.home, working, input);
+    let worktree = normalize_absolute(&context.project_directory);
+    let lexical_internal = contains(working, &absolute)
+        || (worktree.as_slice() != b"/" && contains(&worktree, &absolute));
+    let real_absolute = real_prefix(&context.fs, &absolute)?;
+    let real_internal = contains(&real_prefix(&context.fs, working)?, &real_absolute)
+        || (worktree.as_slice() != b"/"
+            && contains(&real_prefix(&context.fs, &worktree)?, &real_absolute));
+    let internal = lexical_internal && real_internal;
+    if internal {
+        let relative = relative(working, &absolute);
+        Ok(Target {
+            absolute,
+            resource: if relative.is_empty() {
+                Vec::from(&b"."[..])
+            } else {
+                relative
+            },
+            external_directory: None,
+            environment_id: context.environment_id.clone(),
+            machine: None,
+        })
+    } else {
+        let boundary_absolute = if real_internal {
+            &absolute
+        } else {
+            &real_absolute
+        };
+        let external = external_boundary(context, boundary_absolute, kind)?;
+        Ok(Target {
+            absolute: absolute.clone(),
+            resource: absolute,
+            external_directory: Some(external),
+            environment_id: context.environment_id.clone(),
+            machine: None,
+        })
+    }
+}

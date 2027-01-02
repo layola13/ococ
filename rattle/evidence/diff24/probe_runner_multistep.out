@@ -1,0 +1,284 @@
+surface run=run tui=tui acp=acp
+ask.nonint.auto.notreq -> once feedback=-
+ask.nonint.auto.notreq log event permission_asked r1 required=false
+ask.nonint.auto.notreq log noninteractive_reply auto=true req=r1 required=false
+ask.nonint.auto.req -> reject feedback=This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.
+ask.nonint.auto.req log event permission_asked r2 required=true
+ask.nonint.auto.req log noninteractive_reply auto=true req=r2 required=true
+ask.nonint.noauto.notreq -> reject feedback=This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.
+ask.nonint.noauto.notreq log event permission_asked r3 required=false
+ask.nonint.noauto.notreq log noninteractive_reply auto=false req=r3 required=false
+ask.nonint.noauto.req -> reject feedback=This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.
+ask.nonint.noauto.req log event permission_asked r4 required=true
+ask.nonint.noauto.req log noninteractive_reply auto=false req=r4 required=true
+ask.autoaccept.notreq -> once feedback=-
+ask.autoaccept.notreq log auto_reply mode=autoaccept req=r5 required=false
+ask.autoaccept.req -> always feedback=fb
+ask.autoaccept.req log auto_reply mode=autoaccept req=r6 required=true
+ask.autoaccept.req log event permission_asked r6 required=true
+ask.autoaccept.req log interactive_ask r6
+ask.interactive.notreq -> always feedback=fb
+ask.interactive.notreq log event permission_asked r7 required=false
+ask.interactive.notreq log interactive_ask r7
+ask.interactive.req -> always feedback=fb
+ask.interactive.req log event permission_asked r8 required=true
+ask.interactive.req log interactive_ask r8
+ask.nonint.raise -> raised Failure nonint-boom
+ask.nonint.raise log event permission_asked r9 required=false
+ask.nonint.raise log noninteractive_reply auto=true req=r9 required=false
+ask.autoaccept.raise -> raised Failure auto-boom
+ask.autoaccept.raise log auto_reply mode=autoaccept req=r10 required=false
+ask.interactive.raise -> raised Failure ask-boom
+ask.interactive.raise log event permission_asked r11 required=false
+ask.event.raise -> raised Failure event-boom
+ask.event.raise log event permission_asked r12 required=false
+create log runner_create id=1 agents=[build,plan] cwd=/work provider=prov1 title=- formatter=- tool_output=- tool_hooks=-
+emit log event runner prompt_admitted in1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+emit log event runner step_started ses1 step=1 attempt=1 [steps=1 retries=0 titles=0 compactions=0 asks=0 last=none]
+emit log event runner step_started ses1 step=2 attempt=1 [steps=2 retries=0 titles=0 compactions=0 asks=0 last=none]
+emit log event runner retry ses1 attempt=1 delay=250 err=provider.rate-limit [steps=2 retries=1 titles=0 compactions=0 asks=0 last=none]
+emit log event runner assistant ses1 a1 [steps=2 retries=1 titles=0 compactions=0 asks=0 last=none]
+emit log event runner title ses1 T [steps=2 retries=1 titles=1 compactions=0 asks=0 last=none]
+emit log event runner prompt_promoted in1 [steps=2 retries=1 titles=1 compactions=0 asks=0 last=none]
+emit log event runner idle ses1 succeeded err=- [steps=2 retries=1 titles=1 compactions=0 asks=0 last=none]
+emit stats steps=2 retries=1 titles=1 compactions=0 asks=0 last=none
+create.ask -> once feedback=-
+create.ask log event permission_asked r20 required=false [steps=2 retries=1 titles=1 compactions=0 asks=1 last=none]
+create.ask log noninteractive_reply auto=true req=r20 required=false
+emit.raise -> raised Failure observer-boom
+emit.raise log event runner step_started ses1 step=3 attempt=1 [steps=3 retries=1 titles=1 compactions=0 asks=1 last=none]
+emit.raise stats steps=3 retries=1 titles=1 compactions=0 asks=1
+create.default log runner_create id=2 agents=[] cwd=/x provider=p title=- formatter=- tool_output=- tool_hooks=-
+create.default stats steps=0 retries=0 titles=1 compactions=0 asks=0
+compact.noconfig -> skipped
+compact.noconfig log store_get ses1 -> some
+compact.noconfig stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.noconfig.nosession -> skipped
+compact.noconfig.nosession log store_get ses1 -> none
+compact.noconfig.nosession stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.config.nosession -> skipped
+compact.config.nosession log store_get ses1 -> none
+compact.config.nosession stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.plan.skipped -> skipped
+compact.plan.skipped log store_get ses1 -> some
+compact.plan.skipped log history ses1
+compact.plan.skipped log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.plan.skipped log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.plan.skipped log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.plan.skipped stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.proceed.splitnone -> skipped
+compact.proceed.splitnone log store_get ses1 -> some
+compact.proceed.splitnone log history ses1
+compact.proceed.splitnone log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.proceed.splitnone log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.proceed.splitnone log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.proceed.splitnone stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.proceed.some -> compacted:SUM
+compact.proceed.some log store_get ses1 -> some
+compact.proceed.some log history ses1
+compact.proceed.some log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.proceed.some log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.proceed.some log event compaction_started ses1 reason=auto [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.proceed.some log summarize prompt=P2
+compact.proceed.some log event compaction_completed ses1 summary=SUM [steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM]
+compact.proceed.some stats steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM
+compact.proceed.summarize-none -> failed
+compact.proceed.summarize-none log store_get ses1 -> some
+compact.proceed.summarize-none log history ses1
+compact.proceed.summarize-none log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.proceed.summarize-none log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.proceed.summarize-none log event compaction_started ses1 reason=auto [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.proceed.summarize-none log summarize prompt=P3
+compact.proceed.summarize-none stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.overflow -> compacted:SUM
+compact.overflow log store_get ses1 -> some
+compact.overflow log history ses1
+compact.overflow log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.overflow log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=overflow_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.overflow log event compaction_started ses1 reason=overflow [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.overflow log summarize prompt=P4
+compact.overflow log event compaction_completed ses1 summary=SUM [steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM]
+compact.overflow stats steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM
+compact.manual -> compacted:SUM
+compact.manual log store_get ses1 -> some
+compact.manual log history ses1
+compact.manual log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.manual log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=manual_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.manual log event compaction_started ses1 reason=manual [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.manual log summarize prompt=P5
+compact.manual log event compaction_completed ses1 summary=SUM [steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM]
+compact.manual stats steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM
+compact.nomodel -> skipped
+compact.nomodel log store_get ses1 -> some
+compact.nomodel log history ses1
+compact.nomodel log estimate_prompt model=//- entries=[msg:msg1,msg:msg2]
+compact.nomodel log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=/ reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.nomodel log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.nomodel stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.summarize.raise -> raised Failure sum-boom
+compact.summarize.raise log store_get ses1 -> some
+compact.summarize.raise log history ses1
+compact.summarize.raise log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.summarize.raise log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.summarize.raise log event compaction_started ses1 reason=auto [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.summarize.raise log summarize prompt=P6
+compact.summarize.raise stats steps=0 retries=0 titles=0 compactions=0 asks=0 last=none
+compact.plan.raise -> raised Failure plan-boom
+compact.plan.raise log store_get ses1 -> some
+compact.plan.raise log history ses1
+compact.plan.raise log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.plan.raise log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.estimate.raise -> raised Failure est-boom
+compact.estimate.raise log store_get ses1 -> some
+compact.estimate.raise log history ses1
+compact.estimate.raise log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.now -> compacted:SUM
+compact.now log store_get ses1 -> some
+compact.now log history ses1
+compact.now log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+compact.now log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=manual_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+compact.now log event compaction_started ses1 reason=manual [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+compact.now log summarize prompt=PN
+compact.now log event compaction_completed ses1 summary=SUM [steps=0 retries=0 titles=0 compactions=1 asks=0 last=ses1:SUM]
+prompt.ok -> ok:succeeded
+prompt.ok log admit runner=17 session=ses1 id=- delivery=steer text=hello
+prompt.ok log store_get ses1 -> some
+prompt.ok log history ses1
+prompt.ok log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+prompt.ok log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+prompt.ok log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+prompt.ok log drain runner=17 session=ses1 reach_queue=true
+prompt.admit-error -> error:admit-denied
+prompt.admit-error log admit runner=18 session=ses1 id=msgX delivery=queue text=hello
+prompt.drain-error -> error:drain-denied
+prompt.drain-error log admit runner=19 session=ses1 id=- delivery=steer text=hello
+prompt.drain-error log store_get ses1 -> some
+prompt.drain-error log drain runner=19 session=ses1 reach_queue=true
+drain.default -> ok:succeeded
+drain.default log store_get ses1 -> some
+drain.default log history ses1
+drain.default log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+drain.default log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+drain.default log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+drain.default log drain runner=20 session=ses1 reach_queue=true
+drain.noqueue -> ok:succeeded
+drain.noqueue log store_get ses1 -> some
+drain.noqueue log history ses1
+drain.noqueue log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+drain.noqueue log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+drain.noqueue log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+drain.noqueue log drain runner=20 session=ses1 reach_queue=false
+prompt.admit.raise -> raised Failure admit-boom
+prompt.admit.raise log admit runner=21 session=ses1 id=- delivery=steer text=hello
+exit_code succeeded=0
+exit_code failed:provider.rate-limit:slow down=1
+exit_code interrupted=1
+exit_code declined=1
+exit_code busy=1
+exit_code no_work=0
+run_prompt.succeeded -> code=0 ok:succeeded
+run_prompt.succeeded log admit runner=22 session=ses1 id=- delivery=steer text=hi
+run_prompt.succeeded log store_get ses1 -> some
+run_prompt.succeeded log drain runner=22 session=ses1 reach_queue=true
+run_prompt.failed:provider.rate-limit:slow down -> code=1 ok:failed:provider.rate-limit:slow down
+run_prompt.failed:provider.rate-limit:slow down log admit runner=23 session=ses1 id=- delivery=steer text=hi
+run_prompt.failed:provider.rate-limit:slow down log store_get ses1 -> some
+run_prompt.failed:provider.rate-limit:slow down log drain runner=23 session=ses1 reach_queue=true
+run_prompt.interrupted -> code=1 ok:interrupted
+run_prompt.interrupted log admit runner=24 session=ses1 id=- delivery=steer text=hi
+run_prompt.interrupted log store_get ses1 -> some
+run_prompt.interrupted log drain runner=24 session=ses1 reach_queue=true
+run_prompt.declined -> code=1 ok:declined
+run_prompt.declined log admit runner=25 session=ses1 id=- delivery=steer text=hi
+run_prompt.declined log store_get ses1 -> some
+run_prompt.declined log drain runner=25 session=ses1 reach_queue=true
+run_prompt.busy -> code=1 ok:busy
+run_prompt.busy log admit runner=26 session=ses1 id=- delivery=steer text=hi
+run_prompt.busy log store_get ses1 -> some
+run_prompt.busy log drain runner=26 session=ses1 reach_queue=true
+run_prompt.no_work -> code=0 ok:no_work
+run_prompt.no_work log admit runner=27 session=ses1 id=- delivery=steer text=hi
+run_prompt.no_work log store_get ses1 -> some
+run_prompt.no_work log drain runner=27 session=ses1 reach_queue=true
+run_prompt.error -> code=1 error:nope
+run_prompt.error log admit runner=28 session=ses1 id=m9 delivery=steer text=hi
+tui_submit -> ok:succeeded
+tui_submit log admit runner=29 session=ses1 id=- delivery=steer text=steer-me
+tui_submit log store_get ses1 -> some
+tui_submit log history ses1
+tui_submit log estimate_prompt model=m1/prov/v1 entries=[msg:msg1,msg:msg2]
+tui_submit log plan auto=true keep=15000 bg=true buffer=tok1000 limit=200000/180000/8000 model=m1/prov reason=auto_trigger estimate=2+100 entries=[msg:msg1,msg:msg2]
+tui_submit log event compaction_skipped ses1 [steps=0 retries=0 titles=0 compactions=0 asks=0 last=none]
+tui_submit log drain runner=29 session=ses1 reach_queue=true
+tui_queue -> ok item=msg_auto delivery=queue text=queue-me
+tui_queue log admit runner=29 session=ses1 id=- delivery=queue text=queue-me
+tui_queue.error -> error:queue-denied
+tui_queue.error log admit runner=29 session=ses1 id=- delivery=queue text=queue-me
+acp_stop.0 -> end_turn
+acp_stop.0 log acp_stop_reason terminal=succeeded finish=- error=-
+acp_stop.1 -> end_turn
+acp_stop.1 log acp_stop_reason terminal=succeeded finish=- error=-
+acp_stop.2 -> cancelled
+acp_stop.2 log acp_stop_reason terminal=interrupted finish=- error=-
+acp_stop.3 -> cancelled
+acp_stop.3 log acp_stop_reason terminal=interrupted finish=length error=-
+acp_stop.4 -> end_turn
+acp_stop.4 log acp_stop_reason terminal=failed finish=- error=-
+acp_stop.5 -> end_turn
+acp_stop.5 log acp_stop_reason terminal=failed finish=- error=-
+acp_stop.6 -> max_tokens
+acp_stop.6 log acp_stop_reason terminal=succeeded finish=length error=-
+acp_stop.7 -> refusal
+acp_stop.7 log acp_stop_reason terminal=succeeded finish=content-filter error=-
+acp_stop.8 -> refusal
+acp_stop.8 log acp_stop_reason terminal=succeeded finish=- error=provider.content-filter
+acp_stop.9 -> cancelled
+acp_stop.9 log acp_stop_reason terminal=succeeded finish=- error=aborted
+acp_stop.10 -> cancelled
+acp_stop.10 log acp_stop_reason terminal=failed finish=length error=aborted
+acp_stop.11 -> cancelled
+acp_stop.11 log acp_stop_reason terminal=interrupted finish=content-filter error=-
+acp_stop.12 -> end_turn
+acp_stop.12 log acp_stop_reason terminal=succeeded finish=stop error=other
+acp_stop.raise -> raised Failure acp-boom
+acp_stop.raise log acp_stop_reason terminal=succeeded finish=- error=-
+acp_prompt.succeeded -> succeeded reason=end_turn
+acp_prompt.succeeded log admit runner=30 session=ses1 id=- delivery=steer text=hi
+acp_prompt.succeeded log store_get ses1 -> some
+acp_prompt.succeeded log drain runner=30 session=ses1 reach_queue=true
+acp_prompt.succeeded log acp_stop_reason terminal=succeeded finish=- error=-
+acp_prompt.failed:provider.rate-limit:slow down -> failed:provider.rate-limit:slow down reason=end_turn
+acp_prompt.failed:provider.rate-limit:slow down log admit runner=31 session=ses1 id=- delivery=steer text=hi
+acp_prompt.failed:provider.rate-limit:slow down log store_get ses1 -> some
+acp_prompt.failed:provider.rate-limit:slow down log drain runner=31 session=ses1 reach_queue=true
+acp_prompt.failed:provider.rate-limit:slow down log acp_stop_reason terminal=failed finish=- error=-
+acp_prompt.interrupted -> interrupted reason=cancelled
+acp_prompt.interrupted log admit runner=32 session=ses1 id=- delivery=steer text=hi
+acp_prompt.interrupted log store_get ses1 -> some
+acp_prompt.interrupted log drain runner=32 session=ses1 reach_queue=true
+acp_prompt.interrupted log acp_stop_reason terminal=interrupted finish=- error=-
+acp_prompt.declined -> declined reason=cancelled
+acp_prompt.declined log admit runner=33 session=ses1 id=- delivery=steer text=hi
+acp_prompt.declined log store_get ses1 -> some
+acp_prompt.declined log drain runner=33 session=ses1 reach_queue=true
+acp_prompt.declined log acp_stop_reason terminal=interrupted finish=- error=-
+acp_prompt.busy -> busy reason=end_turn
+acp_prompt.busy log admit runner=34 session=ses1 id=- delivery=steer text=hi
+acp_prompt.busy log store_get ses1 -> some
+acp_prompt.busy log drain runner=34 session=ses1 reach_queue=true
+acp_prompt.busy log acp_stop_reason terminal=failed finish=- error=-
+acp_prompt.no_work -> no_work reason=end_turn
+acp_prompt.no_work log admit runner=35 session=ses1 id=- delivery=steer text=hi
+acp_prompt.no_work log store_get ses1 -> some
+acp_prompt.no_work log drain runner=35 session=ses1 reach_queue=true
+acp_prompt.no_work log acp_stop_reason terminal=succeeded finish=- error=-
+acp_prompt.error -> error:acp-denied
+acp_prompt.error log admit runner=36 session=ses1 id=- delivery=steer text=hi
+interrupt ses1=true other=false
+is_active=true
+pending=[p1:queued]
+passthrough log interrupt runner=37 session=ses1
+passthrough log interrupt runner=37 session=ses2
+passthrough log is_active runner=37 session=ses1
+passthrough log pending runner=37 session=ses1
+probe done

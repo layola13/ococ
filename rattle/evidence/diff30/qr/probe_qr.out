@@ -1,0 +1,401 @@
+== tables ==
+ecc 7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30
+blocks 1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25
+ver -2 raw=ok:-128 cap=exn:Invalid_argument("index out of bounds") maxbytes=-
+ver -1 raw=ok:-48 cap=exn:Invalid_argument("index out of bounds") maxbytes=-
+ver 0 raw=ok:64 cap=exn:Invalid_argument("index out of bounds") maxbytes=-
+ver 1 raw=ok:208 cap=ok:19 maxbytes=17
+ver 2 raw=ok:359 cap=ok:34 maxbytes=32
+ver 3 raw=ok:567 cap=ok:55 maxbytes=53
+ver 4 raw=ok:807 cap=ok:80 maxbytes=78
+ver 5 raw=ok:1079 cap=ok:108 maxbytes=106
+ver 6 raw=ok:1383 cap=ok:136 maxbytes=134
+ver 7 raw=ok:1568 cap=ok:156 maxbytes=154
+ver 8 raw=ok:1936 cap=ok:194 maxbytes=192
+ver 9 raw=ok:2336 cap=ok:232 maxbytes=230
+ver 10 raw=ok:2768 cap=ok:274 maxbytes=271
+ver 11 raw=ok:3232 cap=ok:324 maxbytes=321
+ver 12 raw=ok:3728 cap=ok:370 maxbytes=367
+ver 13 raw=ok:4256 cap=ok:428 maxbytes=425
+ver 14 raw=ok:4651 cap=ok:461 maxbytes=458
+ver 15 raw=ok:5243 cap=ok:523 maxbytes=520
+ver 16 raw=ok:5867 cap=ok:589 maxbytes=586
+ver 17 raw=ok:6523 cap=ok:647 maxbytes=644
+ver 18 raw=ok:7211 cap=ok:721 maxbytes=718
+ver 19 raw=ok:7931 cap=ok:795 maxbytes=792
+ver 20 raw=ok:8683 cap=ok:861 maxbytes=858
+ver 21 raw=ok:9252 cap=ok:932 maxbytes=929
+ver 22 raw=ok:10068 cap=ok:1006 maxbytes=1003
+ver 23 raw=ok:10916 cap=ok:1094 maxbytes=1091
+ver 24 raw=ok:11796 cap=ok:1174 maxbytes=1171
+ver 25 raw=ok:12708 cap=ok:1276 maxbytes=1273
+ver 26 raw=ok:13652 cap=ok:1370 maxbytes=1367
+ver 27 raw=ok:14628 cap=ok:1468 maxbytes=1465
+ver 28 raw=ok:15371 cap=ok:1531 maxbytes=1528
+ver 29 raw=ok:16411 cap=ok:1631 maxbytes=1628
+ver 30 raw=ok:17483 cap=ok:1735 maxbytes=1732
+ver 31 raw=ok:18587 cap=ok:1843 maxbytes=1840
+ver 32 raw=ok:19723 cap=ok:1955 maxbytes=1952
+ver 33 raw=ok:20891 cap=ok:2071 maxbytes=2068
+ver 34 raw=ok:22091 cap=ok:2191 maxbytes=2188
+ver 35 raw=ok:23008 cap=ok:2306 maxbytes=2303
+ver 36 raw=ok:24272 cap=ok:2434 maxbytes=2431
+ver 37 raw=ok:25568 cap=ok:2566 maxbytes=2563
+ver 38 raw=ok:26896 cap=ok:2702 maxbytes=2699
+ver 39 raw=ok:28256 cap=ok:2812 maxbytes=2809
+ver 40 raw=ok:29648 cap=ok:2956 maxbytes=2953
+ver 41 raw=ok:31072 cap=exn:Invalid_argument("index out of bounds") maxbytes=-
+ver 42 raw=ok:32163 cap=exn:Invalid_argument("index out of bounds") maxbytes=-
+raw huge ok:15489912081648 ok:-2447017071002287525 ok:64
+== masks truth (x,y in 0..5) ==
+mask 0 101010/010101/101010/010101/101010/010101 neg=0001
+mask 1 111111/000000/111111/000000/111111/000000 neg=1011
+mask 2 100100/100100/100100/100100/100100/100100 neg=0110
+mask 3 100100/001001/010010/100100/001001/010010 neg=0000
+mask 4 111000/111000/000111/000111/111000/111000 neg=1110
+mask 5 111111/100000/100100/101010/100100/100000 neg=1110
+mask 6 111111/111000/110110/101010/101101/100011 neg=1110
+mask 7 101010/000111/100011/010101/111000/011100 neg=0000
+== bch ==
+bch 8 10 1335 = ok:9174
+bch 15 10 1335 = ok:15716
+bch 7 12 7973 = ok:31892
+bch 40 12 7973 = ok:167017
+bch 0 10 1335 = ok:0
+bch 5 0 1335 = ok:5
+bch 5 -1 1335 = ok:5
+bch 5 -63 1335 = ok:15
+bch 1 62 1335 = ok:-4611686018427386569
+bch 1 63 1335 = ok:1335
+bch 1 64 1335 = ok:1
+bch -1 10 1335 = ok:-254
+bch 4611686018427387903 10 1335 = ok:-268
+bch 3 10 0 = ok:3072
+bch 3 10 -1 = ok:18014398509481978
+== alignment ==
+align v=-7 size=-11 exn:Division_by_zero
+align v=-7 size=0 exn:Division_by_zero
+align v=-7 size=21 exn:Division_by_zero
+align v=-1 size=13 ok:6,6
+align v=-1 size=0 ok:6,-7
+align v=-1 size=21 ok:6,14
+align v=0 size=17 ok:6,10
+align v=0 size=0 ok:6,-7
+align v=0 size=21 ok:6,14
+align v=1 size=21 ok:
+align v=1 size=0 ok:
+align v=1 size=21 ok:
+align v=2 size=25 ok:6,18
+align v=2 size=0 ok:6,-7
+align v=2 size=21 ok:6,14
+align v=6 size=41 ok:6,34
+align v=6 size=0 ok:6,-7
+align v=6 size=21 ok:6,14
+align v=7 size=45 ok:6,22,38
+align v=7 size=0 ok:6,-23,-7
+align v=7 size=21 ok:6,-2,14
+align v=13 size=69 ok:6,34,62
+align v=13 size=0 ok:6,-35,-7
+align v=13 size=21 ok:6,-14,14
+align v=14 size=73 ok:6,26,46,66
+align v=14 size=0 ok:6,-47,-27,-7
+align v=14 size=21 ok:6,-26,-6,14
+align v=20 size=97 ok:6,34,62,90
+align v=20 size=0 ok:6,-63,-35,-7
+align v=20 size=21 ok:6,-42,-14,14
+align v=21 size=101 ok:6,28,50,72,94
+align v=21 size=0 ok:6,-73,-51,-29,-7
+align v=21 size=21 ok:6,-52,-30,-8,14
+align v=27 size=125 ok:6,34,62,90,118
+align v=27 size=0 ok:6,-91,-63,-35,-7
+align v=27 size=21 ok:6,-70,-42,-14,14
+align v=28 size=129 ok:6,26,50,74,98,122
+align v=28 size=0 ok:6,-103,-79,-55,-31,-7
+align v=28 size=21 ok:6,-82,-58,-34,-10,14
+align v=32 size=145 ok:6,34,60,86,112,138
+align v=32 size=0 ok:6,-111,-85,-59,-33,-7
+align v=32 size=21 ok:6,-90,-64,-38,-12,14
+align v=34 size=153 ok:6,34,62,90,118,146
+align v=34 size=0 ok:6,-119,-91,-63,-35,-7
+align v=34 size=21 ok:6,-98,-70,-42,-14,14
+align v=35 size=157 ok:6,30,54,78,102,126,150
+align v=35 size=0 ok:6,-127,-103,-79,-55,-31,-7
+align v=35 size=21 ok:6,-106,-82,-58,-34,-10,14
+align v=40 size=177 ok:6,30,58,86,114,142,170
+align v=40 size=0 ok:6,-147,-119,-91,-63,-35,-7
+align v=40 size=21 ok:6,-126,-98,-70,-42,-14,14
+align v=41 size=181 ok:6,34,62,90,118,146,174
+align v=41 size=0 ok:6,-147,-119,-91,-63,-35,-7
+align v=41 size=21 ok:6,-126,-98,-70,-42,-14,14
+align v=100 size=417 ok:6,18,46,74,102,130,158,186,214,242,270,298,326,354,382,410
+align v=100 size=0 ok:6,-399,-371,-343,-315,-287,-259,-231,-203,-175,-147,-119,-91,-63,-35,-7
+align v=100 size=21 ok:6,-378,-350,-322,-294,-266,-238,-210,-182,-154,-126,-98,-70,-42,-14,14
+== multiply ==
+mul 0 0 = ok:0
+mul 1 1 = ok:1
+mul 2 128 = ok:29
+mul 255 255 = ok:226
+mul 83 202 = ok:143
+mul 256 2 = ok:58
+mul 2 256 = ok:0
+mul -1 2 = ok:-2089670227099909859
+mul 2 -1 = ok:227
+mul 4611686018427387903 3 = ok:-3566850904877433118
+mul 3 4611686018427387903 = ok:28
+mul 1000000 1000000 = ok:4071092941
+== reed solomon ==
+divisor -1 exn:Invalid_argument("Array.make")
+divisor 0 exn:Invalid_argument("index out of bounds")
+divisor 1 ok:1
+divisor 2 ok:3,2
+divisor 7 ok:127,122,154,164,11,68,117
+divisor 10 ok:216,194,159,111,199,94,95,113,157,193
+divisor 30 ok:212,246,77,73,195,192,75,98,5,70,103,177,22,217,138,51,181,246,72,25,18,46,228,74,216,195,11,106,130,150
+remainder data=[] div=[] ok:
+remainder data=[1] div=[] exn:Invalid_argument("index out of bounds")
+remainder data=[] div=[1,2] ok:0,0
+remainder data=[1,2,3] div=[1,2] ok:4,4
+remainder data=[255,0,128] div=[87,229,146] ok:245,18,158
+remainder data=[300,-1] div=[1,2] ok:139,187
+== data_codewords ==
+dcw empty v=1 len=0 ok:n=19 [64,0,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236]
+dcw A v=1 len=1 ok:n=19 [64,20,16,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17]
+dcw hello v=1 len=11 ok:n=19 [64,180,132,84,196,196,242,5,116,245,36,196,64,236,17,236,17,236,17]
+dcw exact17 v=1 len=17 ok:n=19 [65,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,16]
+dcw over18 v=1 len=18 exn:Invalid_argument("List.init")
+dcw exact17v2 v=2 len=17 ok:n=34 [65,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,16,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236]
+dcw v9max v=9 len=230 ok:n=232 [78,100,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,32]
+dcw v9max+1 v=9 len=231 exn:Invalid_argument("List.init")
+dcw v10len v=10 len=231 ok:n=274 [64,14,116,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,36,32,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17,236,17]
+dcw empty-v0 v=0 len=0 exn:Invalid_argument("index out of bounds")
+dcw empty-v41 v=41 len=0 exn:Invalid_argument("index out of bounds")
+dcw empty-v-1 v=-1 len=0 exn:Invalid_argument("index out of bounds")
+dcw bin v=1 len=4 ok:n=19 [64,64,15,248,0,16,236,17,236,17,236,17,236,17,236,17,236,17,236]
+== add_error_correction ==
+aec v1 v=1 n=19 ok:n=26 [64,84,132,84,196,196,240,236,17,236,17,236,17,236,17,236,17,236,17,77,42,211,187,159,32,132]
+aec v6 v=6 n=136 ok:n=172 [72,52,100,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52,52]
+aec short v=1 n=2 exn:Invalid_argument("index out of bounds")
+aec empty v=1 n=0 exn:Invalid_argument("index out of bounds")
+aec long v=1 n=100 ok:n=26 [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,24,30,105,236,66,92,142]
+aec v0 v=0 n=0 exn:Invalid_argument("index out of bounds")
+aec v41 v=41 n=0 exn:Invalid_argument("index out of bounds")
+== encode sizes / capacity boundaries ==
+enc empty len=0 ok:size=21 ver=1 dark=236 hash=cadca3c7bfb04655
+enc a len=1 ok:size=21 ver=1 dark=228 hash=17010e7d4f7a4cdf
+enc hello len=11 ok:size=21 ver=1 dark=228 hash=a2bb964362493c39
+enc url len=32 ok:size=25 ver=2 dark=305 hash=7e1df2f95595146a
+enc utf8 len=17 ok:size=21 ver=1 dark=224 hash=220d14abcd73ecfb
+enc bin256 len=256 ok:size=57 ver=10 dark=1634 hash=560403cdd415a76d
+enc nuls len=20 ok:size=25 ver=2 dark=324 hash=f2ba4053bcca2245
+enc spaces len=17 ok:size=21 ver=1 dark=232 hash=3dcecc6bfcb5ae9f
+enc v1max len=17 ok:size=21 ver=1 dark=226 hash=292e6da99f8004dd
+enc v1max+1 len=18 ok:size=25 ver=2 dark=320 hash=1f5dc5577fb6648f
+enc v2max len=32 ok:size=25 ver=2 dark=316 hash=f57bec9bf7aa8d95
+enc v2max+1 len=33 ok:size=29 ver=3 dark=430 hash=8ff7463bf825f49b
+enc v3max len=53 ok:size=29 ver=3 dark=432 hash=6c138434fa8305d9
+enc v3max+1 len=54 ok:size=33 ver=4 dark=558 hash=1bcbc66c7ac86bd5
+enc v4max len=78 ok:size=33 ver=4 dark=548 hash=6bb207a28a2eca67
+enc v4max+1 len=79 ok:size=37 ver=5 dark=698 hash=597b32d99ea7f081
+enc v5max len=106 ok:size=37 ver=5 dark=706 hash=8f83728673a456f5
+enc v5max+1 len=107 ok:size=41 ver=6 dark=864 hash=71dadb94f6fc6eb7
+enc v6max len=134 ok:size=41 ver=6 dark=838 hash=7f3a555fd1df179b
+enc v6max+1 len=135 ok:size=45 ver=7 dark=950 hash=57d9fcd8d90a1d07
+enc v7max len=154 ok:size=45 ver=7 dark=962 hash=0d3b9559fde9f539
+enc v7max+1 len=155 ok:size=49 ver=8 dark=1132 hash=02538d4eebe34893
+enc v8max len=192 ok:size=49 ver=8 dark=1098 hash=5b0aa3802e986dd5
+enc v8max+1 len=193 ok:size=53 ver=9 dark=1313 hash=1082f80d266dced2
+enc v9max len=230 ok:size=53 ver=9 dark=1287 hash=b8158adfe6e71134
+enc v9max+1 len=231 ok:size=57 ver=10 dark=1496 hash=28754c747666fa25
+enc v10max len=271 ok:size=57 ver=10 dark=1468 hash=787e08df2116856b
+enc v10max+1 len=272 ok:size=61 ver=11 dark=1722 hash=5b5b9e94444215af
+enc v11max len=321 ok:size=61 ver=11 dark=1692 hash=fdee7959768ffe27
+enc v11max+1 len=322 ok:size=65 ver=12 dark=1893 hash=64a5a24ac841e05c
+enc v12max len=367 ok:size=65 ver=12 dark=1881 hash=1f412c0ecdb4df58
+enc v12max+1 len=368 ok:size=69 ver=13 dark=2154 hash=70e7c7fcdea36071
+enc v13max len=425 ok:size=69 ver=13 dark=2122 hash=cd063e36795a62a5
+enc v13max+1 len=426 ok:size=73 ver=14 dark=2710 hash=4788f93837ccc347
+enc v14max len=458 ok:size=73 ver=14 dark=2704 hash=c1bc5e350108973b
+enc v14max+1 len=459 ok:size=77 ver=15 dark=2961 hash=cada2ba113ec7ece
+enc v15max len=520 ok:size=77 ver=15 dark=3022 hash=3ff6fde11c5bbfc9
+enc v15max+1 len=521 ok:size=81 ver=16 dark=3340 hash=8c0a74dfb644b9f5
+enc v16max len=586 ok:size=81 ver=16 dark=3356 hash=2fa1388d88aaea31
+enc v16max+1 len=587 ok:size=85 ver=17 dark=3684 hash=47717079246f0ac5
+enc v17max len=644 ok:size=85 ver=17 dark=3651 hash=6f59e90572db6adc
+enc v17max+1 len=645 ok:size=89 ver=18 dark=3973 hash=b7fe805f7fbde976
+enc v18max len=718 ok:size=89 ver=18 dark=3965 hash=a0efcbbc315105a4
+enc v18max+1 len=719 ok:size=93 ver=19 dark=4412 hash=a9e48863c88f5c05
+enc v19max len=792 ok:size=93 ver=19 dark=4416 hash=081f324756d9774f
+enc v19max+1 len=793 ok:size=97 ver=20 dark=4815 hash=c8df0d556c49477a
+enc v20max len=858 ok:size=97 ver=20 dark=4773 hash=3b8a1933b34bab1a
+enc v20max+1 len=859 ok:size=101 ver=21 dark=5164 hash=b7d0c0513bfa426f
+enc v21max len=929 ok:size=101 ver=21 dark=5223 hash=eb310811b8b6d094
+enc v21max+1 len=930 ok:size=105 ver=22 dark=5549 hash=8f02c0d90fd0a488
+enc v22max len=1003 ok:size=105 ver=22 dark=5583 hash=11a16a568641055a
+enc v22max+1 len=1004 ok:size=109 ver=23 dark=6074 hash=1be6ed8d34121921
+enc v23max len=1091 ok:size=109 ver=23 dark=6058 hash=0736ce89b936f157
+enc v23max+1 len=1092 ok:size=113 ver=24 dark=6479 hash=c15f5b4fb8811dc6
+enc v24max len=1171 ok:size=113 ver=24 dark=6475 hash=3bdc4e03a8258778
+enc v24max+1 len=1172 ok:size=117 ver=25 dark=6938 hash=343dfcf3a88bd187
+enc v25max len=1273 ok:size=117 ver=25 dark=6916 hash=1535e4132300fc11
+enc v25max+1 len=1274 ok:size=121 ver=26 dark=7368 hash=140160186c06b845
+enc v26max len=1367 ok:size=121 ver=26 dark=7350 hash=1a538a95daf64c91
+enc v26max+1 len=1368 ok:size=125 ver=27 dark=7968 hash=7e72a4a9bad160bd
+enc v27max len=1465 ok:size=125 ver=27 dark=7940 hash=b6ec0ba68868ba0f
+enc v27max+1 len=1466 ok:size=129 ver=28 dark=8478 hash=1f8806e220f2e0f9
+enc v28max len=1528 ok:size=129 ver=28 dark=8488 hash=bc222b5054ef8305
+enc v28max+1 len=1529 ok:size=133 ver=29 dark=8944 hash=090800ed026c8a91
+enc v29max len=1628 ok:size=133 ver=29 dark=8960 hash=c83df65fbe77eff9
+enc v29max+1 len=1629 ok:size=137 ver=30 dark=9554 hash=c75bf04cd66470af
+enc v30max len=1732 ok:size=137 ver=30 dark=9550 hash=0a29c1b44c81bda7
+enc v30max+1 len=1733 ok:size=141 ver=31 dark=10202 hash=71252ca373f762c9
+enc v31max len=1840 ok:size=141 ver=31 dark=10238 hash=1dcfa21ed9ce94d3
+enc v31max+1 len=1841 ok:size=145 ver=32 dark=10672 hash=da507adede486217
+enc v32max len=1952 ok:size=145 ver=32 dark=10666 hash=dfcfefc55e5d97bd
+enc v32max+1 len=1953 ok:size=149 ver=33 dark=11124 hash=6b00e0981ebadf5f
+enc v33max len=2068 ok:size=149 ver=33 dark=11158 hash=ea69911a1a9ba739
+enc v33max+1 len=2069 ok:size=153 ver=34 dark=11794 hash=a481cc62a07d9ba5
+enc v34max len=2188 ok:size=153 ver=34 dark=11776 hash=cae8ae970691110b
+enc v34max+1 len=2189 ok:size=157 ver=35 dark=12450 hash=ca9cc078c08d97fd
+enc v35max len=2303 ok:size=157 ver=35 dark=12464 hash=17b7902d1332ccf7
+enc v35max+1 len=2304 ok:size=161 ver=36 dark=13170 hash=4dffeadd9bd060ff
+enc v36max len=2431 ok:size=161 ver=36 dark=13176 hash=3890fef3afa42ea1
+enc v36max+1 len=2432 ok:size=165 ver=37 dark=13860 hash=480655754d90dce1
+enc v37max len=2563 ok:size=165 ver=37 dark=13848 hash=a8026f48d8b51dc5
+enc v37max+1 len=2564 ok:size=169 ver=38 dark=14422 hash=971587baa740784b
+enc v38max len=2699 ok:size=169 ver=38 dark=14408 hash=028ea248a70a38b5
+enc v38max+1 len=2700 ok:size=173 ver=39 dark=15092 hash=cd63f62cef029369
+enc v39max len=2809 ok:size=173 ver=39 dark=15175 hash=d833b8c2a7ebb5f4
+enc v39max+1 len=2810 ok:size=177 ver=40 dark=15876 hash=905ef5b89cb00233
+enc v40max len=2953 ok:size=177 ver=40 dark=15838 hash=130d78213351aceb
+enc v40max+1 len=2954 exn:Invalid_argument("Text is too long for a QR Code: 2954 bytes")
+enc toolong len=2954 exn:Invalid_argument("Text is too long for a QR Code: 2954 bytes")
+enc toolong2 len=10000 exn:Invalid_argument("Text is too long for a QR Code: 10000 bytes")
+== mask choice / penalties ==
+pen 0 ver=1 scores=[1117,1226,1097,1084,1150,1208,1264,1111] best=3 enc_hash=85ce37d8cd47d74d
+pen 1 ver=1 scores=[1120,1281,1192,1081,1165,1181,1148,1129] best=3 enc_hash=019a448404d9da47
+pen 2 ver=1 scores=[1189,1302,1079,1163,1156,1124,1239,1093] best=2 enc_hash=465b66e0034aa155
+pen 3 ver=1 scores=[1128,1304,1027,1109,1293,1234,1269,1066] best=2 enc_hash=72ede31282de650d
+pen 4 ver=1 scores=[1115,1193,1034,1129,1198,1354,1222,1171] best=2 enc_hash=e34bc8da85c7e291
+pen 5 ver=2 scores=[1139,1311,1234,1471,1462,1315,1166,1180] best=0 enc_hash=07f646155ebd2b15
+pen 6 ver=2 scores=[1223,1500,1164,1386,1298,1288,1257,1177] best=2 enc_hash=c6280ff1d67949f5
+pen 7 ver=2 scores=[1161,1507,1218,1263,1199,1259,1171,1091] best=7 enc_hash=36db1f0bc0ff1533
+pen 8 ver=2 scores=[1216,1432,1177,1394,1303,1291,1317,1192] best=2 enc_hash=411eb0be1c56a3c1
+pen 9 ver=2 scores=[1181,1488,1188,1314,1314,1204,1371,1203] best=0 enc_hash=3d529ee6f0d3f97b
+pen 10 ver=2 scores=[1256,1460,1184,1267,1317,1221,1182,1197] best=6 enc_hash=a8be683622d37287
+pen 11 ver=2 scores=[1216,1575,1203,1256,1499,1400,1199,1098] best=7 enc_hash=131d4e2df1981169
+mask chosen counts over 200: 109,0,28,6,5,2,6,44
+== format / version info extraction ==
+format mask=0 bits=0x77c4 darkmod=true copy2=001000111110111
+format mask=1 bits=0x72f3 darkmod=true copy2=110011110100111
+format mask=2 bits=0x7daa darkmod=true copy2=010101011011111
+format mask=3 bits=0x789d darkmod=true copy2=101110010001111
+format mask=4 bits=0x662f darkmod=true copy2=111101000110011
+format mask=5 bits=0x6318 darkmod=true copy2=000110001100011
+format mask=6 bits=0x6c41 darkmod=true copy2=100000100011011
+format mask=7 bits=0x6976 darkmod=true copy2=011011101001011
+funcpat v=1 size=21 reserved=233 dark=124 hash=58548e70bf23e64b vbits=0x7fffffffffffffff bch=0x7fffffffffffffff
+funcpat v=2 size=25 reserved=266 dark=145 hash=1bfb49a9af2bd0d0 vbits=0x7fffffffffffffff bch=0x7fffffffffffffff
+funcpat v=6 size=41 reserved=298 dark=161 hash=48a2658e4b10c4b0 vbits=0x7fffffffffffffff bch=0x7fffffffffffffff
+funcpat v=7 size=45 reserved=457 dark=260 hash=d39b02d70f2d25a9 vbits=0x7c94 bch=0x7c94
+funcpat v=10 size=57 reserved=481 dark=272 hash=fbe75fd1edeb5a23 vbits=0xa4d3 bch=0xa4d3
+funcpat v=32 size=145 reserved=1302 dark=801 hash=856ce3c47430753e vbits=0x209d5 bch=0x209d5
+funcpat v=40 size=177 reserved=1681 dark=1048 hash=464ec00bdd1d2cc5 vbits=0x28c69 bch=0x28c69
+draw_format small sizes: ok:31 ok:done
+== draw_codewords ==
+dcw2 5-none ok:dark=9 hash=10c5993a37f7612a rows=00001/00011/00011/00011/00011
+dcw2 5-allres ok:dark=0 hash=63261bd9a4a9872d rows=00000/00000/00000/00000/00000
+dcw2 1 ok:dark=0 hash=d0a6fd18672a1435 rows=0
+dcw2 0 ok:dark=0 hash=af63bd4c8601b7df rows=
+dcw2 7 ok:dark=16 hash=a324482f716e6299 rows=0000010/0000010/0011010/0011010/0011100/0011100/0010100
+dcw2 negcw ok:dark=9 hash=ed6f5d48565298fe rows=00000/00011/00011/00011/00111
+draw_codewords ragged exn:Invalid_argument("index out of bounds")
+== line_penalty / penalty ==
+lp empty n=0 ok:0
+lp one-dark n=1 ok:0
+lp one-light n=1 ok:0
+lp 5dark n=5 ok:3
+lp 6dark n=6 ok:4
+lp 21light n=21 ok:19
+lp 21dark n=21 ok:19
+lp alt21 n=21 ok:0
+lp finder n=15 ok:80
+lp finder-edge n=11 ok:80
+penalty empty exn:Division_by_zero
+penalty 1dark ok:90
+penalty 1light ok:90
+penalty 2x2dark ok:93
+penalty 21light ok:2088
+penalty 21dark ok:2088
+penalty ragged exn:Invalid_argument("index out of bounds")
+penalty rect ok:251
+== add_border ==
+border 0 ok:n=3 rows=101/010/110
+border 1 ok:n=5 rows=00000/01010/00100/01100/00000
+border 2 ok:n=7 rows=0000000/0000000/0010100/0001000/0011000/0000000/0000000
+border -1 ok:n=1 rows=1
+border -2 exn:Invalid_argument("Array.init")
+border -10 exn:Invalid_argument("Array.init")
+border empty ok:2 ragged exn:Invalid_argument("index out of bounds")
+== escape_attribute ==
+esc  -> 
+esc 706c61696e -> 706c61696e
+esc 61266222633c643e65 -> 6126616d703b622671756f743b63266c743b642667743b65
+esc 2773696e676c6527 -> 2773696e676c6527
+esc 00ff26 -> 00ff26616d703b
+esc 26616d703b20616c7265616479 -> 26616d703b616d703b20616c7265616479
+== render_svg ==
+svg empty-default ok:len=4424 hex=3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d223020302032333020323330223e3c726563742066696c6c3d227768697465222077696474683d2232333022206865696768743d...
+svg A-border0 ok:len=4175 hex=3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d223020302032313020323130223e3c726563742066696c6c3d227768697465222077696474683d2232313022206865696768743d...
+svg A-border2 ok:len=4256 hex=3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d223020302032353020323530223e3c726563742066696c6c3d227768697465222077696474683d2232353022206865696768743d...
+svg A-neg-border ok:len=3141 hex=3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d223020302031393020313930223e3c726563742066696c6c3d227768697465222077696474683d2231393022206865696768743d...
+svg A-colors ok:len=4241 hex=3c73766720786d6c6e733d22687474703a2f2f7777772e77332e6f72672f323030302f737667222076696577426f783d223020302032333020323330223e3c726563742066696c6c3d22222077696474683d2232333022206865696768743d2232333022...
+svg toolong exn:Invalid_argument("Text is too long for a QR Code: 2954 bytes")
+== render_unicode_compact ==
+uni empty-default ok:len=713 lines=12 widths=69,61,47,59,65,57,47,67,59,51,51,69 hex=e29688e29680e29680e29680e29680e29680e29680e29680e29688e29688e29688e29680e29688e29680e29688e29680e29680e29680e29680e29680e29680e29680e296880ae2968820e29688e29680e29680e29680e2968820e29688e29680e29688e2...
+uni A-border0 ok:len=563 lines=11 widths=51,39,53,59,53,55,61,47,47,57,31 hex=20e29684e29684e29684e29684e2968420e29688e2968820e2968020e29684e2968820e29684e29684e29684e29684e29684200a20e29688202020e2968820e29688e2968420e2968820e29684e2968820e29688202020e29688200a20e29688e29684e2...
+uni A-border2 ok:len=879 lines=13 widths=75,63,51,65,71,65,67,73,59,59,69,75,75 hex=e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e29688e296880ae29688e2968820e29684e29684e29684e29684e2968420e2...
+uni A-neg-border ok:len=487 lines=10 widths=49,41,51,51,55,49,45,43,47,47 hex=e29688e29680e29680e29680e2968820e29688e2968020e2968420e29680e2968820e29688e29680e29680e29680e296880ae29688202020e2968820e29688e29688e29684e29680e29684e29680e2968820e29688202020e296880ae29680e29680e296...
+uni toolong exn:Invalid_argument("Text is too long for a QR Code: 2954 bytes")
+== encode matrix rows (empty, A) ==
+row  0 111111100010101111111
+row  1 100000100000101000001
+row  2 101110101010001011101
+row  3 101110100000101011101
+row  4 101110100101101011101
+row  5 100000100111001000001
+row  6 111111101010101111111
+row  7 000000001010000000000
+row  8 111011111010111000100
+row  9 101001001011010101010
+row  10 001010100101011101110
+row  11 010011010111110111011
+row  12 110111110111011101110
+row  13 000000001110001000110
+row  14 111111101000100010001
+row  15 100000101110001000110
+row  16 101110101000101010101
+row  17 101110100101010101010
+row  18 101110101011011101101
+row  19 100000101101110111010
+row  20 111111101101011101111
+row 41 0 111111100101101111111
+row 41 1 100000100111001000001
+row 41 2 101110101101101011101
+row 41 3 101110100101001011101
+row 41 4 101110100010101011101
+row 41 5 100000100000101000001
+row 41 6 111111101010101111111
+row 41 7 000000001101100000000
+row 41 8 111011111111011000100
+row 41 9 101100001000001000110
+row 41 10 010111100110100010001
+row 41 11 010110001100001000100
+row 41 12 001101101000101010101
+row 41 13 000000001001010101010
+row 41 14 111111101011011101111
+row 41 15 100000101111110111000
+row 41 16 101110101101011101101
+row 41 17 101110100110001000110
+row 41 18 101110101100100010001
+row 41 19 100000101000001000110
+row 41 20 111111101110101010111

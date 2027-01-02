@@ -1,0 +1,280 @@
+// Port of OCaml lib/codemode_fetch.ml (cat-sla, frozen
+// oracle): codemode/fetch.ts pure decisions — idempotency
+// predicate, display shape, initial/redirect URL
+// validation, redirect method rewriting, origin,
+// encodeURIComponent, opencode directory headers.
+// Byte strings; Json from slice 3/4.
+
+use crate::json::{self, Json};
+
+pub const TIMEOUT_MS: i64 = 30_000;
+pub const MAX_REDIRECTS: i64 = 20;
+
+pub fn redirect_statuses() -> Vec<i64> {
+    vec![301, 302, 303, 307, 308]
+}
+
+pub fn is_record(value: &Json) -> bool {
+    matches!(value, Json::Object(_))
+}
+
+fn uppercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_uppercase()).collect()
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+// Only a GET or HEAD in flight is aborted and sent again
+// when the run resumes; a non-string method is never a
+// read. args is [input] or [input; init].
+pub fn idempotent(args: &[Json]) -> bool {
+    let init = if args.len() >= 2 { Some(&args[1]) } else { None };
+    match init {
+        Some(init @ Json::Object(_)) => match json::find(b"method", init) {
+            None => true,
+            Some(Json::String(method)) => {
+                let method = uppercase_ascii(method);
+                method == b"GET" || method == b"HEAD"
+            }
+            Some(_) => false,
+        },
+        _ => true,
+    }
+}
+
+// What to show for a fetch call: method and URL. A
+// non-string method is stringified the JS String() way
+// for the shapes a script can pass (nested arrays and
+// objects inside an array both render [object Object]).
+pub fn display(args: &[Json]) -> (Vec<u8>, Vec<u8>) {
+    fn js_string(value: &Json) -> Vec<u8> {
+        match value {
+            Json::String(s) => s.clone(),
+            Json::Number(raw) => raw.clone(),
+            Json::Bool(b) => Vec::from(if *b { &b"true"[..] } else { &b"false"[..] }),
+            Json::Null => Vec::from(&b"null"[..]),
+            Json::Array(items) => {
+                let mut out = Vec::new();
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(b',');
+                    }
+                    match item {
+                        Json::String(s) => out.extend_from_slice(s),
+                        Json::Number(raw) => out.extend_from_slice(raw),
+                        Json::Bool(b) => out.extend_from_slice(if *b {
+                            b"true"
+                        } else {
+                            b"false"
+                        }),
+                        Json::Null => {}
+                        Json::Array(_) | Json::Object(_) => {
+                            out.extend_from_slice(b"[object Object]")
+                        }
+                    }
+                }
+                out
+            }
+            Json::Object(_) => Vec::from(&b"[object Object]"[..]),
+        }
+    }
+    let (input, init): (&Json, Option<&Json>) = match args.len() {
+        0 => (&Json::Null, None),
+        1 => (&args[0], None),
+        _ => (&args[0], Some(&args[1])),
+    };
+    let method = match init {
+        Some(init @ Json::Object(_)) => match json::find(b"method", init) {
+            Some(value) => uppercase_ascii(&js_string(value)),
+            None => Vec::from(&b"GET"[..]),
+        },
+        _ => Vec::from(&b"GET"[..]),
+    };
+    (method, js_string(input))
+}
+
+pub fn strip_fragment(url: &[u8]) -> Vec<u8> {
+    match url.iter().position(|&c| c == b'#') {
+        Some(i) => Vec::from(&url[..i]),
+        None => Vec::from(url),
+    }
+}
+
+pub fn scheme_of(url: &[u8]) -> Option<Vec<u8>> {
+    match url.iter().position(|&c| c == b':') {
+        Some(i) if i > 0 => {
+            let mut scheme = lowercase_ascii(&url[..i]);
+            scheme.push(b':');
+            Some(scheme)
+        }
+        _ => None,
+    }
+}
+
+pub fn has_credentials(url: &[u8]) -> bool {
+    match url.iter().position(|&c| c == b':') {
+        None => false,
+        Some(i) => {
+            let rest = &url[i + 1..];
+            if rest.len() >= 2 && &rest[..2] == b"//" {
+                let authority = &rest[2..];
+                let authority = match authority.iter().position(|&c| c == b'/') {
+                    Some(j) => &authority[..j],
+                    None => authority,
+                };
+                authority.contains(&b'@')
+            } else {
+                false
+            }
+        }
+    }
+}
+
+// file: and credential URLs are refused before
+// permission; opencode: is handled by the api path.
+pub fn validate_initial(url: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let url = strip_fragment(url);
+    match scheme_of(&url) {
+        Some(scheme) if scheme == b"file:" => Err(Vec::from(
+            &b"fetch cannot be used for filesystem access."[..],
+        )),
+        _ if has_credentials(&url) => Err(Vec::from(
+            &b"fetch cannot be used with credentials in the URL."[..],
+        )),
+        _ => Ok(url),
+    }
+}
+
+pub fn validate_redirect(next: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    match scheme_of(next) {
+        Some(protocol) if protocol == b"http:" || protocol == b"https:" => {
+            if has_credentials(next) {
+                Err(Vec::from(
+                    &b"fetch cannot follow a redirect with credentials in the URL."[..],
+                ))
+            } else {
+                Ok(strip_fragment(next))
+            }
+        }
+        Some(protocol) => {
+            let mut msg =
+                Vec::from(&b"fetch cannot follow a redirect to "[..]);
+            msg.extend_from_slice(&protocol);
+            msg.extend_from_slice(b" URLs.");
+            Err(msg)
+        }
+        None => Err(Vec::from(
+            &b"fetch cannot follow a redirect to  URLs."[..],
+        )),
+    }
+}
+
+pub fn is_redirect_status(status: i64) -> bool {
+    redirect_statuses().contains(&status)
+}
+
+// 303 (except HEAD) and 301/302 after POST become GET
+// without body/content headers.
+pub fn redirected_method(status: i64, method: &[u8]) -> (Vec<u8>, bool) {
+    let method = uppercase_ascii(method);
+    if status == 303 && method != b"HEAD" {
+        (Vec::from(&b"GET"[..]), true)
+    } else if (status == 301 || status == 302) && method == b"POST" {
+        (Vec::from(&b"GET"[..]), true)
+    } else {
+        (method, false)
+    }
+}
+
+pub fn origin_of(url: &[u8]) -> Vec<u8> {
+    match url.iter().position(|&c| c == b':') {
+        None => Vec::from(url),
+        Some(i) => {
+            let rest = &url[i + 1..];
+            if rest.len() >= 2 && &rest[..2] == b"//" {
+                let authority = &rest[2..];
+                let authority =
+                    match authority.iter().position(|&c| c == b'/') {
+                        Some(j) => &authority[..j],
+                        None => authority,
+                    };
+                let authority =
+                    match authority.iter().rposition(|&c| c == b'@') {
+                        Some(j) => &authority[j + 1..],
+                        None => authority,
+                    };
+                let mut out = lowercase_ascii(&url[..i]);
+                out.extend_from_slice(b"://");
+                out.extend_from_slice(authority);
+                out
+            } else {
+                Vec::from(url)
+            }
+        }
+    }
+}
+
+pub fn encode_uri_component(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(value.len());
+    for &c in value {
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_'
+            | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
+                out.push(c)
+            }
+            c => {
+                out.push(b'%');
+                let hex = b"0123456789ABCDEF";
+                out.push(hex[(c >> 4) as usize]);
+                out.push(hex[(c & 0xf) as usize]);
+            }
+        }
+    }
+    out
+}
+
+pub fn contains_sub(text: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > text.len() {
+        return false;
+    }
+    text.windows(needle.len()).any(|w| w == needle)
+}
+
+// User headers normalized the Headers way (lowercase
+// names, later wins, last-occurrence order), then
+// x-opencode-directory injected unless already present
+// or the path already carries location[directory]=.
+pub fn opencode_headers(
+    directory: &[u8],
+    path: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut normalized: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    for (name, value) in headers {
+        let name = lowercase_ascii(name);
+        normalized.retain(|(k, _)| *k != name);
+        normalized.push((name, value.clone()));
+    }
+    // Oracle folds with cons + remove_assoc then revs:
+    // net effect (probed) is last-occurrence order with
+    // the last value, which retain+push gives directly.
+    if normalized
+        .iter()
+        .any(|(k, _)| k.as_slice() == b"x-opencode-directory")
+        || contains_sub(path, b"location[directory]=")
+    {
+        normalized
+    } else {
+        let mut out = normalized;
+        out.push((
+            Vec::from(&b"x-opencode-directory"[..]),
+            encode_uri_component(directory),
+        ));
+        out
+    }
+}

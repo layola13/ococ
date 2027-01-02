@@ -1,0 +1,492 @@
+// Port of OCaml lib/bus.ml (cat-sla, frozen oracle, 286
+// lines, full module): durable definitions carry an
+// aggregate field and version; publishing assigns
+// per-aggregate sequence numbers starting at 0. Without
+// persistence (the default) payloads are not encoded for
+// storage; with it, the encoder runs once per durable
+// event. Ephemeral events carry no durable envelope.
+// Routing: a location-scoped subscription receives
+// session events only for sessions owned by that location
+// (directory + workspace), plus broadcasts; ownership is
+// snapshotted at publish time (created claims, moved
+// delivers to both owners then transfers, deleted
+// delivers to the owner then releases, forked routes
+// through the parent before the child exists); explicit
+// publish location overrides ownership; global
+// subscribers and listen callbacks receive everything.
+//
+// Semantics pinned by diff22/probe22.out against the
+// oracle:
+// - Sequence is per aggregate id, first publish 0;
+//   a missing / non-string / non-object aggregate raises
+//   Failure "Missing aggregate <field> for <type>" and
+//   consumes no sequence. Duplicate aggregate fields:
+//   first wins (Json.find).
+// - encode runs only when persist is on, once per
+//   durable publish, never for ephemeral; stored keeps
+//   (type, encoded) in publish order.
+// - Listeners run in subscribe order after the sequence
+//   is assigned and the stored entry appended; a raising
+//   listener stops later listeners and propagates (the
+//   sequence stays consumed). Here listeners return
+//   Result and publish returns Err with the Failure
+//   payload bytes (panic=abort, no catch_unwind).
+// - Unsubscribe removes every entry physically identical
+//   to the subscribed closure: subscribing the same
+//   closure twice and unsubscribing once removes both.
+//   The host assigns identity tokens (same token for the
+//   same closure), as in event_logger.rt.
+// - Routing publish increments next_id even when an
+//   explicit id is given (evt_1, custom, evt_4);
+//   subscriber queues fill before listen callbacks run,
+//   ownership transition applies after both, so a
+//   raising listener leaves ownership untransferred but
+//   queues delivered.
+// - "session." prefix is exact: "session" and
+//   "sessionx.y" broadcast, "session." routes by owner.
+// - location_of_json needs a string directory;
+//   workspaceID non-string reads as None. Explicit
+//   location + session.moved also reaches the
+//   destination owner when it differs. Moved with no
+//   owner and no destination broadcasts; forked with
+//   unknown parent broadcasts; created without a valid
+//   location broadcasts and claims nothing.
+// - Silent replay updates ownership for created/moved/
+//   deleted only (forked does not claim) and delivers
+//   nothing; replay with publish_event routes like a
+//   publish under the given id.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::json::{self, Json};
+
+pub type EncodeFn = Rc<dyn Fn(&Json) -> Json + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct Definition {
+    pub type_: Vec<u8>,
+    pub durable_spec: Option<(i64, Vec<u8>)>,
+    pub encode: EncodeFn,
+}
+
+pub fn durable(
+    type_: &[u8],
+    version: i64,
+    aggregate: &[u8],
+    encode: EncodeFn,
+) -> Definition {
+    Definition {
+        type_: Vec::from(type_),
+        durable_spec: Some((version, Vec::from(aggregate))),
+        encode,
+    }
+}
+
+pub fn ephemeral(type_: &[u8], encode: EncodeFn) -> Definition {
+    Definition {
+        type_: Vec::from(type_),
+        durable_spec: None,
+        encode,
+    }
+}
+
+pub fn identity_encode() -> EncodeFn {
+    Rc::new(|data: &Json| data.clone())
+}
+
+#[derive(Clone, Drop)]
+pub struct Envelope {
+    pub aggregate_id: Vec<u8>,
+    pub seq: i64,
+    pub version: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Payload {
+    pub type_: Vec<u8>,
+    pub data: Json,
+    pub durable: Option<Envelope>,
+}
+
+pub type Listener = Box<dyn FnMut(&Payload) -> Result<(), Vec<u8>> + Drop>;
+
+#[derive(Drop)]
+pub struct Bus {
+    persist: bool,
+    sequences: Vec<(Vec<u8>, i64)>,
+    stored: Vec<(Vec<u8>, Json)>,
+    listeners: Vec<(i64, Listener)>,
+}
+
+pub fn create(persist: bool) -> Bus {
+    Bus {
+        persist,
+        sequences: Vec::new(),
+        stored: Vec::new(),
+        listeners: Vec::new(),
+    }
+}
+
+pub fn listen<F>(bus: &mut Bus, identity: i64, listener: F)
+where
+    F: FnMut(&Payload) -> Result<(), Vec<u8>> + Drop + 'static,
+{
+    bus.listeners.push((identity, Box::new(listener)));
+}
+
+pub fn unsubscribe(bus: &mut Bus, identity: i64) {
+    bus.listeners.retain(|(id, _)| *id != identity);
+}
+
+pub fn publish(
+    bus: &mut Bus,
+    definition: &Definition,
+    data: Json,
+) -> Result<Payload, Vec<u8>> {
+    let envelope = match &definition.durable_spec {
+        None => None,
+        Some((version, aggregate_field)) => {
+            let aggregate_id = json::find(aggregate_field, &data)
+                .and_then(|value| json::as_string(value));
+            let aggregate_id = match aggregate_id {
+                Some(id) => id,
+                None => {
+                    let mut message = Vec::from(&b"Missing aggregate "[..]);
+                    message.extend_from_slice(aggregate_field);
+                    message.extend_from_slice(b" for ");
+                    message.extend_from_slice(&definition.type_);
+                    return Err(message);
+                }
+            };
+            let seq = match bus
+                .sequences
+                .iter_mut()
+                .find(|(id, _)| *id == aggregate_id)
+            {
+                Some((_, last)) => {
+                    *last += 1;
+                    *last
+                }
+                None => {
+                    bus.sequences.push((aggregate_id.clone(), 0));
+                    0
+                }
+            };
+            if bus.persist {
+                let encoded = (definition.encode)(&data);
+                bus.stored.push((definition.type_.clone(), encoded));
+            }
+            Some(Envelope {
+                aggregate_id,
+                seq,
+                version: *version,
+            })
+        }
+    };
+    let payload = Payload {
+        type_: definition.type_.clone(),
+        data,
+        durable: envelope,
+    };
+    for (_, listener) in bus.listeners.iter_mut() {
+        listener(&payload)?;
+    }
+    Ok(payload)
+}
+
+pub fn publish_all(
+    bus: &mut Bus,
+    inputs: Vec<(Definition, Json)>,
+) -> Result<Vec<Payload>, Vec<u8>> {
+    let mut out = Vec::new();
+    for (definition, data) in inputs {
+        out.push(publish(bus, &definition, data)?);
+    }
+    Ok(out)
+}
+
+pub fn stored(bus: &Bus) -> Vec<(Vec<u8>, Json)> {
+    bus.stored.clone()
+}
+
+// ---------- session routing ----------
+
+#[derive(Clone, PartialEq, Eq, Drop)]
+pub struct Location {
+    pub directory: Vec<u8>,
+    pub workspace_id: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Event {
+    pub id: Vec<u8>,
+    pub type_: Vec<u8>,
+    pub data: Json,
+    pub location: Option<Location>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Subscriber {
+    pub scope: Option<Location>,
+    pub types: Option<Vec<Vec<u8>>>,
+    pub queue: Rc<RefCell<Vec<Event>>>,
+}
+
+pub type RoutingListener =
+    Box<dyn FnMut(&Event) -> Result<(), Vec<u8>> + Drop>;
+
+#[derive(Drop)]
+pub struct Routing {
+    owners: Vec<(Vec<u8>, Location)>,
+    subscribers: Vec<Subscriber>,
+    listeners: Vec<RoutingListener>,
+    next_id: i64,
+}
+
+pub fn routing_create() -> Routing {
+    Routing {
+        owners: Vec::new(),
+        subscribers: Vec::new(),
+        listeners: Vec::new(),
+        next_id: 0,
+    }
+}
+
+fn owner_of(routing: &Routing, session_id: &[u8]) -> Option<Location> {
+    routing
+        .owners
+        .iter()
+        .find(|(id, _)| id.as_slice() == session_id)
+        .map(|(_, location)| location.clone())
+}
+
+fn set_owner(routing: &mut Routing, session_id: Vec<u8>, location: Location) {
+    match routing.owners.iter_mut().find(|(id, _)| *id == session_id) {
+        Some((_, slot)) => *slot = location,
+        None => routing.owners.push((session_id, location)),
+    }
+}
+
+pub fn seed(routing: &mut Routing, session_id: &[u8], location: Location) {
+    set_owner(routing, Vec::from(session_id), location);
+}
+
+pub fn subscribe(
+    routing: &mut Routing,
+    scope: Option<Location>,
+    types: Option<Vec<Vec<u8>>>,
+) -> Subscriber {
+    let subscriber = Subscriber {
+        scope,
+        types,
+        queue: Rc::new(RefCell::new(Vec::new())),
+    };
+    routing.subscribers.push(subscriber.clone());
+    subscriber
+}
+
+pub fn routing_listen<F>(routing: &mut Routing, listener: F)
+where
+    F: FnMut(&Event) -> Result<(), Vec<u8>> + Drop + 'static,
+{
+    routing.listeners.push(Box::new(listener));
+}
+
+pub fn received(subscriber: &Subscriber) -> Vec<Event> {
+    subscriber.queue.borrow().clone()
+}
+
+fn string_field(name: &[u8], data: &Json) -> Option<Vec<u8>> {
+    json::find(name, data).and_then(|value| json::as_string(value))
+}
+
+pub fn location_of_json(value: &Json) -> Option<Location> {
+    let directory = string_field(b"directory", value)?;
+    Some(Location {
+        directory,
+        workspace_id: string_field(b"workspaceID", value),
+    })
+}
+
+fn is_session_event(type_: &[u8]) -> bool {
+    type_.len() >= 8 && &type_[..8] == b"session."
+}
+
+fn data_location(data: &Json) -> Option<Location> {
+    json::find(b"location", data).and_then(|value| location_of_json(value))
+}
+
+pub fn scopes_of(
+    routing: &Routing,
+    location: Option<&Location>,
+    type_: &[u8],
+    data: &Json,
+) -> Vec<Option<Location>> {
+    let session_id = string_field(b"sessionID", data);
+    let owner = session_id
+        .as_ref()
+        .and_then(|id| owner_of(routing, id));
+    match location {
+        Some(explicit) => {
+            if type_ == b"session.moved" {
+                match data_location(data) {
+                    Some(destination) if destination != *explicit => {
+                        vec![Some(explicit.clone()), Some(destination)]
+                    }
+                    _ => vec![Some(explicit.clone())],
+                }
+            } else {
+                vec![Some(explicit.clone())]
+            }
+        }
+        None => {
+            if !is_session_event(type_) {
+                vec![None]
+            } else if type_ == b"session.created" {
+                match data_location(data) {
+                    Some(created) => vec![Some(created)],
+                    None => vec![None],
+                }
+            } else if type_ == b"session.moved" {
+                match (owner, data_location(data)) {
+                    (Some(old), Some(destination)) if old != destination => {
+                        vec![Some(old), Some(destination)]
+                    }
+                    (_, Some(destination)) => vec![Some(destination)],
+                    (Some(old), None) => vec![Some(old)],
+                    (None, None) => vec![None],
+                }
+            } else if type_ == b"session.forked" {
+                match string_field(b"parentID", data)
+                    .and_then(|parent| owner_of(routing, &parent))
+                {
+                    Some(parent) => vec![Some(parent)],
+                    None => vec![None],
+                }
+            } else {
+                match owner {
+                    Some(owner) => vec![Some(owner)],
+                    None => vec![None],
+                }
+            }
+        }
+    }
+}
+
+fn apply_transition(routing: &mut Routing, type_: &[u8], data: &Json) {
+    let session_id = match string_field(b"sessionID", data) {
+        Some(id) => id,
+        None => return,
+    };
+    if type_ == b"session.created" || type_ == b"session.moved" {
+        if let Some(location) = data_location(data) {
+            set_owner(routing, session_id, location);
+        }
+    } else if type_ == b"session.forked" {
+        if let Some(parent) = string_field(b"parentID", data)
+            .and_then(|parent| owner_of(routing, &parent))
+        {
+            set_owner(routing, session_id, parent);
+        }
+    } else if type_ == b"session.deleted" {
+        routing.owners.retain(|(id, _)| *id != session_id);
+    }
+}
+
+pub fn route(
+    routing: &mut Routing,
+    location: Option<&Location>,
+    type_: &[u8],
+    data: &Json,
+) -> Vec<Option<Location>> {
+    let scopes = scopes_of(routing, location, type_, data);
+    apply_transition(routing, type_, data);
+    scopes
+}
+
+pub fn scope_matches(
+    scopes: &[Option<Location>],
+    scope: Option<&Location>,
+) -> bool {
+    match scope {
+        None => true,
+        Some(scope) => scopes.iter().any(|target| match target {
+            None => true,
+            Some(target) => target == scope,
+        }),
+    }
+}
+
+pub fn routing_publish(
+    routing: &mut Routing,
+    id: Option<Vec<u8>>,
+    location: Option<Location>,
+    type_: &[u8],
+    data: Json,
+) -> Result<Event, Vec<u8>> {
+    routing.next_id += 1;
+    let event = Event {
+        id: id.unwrap_or_else(|| {
+            Vec::from(format!("evt_{}", routing.next_id).as_bytes())
+        }),
+        type_: Vec::from(type_),
+        data,
+        location: location.clone(),
+    };
+    let scopes = scopes_of(routing, location.as_ref(), type_, &event.data);
+    for subscriber in routing.subscribers.iter() {
+        let type_ok = match &subscriber.types {
+            None => true,
+            Some(types) => types.iter().any(|t| t.as_slice() == type_),
+        };
+        let scope_ok = scope_matches(&scopes, subscriber.scope.as_ref());
+        if type_ok && scope_ok {
+            subscriber.queue.borrow_mut().push(event.clone());
+        }
+    }
+    for listener in routing.listeners.iter_mut() {
+        listener(&event)?;
+    }
+    apply_transition(routing, type_, &event.data);
+    Ok(event)
+}
+
+pub fn routing_publish_all(
+    routing: &mut Routing,
+    inputs: Vec<(Vec<u8>, Json)>,
+) -> Result<Vec<Event>, Vec<u8>> {
+    let mut out = Vec::new();
+    for (type_, data) in inputs {
+        out.push(routing_publish(routing, None, None, &type_, data)?);
+    }
+    Ok(out)
+}
+
+pub fn replay(
+    routing: &mut Routing,
+    publish_event: bool,
+    id: &[u8],
+    type_: &[u8],
+    data: Json,
+) -> Result<Event, Vec<u8>> {
+    if publish_event {
+        routing_publish(routing, Some(Vec::from(id)), None, type_, data)
+    } else {
+        if let Some(session_id) = string_field(b"sessionID", &data) {
+            if type_ == b"session.created" || type_ == b"session.moved" {
+                if let Some(location) = data_location(&data) {
+                    set_owner(routing, session_id, location);
+                }
+            } else if type_ == b"session.deleted" {
+                routing.owners.retain(|(owner_id, _)| *owner_id != session_id);
+            }
+        }
+        Ok(Event {
+            id: Vec::from(id),
+            type_: Vec::from(type_),
+            data,
+            location: None,
+        })
+    }
+}

@@ -1,0 +1,726 @@
+// Port of OCaml lib/server9.ml (cat-sla, frozen oracle,
+// 352 lines, full module): asset unchecked retry/backoff,
+// automation race guard, stats main aggregation SQL, web
+// assets routing (static prefixes/files, content type, CSP,
+// theme preload script extraction, etag, If-None-Match,
+// Accept-Encoding brotli). Dependency: crate::json only
+// (the follow_event payload type). Byte strings are
+// Vec<u8>; OCaml int is i64 wrapped to 63 bits where the
+// oracle does int arithmetic, Int64 (stats bounds) is
+// full-range i64.
+//
+// Caller-held state / step machine (the concurrency
+// surface): the oracle follow record carries a Mutex +
+// Condition and follow_wait_idle blocks on it; here, as
+// in background_jobs.rt / keyed_mutex.rt, the caller
+// holds the Follow value and every operation is a plain
+// step on &mut Follow (the host scheduler serialises
+// steps the way the oracle mutex serialises critical
+// sections). follow_wait_idle becomes
+// follow_wait_idle_step: Idle iff the oracle wait loop
+// would exit (!draining && queue empty), Waiting
+// otherwise; the host re-steps it after any mutating
+// operation. The oracle broadcasts the condition at
+// exactly three points -- follow_dequeue finding the
+// queue empty (which also clears draining),
+// follow_drop_head (unconditionally, dropped or not) and
+// follow_clear (unconditionally) -- and nowhere else:
+// enqueue and a non-empty dequeue never broadcast, and
+// neither clear nor drop_head clears draining, so a
+// waiter woken by clear/drop_head re-checks and keeps
+// waiting until an empty dequeue clears draining
+// (probe f2/f4/f5). No clock, thread or socket is
+// consulted; now_ms is an explicit parameter exactly as
+// in the oracle. There are no injected closures: the
+// module has no other IO surface.
+//
+// Event identity: follow_drop_head compares the queue
+// head with == (physical identity), so a FollowEvent
+// carries an identity token minted by make_follow_event;
+// cloning an event shares the token (an OCaml alias),
+// while a separately constructed equal event does not
+// match (probe f3 twin). Fields are public as in the
+// oracle; mutating a clone's fields does not write
+// through to the queued copy (the oracle record is
+// immutable, so this is unobservable there).
+//
+// Exceptions: Rattle panic is abort, so the one raising
+// oracle path, web_etag's int_of_string on a malformed
+// hex pair, returns Err(payload) with payload the
+// Failure message bytes ("int_of_string"). Nothing else
+// in the module raises.
+//
+// Semantics pinned by diff29/server9/probe_server9.out:
+// - Follow queue: enqueue returns true (start the drain
+//   worker) only on the not-draining -> draining edge;
+//   dequeue is FIFO, and only an empty dequeue clears
+//   draining. peek/length do not mutate. clear empties
+//   the queue but leaves draining set, so the next
+//   enqueue still returns false and the worker picks the
+//   new event up; likewise drop_head leaves draining
+//   set. drop_head drops only a physically identical
+//   head; a twin or a non-head event is a no-op.
+// - back_off sets retry_at = now_ms + 30000 (63-bit
+//   wrap: at max_int it wraps negative and retry is
+//   immediately due) only when environment_ready and
+//   unchecked_count > 0; otherwise retry_at is left
+//   untouched (never reset). retry_due needs a non-empty
+//   unchecked list and now_ms >= retry_at; the initial
+//   retry_at is 0, so a freshly reindexed unchecked id
+//   is due at now_ms = 0 but not at -1.
+// - reindex_result walks message_ids in order: an id in
+//   the unchecked argument is prepended to
+//   follow.unchecked unless already present (so new ids
+//   land newest-first, duplicates in either list are
+//   absorbed); an id not in unchecked is filtered out
+//   of follow.unchecked entirely. Ids absent from
+//   message_ids are untouched either way.
+// - catch_up_needed: with seq = Some s >= latest it is
+//   exactly "unchecked non-empty"; with no seq or
+//   s < latest it is always true. set_follow_seq only
+//   ever sets Some (no clear).
+// - Race guard: promote/demote both bump generation
+//   (63-bit wrap) even when already leading/not leading;
+//   promote returns the new generation. may_run needs
+//   leading and an exact generation match, so any
+//   promote/demote invalidates earlier generations.
+// - stats_main_sql is a fixed template with the two
+//   Int64 bounds in decimal (full i64 range, no wrap).
+// - Static assets: exact file match (case-sensitive) or
+//   one of the nine prefixes (the bare prefix itself
+//   matches, "assets" without the slash does not).
+//   is_web_asset strips exactly one leading '/'
+//   ("//assets/a" and "/" do not match; a bare
+//   "LICENSE" without slash does).
+// - asset_content_type lowercases ASCII only, then
+//   suffix-matches in oracle order: ".svg.body" and
+//   ".dic"/".aff" carry a charset, ".map" is JSON,
+//   ".webmanifest" its own type, a bare ".js" matches,
+//   "x.js " / "x.js/evil" / query strings do not, and
+//   the last suffix wins ("x.html.js" is JavaScript).
+//   Unknown or missing extension is octet-stream.
+// - web_csp inserts the hash raw (no escaping) when
+//   non-empty; the oracle's optional argument default
+//   "" is the caller passing an empty slice here.
+// - theme_preload_script finds the first case-insensitive
+//   "oc-theme-preload-script" anywhere (not necessarily
+//   in a script tag or id attribute: plain text matches),
+//   rejects it if the text from the preceding '<' (or
+//   start of input) to the needle contains "src="
+//   case-insensitively -- including inside "xsrc=", and
+//   including an unrelated earlier tag with no '<'
+//   between -- but a src= after the needle is accepted.
+//   The body is everything after the first '>' at or
+//   after the needle up to the first case-insensitive
+//   "</script" (so "</scriptx>" closes, "</ script>"
+//   does not, a nested script's close ends the body);
+//   missing '>' or close is None, an empty body is
+//   Some(""), and a rejected first occurrence is never
+//   retried against a second one. Body bytes keep their
+//   original case.
+// - web_etag: groups = len(digest_hex) / 6; only the
+//   first groups*6 hex chars are parsed (a malformed
+//   trailing remainder of < 6 chars is ignored), each
+//   3 bytes become 4 base64url chars, the result is
+//   truncated to 16 chars, quoted, with "-br" inside
+//   the quotes for brotli. Length < 6 yields "" (or
+//   "-br"). A hex pair follows OCaml int_of_string on
+//   "0x" ^ pair: two hex digits, or a hex digit followed
+//   by '_' ("0_" is 0, "f_" is 15), anything else
+//   ("_1", "+1", " 1", "zz") is Err("int_of_string").
+// - if_none_match_matches: None is false; a header that
+//   trims (OCaml String.trim: space, \x0c, \n, \r, \t --
+//   not \x0b) to exactly "*" matches anything. Otherwise
+//   every quoted "..." span in the header is a candidate
+//   tag (junk between spans is skipped, an unterminated
+//   quote ends the scan with no match, backslash does
+//   not escape a quote); the etag argument has a leading
+//   "W/" stripped before comparison, while a "W/" in the
+//   header is just junk before the quoted span, and
+//   lowercase "w/" is never stripped. An unquoted etag
+//   therefore never matches a quoted tag.
+// - accepts_brotli: comma entries, ';' parameters, each
+//   part trimmed and ASCII-lowercased; an entry counts
+//   when its first part is exactly "br" and no parameter
+//   is a zero q ("q=0", "q=0.", "q=0.00" are zero;
+//   "q=00", "q=", "q=.", "q=0x", "q =0" are not, and
+//   any one zero-q parameter poisons the entry, though
+//   a later br entry can still match).
+
+use std::rc::Rc;
+
+use crate::json::Json;
+
+pub const RETRY_AFTER_MS: i64 = 30_000;
+
+// Wrap an i64 result to OCaml's signed 63-bit int range.
+fn wrap63(x: i64) -> i64 {
+    x.wrapping_shl(1) >> 1
+}
+
+fn add63(a: i64, b: i64) -> i64 {
+    wrap63(a.wrapping_add(b))
+}
+
+#[derive(Clone, Drop)]
+pub struct FollowEvent {
+    pub ev_type: Vec<u8>,
+    pub ev_data: Json,
+    pub ev_seq: i64,
+    identity: Rc<()>,
+}
+
+pub fn make_follow_event(
+    ev_type: Vec<u8>,
+    ev_data: Json,
+    ev_seq: i64,
+) -> FollowEvent {
+    FollowEvent {
+        ev_type,
+        ev_data,
+        ev_seq,
+        identity: Rc::new(()),
+    }
+}
+
+// Physical identity, the oracle's == on follow events.
+pub fn same_follow_event(a: &FollowEvent, b: &FollowEvent) -> bool {
+    Rc::ptr_eq(&a.identity, &b.identity)
+}
+
+#[derive(Clone, Drop)]
+pub struct Follow {
+    unchecked: Vec<Vec<u8>>,
+    retry_at: i64,
+    seq: Option<i64>,
+    pending: Vec<FollowEvent>,
+    draining: bool,
+}
+
+pub fn make_follow() -> Follow {
+    Follow {
+        unchecked: Vec::new(),
+        retry_at: 0,
+        seq: None,
+        pending: Vec::new(),
+        draining: false,
+    }
+}
+
+// Enqueue; returns true when the caller must start the
+// drain worker (the not-draining -> draining edge).
+pub fn follow_enqueue(follow: &mut Follow, event: FollowEvent) -> bool {
+    follow.pending.push(event);
+    let start = !follow.draining;
+    if start {
+        follow.draining = true;
+    }
+    start
+}
+
+// Worker step: next event, or None with draining cleared
+// (the oracle broadcasts the condition here).
+pub fn follow_dequeue(follow: &mut Follow) -> Option<FollowEvent> {
+    if follow.pending.is_empty() {
+        follow.draining = false;
+        None
+    } else {
+        Some(follow.pending.remove(0))
+    }
+}
+
+pub fn follow_pending_length(follow: &Follow) -> i64 {
+    follow.pending.len() as i64
+}
+
+pub fn follow_peek(follow: &Follow) -> Option<FollowEvent> {
+    if follow.pending.is_empty() {
+        None
+    } else {
+        Some(follow.pending[0].clone())
+    }
+}
+
+// Drop the head only if it is still [event] (physical
+// identity). The oracle broadcasts unconditionally.
+pub fn follow_drop_head(follow: &mut Follow, event: &FollowEvent) {
+    if !follow.pending.is_empty()
+        && same_follow_event(&follow.pending[0], event)
+    {
+        follow.pending.remove(0);
+    }
+}
+
+// The oracle broadcasts unconditionally; draining is
+// left as-is.
+pub fn follow_clear(follow: &mut Follow) {
+    follow.pending.clear();
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum FollowWaitStep {
+    Idle,
+    Waiting,
+}
+
+// One step of the oracle's follow_wait_idle loop: Idle
+// when the queue is empty and no worker is draining.
+pub fn follow_wait_idle_step(follow: &Follow) -> FollowWaitStep {
+    if follow.draining || !follow.pending.is_empty() {
+        FollowWaitStep::Waiting
+    } else {
+        FollowWaitStep::Idle
+    }
+}
+
+// Host-scheduler view of the oracle's public fields.
+pub fn follow_draining(follow: &Follow) -> bool {
+    follow.draining
+}
+
+pub fn follow_retry_at(follow: &Follow) -> i64 {
+    follow.retry_at
+}
+
+pub fn back_off(
+    follow: &mut Follow,
+    environment_ready: bool,
+    unchecked_count: i64,
+    now_ms: i64,
+) {
+    if environment_ready && unchecked_count > 0 {
+        follow.retry_at = add63(now_ms, RETRY_AFTER_MS);
+    }
+}
+
+pub fn retry_due(follow: &Follow, now_ms: i64) -> bool {
+    !follow.unchecked.is_empty() && now_ms >= follow.retry_at
+}
+
+pub fn reindex_result(
+    follow: &mut Follow,
+    message_ids: &[Vec<u8>],
+    unchecked: &[Vec<u8>],
+) {
+    for id in message_ids {
+        if unchecked.iter().any(|x| x == id) {
+            if !follow.unchecked.iter().any(|x| x == id) {
+                follow.unchecked.insert(0, id.clone());
+            }
+        } else {
+            follow.unchecked.retain(|x| x != id);
+        }
+    }
+}
+
+pub fn catch_up_needed(follow: &Follow, latest: i64) -> bool {
+    match follow.seq {
+        Some(seq) if seq >= latest => !follow.unchecked.is_empty(),
+        _ => true,
+    }
+}
+
+pub fn follow_seq(follow: &Follow) -> Option<i64> {
+    follow.seq
+}
+
+pub fn set_follow_seq(follow: &mut Follow, seq: i64) {
+    follow.seq = Some(seq);
+}
+
+pub fn unchecked_ids(follow: &Follow) -> Vec<Vec<u8>> {
+    follow.unchecked.clone()
+}
+
+#[derive(Clone, Drop)]
+pub struct RaceGuard {
+    generation: i64,
+    leading: bool,
+}
+
+pub fn make_guard() -> RaceGuard {
+    RaceGuard {
+        generation: 0,
+        leading: false,
+    }
+}
+
+pub fn promote(guard: &mut RaceGuard) -> i64 {
+    guard.leading = true;
+    guard.generation = add63(guard.generation, 1);
+    guard.generation
+}
+
+pub fn demote(guard: &mut RaceGuard) {
+    guard.leading = false;
+    guard.generation = add63(guard.generation, 1);
+}
+
+pub fn may_run(guard: &RaceGuard, generation: i64) -> bool {
+    guard.leading && generation == guard.generation
+}
+
+pub fn guard_generation(guard: &RaceGuard) -> i64 {
+    guard.generation
+}
+
+pub fn guard_leading(guard: &RaceGuard) -> bool {
+    guard.leading
+}
+
+pub fn stats_main_sql(from_ms: i64, to_ms: i64) -> Vec<u8> {
+    format!(
+        "SELECT COUNT(DISTINCT s.id), \
+         SUM(CASE WHEN m.type='user' THEN 1 ELSE 0 END), \
+         SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
+         FROM session_v2 s LEFT JOIN message_v2 m \
+         ON m.session_id=s.id \
+         WHERE s.time_created >= {} AND s.time_created < {}",
+        from_ms, to_ms
+    )
+    .into_bytes()
+}
+
+pub const STATIC_ASSET_PREFIXES: &[&[u8]] = &[
+    b"_assets/",
+    b"assets/",
+    b"fonts/",
+    b"i18n/",
+    b"icons/",
+    b"math/",
+    b"snippets/",
+    b"sounds/",
+    b"spell/",
+];
+
+pub const STATIC_ASSET_FILES: &[&[u8]] = &[
+    b"LICENSE",
+    b"THIRD_PARTY_NOTICES.md",
+    b"app.js",
+    b"app_bg.wasm",
+    b"boot.js",
+    b"highlights.wasm",
+    b"manifest.webmanifest",
+    b"mermaid.wasm",
+    b"spell.wasm",
+    b"sw.js",
+    b"themes.json",
+    b"warm.js",
+    b"favicon.ico",
+];
+
+pub fn is_static_asset_path(key: &[u8]) -> bool {
+    if STATIC_ASSET_FILES.iter().any(|file| *file == key) {
+        return true;
+    }
+    STATIC_ASSET_PREFIXES
+        .iter()
+        .any(|prefix| key.len() >= prefix.len() && &key[..prefix.len()] == *prefix)
+}
+
+pub fn is_web_asset(path: &[u8]) -> bool {
+    let key = if !path.is_empty() && path[0] == b'/' {
+        &path[1..]
+    } else {
+        path
+    };
+    is_static_asset_path(key)
+}
+
+fn lowercase_ascii(input: &[u8]) -> Vec<u8> {
+    input.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+pub fn asset_content_type(path: &[u8]) -> Vec<u8> {
+    let path = lowercase_ascii(path);
+    let ends = |ext: &[u8]| {
+        path.len() >= ext.len() && &path[path.len() - ext.len()..] == ext
+    };
+    let result: &[u8] = if ends(b".svg.body") {
+        b"image/svg+xml; charset=utf-8"
+    } else if ends(b".dic") || ends(b".aff") {
+        b"text/plain; charset=utf-8"
+    } else if ends(b".html") {
+        b"text/html"
+    } else if ends(b".js") || ends(b".mjs") {
+        b"text/javascript"
+    } else if ends(b".css") {
+        b"text/css"
+    } else if ends(b".json") || ends(b".map") {
+        b"application/json"
+    } else if ends(b".webmanifest") {
+        b"application/manifest+json"
+    } else if ends(b".wasm") {
+        b"application/wasm"
+    } else if ends(b".svg") {
+        b"image/svg+xml"
+    } else if ends(b".png") {
+        b"image/png"
+    } else if ends(b".jpg") || ends(b".jpeg") {
+        b"image/jpeg"
+    } else if ends(b".gif") {
+        b"image/gif"
+    } else if ends(b".webp") {
+        b"image/webp"
+    } else if ends(b".ico") {
+        b"image/vnd.microsoft.icon"
+    } else if ends(b".woff2") {
+        b"font/woff2"
+    } else if ends(b".woff") {
+        b"font/woff"
+    } else if ends(b".ttf") {
+        b"font/ttf"
+    } else if ends(b".md") {
+        b"text/markdown"
+    } else if ends(b".txt") {
+        b"text/plain"
+    } else if ends(b".mp3") {
+        b"audio/mpeg"
+    } else if ends(b".wav") {
+        b"audio/wav"
+    } else if ends(b".mp4") {
+        b"video/mp4"
+    } else if ends(b".webm") {
+        b"video/webm"
+    } else if ends(b".opus") {
+        b"audio/opus"
+    } else if ends(b".ogg") {
+        b"audio/ogg"
+    } else if ends(b".flac") {
+        b"audio/flac"
+    } else if ends(b".pdf") {
+        b"application/pdf"
+    } else if ends(b".avif") {
+        b"image/avif"
+    } else if ends(b".bmp") {
+        b"image/bmp"
+    } else if ends(b".csv") {
+        b"text/csv"
+    } else if ends(b".xml") {
+        b"application/xml"
+    } else if ends(b".otf") {
+        b"font/otf"
+    } else if ends(b".eot") {
+        b"application/vnd.ms-fontobject"
+    } else {
+        b"application/octet-stream"
+    };
+    result.to_vec()
+}
+
+// The oracle's optional hash defaults to ""; pass an
+// empty slice for the default.
+pub fn web_csp(hash: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> =
+        b"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'"
+            .to_vec();
+    if !hash.is_empty() {
+        out.extend_from_slice(b" 'sha256-");
+        out.extend_from_slice(hash);
+        out.push(b'\'');
+    }
+    out.extend_from_slice(
+        b"; style-src 'self' 'unsafe-inline'; img-src 'self' data: \
+          https: blob:; font-src 'self' data:; media-src 'self' \
+          data: blob:; connect-src * data: blob:; worker-src 'self' \
+          blob:; frame-src 'self' blob:; object-src 'self' blob:",
+    );
+    out
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.len() > haystack.len() {
+        return None;
+    }
+    let mut i = from;
+    while i + needle.len() <= haystack.len() {
+        if &haystack[i..i + needle.len()] == needle {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn theme_preload_script(html: &[u8]) -> Option<Vec<u8>> {
+    let lower = lowercase_ascii(html);
+    let needle: &[u8] = b"oc-theme-preload-script";
+    let at = find_subslice(&lower, needle, 0)?;
+    // Inline script: no src= before the id, body after '>'.
+    let mut tag_start = 0;
+    let mut i = at;
+    loop {
+        if i == 0 {
+            tag_start = 0;
+            break;
+        }
+        if lower[i] == b'<' {
+            tag_start = i;
+            break;
+        }
+        i -= 1;
+    }
+    let tag = &lower[tag_start..at];
+    if find_subslice(tag, b"src=", 0).is_some() {
+        return None;
+    }
+    let mut gt = None;
+    let mut j = at;
+    while j < html.len() {
+        if html[j] == b'>' {
+            gt = Some(j);
+            break;
+        }
+        j += 1;
+    }
+    let gt = gt?;
+    let stop = find_subslice(&lower, b"</script", gt + 1)?;
+    Some(html[gt + 1..stop].to_vec())
+}
+
+// One hex pair as OCaml int_of_string ("0x" ^ pair):
+// two hex digits, or a hex digit then '_'.
+fn hex_pair(pair: &[u8]) -> Option<i64> {
+    fn digit(c: u8) -> Option<i64> {
+        match c {
+            b'0'..=b'9' => Some((c - b'0') as i64),
+            b'a'..=b'f' => Some((c - b'a' + 10) as i64),
+            b'A'..=b'F' => Some((c - b'A' + 10) as i64),
+            _ => None,
+        }
+    }
+    let hi = digit(pair[0])?;
+    if pair[1] == b'_' {
+        Some(hi)
+    } else {
+        Some(hi * 16 + digit(pair[1])?)
+    }
+}
+
+// etagFor: quoted first 16 chars of base64url(sha256),
+// "-br" suffix for brotli. [digest_hex] is the sha256
+// hex of the served bytes. Err carries the oracle
+// Failure payload "int_of_string".
+pub fn web_etag(digest_hex: &[u8], brotli: bool) -> Result<Vec<u8>, Vec<u8>> {
+    let alphabet: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut digest: Vec<u8> = Vec::new();
+    let groups = digest_hex.len() / 6;
+    for g in 0..groups {
+        let mut bytes = [0i64; 3];
+        for k in 0..3 {
+            let at = (g * 3 + k) * 2;
+            match hex_pair(&digest_hex[at..at + 2]) {
+                Some(value) => bytes[k] = value,
+                None => return Err(b"int_of_string".to_vec()),
+            }
+        }
+        let (a, b, c) = (bytes[0], bytes[1], bytes[2]);
+        digest.push(alphabet[(a >> 2) as usize]);
+        digest.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize]);
+        digest.push(alphabet[(((b & 15) << 2) | (c >> 6)) as usize]);
+        digest.push(alphabet[(c & 63) as usize]);
+    }
+    let keep = if digest.len() < 16 { digest.len() } else { 16 };
+    let mut out: Vec<u8> = Vec::new();
+    out.push(b'"');
+    out.extend_from_slice(&digest[..keep]);
+    if brotli {
+        out.extend_from_slice(b"-br");
+    }
+    out.push(b'"');
+    Ok(out)
+}
+
+// OCaml String.trim: space, \x0c, \n, \r, \t.
+fn trim(input: &[u8]) -> &[u8] {
+    fn is_trim(c: u8) -> bool {
+        matches!(c, b' ' | 0x0c | b'\n' | b'\r' | b'\t')
+    }
+    let mut start = 0;
+    let mut end = input.len();
+    while start < end && is_trim(input[start]) {
+        start += 1;
+    }
+    while end > start && is_trim(input[end - 1]) {
+        end -= 1;
+    }
+    &input[start..end]
+}
+
+pub fn if_none_match_matches(header: Option<&[u8]>, etag: &[u8]) -> bool {
+    let header = match header {
+        None => return false,
+        Some(header) => header,
+    };
+    let trimmed = trim(header);
+    if trimmed == b"*" {
+        return true;
+    }
+    fn strip_weak(tag: &[u8]) -> &[u8] {
+        if tag.len() >= 2 && &tag[..2] == b"W/" {
+            &tag[2..]
+        } else {
+            tag
+        }
+    }
+    let target = strip_weak(etag);
+    let mut i = 0;
+    while i < trimmed.len() {
+        if trimmed[i] == b'"' {
+            let mut stop = None;
+            let mut j = i + 1;
+            while j < trimmed.len() {
+                if trimmed[j] == b'"' {
+                    stop = Some(j);
+                    break;
+                }
+                j += 1;
+            }
+            match stop {
+                None => return false,
+                Some(stop) => {
+                    let tag = &trimmed[i..stop + 1];
+                    if strip_weak(tag) == target {
+                        return true;
+                    }
+                    i = stop + 1;
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+pub fn accepts_brotli(header: Option<&[u8]>) -> bool {
+    let header = match header {
+        None => return false,
+        Some(header) => header,
+    };
+    for entry in header.split(|c| *c == b',') {
+        let parts: Vec<Vec<u8>> = entry
+            .split(|c| *c == b';')
+            .map(|part| lowercase_ascii(trim(part)))
+            .collect();
+        if parts.is_empty() || parts[0] != b"br" {
+            continue;
+        }
+        let zero_q = parts[1..].iter().any(|param| {
+            param.len() >= 3
+                && &param[..2] == b"q="
+                && {
+                    let q = &param[2..];
+                    q == b"0"
+                        || (q.len() >= 2
+                            && &q[..2] == b"0."
+                            && q[2..].iter().all(|c| *c == b'0'))
+                }
+        });
+        if !zero_q {
+            return true;
+        }
+    }
+    false
+}

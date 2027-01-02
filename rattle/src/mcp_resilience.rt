@@ -1,0 +1,407 @@
+// Port of OCaml lib/mcp_resilience.ml (cat-sla, frozen
+// oracle, 224 lines): retry backoff for a dropped or
+// never-connected MCP server, and the saved tool listing
+// a server keeps across a drop or restart (kv key
+// mcp/tools/<sha256>, 30-day TTL pruned once per pool).
+// Byte strings throughout.
+//
+// Integers are OCaml 63-bit ints: every arithmetic step
+// wraps through wrap63, and 1 lsl n masks the shift
+// count mod 64 before the 63-bit wrap (pinned in
+// diff20: failures 61..65 and negative failures give
+// retry_at = now, now, now, now, now+1000; 1 lsl 62 is
+// min_int, 1 lsl 63 is 0, 1 lsl -1 is 0). prune's clock
+// is Int64 in the oracle and stays full i64 here.
+//
+// Injection: prune takes now_ms (oracle
+// Sqlite_store.now_ms, wall-clock milliseconds) and an
+// exec closure (oracle Sqlite_store.exec db script,
+// result ignored -- errors included). sql_text is the
+// oracle Sqlite_store.sql_text (lib/sqlite_store.ml
+// 49-55 hex_encode, 68): CAST(x'<lowercase hex>' AS
+// TEXT). Kv.prefix_end is crate::kv::prefix_end.
+
+use crate::json::{self, Json};
+use crate::mcp_types::{self, ServerConfig, Skill, Tool};
+
+#[derive(Clone, Drop)]
+pub struct Retained {
+    pub tools: Vec<Tool>,
+    pub instructions: Option<Vec<u8>>,
+    pub skills: Vec<Skill>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Retry {
+    pub failures: i64,
+    pub retry_at: i64,
+}
+
+pub const BACKOFF_MS: i64 = 1_000;
+pub const MAX_BACKOFF_MS: i64 = 10_000;
+pub const COLD_START_BACKOFF_MS: i64 = 2_000;
+pub const COLD_START_RETRIES: i64 = 6;
+pub const SAVED_PREFIX: &[u8] = b"mcp/tools/";
+pub const SAVED_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+
+fn wrap63(x: i64) -> i64 {
+    x.wrapping_shl(1) >> 1
+}
+
+fn add63(a: i64, b: i64) -> i64 {
+    wrap63(a.wrapping_add(b))
+}
+
+fn mul63(a: i64, b: i64) -> i64 {
+    wrap63(a.wrapping_mul(b))
+}
+
+// OCaml lsl on 63-bit ints: shift count masked mod 64,
+// result wrapped to 63 bits.
+fn lsl63(a: i64, n: i64) -> i64 {
+    wrap63(a.wrapping_shl((n & 63) as u32))
+}
+
+fn failures_of(previous: &Option<Retry>) -> i64 {
+    let base = match previous {
+        Some(r) => r.failures,
+        None => 0,
+    };
+    add63(base, 1)
+}
+
+pub fn next_retry(previous: &Option<Retry>, now: i64) -> Retry {
+    let failures = failures_of(previous);
+    let backoff = mul63(BACKOFF_MS, lsl63(1, add63(failures, -1)));
+    Retry {
+        failures,
+        retry_at: add63(now, backoff.min(MAX_BACKOFF_MS)),
+    }
+}
+
+// Backoff for a server that never connected: 2s, 8s, 32s,
+// 128s, 512s, 2048s, then no more retries. The oracle
+// pow4 recurses on failures - 1 with only a 0 base case,
+// so previous failures < 0 (or max_int, wrapping to
+// min_int) recurses until stack overflow; the recursive
+// shape is kept here for the same boundary.
+fn pow4(n: i64) -> i64 {
+    if n == 0 {
+        1
+    } else {
+        mul63(4, pow4(add63(n, -1)))
+    }
+}
+
+pub fn next_cold_start_retry(previous: &Option<Retry>, now: i64) -> Option<Retry> {
+    let failures = failures_of(previous);
+    if failures > COLD_START_RETRIES {
+        None
+    } else {
+        Some(Retry {
+            failures,
+            retry_at: add63(
+                now,
+                mul63(COLD_START_BACKOFF_MS, pow4(add63(failures, -1))),
+            ),
+        })
+    }
+}
+
+// Canonical JSON: object keys sorted recursively, stable
+// for duplicate keys (oracle List.sort), byte-wise key
+// order; numbers keep their source text.
+pub fn canonical_json(value: &Json) -> Vec<u8> {
+    match value {
+        Json::Array(items) => {
+            let mut out: Vec<u8> = Vec::from(&b"["[..]);
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(&canonical_json(item));
+            }
+            out.push(b']');
+            out
+        }
+        Json::Object(fields) => {
+            let mut sorted = fields.clone();
+            sorted.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out: Vec<u8> = Vec::from(&b"{"[..]);
+            for (i, (key, item)) in sorted.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                out.extend_from_slice(&json::to_string(&Json::String(key.clone())));
+                out.push(b':');
+                out.extend_from_slice(&canonical_json(item));
+            }
+            out.push(b'}');
+            out
+        }
+        _ => json::to_string(value),
+    }
+}
+
+fn non_empty(pairs: &Option<Vec<(Vec<u8>, Vec<u8>)>>) -> Json {
+    match pairs {
+        None => Json::Null,
+        Some(pairs) if pairs.is_empty() => Json::Null,
+        Some(pairs) => Json::Object(
+            pairs
+                .iter()
+                .map(|(k, v)| (k.clone(), Json::String(v.clone())))
+                .collect(),
+        ),
+    }
+}
+
+fn opt_string(text: &Option<&[u8]>) -> Json {
+    match text {
+        Some(text) => Json::String(Vec::from(*text)),
+        None => Json::Null,
+    }
+}
+
+fn field(key: &[u8], value: Json) -> (Vec<u8>, Json) {
+    (Vec::from(key), value)
+}
+
+// Cache key for a server's saved tool listing: hashes
+// only fields that can change which tools or
+// instructions are returned. Remote codemode hashes as
+// codemode <> Some false (None and Some true agree);
+// local codemode is always Null. Headers/environment
+// None and Some [] agree; pair order is canonicalized
+// away except for duplicate keys (stable sort). Local
+// config cwd and the credential argument are ignored
+// for local, cwd is ignored for remote.
+pub fn saved_key(
+    workspace_id: Option<&[u8]>,
+    credential: Option<&[u8]>,
+    cwd: Option<&[u8]>,
+    config: &ServerConfig,
+) -> Vec<u8> {
+    let body = match config {
+        ServerConfig::Remote(remote) => Json::Object(vec![
+            field(b"workspaceID", opt_string(&workspace_id)),
+            field(b"type", Json::String(Vec::from(&b"remote"[..]))),
+            field(b"url", Json::String(remote.url.clone())),
+            field(b"credential", opt_string(&credential)),
+            field(b"headers", non_empty(&remote.headers)),
+            field(b"codemode", Json::Bool(remote.codemode != Some(false))),
+            field(b"timeout", Json::Null),
+            field(b"protocol", Json::Null),
+            field(b"oauth", Json::Null),
+            field(b"disabled", Json::Null),
+            field(b"pool", Json::Null),
+        ]),
+        ServerConfig::Local(local) => Json::Object(vec![
+            field(b"workspaceID", opt_string(&workspace_id)),
+            field(b"type", Json::String(Vec::from(&b"local"[..]))),
+            field(
+                b"command",
+                Json::Array(
+                    local
+                        .command
+                        .iter()
+                        .map(|part| Json::String(part.clone()))
+                        .collect(),
+                ),
+            ),
+            field(b"cwd", opt_string(&cwd)),
+            field(b"environment", non_empty(&local.environment)),
+            field(b"timeout", Json::Null),
+            field(b"protocol", Json::Null),
+            field(b"disabled", Json::Null),
+            field(b"pool", Json::Null),
+            field(b"codemode", Json::Null),
+        ]),
+    };
+    let mut out = Vec::from(SAVED_PREFIX);
+    out.extend_from_slice(&crate::sha256::sha256_hex(&canonical_json(&body)));
+    out
+}
+
+// ---------- saved listing codec ----------
+
+// Field order name/title/description/inputSchema/
+// outputSchema/annotations/_meta; server and codemode
+// are not encoded. Present optionals are emitted even
+// when not objects.
+pub fn tool_to_json(tool: &Tool) -> Json {
+    let mut fields: Vec<(Vec<u8>, Json)> =
+        vec![field(b"name", Json::String(tool.name.clone()))];
+    if let Some(title) = &tool.title {
+        fields.push(field(b"title", Json::String(title.clone())));
+    }
+    if let Some(description) = &tool.description {
+        fields.push(field(b"description", Json::String(description.clone())));
+    }
+    fields.push(field(b"inputSchema", tool.input_schema.clone()));
+    if let Some(schema) = &tool.output_schema {
+        fields.push(field(b"outputSchema", schema.clone()));
+    }
+    if let Some(annotations) = &tool.annotations {
+        fields.push(field(b"annotations", annotations.clone()));
+    }
+    if let Some(meta) = &tool.meta {
+        fields.push(field(b"_meta", meta.clone()));
+    }
+    Json::Object(fields)
+}
+
+pub fn encode_saved(updated: i64, retained: &Retained) -> Json {
+    let mut fields: Vec<(Vec<u8>, Json)> = vec![field(
+        b"updated",
+        Json::Number(format!("{}", wrap63(updated)).into_bytes()),
+    )];
+    if let Some(instructions) = &retained.instructions {
+        fields.push(field(
+            b"instructions",
+            Json::String(instructions.clone()),
+        ));
+    }
+    fields.push(field(
+        b"skills",
+        Json::Array(
+            retained
+                .skills
+                .iter()
+                .map(|skill| skill.raw.clone())
+                .collect(),
+        ),
+    ));
+    fields.push(field(
+        b"tools",
+        Json::Array(retained.tools.iter().map(tool_to_json).collect()),
+    ));
+    Json::Object(fields)
+}
+
+fn string_field(fields: &[(Vec<u8>, Json)], name: &[u8]) -> Option<Vec<u8>> {
+    mcp_types::string_field(fields, name)
+}
+
+fn object_field(fields: &[(Vec<u8>, Json)], name: &[u8]) -> Option<Json> {
+    for (key, value) in fields {
+        if key.as_slice() == name {
+            return match value {
+                Json::Object(_) => Some(value.clone()),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+// One saved tool: name and an object inputSchema with
+// type object are required (first matching key wins);
+// title/description only when strings, outputSchema/
+// annotations/_meta only when objects; codemode is
+// always true.
+pub fn tool_of_json(server: &[u8], value: &Json) -> Option<Tool> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let name = string_field(fields, b"name")?;
+    let input_schema = object_field(fields, b"inputSchema")?;
+    let schema_fields = match &input_schema {
+        Json::Object(schema) => schema,
+        _ => return None,
+    };
+    if string_field(schema_fields, b"type").as_deref() != Some(&b"object"[..]) {
+        return None;
+    }
+    Some(Tool {
+        server: Vec::from(server),
+        name,
+        title: string_field(fields, b"title"),
+        description: string_field(fields, b"description"),
+        input_schema,
+        output_schema: object_field(fields, b"outputSchema"),
+        annotations: object_field(fields, b"annotations"),
+        meta: object_field(fields, b"_meta"),
+        codemode: true,
+    })
+}
+
+fn assoc<'a>(fields: &'a [(Vec<u8>, Json)], name: &[u8]) -> Option<&'a Json> {
+    for (key, value) in fields {
+        if key.as_slice() == name {
+            return Some(value);
+        }
+    }
+    None
+}
+
+// decodeSaved: anything off-schema is a miss. updated
+// must be a Number (any source text), tools an array
+// whose every entry decodes; skills entries that do not
+// parse are dropped, a non-array skills is empty;
+// instructions only when a string.
+pub fn decode_saved(server: &[u8], value: Option<&Json>) -> Option<Retained> {
+    let fields = match value {
+        Some(Json::Object(fields)) => fields,
+        _ => return None,
+    };
+    match assoc(fields, b"updated") {
+        Some(Json::Number(_)) => {}
+        _ => return None,
+    }
+    let items = match assoc(fields, b"tools") {
+        Some(Json::Array(items)) => items,
+        _ => return None,
+    };
+    let mut tools: Vec<Tool> = Vec::new();
+    for item in items {
+        tools.push(tool_of_json(server, item)?);
+    }
+    let skills = match assoc(fields, b"skills") {
+        Some(Json::Array(entries)) => mcp_types::decode_skills(entries),
+        _ => Vec::new(),
+    };
+    Some(Retained {
+        tools,
+        instructions: string_field(fields, b"instructions"),
+        skills,
+    })
+}
+
+// Oracle Sqlite_store.sql_text: CAST(x'<hex>' AS TEXT),
+// lowercase hex, so arbitrary bytes round-trip.
+pub fn sql_text(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"CAST(x'"[..]);
+    for &byte in text {
+        out.extend_from_slice(format!("{:02x}", byte).as_bytes());
+    }
+    out.extend_from_slice(b"' AS TEXT)");
+    out
+}
+
+// Prunes expired saved tool listings: rows under the
+// prefix last updated before the TTL, or with no updated
+// stamp, that landed no later than the scan. now_ms is
+// full Int64 in the oracle; before wraps as Int64. The
+// prefix_end None branch is unreachable for the constant
+// prefix (end is "mcp/tools0") but kept as in the oracle.
+pub fn prune<E>(now_ms: i64, exec: &mut E)
+where
+    E: FnMut(&[u8]) + Drop,
+{
+    let scanned_at = now_ms;
+    let before = scanned_at.wrapping_sub(SAVED_TTL_MS);
+    let mut sql = Vec::from(&b"DELETE FROM kv WHERE key >= "[..]);
+    sql.extend_from_slice(&sql_text(SAVED_PREFIX));
+    if let Some(end) = crate::kv::prefix_end(SAVED_PREFIX) {
+        sql.extend_from_slice(b" AND key < ");
+        sql.extend_from_slice(&sql_text(&end));
+    }
+    sql.extend_from_slice(b" AND time_updated <= ");
+    sql.extend_from_slice(format!("{}", scanned_at).as_bytes());
+    sql.extend_from_slice(b" AND (time_updated < ");
+    sql.extend_from_slice(format!("{}", before).as_bytes());
+    sql.extend_from_slice(b" OR json_extract(value, '$.updated') IS NULL);");
+    exec(&sql);
+}

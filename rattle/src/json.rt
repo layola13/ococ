@@ -64,20 +64,36 @@ pub fn as_object(value: &Json) -> Option<Vec<(Vec<u8>, Json)>> {
 }
 
 // OCaml float_of_string_opt grammar, pinned by oracle probes
-// (diff3): optional sign; then inf / infinity / nan
-// (case-insensitive, sign applies, so -nan keeps its sign bit);
-// a decimal with underscores allowed anywhere inside digit runs
-// (even leading, "_1", or in the exponent, "1e_5"), digits on at
-// least one side of an optional dot, optional e/E exponent; or a
-// hex float 0x<hex>[.<hex>][p<exp>] where the p exponent is
-// optional ("0x10" = 16). No surrounding whitespace. Overflow
-// gives infinity, underflow gives signed zero. The normalized
+// (diff3, whitespace slice29): leading C isspace bytes (space,
+// \t, \n, \x0b, \x0c, \r) are skipped, then optional sign; then
+// inf / infinity / nan (case-insensitive, sign applies, so
+// -nan keeps its sign bit); a decimal with underscores allowed
+// anywhere inside digit runs (even leading, "_1", or in the
+// exponent, "1e_5"), digits on at least one side of an optional
+// dot, optional e/E exponent; or a hex float
+// 0x<hex>[.<hex>][p<exp>] where the p exponent is optional
+// ("0x10" = 16). Trailing whitespace (and whitespace between
+// sign and digits) is rejected. Overflow gives infinity,
+// underflow gives signed zero. The normalized
 // decimal is parsed with the correctly-rounded std parser; hex
 // mantissas accumulate in f64, which can double-round for
 // mantissas wider than 53 bits (JSON numbers are never hex, so
 // the equal/as_float path on parsed JSON stays exact).
 pub fn float_of_string_opt(text: &[u8]) -> Option<f64> {
     let mut i = 0;
+    // Leading C isspace is skipped (oracle probe slice29:
+    // each of space/\t/\n/\x0b/\x0c/\r, runs of them, and
+    // before the sign; trailing whitespace stays rejected).
+    while i < text.len()
+        && (text[i] == b' '
+            || text[i] == b'\t'
+            || text[i] == b'\n'
+            || text[i] == 0x0b
+            || text[i] == 0x0c
+            || text[i] == b'\r')
+    {
+        i += 1;
+    }
     let mut negative = false;
     if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
         negative = text[i] == b'-';

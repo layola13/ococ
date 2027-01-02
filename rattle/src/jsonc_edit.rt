@@ -1,0 +1,525 @@
+// Port of OCaml lib/jsonc_edit.ml (cat-sla, frozen oracle,
+// 363 lines), full module: JSONC in-place modify/remove
+// with jsonc-parser semantics at tabSize 2. Byte strings;
+// Json (slice 3/4) reused for values and compact printing.
+//
+// Semantics probed on the oracle before porting
+// (diff27/probe27.ml, je/jr cases): only the edited span
+// changes, comments/formatting elsewhere survive verbatim;
+// a repeated key's last occurrence is the one replaced or
+// deleted (earlier duplicates stay); key scanning decodes
+// escapes naively -- \"a\nb\" in the text is the key "anb"
+// and \"\u0061\" is not "a", so such keys are not found and
+// a duplicate property is appended instead; inserting into
+// a non-empty object puts the comma on its own line unless
+// a trailing comma is present, in which case the new
+// property lands after it with its own trailing comma
+// glued to the closing brace; a non-object intermediate
+// value is replaced wholesale by the nested object; a
+// document the scanner cannot walk (non-object root,
+// unterminated object, unquoted key, missing colon) is
+// None for both modify and remove, while remove of an
+// absent property or through a non-object intermediate is
+// the unchanged text; delete takes the whole line when the
+// property sits alone on one (CRLF included), else the
+// property plus its following comma, or the preceding
+// comma for the last property. No injection, no exception
+// surface: every failure is the None result.
+
+use crate::json::{self, Json};
+
+fn is_ws(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+fn skip_ws_comments(text: &[u8], mut i: usize) -> usize {
+    let n = text.len();
+    loop {
+        if i >= n {
+            return i;
+        }
+        if is_ws(text[i]) {
+            i += 1;
+        } else if i + 1 < n && text[i] == b'/' && text[i + 1] == b'/' {
+            let mut j = i;
+            while j < n && text[j] != b'\n' {
+                j += 1;
+            }
+            i = j;
+        } else if i + 1 < n && text[i] == b'/' && text[i + 1] == b'*' {
+            let mut j = i + 2;
+            let end = loop {
+                if j + 1 >= n {
+                    break n;
+                }
+                if text[j] == b'*' && text[j + 1] == b'/' {
+                    break j + 2;
+                }
+                j += 1;
+            };
+            i = end;
+        } else {
+            return i;
+        }
+    }
+}
+
+// Scan a JSON string starting at the quote; returns the
+// naively decoded value (an escape yields the escaped byte
+// itself) and the index just past the closing quote.
+fn scan_string(text: &[u8], i: usize) -> Option<(Vec<u8>, usize)> {
+    let n = text.len();
+    if i >= n || text[i] != b'"' {
+        return None;
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    let mut j = i + 1;
+    loop {
+        if j >= n {
+            return None;
+        }
+        match text[j] {
+            b'"' => return Some((buf, j + 1)),
+            b'\\' if j + 1 < n => {
+                buf.push(text[j + 1]);
+                j += 2;
+            }
+            c => {
+                buf.push(c);
+                j += 1;
+            }
+        }
+    }
+}
+
+// End index (exclusive) of the value starting at i. Note
+// the oracle counts only the matching bracket kind for
+// depth: a mismatched closer decrements depth too, and
+// scalar values end at the first comma/brace/bracket or
+// whitespace byte.
+fn scan_value(text: &[u8], i: usize) -> usize {
+    let n = text.len();
+    let i = skip_ws_comments(text, i);
+    if i >= n {
+        return n;
+    }
+    match text[i] {
+        b'"' => match scan_string(text, i) {
+            Some((_, j)) => j,
+            None => n,
+        },
+        b'{' | b'[' => {
+            let close = if text[i] == b'{' { b'}' } else { b']' };
+            let mut j = i + 1;
+            let mut depth: i64 = 1;
+            loop {
+                if j >= n {
+                    return n;
+                }
+                j = skip_ws_comments(text, j);
+                if j >= n {
+                    return n;
+                }
+                match text[j] {
+                    b'"' => match scan_string(text, j) {
+                        Some((_, k)) => j = k,
+                        None => return n,
+                    },
+                    b'{' | b'[' => {
+                        j += 1;
+                        depth += 1;
+                    }
+                    c if c == close => {
+                        if depth == 1 {
+                            return j + 1;
+                        }
+                        j += 1;
+                        depth -= 1;
+                    }
+                    b'}' | b']' => {
+                        j += 1;
+                        depth -= 1;
+                    }
+                    _ => j += 1,
+                }
+            }
+        }
+        _ => {
+            let mut j = i;
+            while j < n {
+                match text[j] {
+                    b',' | b'}' | b']' => break,
+                    c if is_ws(c) => break,
+                    _ => j += 1,
+                }
+            }
+            j
+        }
+    }
+}
+
+#[derive(Drop)]
+struct PropertyInfo {
+    object_end: usize,
+    has_properties: bool,
+    trailing_comma: bool,
+}
+
+// Find key in the object whose '{' is at or after start
+// (skipping whitespace/comments). The found span is the
+// last occurrence's value span.
+fn find_property(
+    text: &[u8],
+    start: usize,
+    key: &[u8],
+) -> Option<(Option<(usize, usize)>, PropertyInfo)> {
+    let n = text.len();
+    let i = skip_ws_comments(text, start);
+    if i >= n || text[i] != b'{' {
+        return None;
+    }
+    let mut j = i + 1;
+    let mut found: Option<(usize, usize)> = None;
+    let mut has_properties = false;
+    let mut trailing_comma = false;
+    loop {
+        j = skip_ws_comments(text, j);
+        if j >= n {
+            return None;
+        }
+        if text[j] == b'}' {
+            return Some((
+                found,
+                PropertyInfo {
+                    object_end: j,
+                    has_properties,
+                    trailing_comma,
+                },
+            ));
+        }
+        let (name, after_name) = scan_string(text, j)?;
+        let colon = skip_ws_comments(text, after_name);
+        if colon >= n || text[colon] != b':' {
+            return None;
+        }
+        let value_start = skip_ws_comments(text, colon + 1);
+        let value_end = scan_value(text, value_start);
+        if name.as_slice() == key {
+            found = Some((value_start, value_end));
+        }
+        let after = skip_ws_comments(text, value_end);
+        if after < n && text[after] == b',' {
+            let next = skip_ws_comments(text, after + 1);
+            j = after + 1;
+            has_properties = true;
+            trailing_comma = next < n && text[next] == b'}';
+        } else {
+            j = after;
+            has_properties = true;
+            trailing_comma = false;
+        }
+    }
+}
+
+fn indent(depth: usize) -> Vec<u8> {
+    vec![b' '; depth * 2]
+}
+
+// Format value as jsonc-parser does with tabSize 2 at
+// depth (the property's nesting depth, top level = 1).
+pub fn format_value(depth: usize, value: &Json) -> Vec<u8> {
+    match value {
+        Json::Array(items) if items.is_empty() => b"[]".to_vec(),
+        Json::Array(items) => {
+            let mut out = b"[\n".to_vec();
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.extend_from_slice(b",\n");
+                }
+                out.extend_from_slice(&indent(depth + 1));
+                out.extend_from_slice(&format_value(depth + 1, item));
+            }
+            out.push(b'\n');
+            out.extend_from_slice(&indent(depth));
+            out.push(b']');
+            out
+        }
+        Json::Object(fields) if fields.is_empty() => b"{}".to_vec(),
+        Json::Object(fields) => {
+            let mut out = b"{\n".to_vec();
+            for (idx, (key, value)) in fields.iter().enumerate() {
+                if idx > 0 {
+                    out.extend_from_slice(b",\n");
+                }
+                out.extend_from_slice(&indent(depth + 1));
+                out.extend_from_slice(&json::to_string(&Json::String(key.clone())));
+                out.extend_from_slice(b": ");
+                out.extend_from_slice(&format_value(depth + 1, value));
+            }
+            out.push(b'\n');
+            out.extend_from_slice(&indent(depth));
+            out.push(b'}');
+            out
+        }
+        value => json::to_string(value),
+    }
+}
+
+fn replace_span(text: &[u8], start: usize, stop: usize, replacement: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&text[..start]);
+    out.extend_from_slice(replacement);
+    out.extend_from_slice(&text[stop..]);
+    out
+}
+
+fn nest(path: &[Vec<u8>], value: &Json) -> Json {
+    if path.is_empty() {
+        value.clone()
+    } else {
+        Json::Object(vec![(path[0].clone(), nest(&path[1..], value))])
+    }
+}
+
+// Insert a fresh property into the object described by
+// info, in the oracle's three shapes (empty object,
+// trailing comma, plain append).
+fn insert_property(
+    text: &[u8],
+    info: &PropertyInfo,
+    depth: usize,
+    key: &[u8],
+    value: &Json,
+    // The oracle's intermediate-create branch keeps the
+    // newline after the trailing comma where the final-key
+    // branch drops it (probe je04 vs je10).
+    trailing_keep_newline: bool,
+) -> Vec<u8> {
+    let mut property = json::to_string(&Json::String(Vec::from(key)));
+    property.extend_from_slice(b": ");
+    property.extend_from_slice(&format_value(depth, value));
+    let mut insertion: Vec<u8> = Vec::new();
+    if !info.has_properties {
+        insertion.push(b'\n');
+        insertion.extend_from_slice(&indent(depth));
+        insertion.extend_from_slice(&property);
+        insertion.push(b'\n');
+        insertion.extend_from_slice(&indent(depth - 1));
+    } else if info.trailing_comma {
+        insertion.push(b'\n');
+        insertion.extend_from_slice(&indent(depth));
+        insertion.extend_from_slice(&property);
+        insertion.extend_from_slice(b",\n");
+        // The oracle builds "\n<indent>prop,\n" then drops
+        // the final newline and appends indent (depth-1):
+        // the closing brace glues to the comma line's end.
+        if !trailing_keep_newline {
+            insertion.pop();
+        }
+        insertion.extend_from_slice(&indent(depth - 1));
+    } else {
+        insertion.extend_from_slice(b",\n");
+        insertion.extend_from_slice(&indent(depth));
+        insertion.extend_from_slice(&property);
+        insertion.push(b'\n');
+        insertion.extend_from_slice(&indent(depth - 1));
+    }
+    replace_span(text, info.object_end, info.object_end, &insertion)
+}
+
+// modify(text, path, value, tabSize 2): set the value at
+// path, creating missing intermediate objects. None when
+// the document is not an object the scanner can walk, or
+// the path is empty.
+pub fn modify(text: &[u8], path: &[Vec<u8>], value: &Json) -> Option<Vec<u8>> {
+    fn go(
+        text: &[u8],
+        start: usize,
+        depth: usize,
+        path: &[Vec<u8>],
+        value: &Json,
+    ) -> Option<Vec<u8>> {
+        if path.is_empty() {
+            return None;
+        }
+        let key = &path[0];
+        if path.len() == 1 {
+            let (found, info) = find_property(text, start, key)?;
+            match found {
+                Some((value_start, value_end)) => Some(replace_span(
+                    text,
+                    value_start,
+                    value_end,
+                    &format_value(depth, value),
+                )),
+                None => Some(insert_property(text, &info, depth, key, value, false)),
+            }
+        } else {
+            let (found, info) = find_property(text, start, key)?;
+            if let Some((value_start, value_end)) = found {
+                if text[value_start] != b'{' {
+                    // A non-object intermediate is replaced by
+                    // the nested object the path needs. (The
+                    // oracle indexes text[value_start]
+                    // directly; value_start is within the
+                    // text whenever a value was scanned, as
+                    // at every oracle call site.)
+                    Some(replace_span(
+                        text,
+                        value_start,
+                        value_end,
+                        &format_value(depth, &nest(&path[1..], value)),
+                    ))
+                } else {
+                    go(text, value_start, depth + 1, &path[1..], value)
+                }
+            } else {
+                let nested = nest(&path[1..], value);
+                Some(insert_property(text, &info, depth, key, &nested, true))
+            }
+        }
+    }
+    go(text, 0, 1, path, value)
+}
+
+// Key/value span of key in the object at start; a repeated
+// key keeps its last occurrence.
+fn find_property_span(
+    text: &[u8],
+    start: usize,
+    key: &[u8],
+) -> Option<Option<(usize, usize, usize)>> {
+    let n = text.len();
+    let i = skip_ws_comments(text, start);
+    if i >= n || text[i] != b'{' {
+        return None;
+    }
+    let mut j = i + 1;
+    let mut found: Option<(usize, usize, usize)> = None;
+    loop {
+        j = skip_ws_comments(text, j);
+        if j >= n {
+            return None;
+        }
+        if text[j] == b'}' {
+            return Some(found);
+        }
+        let (name, after_name) = scan_string(text, j)?;
+        let colon = skip_ws_comments(text, after_name);
+        if colon >= n || text[colon] != b':' {
+            return None;
+        }
+        let value_start = skip_ws_comments(text, colon + 1);
+        let value_end = scan_value(text, value_start);
+        if name.as_slice() == key {
+            found = Some((j, value_start, value_end));
+        }
+        let after = skip_ws_comments(text, value_end);
+        if after < n && text[after] == b',' {
+            j = after + 1;
+        } else {
+            j = after;
+        }
+    }
+}
+
+// modify(text, path, undefined): delete the property at
+// path. An absent property (or a non-object intermediate)
+// leaves the text unchanged; None only when the scanner
+// cannot walk the document or the path is empty.
+pub fn remove(text: &[u8], path: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let n = text.len();
+    let line_start = |index: usize| -> usize {
+        let mut i = index;
+        while i > 0 && text[i - 1] != b'\n' {
+            i -= 1;
+        }
+        i
+    };
+    let blank_to_newline = |index: usize| -> Option<usize> {
+        let mut i = index;
+        loop {
+            if i >= n {
+                return Some(i);
+            }
+            if text[i] == b'\n' {
+                return Some(i + 1);
+            }
+            if matches!(text[i], b' ' | b'\t' | b'\r') {
+                i += 1;
+            } else {
+                return None;
+            }
+        }
+    };
+    let delete_span = |key_start: usize, value_end: usize| -> Vec<u8> {
+        let start_of_line = line_start(key_start);
+        let alone_on_line = text[start_of_line..key_start]
+            .iter()
+            .all(|&c| c == b' ' || c == b'\t');
+        let after = skip_ws_comments(text, value_end);
+        if after < n && text[after] == b',' {
+            match (alone_on_line, blank_to_newline(after + 1)) {
+                (true, Some(line_end)) => {
+                    replace_span(text, start_of_line, line_end, b"")
+                }
+                _ => replace_span(text, key_start, after + 1, b""),
+            }
+        } else {
+            // Last property: take the preceding comma with it.
+            let mut i = key_start as i64 - 1;
+            let comma = loop {
+                if i < 0 {
+                    break None;
+                }
+                let c = text[i as usize];
+                if is_ws(c) {
+                    i -= 1;
+                } else if c == b',' {
+                    break Some(i as usize);
+                } else {
+                    break None;
+                }
+            };
+            match comma {
+                Some(comma) => replace_span(text, comma, value_end, b""),
+                None => match (alone_on_line, blank_to_newline(value_end)) {
+                    (true, Some(line_end)) => {
+                        replace_span(text, start_of_line, line_end, b"")
+                    }
+                    _ => replace_span(text, key_start, value_end, b""),
+                },
+            }
+        }
+    };
+    fn go(
+        text: &[u8],
+        start: usize,
+        path: &[Vec<u8>],
+        delete_span: &dyn Fn(usize, usize) -> Vec<u8>,
+    ) -> Option<Vec<u8>> {
+        if path.is_empty() {
+            return None;
+        }
+        let key = &path[0];
+        if path.len() == 1 {
+            match find_property_span(text, start, key)? {
+                None => Some(Vec::from(text)),
+                Some((key_start, _, value_end)) => {
+                    Some(delete_span(key_start, value_end))
+                }
+            }
+        } else {
+            match find_property_span(text, start, key)? {
+                None => Some(Vec::from(text)),
+                Some((_, value_start, _)) => {
+                    if text[value_start] == b'{' {
+                        go(text, value_start, &path[1..], delete_span)
+                    } else {
+                        Some(Vec::from(text))
+                    }
+                }
+            }
+        }
+    }
+    go(text, 0, path, &delete_span)
+}

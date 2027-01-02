@@ -1,0 +1,854 @@
+// Port of OCaml lib/generation.ml (cat-sla, frozen oracle,
+// 337 lines, full module): generation job polling aligned
+// with opencode packages/ai src/generation.ts — Status /
+// Route / Started / Poll / polling / wait / resultEvents,
+// including the ProgressEvent observation shape and the
+// Timeout reason. Dependency: crate::json only. Byte
+// strings are Vec<u8>.
+//
+// Injected-closure contract (the IO surface): the oracle
+// runs on Effect fibers with a clock; here, as in the
+// oracle, time is a virtual millisecond clock internal to
+// drive, starting at 0, advanced explicitly by sleeps
+// (deadline = poll.timeout_ms, not start + timeout), and
+// an interruption is an instant on that clock
+// (interrupt_at_ms). The route operations are caller-
+// supplied FnMut closures: status / result / cancel each
+// answer Ready(..) now or Hang (Effect.never — an
+// operation that never returns); emit sees each running
+// poll's observation; expand maps the Done value in
+// result_events. No wall clock, thread, or socket is
+// consulted. The clock is not observable through the API:
+// the observable behaviour is the exact sequence/count of
+// status polls, emits, the (at most one) cancel, the
+// result fetch, and the outcome, tick for tick as pinned
+// by diff28/generation/probe_generation.out.
+//
+// Exceptions: Rattle panic is abort, so a raising oracle
+// closure is a closure returning Err(payload), payload
+// being the Failure message bytes. drive / wait /
+// result_events return Result<_, Vec<u8>> and propagate
+// the payload at exactly the points the oracle propagates
+// the exception — there is no try/with anywhere in the
+// oracle module, so nothing is swallowed: a raising
+// status/result/emit/expand propagates, and so does a
+// raising cancel (best-effort only ignores a Ready Error
+// answer and bounds a Hang cancel by cancel_timeout_ms
+// of virtual time). expand runs only on Done; if it
+// raises, the collected observations are lost with it, as
+// in the oracle.
+//
+// Semantics pinned by the probe (diff28/generation/):
+// - Poll schedule: first poll at t=0 (no initial sleep);
+//   later polls spaced interval_ms, the sleep capped at
+//   the deadline, and a poll only happens strictly before
+//   the deadline (now >= deadline is the Timeout failure,
+//   no poll at the deadline itself). timeout <= 0 with a
+//   non-terminal start times out with zero polls; a
+//   terminal start fetches the result immediately whatever
+//   the deadline (even 0/negative), and the fetch is then
+//   bounded by sleep-to-deadline if it hangs.
+// - Interrupt: fires only inside a sleep, when
+//   now < at <= until — exactly at the wake instant it
+//   wins over the poll/timeout it wakes for; at <= 0, in
+//   the past, NaN, or beyond the sleep's end it never
+//   fires (an interrupt at exactly the current instant
+//   when a sleep begins is already past). It does not
+//   preempt the first poll. On interrupt while
+//   non-terminal, best-effort cancel runs once; after a
+//   terminal status (including a hanging result fetch)
+//   interruption never cancels. Timeout never cancels.
+// - take: checked after each emit (emitted >= limit), so
+//   take <= 0 still emits once, then cancels upstream and
+//   returns Interrupted; a terminal status before the
+//   limit, or a terminal start, makes take irrelevant.
+//   Emit raising propagates before the count increments.
+// - Terminal status (initial or polled: Completed /
+//   Failed / Cancelled / Expired) always fetches through
+//   route.result: a Failed status with an Ok result is
+//   Done, and the result's Error, not the status's, is
+//   the failure surfaced.
+// - NaN/inf clocks follow OCaml polymorphic min/max
+//   (min a b = if a <= b { a } else { b }, max likewise
+//   with >=): NaN interval sleeps straight to the
+//   deadline; NaN deadline never times out and never
+//   interrupts (only take/terminal ends it); infinite
+//   deadline polls until terminal/take/interrupt (an
+//   interrupt at +inf inside a sleep to +inf fires).
+//   interval <= 0 with an always-Running route does not
+//   advance the clock and loops forever, as in the oracle.
+// - duration_of_string: String.trim (space, \x0c, \n, \r,
+//   \t — not \x0b), split on single spaces only (tabs are
+//   not separators; empty pieces dropped), one token is
+//   bare milliseconds, two tokens are number + unit
+//   (case-sensitive nanos..weeks table); the number is
+//   OCaml float_of_string_opt via crate::json (hex,
+//   underscores, inf/nan, leading C isspace skipped —
+//   so "\x0b5 seconds" parses even though trim keeps
+//   the VT), so negative/NaN/inf durations parse fine.
+// - polling: both fields parsed, the interval error wins
+//   when both are bad; the message carries the raw,
+//   untrimmed input. Defaults 5000 / 600000.
+// - format_duration: d/h/m/s/ms/µs thresholds (µ is the
+//   two UTF-8 bytes), integer quotients via OCaml
+//   int_of_float (63-bit wrap: 2^62 prints as min_int,
+//   out-of-range 0), otherwise %.3f with trailing zeros
+//   stripped — including the strip stopping at the dot
+//   ("1.ms", "1000.ms", "0.µs"); ms <= 0 or NaN is "0",
+//   +inf is "infd".
+// - timeout_error: timeout_ms field is
+//   int_of_float (ceil (max 0. timeout)) with the same
+//   wrap (NaN/inf/huge give 0, exactly 2^62 gives
+//   min_int); scope "poll", retryable false.
+// - observation drops queue_position / queue_wait_seconds
+//   / step / total_steps; observation_json field order is
+//   type,id,progress,window,totalWindows,renderedSeconds,
+//   etaSeconds,phase,refineStep,refineTotal,previewUrls,
+//   numbers rendered C %g (6 significant digits, inf/nan
+//   spellings, -0 kept) as Json.Number source text.
+
+use crate::json;
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub struct Error {
+    pub tag: Vec<u8>,
+    pub message: Vec<u8>,
+    pub problem: Option<Vec<u8>>,
+    pub scope: Option<Vec<u8>>,
+    pub timeout_ms: Option<i64>,
+    pub retryable: bool,
+}
+
+// Oracle make_error ~tag ~message ?problem ?scope
+// ?timeout_ms ?(retryable=false) (); the optional fields
+// are explicit here (None / false are the defaults).
+pub fn make_error(
+    tag: Vec<u8>,
+    message: Vec<u8>,
+    problem: Option<Vec<u8>>,
+    scope: Option<Vec<u8>>,
+    timeout_ms: Option<i64>,
+    retryable: bool,
+) -> Error {
+    Error {
+        tag,
+        message,
+        problem,
+        scope,
+        timeout_ms,
+        retryable,
+    }
+}
+
+// Running status fields (generation.ts Status): progress
+// plus the provider-defined render/queue/phase fields.
+#[derive(Clone, Drop)]
+pub struct Running {
+    pub progress: Option<f64>,
+    pub window: Option<f64>,
+    pub total_windows: Option<f64>,
+    pub rendered_seconds: Option<f64>,
+    pub eta_seconds: Option<f64>,
+    pub queue_position: Option<f64>,
+    pub queue_wait_seconds: Option<f64>,
+    pub phase: Option<Vec<u8>>,
+    pub step: Option<f64>,
+    pub total_steps: Option<f64>,
+    pub refine_step: Option<f64>,
+    pub refine_total: Option<f64>,
+    pub preview_urls: Option<Vec<Vec<u8>>>,
+}
+
+// Oracle running ?progress ... (); every field optional,
+// explicit here (None is the default for each).
+pub fn running(
+    progress: Option<f64>,
+    window: Option<f64>,
+    total_windows: Option<f64>,
+    rendered_seconds: Option<f64>,
+    eta_seconds: Option<f64>,
+    queue_position: Option<f64>,
+    queue_wait_seconds: Option<f64>,
+    phase: Option<Vec<u8>>,
+    step: Option<f64>,
+    total_steps: Option<f64>,
+    refine_step: Option<f64>,
+    refine_total: Option<f64>,
+    preview_urls: Option<Vec<Vec<u8>>>,
+) -> Running {
+    Running {
+        progress,
+        window,
+        total_windows,
+        rendered_seconds,
+        eta_seconds,
+        queue_position,
+        queue_wait_seconds,
+        phase,
+        step,
+        total_steps,
+        refine_step,
+        refine_total,
+        preview_urls,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum Status {
+    Running(Running),
+    Completed,
+    Failed(Error),
+    Cancelled,
+    Expired,
+}
+
+pub fn is_terminal(status: &Status) -> bool {
+    match status {
+        Status::Running(_) => false,
+        _ => true,
+    }
+}
+
+pub fn status_name(status: &Status) -> Vec<u8> {
+    Vec::from(match status {
+        Status::Running(_) => &b"running"[..],
+        Status::Completed => &b"completed"[..],
+        Status::Failed(_) => &b"failed"[..],
+        Status::Cancelled => &b"cancelled"[..],
+        Status::Expired => &b"expired"[..],
+    })
+}
+
+// An operation either answers now or never (Effect.never).
+#[derive(Drop)]
+pub enum Outcome<A> {
+    Ready(A),
+    Hang,
+}
+
+// Route operations are injected closures (see the header
+// contract): Err(payload) is a raising operation.
+#[derive(Drop)]
+pub struct Route<A, S, R, C>
+where
+    S: FnMut() -> Result<Outcome<Status>, Vec<u8>> + Drop,
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    pub status: S,
+    pub result: R,
+    pub cancel: Option<C>,
+}
+
+#[derive(Drop)]
+pub struct Started<A, S, R, C>
+where
+    S: FnMut() -> Result<Outcome<Status>, Vec<u8>> + Drop,
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    pub id: Vec<u8>,
+    pub status: Status,
+    pub route: Route<A, S, R, C>,
+}
+
+// --- durations (Effect Duration.Input: a number is
+// milliseconds, strings are "<n> <unit>") ---
+
+fn is_trim_byte(b: u8) -> bool {
+    // OCaml String.trim: ' ', '\x0c', '\n', '\r', '\t'.
+    b == b' ' || b == 0x0c || b == b'\n' || b == b'\r' || b == b'\t'
+}
+
+pub fn duration_of_string(input: &[u8]) -> Option<f64> {
+    let mut start = 0;
+    let mut end = input.len();
+    while start < end && is_trim_byte(input[start]) {
+        start += 1;
+    }
+    while end > start && is_trim_byte(input[end - 1]) {
+        end -= 1;
+    }
+    let trimmed = &input[start..end];
+    // String.split_on_char ' ' |> List.filter (( <> ) "")
+    let mut parts: Vec<&[u8]> = Vec::new();
+    let mut piece_start = 0;
+    let mut i = 0;
+    while i <= trimmed.len() {
+        if i == trimmed.len() || trimmed[i] == b' ' {
+            if i > piece_start {
+                parts.push(&trimmed[piece_start..i]);
+            }
+            piece_start = i + 1;
+        }
+        i += 1;
+    }
+    if parts.len() == 1 {
+        json::float_of_string_opt(parts[0])
+    } else if parts.len() == 2 {
+        let value = json::float_of_string_opt(parts[0])?;
+        let factor = match parts[1] {
+            b"nanos" | b"nano" | b"ns" => 1e-6,
+            b"micros" | b"micro" | b"us" => 1e-3,
+            b"millis" | b"milli" | b"ms" => 1.0,
+            b"seconds" | b"second" | b"s" => 1000.0,
+            b"minutes" | b"minute" | b"m" => 60000.0,
+            b"hours" | b"hour" | b"h" => 3600000.0,
+            b"days" | b"day" | b"d" => 86400000.0,
+            b"weeks" | b"week" | b"w" => 604800000.0,
+            _ => return None,
+        };
+        Some(value * factor)
+    } else {
+        None
+    }
+}
+
+// OCaml int_of_float: truncate toward zero, then the
+// 63-bit tag wrap (out-of-range / NaN yield 0 through the
+// hardware conversion; exactly -2^62 and 2^62 both give
+// min_int). Same helper as tui_util.rt.
+fn int_of_float(f: f64) -> i64 {
+    if f.is_nan() || f >= 9223372036854775808.0 || f < -9223372036854775808.0 {
+        return 0;
+    }
+    let n = f as i64;
+    (((n as u64) << 1) as i64) >> 1
+}
+
+// Duration.format, the spellings the timeout message can
+// carry.
+pub fn format_duration(ms: f64) -> Vec<u8> {
+    fn trim(value: f64) -> Vec<u8> {
+        if value.is_finite() && value.trunc() == value {
+            // Float.is_integer
+            int_of_float(value).to_string().into_bytes()
+        } else {
+            let text = format!("{:.3}", value);
+            let bytes = text.as_bytes();
+            let mut i = bytes.len();
+            while i > 0 && bytes[i - 1] == b'0' {
+                i -= 1;
+            }
+            Vec::from(&bytes[..i])
+        }
+    }
+    let (mut out, unit): (Vec<u8>, &[u8]) = if ms >= 86400000.0 {
+        (trim(ms / 86400000.0), b"d")
+    } else if ms >= 3600000.0 {
+        (trim(ms / 3600000.0), b"h")
+    } else if ms >= 60000.0 {
+        (trim(ms / 60000.0), b"m")
+    } else if ms >= 1000.0 {
+        (trim(ms / 1000.0), b"s")
+    } else if ms >= 1.0 {
+        (trim(ms), b"ms")
+    } else if ms > 0.0 {
+        (trim(ms * 1000.0), "µs".as_bytes())
+    } else {
+        return Vec::from(&b"0"[..]);
+    };
+    out.extend_from_slice(unit);
+    out
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub struct Polling {
+    pub interval_ms: f64,
+    pub timeout_ms: f64,
+}
+
+pub fn default_polling() -> Polling {
+    Polling {
+        interval_ms: 5000.0,
+        timeout_ms: 600000.0,
+    }
+}
+
+// polling(): parse options.poll before submission; an
+// unparsable duration fails as an invalid request naming
+// the field. Both fields are parsed; the interval error
+// wins when both are bad, and the message carries the
+// raw input.
+pub fn polling(
+    interval: Option<&[u8]>,
+    timeout: Option<&[u8]>,
+) -> Result<Polling, Error> {
+    fn parse(name: &[u8], input: Option<&[u8]>) -> Result<Option<f64>, Error> {
+        match input {
+            None => Ok(None),
+            Some(text) => match duration_of_string(text) {
+                Some(ms) => Ok(Some(ms)),
+                None => {
+                    let mut message = Vec::from(&b"poll."[..]);
+                    message.extend_from_slice(name);
+                    message.extend_from_slice(b" is not a valid duration: ");
+                    message.extend_from_slice(text);
+                    Err(make_error(
+                        Vec::from(&b"InvalidRequest"[..]),
+                        message,
+                        None,
+                        None,
+                        None,
+                        false,
+                    ))
+                }
+            },
+        }
+    }
+    let interval = parse(b"interval", interval);
+    let timeout = parse(b"timeout", timeout);
+    match (interval, timeout) {
+        (Ok(interval), Ok(timeout)) => Ok(Polling {
+            interval_ms: interval.unwrap_or(5000.0),
+            timeout_ms: timeout.unwrap_or(600000.0),
+        }),
+        (Err(error), _) => Err(error),
+        (_, Err(error)) => Err(error),
+    }
+}
+
+pub fn timeout_error(id: &[u8], timeout_ms: f64) -> Error {
+    let mut message = Vec::from(&b"Generation "[..]);
+    message.extend_from_slice(id);
+    message.extend_from_slice(b" did not finish within ");
+    message.extend_from_slice(&format_duration(timeout_ms));
+    // OCaml max 0. timeout_ms: if 0. >= t { 0. } else { t }
+    // (NaN timeout propagates through, then ceil/int give 0).
+    let floored = if 0.0 >= timeout_ms { 0.0 } else { timeout_ms };
+    make_error(
+        Vec::from(&b"Timeout"[..]),
+        message,
+        None,
+        Some(Vec::from(&b"poll"[..])),
+        Some(int_of_float(floored.ceil())),
+        false,
+    )
+}
+
+// ProgressEvent observation: queue/step fields of the
+// running status are not carried, the rest are copied
+// when present.
+#[derive(Clone, Drop)]
+pub struct Observation {
+    pub id: Vec<u8>,
+    pub progress: Option<f64>,
+    pub window: Option<f64>,
+    pub total_windows: Option<f64>,
+    pub rendered_seconds: Option<f64>,
+    pub eta_seconds: Option<f64>,
+    pub phase: Option<Vec<u8>>,
+    pub refine_step: Option<f64>,
+    pub refine_total: Option<f64>,
+    pub preview_urls: Option<Vec<Vec<u8>>>,
+}
+
+pub fn observation(id: Vec<u8>, running: &Running) -> Observation {
+    Observation {
+        id,
+        progress: running.progress,
+        window: running.window,
+        total_windows: running.total_windows,
+        rendered_seconds: running.rendered_seconds,
+        eta_seconds: running.eta_seconds,
+        phase: running.phase.clone(),
+        refine_step: running.refine_step,
+        refine_total: running.refine_total,
+        preview_urls: running.preview_urls.clone(),
+    }
+}
+
+// C printf %g for a double (precision 6, trailing zeros
+// stripped, fixed for exponents in [-4, 6), scientific
+// outside), via {:.5e} digits; inf/nan spellings and the
+// nan sign follow the oracle. Same helper as
+// shell_result.rt.
+fn format_g(f: f64) -> Vec<u8> {
+    if f.is_nan() {
+        return if f.is_sign_negative() {
+            b"-nan".to_vec()
+        } else {
+            b"nan".to_vec()
+        };
+    }
+    if f.is_infinite() {
+        return if f.is_sign_negative() {
+            b"-inf".to_vec()
+        } else {
+            b"inf".to_vec()
+        };
+    }
+    if f == 0.0 {
+        return if f.is_sign_negative() {
+            b"-0".to_vec()
+        } else {
+            b"0".to_vec()
+        };
+    }
+    let sci = format!("{:.5e}", f);
+    let bytes = sci.as_bytes();
+    let mut i = 0;
+    let negative = bytes[0] == b'-';
+    if negative {
+        i = 1;
+    }
+    let mut digits: Vec<u8> = vec![bytes[i]];
+    i += 2;
+    while i < bytes.len() && bytes[i] != b'e' {
+        digits.push(bytes[i]);
+        i += 1;
+    }
+    i += 1;
+    let exponent: i64 = sci[i..].parse().unwrap_or(0);
+    while digits.len() > 1 && digits[digits.len() - 1] == b'0' {
+        digits.pop();
+    }
+    let mut out: Vec<u8> = Vec::new();
+    if negative {
+        out.push(b'-');
+    }
+    if (-4..6).contains(&exponent) {
+        if exponent >= 0 {
+            let int_len = (exponent + 1) as usize;
+            if digits.len() <= int_len {
+                out.extend_from_slice(&digits);
+                for _ in digits.len()..int_len {
+                    out.push(b'0');
+                }
+            } else {
+                out.extend_from_slice(&digits[..int_len]);
+                out.push(b'.');
+                out.extend_from_slice(&digits[int_len..]);
+            }
+        } else {
+            out.extend_from_slice(b"0.");
+            for _ in 0..(-exponent - 1) {
+                out.push(b'0');
+            }
+            out.extend_from_slice(&digits);
+        }
+    } else {
+        out.push(digits[0]);
+        if digits.len() > 1 {
+            out.push(b'.');
+            out.extend_from_slice(&digits[1..]);
+        }
+        out.push(b'e');
+        out.push(if exponent < 0 { b'-' } else { b'+' });
+        let exp_abs = exponent.abs();
+        if exp_abs < 10 {
+            out.push(b'0');
+        }
+        out.extend_from_slice(exp_abs.to_string().as_bytes());
+    }
+    out
+}
+
+pub fn observation_json(observation: &Observation) -> Json {
+    fn number(
+        fields: &mut Vec<(Vec<u8>, Json)>,
+        name: &[u8],
+        value: Option<f64>,
+    ) {
+        if let Some(value) = value {
+            fields.push((Vec::from(name), Json::Number(format_g(value))));
+        }
+    }
+    let mut fields: Vec<(Vec<u8>, Json)> = vec![
+        (
+            Vec::from(&b"type"[..]),
+            Json::String(Vec::from(&b"generation-progress"[..])),
+        ),
+        (Vec::from(&b"id"[..]), Json::String(observation.id.clone())),
+    ];
+    number(&mut fields, b"progress", observation.progress);
+    number(&mut fields, b"window", observation.window);
+    number(&mut fields, b"totalWindows", observation.total_windows);
+    number(&mut fields, b"renderedSeconds", observation.rendered_seconds);
+    number(&mut fields, b"etaSeconds", observation.eta_seconds);
+    if let Some(phase) = &observation.phase {
+        fields.push((Vec::from(&b"phase"[..]), Json::String(phase.clone())));
+    }
+    number(&mut fields, b"refineStep", observation.refine_step);
+    number(&mut fields, b"refineTotal", observation.refine_total);
+    if let Some(urls) = &observation.preview_urls {
+        let mut items: Vec<Json> = Vec::new();
+        for url in urls {
+            items.push(Json::String(url.clone()));
+        }
+        fields.push((Vec::from(&b"previewUrls"[..]), Json::Array(items)));
+    }
+    Json::Object(fields)
+}
+
+#[derive(Drop)]
+pub enum WaitResult<A> {
+    Done(A),
+    FailedWith(Error),
+    Interrupted,
+}
+
+pub const CANCEL_TIMEOUT_MS: f64 = 5000.0;
+
+pub fn cancel_timeout_ms() -> f64 {
+    CANCEL_TIMEOUT_MS
+}
+
+// Best-effort bounded cancel: a Ready answer (Ok or
+// Error) is ignored, a Hang advances the virtual clock
+// by cancel_timeout_ms, a raising cancel propagates.
+fn best_effort_cancel<C>(
+    cancel: &mut Option<C>,
+    now: &mut f64,
+) -> Result<(), Vec<u8>>
+where
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    match cancel {
+        None => Ok(()),
+        Some(cancel) => match cancel()? {
+            Outcome::Ready(_) => Ok(()),
+            Outcome::Hang => {
+                *now += CANCEL_TIMEOUT_MS;
+                Ok(())
+            }
+        },
+    }
+}
+
+// Sleep until [until]; an interruption inside the sleep
+// (now < at <= until) wins over reaching it, cancelling
+// first unless already terminal. Returns true when the
+// wait ends (Interrupted) during the sleep.
+fn sleep_until<C>(
+    interrupt_at_ms: Option<f64>,
+    terminal: bool,
+    cancel: &mut Option<C>,
+    now: &mut f64,
+    until: f64,
+) -> Result<bool, Vec<u8>>
+where
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    match interrupt_at_ms {
+        Some(at) if at > *now && at <= until => {
+            *now = at;
+            if !terminal {
+                best_effort_cancel(cancel, now)?;
+            }
+            Ok(true)
+        }
+        _ => {
+            *now = until;
+            Ok(false)
+        }
+    }
+}
+
+// The result fetch is bounded by the deadline and by an
+// interruption; after a terminal status interruption
+// does not cancel (terminal is true on every path here).
+fn fetch_result<A, R, C>(
+    result: &mut R,
+    cancel: &mut Option<C>,
+    id: &[u8],
+    poll: Polling,
+    interrupt_at_ms: Option<f64>,
+    now: &mut f64,
+) -> Result<WaitResult<A>, Vec<u8>>
+where
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    match result()? {
+        Outcome::Ready(Ok(value)) => Ok(WaitResult::Done(value)),
+        Outcome::Ready(Err(error)) => Ok(WaitResult::FailedWith(error)),
+        Outcome::Hang => {
+            if sleep_until(
+                interrupt_at_ms,
+                true,
+                cancel,
+                now,
+                poll.timeout_ms,
+            )? {
+                Ok(WaitResult::Interrupted)
+            } else {
+                Ok(WaitResult::FailedWith(timeout_error(
+                    id,
+                    poll.timeout_ms,
+                )))
+            }
+        }
+    }
+}
+
+// Shared virtual-clock driver for wait/result_events.
+// [emit] sees each running poll (result_events); [take]
+// closes the stream after that many emitted observations.
+// Oracle drive ?(poll=default_polling) ?interrupt_at_ms
+// ?take ~emit started; poll None is the default here.
+pub fn drive<A, S, R, C, E>(
+    poll: Option<Polling>,
+    interrupt_at_ms: Option<f64>,
+    take: Option<i64>,
+    emit: &mut E,
+    started: &mut Started<A, S, R, C>,
+) -> Result<WaitResult<A>, Vec<u8>>
+where
+    S: FnMut() -> Result<Outcome<Status>, Vec<u8>> + Drop,
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+    E: FnMut(Observation) -> Result<(), Vec<u8>> + Drop,
+{
+    let poll = poll.unwrap_or_else(default_polling);
+    let mut now = 0.0;
+    let deadline = poll.timeout_ms;
+    let terminal = is_terminal(&started.status);
+    let mut emitted: i64 = 0;
+    if terminal {
+        return fetch_result(
+            &mut started.route.result,
+            &mut started.route.cancel,
+            &started.id,
+            poll,
+            interrupt_at_ms,
+            &mut now,
+        );
+    }
+    let mut first = true;
+    loop {
+        if !first {
+            // Spaced schedule, delay capped at the deadline
+            // so a long interval fails at the deadline, not
+            // after it. OCaml min a b = if a <= b { a }
+            // else { b } (NaN interval sleeps to deadline).
+            let spaced = now + poll.interval_ms;
+            let until = if spaced <= deadline { spaced } else { deadline };
+            if sleep_until(
+                interrupt_at_ms,
+                false,
+                &mut started.route.cancel,
+                &mut now,
+                until,
+            )? {
+                return Ok(WaitResult::Interrupted);
+            }
+            if now >= deadline {
+                return Ok(WaitResult::FailedWith(timeout_error(
+                    &started.id,
+                    poll.timeout_ms,
+                )));
+            }
+        }
+        first = false;
+        // poll_now
+        if now >= deadline {
+            return Ok(WaitResult::FailedWith(timeout_error(
+                &started.id,
+                poll.timeout_ms,
+            )));
+        }
+        match (started.route.status)()? {
+            Outcome::Hang => {
+                if sleep_until(
+                    interrupt_at_ms,
+                    false,
+                    &mut started.route.cancel,
+                    &mut now,
+                    deadline,
+                )? {
+                    return Ok(WaitResult::Interrupted);
+                }
+                return Ok(WaitResult::FailedWith(timeout_error(
+                    &started.id,
+                    poll.timeout_ms,
+                )));
+            }
+            Outcome::Ready(status) => {
+                if is_terminal(&status) {
+                    return fetch_result(
+                        &mut started.route.result,
+                        &mut started.route.cancel,
+                        &started.id,
+                        poll,
+                        interrupt_at_ms,
+                        &mut now,
+                    );
+                }
+                if let Status::Running(running) = &status {
+                    emit(observation(started.id.clone(), running))?;
+                }
+                emitted += 1;
+                if let Some(limit) = take {
+                    if emitted >= limit {
+                        // Closed early while running: cancel
+                        // upstream.
+                        best_effort_cancel(
+                            &mut started.route.cancel,
+                            &mut now,
+                        )?;
+                        return Ok(WaitResult::Interrupted);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// wait: poll until terminal, then fetch the result
+// through the route (non-completed terminal states
+// surface their failure body that way).
+pub fn wait<A, S, R, C>(
+    poll: Option<Polling>,
+    interrupt_at_ms: Option<f64>,
+    started: &mut Started<A, S, R, C>,
+) -> Result<WaitResult<A>, Vec<u8>>
+where
+    S: FnMut() -> Result<Outcome<Status>, Vec<u8>> + Drop,
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+{
+    drive(poll, interrupt_at_ms, None, &mut |_| Ok(()), started)
+}
+
+// result_events: one progress observation per running
+// poll, then the expanded result. [take] models a
+// consumer closing early. expand runs only on Done and
+// may raise (Err), losing the observations as in the
+// oracle.
+pub fn result_events<A, B, S, R, C, F>(
+    poll: Option<Polling>,
+    interrupt_at_ms: Option<f64>,
+    take: Option<i64>,
+    started: &mut Started<A, S, R, C>,
+    expand: &mut F,
+) -> Result<(Vec<Observation>, WaitResult<B>), Vec<u8>>
+where
+    S: FnMut() -> Result<Outcome<Status>, Vec<u8>> + Drop,
+    R: FnMut() -> Result<Outcome<Result<A, Error>>, Vec<u8>> + Drop,
+    C: FnMut() -> Result<Outcome<Result<(), Error>>, Vec<u8>> + Drop,
+    F: FnMut(A) -> Result<B, Vec<u8>> + Drop,
+{
+    let mut observations: Vec<Observation> = Vec::new();
+    let outcome = drive(
+        poll,
+        interrupt_at_ms,
+        take,
+        &mut |observation| {
+            observations.push(observation);
+            Ok(())
+        },
+        started,
+    )?;
+    match outcome {
+        WaitResult::Done(value) => {
+            let expanded = expand(value)?;
+            Ok((observations, WaitResult::Done(expanded)))
+        }
+        WaitResult::FailedWith(error) => {
+            Ok((observations, WaitResult::FailedWith(error)))
+        }
+        WaitResult::Interrupted => Ok((observations, WaitResult::Interrupted)),
+    }
+}

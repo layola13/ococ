@@ -1,0 +1,266 @@
+// Port of OCaml lib/ai_job_outcomes.ml (cat-sla, frozen
+// oracle), full module: job status/result outcomes for the
+// xAI video, MiniMax video, queued-image and AssemblyAI
+// protocols. An unknown state is Invalid_output rather than
+// running; a failed job's classification defaults to the
+// internal Provider tag. Byte strings; Json is slice 3/4.
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub enum Outcome {
+    Running,
+    Completed,
+    Cancelled,
+    Expired,
+    Failed(Vec<u8>),
+    InvalidOutput(Vec<u8>),
+}
+
+pub type Table = Vec<(Vec<u8>, Vec<u8>)>;
+
+fn assoc<'a>(table: &'a [(Vec<u8>, Vec<u8>)], key: &[u8]) -> Option<&'a [u8]> {
+    for (k, v) in table {
+        if k.as_slice() == key {
+            return Some(v);
+        }
+    }
+    None
+}
+
+pub fn state_of(table: &[(Vec<u8>, Vec<u8>)], raw: &[u8]) -> Vec<u8> {
+    match assoc(table, raw) {
+        Some(state) => Vec::from(state),
+        None => Vec::from(&b"unknown"[..]),
+    }
+}
+
+pub fn failure_of(table: &[(Vec<u8>, Vec<u8>)], code: Option<&[u8]>) -> Vec<u8> {
+    match code {
+        Some(code) => match assoc(table, code) {
+            Some(failure) => Vec::from(failure),
+            None => Vec::from(&b"Provider"[..]),
+        },
+        None => Vec::from(&b"Provider"[..]),
+    }
+}
+
+// OCaml %S quoting (same rules as completions slice 8).
+fn quote_ocaml(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+pub fn status(
+    name: &[u8],
+    table: &[(Vec<u8>, Vec<u8>)],
+    raw: &[u8],
+    failed_tag: &[u8],
+) -> Outcome {
+    match assoc(table, raw) {
+        None => {
+            let mut message = Vec::from(name);
+            message.extend_from_slice(b" reported an unknown job status: ");
+            message.extend_from_slice(&quote_ocaml(raw));
+            Outcome::InvalidOutput(message)
+        }
+        Some(b"failed") => Outcome::Failed(Vec::from(failed_tag)),
+        Some(b"running") => Outcome::Running,
+        Some(b"completed") => Outcome::Completed,
+        Some(b"cancelled") => Outcome::Cancelled,
+        Some(b"expired") => Outcome::Expired,
+        Some(_) => {
+            let mut message = Vec::from(name);
+            message.extend_from_slice(b" reported an unknown job status");
+            Outcome::InvalidOutput(message)
+        }
+    }
+}
+
+pub fn result_failure(outcome: &Outcome) -> Vec<u8> {
+    match outcome {
+        Outcome::Failed(tag) => tag.clone(),
+        Outcome::InvalidOutput(_) => Vec::from(&b"InvalidOutput"[..]),
+        Outcome::Running | Outcome::Cancelled | Outcome::Expired => {
+            Vec::from(&b"JobIncomplete"[..])
+        }
+        Outcome::Completed => Vec::from(&b"Completed"[..]),
+    }
+}
+
+pub fn unfinished_message(name: &[u8], id: &[u8], outcome: &Outcome) -> Vec<u8> {
+    let ended: &[u8] = match outcome {
+        Outcome::Running => b"has not finished; await it before reading the result",
+        Outcome::Cancelled => b"was cancelled",
+        Outcome::Expired => b"expired",
+        _ => b"",
+    };
+    let mut out = Vec::from(name);
+    out.extend_from_slice(b" generation ");
+    out.extend_from_slice(id);
+    out.push(b' ');
+    out.extend_from_slice(ended);
+    out
+}
+
+fn table(pairs: &[(&[u8], &[u8])]) -> Table {
+    pairs
+        .iter()
+        .map(|(k, v)| (Vec::from(*k), Vec::from(*v)))
+        .collect()
+}
+
+pub fn xai_video_status_table() -> Table {
+    table(&[
+        (b"pending", b"running"),
+        (b"queued", b"running"),
+        (b"running", b"running"),
+        (b"processing", b"running"),
+        (b"in_progress", b"running"),
+        (b"done", b"completed"),
+        (b"completed", b"completed"),
+        (b"cancelled", b"cancelled"),
+        (b"canceled", b"cancelled"),
+        (b"failed", b"failed"),
+        (b"expired", b"expired"),
+    ])
+}
+
+pub fn xai_video_failure_table() -> Table {
+    table(&[
+        (b"invalid_argument", b"InvalidRequest"),
+        (b"failed_precondition", b"InvalidRequest"),
+        (b"permission_denied", b"Authentication"),
+        (b"imagine:content-moderated", b"ContentFilter"),
+    ])
+}
+
+pub fn field_string(body: &Json, key: &[u8]) -> Option<Vec<u8>> {
+    match json::find(key, body) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn field<'a>(body: &'a Json, key: &[u8]) -> Option<&'a Json> {
+    json::find(key, body)
+}
+
+fn invalid(name: &[u8]) -> Outcome {
+    let mut message = Vec::from(name);
+    message.extend_from_slice(b" returned an invalid response");
+    Outcome::InvalidOutput(message)
+}
+
+pub fn xai_video_status(body: &Json) -> Outcome {
+    match field_string(body, b"status") {
+        None => invalid(b"xAI Video"),
+        Some(raw) => {
+            let code = match field(body, b"error") {
+                Some(error) => field_string(error, b"code"),
+                None => None,
+            };
+            let tag = failure_of(&xai_video_failure_table(), code.as_deref());
+            status(b"xAI Video", &xai_video_status_table(), &raw, &tag)
+        }
+    }
+}
+
+pub fn minimax_video_status_table() -> Table {
+    table(&[
+        (b"queued", b"running"),
+        (b"running", b"running"),
+        (b"succeeded", b"completed"),
+        (b"failed", b"failed"),
+        (b"cancelled", b"cancelled"),
+        (b"expired", b"expired"),
+    ])
+}
+
+pub fn minimax_video_failure_table() -> Table {
+    table(&[
+        (b"1002", b"RateLimit"),
+        (b"1004", b"Authentication"),
+        (b"1026", b"ContentFilter"),
+        (b"1027", b"ContentFilter"),
+        (b"1039", b"RateLimit"),
+        (b"2013", b"InvalidRequest"),
+        (b"2049", b"Authentication"),
+    ])
+}
+
+// The task document nests under [task]; a task without a
+// status is an invalid response, not a running job. A
+// present-but-non-object task does not fall back to body.
+pub fn minimax_video_status(body: &Json) -> Outcome {
+    let task = match field(body, b"task") {
+        Some(t) => t,
+        None => body,
+    };
+    match field_string(task, b"status") {
+        None => invalid(b"MiniMax Video"),
+        Some(raw) => {
+            let code = match field(task, b"error") {
+                Some(error) => match field(error, b"code") {
+                    Some(Json::Number(n)) => Some(n.clone()),
+                    Some(Json::String(s)) => Some(s.clone()),
+                    _ => None,
+                },
+                None => None,
+            };
+            let tag = failure_of(&minimax_video_failure_table(), code.as_deref());
+            status(b"MiniMax Video", &minimax_video_status_table(), &raw, &tag)
+        }
+    }
+}
+
+pub fn queued_image_status(body: &Json) -> Outcome {
+    match field_string(body, b"status") {
+        None => invalid(b"Queued Image"),
+        Some(raw) => status(
+            b"Queued Image",
+            &table(&[
+                (b"pending", b"running"),
+                (b"done", b"completed"),
+                (b"failed", b"failed"),
+            ]),
+            &raw,
+            b"Provider",
+        ),
+    }
+}
+
+pub fn assemblyai_status(body: &Json) -> Outcome {
+    match field_string(body, b"status") {
+        None => invalid(b"AssemblyAI"),
+        Some(raw) => status(
+            b"AssemblyAI",
+            &table(&[
+                (b"queued", b"running"),
+                (b"processing", b"running"),
+                (b"completed", b"completed"),
+                (b"error", b"failed"),
+            ]),
+            &raw,
+            b"Provider",
+        ),
+    }
+}

@@ -1,0 +1,578 @@
+== registry count=39
+cmd id="session.list" title="Switch session" desc=<none> group="Session" name="sessions" aliases=[resume;continue;session] args=false ctx=App cond=false
+cmd id="session.new" title="New session" desc=<none> group="Session" name="new" aliases=[] args=false ctx=App cond=false
+cmd id="session.clear" title="Clear session" desc=<none> group="Session" name="clear" aliases=[] args=false ctx=App cond=false
+cmd id="open.menu" title="Open session or project" desc=<none> group="Session" name="open" aliases=[projects;project] args=false ctx=App cond=false
+cmd id="model.list" title="Switch model" desc=<none> group="Agent" name="models" aliases=[model] args=false ctx=App cond=false
+cmd id="agent.list" title="Switch agent" desc=<none> group="Agent" name="agents" aliases=[agent] args=false ctx=App cond=false
+cmd id="usage.show" title="View usage" desc=<none> group="Agent" name="usage" aliases=[] args=false ctx=App cond=false
+cmd id="mcp.list" title="MCP servers" desc=<none> group="Agent" name="mcps" aliases=[] args=false ctx=App cond=false
+cmd id="variant.list" title="Switch model variant" desc=<none> group="Agent" name="variants" aliases=[thinking;effort] args=false ctx=App cond=false
+cmd id="provider.connect" title="Connect an integration" desc=<none> group="Integration" name="connect" aliases=[login;auth] args=false ctx=App cond=false
+cmd id="opencode.highlights" title="Show release highlights" desc=<none> group="System" name="highlights" aliases=[] args=false ctx=App cond=true
+cmd id="opencode.settings" title="Open settings" desc=<none> group="System" name="settings" aliases=[] args=false ctx=App cond=false
+cmd id="opencode.status" title="View status" desc=<none> group="System" name="status" aliases=[] args=false ctx=App cond=false
+cmd id="opencode.update" title="Update OpenCode" desc=<none> group="System" name="update" aliases=[] args=false ctx=App cond=true
+cmd id="server.pair" title="Pair device" desc=<none> group="System" name="pair" aliases=[web] args=false ctx=App cond=false
+cmd id="service.restart" title="Restart service" desc=<none> group="System" name="restart" aliases=[] args=false ctx=App cond=true
+cmd id="location.reload" title="Reload configuration" desc=<none> group="System" name="reload" aliases=[] args=false ctx=App cond=false
+cmd id="opencode.debug" title="View debug info" desc=<none> group="System" name="debug" aliases=[] args=false ctx=App cond=false
+cmd id="theme.switch" title="Switch theme" desc=<none> group="System" name="themes" aliases=[theme] args=false ctx=App cond=false
+cmd id="help.show" title="Help" desc=<none> group="System" name="help" aliases=[] args=false ctx=App cond=false
+cmd id="app.exit" title="Exit the app" desc=<none> group="System" name="exit" aliases=[quit;q] args=false ctx=App cond=false
+cmd id="session.cd" title="Change working directory" desc=<none> group="Session" name="cd" aliases=[] args=true ctx=Prompt cond=false
+cmd id="prompt.editor" title="Open editor" desc=<none> group="Session" name="editor" aliases=[] args=false ctx=Prompt cond=false
+cmd id="prompt.skills" title="Skills" desc=<none> group="Prompt" name="skills" aliases=[] args=false ctx=Prompt cond=false
+cmd id="session.move" title="Manage workspaces" desc="Manage workspaces" group="Session" name="worktrees" aliases=[] args=false ctx=Prompt cond=false
+cmd id="session.rename" title="Rename session" desc=<none> group="Session" name="rename" aliases=[] args=true ctx=Session cond=false
+cmd id="session.timeline" title="Jump to message" desc=<none> group="Session" name="timeline" aliases=[] args=false ctx=Session cond=false
+cmd id="session.find" title="Find in session" desc=<none> group="Session" name="find" aliases=[] args=false ctx=Session cond=false
+cmd id="session.fork" title="Fork session" desc=<none> group="Session" name="fork" aliases=[] args=false ctx=Session cond=false
+cmd id="session.compact" title="Compact session" desc=<none> group="Session" name="compact" aliases=[] args=false ctx=Session cond=false
+cmd id="session.undo" title="Undo previous message" desc=<none> group="Session" name="undo" aliases=[] args=false ctx=Session cond=false
+cmd id="session.redo" title="Redo" desc=<none> group="Session" name="redo" aliases=[] args=false ctx=Session cond=false
+cmd id="messages.copy" title="Copy last assistant message" desc=<none> group="Session" name="copy" aliases=[] args=false ctx=Session cond=false
+cmd id="session.export" title="Export session transcript" desc=<none> group="Session" name="export" aliases=[] args=false ctx=Session cond=false
+cmd id="session.terminal" title="New terminal" desc=<none> group="Session" name="terminal" aliases=[] args=false ctx=Session cond=false
+cmd id="session.aside" title="Ask a side question" desc="One-shot answer from the session's context without adding to the conversation" group="Session" name="btw" aliases=[] args=true ctx=Feature cond=false
+cmd id="diff.open" title="Open diff viewer" desc=<none> group="VCS" name="diff" aliases=[] args=false ctx=Feature cond=false
+cmd id="plugins.list" title="Plugins" desc=<none> group="System" name="plugins" aliases=[] args=false ctx=Feature cond=false
+cmd id="stats.open" title="Usage statistics" desc=<none> group="System" name="stats" aliases=[] args=false ctx=Feature cond=false
+resolve "sessions" -> session.list/sessions/App slash=true session=false
+resolve "resume" -> session.list/sessions/App slash=true session=false
+resolve "continue" -> session.list/sessions/App slash=true session=false
+resolve "session" -> session.list/sessions/App slash=true session=false
+resolve "new" -> session.new/new/App slash=true session=false
+resolve "clear" -> session.clear/clear/App slash=true session=false
+resolve "open" -> open.menu/open/App slash=true session=false
+resolve "projects" -> open.menu/open/App slash=true session=false
+resolve "project" -> open.menu/open/App slash=true session=false
+resolve "models" -> model.list/models/App slash=true session=false
+resolve "model" -> model.list/models/App slash=true session=false
+resolve "agents" -> agent.list/agents/App slash=true session=false
+resolve "agent" -> agent.list/agents/App slash=true session=false
+resolve "usage" -> usage.show/usage/App slash=true session=false
+resolve "mcps" -> mcp.list/mcps/App slash=true session=false
+resolve "variants" -> variant.list/variants/App slash=true session=false
+resolve "thinking" -> variant.list/variants/App slash=true session=false
+resolve "effort" -> variant.list/variants/App slash=true session=false
+resolve "connect" -> provider.connect/connect/App slash=true session=false
+resolve "login" -> provider.connect/connect/App slash=true session=false
+resolve "auth" -> provider.connect/connect/App slash=true session=false
+resolve "highlights" -> opencode.highlights/highlights/App slash=true session=false
+resolve "settings" -> opencode.settings/settings/App slash=true session=false
+resolve "status" -> opencode.status/status/App slash=true session=false
+resolve "update" -> opencode.update/update/App slash=true session=false
+resolve "pair" -> server.pair/pair/App slash=true session=false
+resolve "web" -> server.pair/pair/App slash=true session=false
+resolve "restart" -> service.restart/restart/App slash=true session=false
+resolve "reload" -> location.reload/reload/App slash=true session=false
+resolve "debug" -> opencode.debug/debug/App slash=true session=false
+resolve "themes" -> theme.switch/themes/App slash=true session=false
+resolve "theme" -> theme.switch/themes/App slash=true session=false
+resolve "help" -> help.show/help/App slash=true session=false
+resolve "exit" -> app.exit/exit/App slash=true session=false
+resolve "quit" -> app.exit/exit/App slash=true session=false
+resolve "q" -> app.exit/exit/App slash=true session=false
+resolve "cd" -> session.cd/cd/Prompt slash=true session=false
+resolve "editor" -> prompt.editor/editor/Prompt slash=true session=false
+resolve "skills" -> prompt.skills/skills/Prompt slash=true session=false
+resolve "worktrees" -> session.move/worktrees/Prompt slash=true session=false
+resolve "worktree" -> <none> slash=false session=false
+resolve "rename" -> session.rename/rename/Session slash=true session=true
+resolve "timeline" -> session.timeline/timeline/Session slash=true session=true
+resolve "find" -> session.find/find/Session slash=true session=true
+resolve "fork" -> session.fork/fork/Session slash=true session=true
+resolve "compact" -> session.compact/compact/Session slash=true session=true
+resolve "undo" -> session.undo/undo/Session slash=true session=true
+resolve "redo" -> session.redo/redo/Session slash=true session=true
+resolve "copy" -> messages.copy/copy/Session slash=true session=true
+resolve "export" -> session.export/export/Session slash=true session=true
+resolve "terminal" -> session.terminal/terminal/Session slash=true session=true
+resolve "btw" -> session.aside/btw/Feature slash=true session=false
+resolve "diff" -> diff.open/diff/Feature slash=true session=false
+resolve "plugins" -> plugins.list/plugins/Feature slash=true session=false
+resolve "stats" -> stats.open/stats/Feature slash=true session=false
+resolve "" -> <none> slash=false session=false
+resolve "New" -> <none> slash=false session=false
+resolve "NEW" -> <none> slash=false session=false
+resolve "Sessions" -> <none> slash=false session=false
+resolve "SESSION" -> <none> slash=false session=false
+resolve "Model" -> <none> slash=false session=false
+resolve "MODEL" -> <none> slash=false session=false
+resolve "Q" -> <none> slash=false session=false
+resolve "Quit" -> <none> slash=false session=false
+resolve "EXIT" -> <none> slash=false session=false
+resolve "/new" -> <none> slash=false session=false
+resolve " new" -> <none> slash=false session=false
+resolve "new " -> <none> slash=false session=false
+resolve "new\t" -> <none> slash=false session=false
+resolve "unknown" -> <none> slash=false session=false
+resolve "fmt" -> <none> slash=false session=false
+resolve "form" -> <none> slash=false session=false
+resolve "permission" -> <none> slash=false session=false
+resolve "goal" -> <none> slash=false session=false
+resolve "automation" -> <none> slash=false session=false
+resolve "review" -> <none> slash=false session=false
+resolve "init" -> <none> slash=false session=false
+resolve "mcp" -> <none> slash=false session=false
+resolve "variant" -> <none> slash=false session=false
+resolve "setting" -> <none> slash=false session=false
+resolve "stat" -> <none> slash=false session=false
+resolve "plugin" -> <none> slash=false session=false
+resolve "new\000" -> <none> slash=false session=false
+resolve "\255new" -> <none> slash=false session=false
+resolve "n\195\169w" -> <none> slash=false session=false
+== builtin_server_commands
+builtin "goal" "keep working until an objective is met [pause|resume|clear]"
+builtin "automation" "create an automation, or list, pause, resume and delete this project's automations"
+builtin "review" "review changes [commit|branch|pr], defaults to uncommitted"
+builtin "init" "guided AGENTS.md setup"
+is_builtin "goal" true
+is_builtin "automation" true
+is_builtin "review" true
+is_builtin "init" true
+is_builtin "Goal" false
+is_builtin "GOAL" false
+is_builtin "" false
+is_builtin "/goal" false
+is_builtin " goal" false
+is_builtin "new" false
+is_builtin "goals" false
+goal_server_command name="goal" desc="keep working until an objective is met [pause|resume|clear]"
+== mini_builtins
+mini_builtin "editor" "compose in your external editor"
+mini_builtin "settings" "configure Mini transcript output"
+mini_builtin "new" "start a new session"
+mini_builtin "compact" "compact older session context to free space"
+mini_builtin "exit" "close OpenCode"
+mini_builtin "quit" "close OpenCode"
+mini_builtin "q" "close OpenCode"
+== completion default count=40
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="keep working until an objective is met [pause|resume|clear]" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion in_session=false count=30
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="keep working until an objective is met [pause|resume|clear]" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion conditionals all true count=43
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="keep working until an objective is met [pause|resume|clear]" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/highlights  " dlen=13 value="highlights" desc="Show release highlights" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/restart     " dlen=13 value="restart" desc="Restart service" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/update      " dlen=13 value="update" desc="Update OpenCode" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion highlights only count=41
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="keep working until an objective is met [pause|resume|clear]" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/highlights  " dlen=13 value="highlights" desc="Show release highlights" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion goal_enabled=false count=39
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion goal off + not in session count=29
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion server override count=44
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="custom automation" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/custom      " dlen=13 value="custom" desc="custom desc" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/custom      " dlen=13 value="custom" desc="custom again" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="second goal" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="server new dup builtin" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion server override goal off count=40
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact     " dlen=13 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy        " dlen=13 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export      " dlen=13 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find        " dlen=13 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork        " dlen=13 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal        " dlen=13 value="goal" desc="my goal" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo        " dlen=13 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename      " dlen=13 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal    " dlen=13 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline    " dlen=13 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo        " dlen=13 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+== completion plugin ties count=46
+opt display="/a                       " dlen=25 value="a" desc=<none> kind=OCommand isdir=false aliases=[averyverylongaliasname] queue=false args=true cmdid="p.long"
+opt display="/agents                  " dlen=25 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/automation              " dlen=25 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw                     " dlen=25 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd                      " dlen=25 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear                   " dlen=25 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/compact                 " dlen=25 value="compact" desc="Compact session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect                 " dlen=25 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/copy                    " dlen=25 value="copy" desc="Copy last assistant message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/debug                   " dlen=25 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff                    " dlen=25 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor                  " dlen=25 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit                    " dlen=25 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/export                  " dlen=25 value="export" desc="Export session transcript" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/find                    " dlen=25 value="find" desc="Find in session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/fork                    " dlen=25 value="fork" desc="Fork session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/goal                    " dlen=25 value="goal" desc="keep working until an objective is met [pause|resume|clear]" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/help                    " dlen=25 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init                    " dlen=25 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps                    " dlen=25 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models                  " dlen=25 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new                     " dlen=25 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/new                     " dlen=25 value="new" desc=<none> kind=OCommand isdir=false aliases=[] queue=false args=false cmdid="p.new"
+opt display="/new                     " dlen=25 value="new" desc="second plugin new" kind=OCommand isdir=false aliases=[nn] queue=false args=true cmdid="p.new2"
+opt display="/new                     " dlen=25 value="new" desc="server new" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/open                    " dlen=25 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair                    " dlen=25 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins                 " dlen=25 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/redo                    " dlen=25 value="redo" desc="Redo" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload                  " dlen=25 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/rename                  " dlen=25 value="rename" desc="Rename session" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/review                  " dlen=25 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions                " dlen=25 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings                " dlen=25 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills                  " dlen=25 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats                   " dlen=25 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status                  " dlen=25 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/terminal                " dlen=25 value="terminal" desc="New terminal" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes                  " dlen=25 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/timeline                " dlen=25 value="timeline" desc="Jump to message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/undo                    " dlen=25 value="undo" desc="Undo previous message" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/usage                   " dlen=25 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants                " dlen=25 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees               " dlen=25 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/zeta                    " dlen=25 value="zeta" desc="plugin zeta" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid="p.zeta"
+opt display="/zeta                    " dlen=25 value="zeta" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+== completion sort bytes count=39
+opt display="/            " dlen=13 value="" desc="empty name" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/0abc        " dlen=13 value="0abc" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/Apple       " dlen=13 value="Apple" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/Zebra       " dlen=13 value="Zebra" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/_x          " dlen=13 value="_x" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/agents      " dlen=13 value="agents" desc="Switch agent" kind=OCommand isdir=false aliases=[agent] queue=false args=false cmdid=<none>
+opt display="/app         " dlen=13 value="app" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/apple       " dlen=13 value="apple" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/apple       " dlen=13 value="apple" desc="apple dup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/apple-pie   " dlen=13 value="apple-pie" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/automation  " dlen=13 value="automation" desc="create an automation, or list, pause, resume and delete this project's automations" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/btw         " dlen=13 value="btw" desc="One-shot answer from the session's context without adding to the conversation" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/cd          " dlen=13 value="cd" desc="Change working directory" kind=OCommand isdir=false aliases=[] queue=false args=true cmdid=<none>
+opt display="/clear       " dlen=13 value="clear" desc="Clear session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/connect     " dlen=13 value="connect" desc="Connect an integration" kind=OCommand isdir=false aliases=[login;auth] queue=false args=false cmdid=<none>
+opt display="/debug       " dlen=13 value="debug" desc="View debug info" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/diff        " dlen=13 value="diff" desc="Open diff viewer" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/editor      " dlen=13 value="editor" desc="Open editor" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/exit        " dlen=13 value="exit" desc="Exit the app" kind=OCommand isdir=false aliases=[quit;q] queue=false args=false cmdid=<none>
+opt display="/help        " dlen=13 value="help" desc="Help" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/init        " dlen=13 value="init" desc="guided AGENTS.md setup" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/mcps        " dlen=13 value="mcps" desc="MCP servers" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/models      " dlen=13 value="models" desc="Switch model" kind=OCommand isdir=false aliases=[model] queue=false args=false cmdid=<none>
+opt display="/new         " dlen=13 value="new" desc="New session" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/open        " dlen=13 value="open" desc="Open session or project" kind=OCommand isdir=false aliases=[projects;project] queue=false args=false cmdid=<none>
+opt display="/pair        " dlen=13 value="pair" desc="Pair device" kind=OCommand isdir=false aliases=[web] queue=false args=false cmdid=<none>
+opt display="/plugins     " dlen=13 value="plugins" desc="Plugins" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/reload      " dlen=13 value="reload" desc="Reload configuration" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/review      " dlen=13 value="review" desc="review changes [commit|branch|pr], defaults to uncommitted" kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+opt display="/sessions    " dlen=13 value="sessions" desc="Switch session" kind=OCommand isdir=false aliases=[resume;continue;session] queue=false args=false cmdid=<none>
+opt display="/settings    " dlen=13 value="settings" desc="Open settings" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/skills      " dlen=13 value="skills" desc="Skills" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/stats       " dlen=13 value="stats" desc="Usage statistics" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/status      " dlen=13 value="status" desc="View status" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/themes      " dlen=13 value="themes" desc="Switch theme" kind=OCommand isdir=false aliases=[theme] queue=false args=false cmdid=<none>
+opt display="/usage       " dlen=13 value="usage" desc="View usage" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/variants    " dlen=13 value="variants" desc="Switch model variant" kind=OCommand isdir=false aliases=[thinking;effort] queue=false args=false cmdid=<none>
+opt display="/worktrees   " dlen=13 value="worktrees" desc="Manage workspaces" kind=OCommand isdir=false aliases=[] queue=false args=false cmdid=<none>
+opt display="/\195\169clair     " dlen=13 value="\195\169clair" desc=<none> kind=OCommand isdir=false aliases=[] queue=true args=false cmdid=<none>
+== mini default count=7
+mini name="compact" display="/compact" desc="compact older session context to free space"
+mini name="editor" display="/editor" desc="compose in your external editor"
+mini name="exit" display="/exit" desc="close OpenCode"
+mini name="new" display="/new" desc="start a new session"
+mini name="q" display="/q" desc="close OpenCode"
+mini name="quit" display="/quit" desc="close OpenCode"
+mini name="settings" display="/settings" desc="configure Mini transcript output"
+== mini server mix count=18
+mini name="" display="/" desc="empty name"
+mini name="" display="/:mcp" desc="empty mcp"
+mini name="Editor" display="/Editor" desc="case not hidden"
+mini name="Zebra" display="/Zebra:mcp" desc="zebra"
+mini name="apple" display="/apple" desc="apple"
+mini name="bar" display="/bar" desc="bar MCP upper"
+mini name="baz" display="/baz" desc="baz mcp space"
+mini name="compact" display="/compact" desc="compact older session context to free space"
+mini name="editor" display="/editor" desc="compose in your external editor"
+mini name="exit" display="/exit" desc="close OpenCode"
+mini name="foo" display="/foo" desc="foo plain dup"
+mini name="foo-bar" display="/foo-bar" desc="foo-bar desc"
+mini name="foo" display="/foo:mcp" desc="foo mcp"
+mini name="goal" display="/goal" desc="goal desc"
+mini name="new" display="/new" desc="start a new session"
+mini name="q" display="/q" desc="close OpenCode"
+mini name="quit" display="/quit" desc="close OpenCode"
+mini name="settings" display="/settings" desc="configure Mini transcript output"

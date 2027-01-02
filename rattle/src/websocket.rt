@@ -1,0 +1,264 @@
+// Port of OCaml lib/websocket.ml (cat-sla, frozen oracle),
+// full module: RFC 6455 wire codec (handshake accept key,
+// frame encoding, incremental masked-frame parser) plus
+// the Project_id.sha1_hex subset in sha1.rt.
+//
+// Oracle exceptions: encode_frame/close_frame raise
+// Invalid_argument("Char.chr") when the opcode byte or a
+// close-code byte leaves 0..255 (Other(256), Other(-1),
+// close 65536, probed). Rattle panic=abort cannot carry
+// that, so the encoders return Err with the identical
+// Printexc bytes, per the slice 7/10 Err-channel precedent.
+// Byte strings.
+
+use crate::sha1;
+
+pub const GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+pub fn base64_encode(s: &[u8]) -> Vec<u8> {
+    let alphabet: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity((s.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i < s.len() {
+        let a = s[i] as usize;
+        let b = if i + 1 < s.len() { s[i + 1] as usize } else { 0 };
+        let c = if i + 2 < s.len() { s[i + 2] as usize } else { 0 };
+        out.push(alphabet[a >> 2]);
+        out.push(alphabet[((a & 3) << 4) | (b >> 4)]);
+        out.push(if i + 1 < s.len() {
+            alphabet[((b & 15) << 2) | (c >> 6)]
+        } else {
+            b'='
+        });
+        out.push(if i + 2 < s.len() {
+            alphabet[c & 63]
+        } else {
+            b'='
+        });
+        i += 3;
+    }
+    out
+}
+
+pub fn hex_to_bytes(hex: &[u8]) -> Vec<u8> {
+    fn value(c: u8) -> u8 {
+        match c {
+            b'0'..=b'9' => c - b'0',
+            b'a'..=b'f' => c - b'a' + 10,
+            b'A'..=b'F' => c - b'A' + 10,
+            _ => 0,
+        }
+    }
+    (0..hex.len() / 2)
+        .map(|i| (value(hex[2 * i]) << 4) | value(hex[2 * i + 1]))
+        .collect()
+}
+
+pub fn accept_key(key: &[u8]) -> Vec<u8> {
+    let mut input = Vec::from(key);
+    input.extend_from_slice(GUID);
+    base64_encode(&hex_to_bytes(&sha1::sha1_hex(&input)))
+}
+
+pub fn handshake_response(key: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(
+        &b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "[..],
+    );
+    out.extend_from_slice(&accept_key(key));
+    out.extend_from_slice(b"\r\n\r\n");
+    out
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum Opcode {
+    Continuation,
+    Text,
+    Binary,
+    Close,
+    Ping,
+    Pong,
+    Other(i64),
+}
+
+pub fn opcode_of_int(n: i64) -> Opcode {
+    match n {
+        0 => Opcode::Continuation,
+        1 => Opcode::Text,
+        2 => Opcode::Binary,
+        8 => Opcode::Close,
+        9 => Opcode::Ping,
+        10 => Opcode::Pong,
+        n => Opcode::Other(n),
+    }
+}
+
+pub fn int_of_opcode(opcode: Opcode) -> i64 {
+    match opcode {
+        Opcode::Continuation => 0,
+        Opcode::Text => 1,
+        Opcode::Binary => 2,
+        Opcode::Close => 8,
+        Opcode::Ping => 9,
+        Opcode::Pong => 10,
+        Opcode::Other(n) => n,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Frame {
+    pub fin: bool,
+    pub opcode: Opcode,
+    pub payload: Vec<u8>,
+}
+
+fn chr(value: i64) -> Result<u8, Vec<u8>> {
+    if (0..=255).contains(&value) {
+        Ok(value as u8)
+    } else {
+        Err(Vec::from(&b"Invalid_argument(\"Char.chr\")"[..]))
+    }
+}
+
+// Server frames are unmasked; payload lengths use the
+// 7/16/64-bit forms.
+pub fn encode_frame(
+    fin: bool,
+    opcode: Opcode,
+    payload: &[u8],
+) -> Result<Vec<u8>, Vec<u8>> {
+    let len = payload.len();
+    let mut out = Vec::with_capacity(len + 10);
+    out.push(chr((if fin { 0x80 } else { 0 }) | int_of_opcode(opcode))?);
+    if len < 126 {
+        out.push(len as u8);
+    } else if len <= 0xffff {
+        out.push(126);
+        out.push((len >> 8) as u8);
+        out.push((len & 0xff) as u8);
+    } else {
+        out.push(127);
+        for i in (0..8).rev() {
+            out.push(((len >> (8 * i)) & 0xff) as u8);
+        }
+    }
+    out.extend_from_slice(payload);
+    Ok(out)
+}
+
+pub fn text_frame(payload: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    encode_frame(true, Opcode::Text, payload)
+}
+
+pub fn binary_frame(payload: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    encode_frame(true, Opcode::Binary, payload)
+}
+
+pub fn pong_frame(payload: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    encode_frame(true, Opcode::Pong, payload)
+}
+
+pub fn close_frame(code: i64, reason: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let mut payload = vec![chr(code >> 8)?, chr(code & 0xff)?];
+    payload.extend_from_slice(reason);
+    encode_frame(true, Opcode::Close, &payload)
+}
+
+pub fn close_code(payload: &[u8]) -> Option<i64> {
+    if payload.len() >= 2 {
+        Some(((payload[0] as i64) << 8) | payload[1] as i64)
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Parser {
+    pub pending: Vec<u8>,
+}
+
+pub fn make_parser() -> Parser {
+    Parser { pending: Vec::new() }
+}
+
+#[derive(Clone, Drop)]
+pub enum FeedResult {
+    Frames(Vec<Frame>),
+    ProtocolError(Vec<u8>),
+}
+
+// Incremental parser: client frames must be masked;
+// unmasked input is a protocol error. On error the
+// parser's pending is left untouched (probed), and any
+// complete frames earlier in the same chunk are lost
+// with the error, exactly as the oracle.
+pub fn feed(parser: &mut Parser, chunk: &[u8]) -> FeedResult {
+    let mut data = parser.pending.clone();
+    data.extend_from_slice(chunk);
+    let len = data.len();
+    let mut frames = Vec::new();
+    let mut offset = 0usize;
+    loop {
+        if len - offset < 2 {
+            parser.pending = Vec::from(&data[offset..]);
+            return FeedResult::Frames(frames);
+        }
+        let b0 = data[offset];
+        let b1 = data[offset + 1];
+        let fin = b0 & 0x80 != 0;
+        let opcode = opcode_of_int((b0 & 0x0f) as i64);
+        let masked = b1 & 0x80 != 0;
+        let short_len = b1 & 0x7f;
+        let (header_len, payload_len): (i64, i64) = if short_len < 126 {
+            (2, short_len as i64)
+        } else if short_len == 126 {
+            if len - offset < 4 {
+                (-1, 0)
+            } else {
+                (
+                    4,
+                    ((data[offset + 2] as i64) << 8) | data[offset + 3] as i64,
+                )
+            }
+        } else if len - offset < 10 {
+            (-1, 0)
+        } else {
+            // Oracle accumulates in a 63-bit int: the value
+            // wraps modulo 2^63 and reads signed.
+            let mut value: u64 = 0;
+            for i in 0..8 {
+                value = (value << 8) | data[offset + 2 + i] as u64;
+            }
+            let wrapped = value & ((1u64 << 63) - 1);
+            let signed = if wrapped >= (1u64 << 62) {
+                wrapped as i64 - (1i64 << 63)
+            } else {
+                wrapped as i64
+            };
+            (10, signed)
+        };
+        if header_len < 0 {
+            parser.pending = Vec::from(&data[offset..]);
+            return FeedResult::Frames(frames);
+        }
+        if !masked {
+            return FeedResult::ProtocolError(Vec::from(
+                &b"unmasked client frame"[..],
+            ));
+        }
+        if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
+            return FeedResult::ProtocolError(Vec::from(&b"frame too large"[..]));
+        }
+        let mask_offset = offset + header_len as usize;
+        let payload_offset = mask_offset + 4;
+        if len < payload_offset + payload_len as usize {
+            parser.pending = Vec::from(&data[offset..]);
+            return FeedResult::Frames(frames);
+        }
+        let payload: Vec<u8> = (0..payload_len as usize)
+            .map(|i| data[payload_offset + i] ^ data[mask_offset + (i % 4)])
+            .collect();
+        frames.push(Frame { fin, opcode, payload });
+        offset = payload_offset + payload_len as usize;
+    }
+}

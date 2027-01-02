@@ -1,0 +1,804 @@
+// Port of OCaml lib/usage_limits.ml (cat-sla, frozen
+// oracle, 346 lines, full module): the OpenCode Console
+// workspace's Go allowance and member budgets for a
+// location signed in to Console. Budgets come from the
+// Console API, Go from the inference API sharing the
+// Console origin; either refusing with 403 means nothing
+// to show for that half, any other failure is Unavailable.
+// The first read reporting Go asks the provider plugin to
+// reload, at most once a minute per workspace. Byte
+// strings are Vec<u8>; resets_at / now_ms are i64 holding
+// oracle 63-bit ints (announce subtraction wraps at 63
+// bits, as in the oracle).
+//
+// Dependency projection + injected-closure contract:
+// - Json is crate::json (parse / find / as_float /
+//   as_string / as_bool), reused as-is.
+// - Credential.value is projected to CredentialValue
+//   below: only the fields this module reads survive
+//   (Key.key, OAuth.access, and metadata on all three);
+//   OAuth method_id/refresh/expires and External
+//   method_id are dropped by the host's projection.
+//   metadata is Credential.metadata option, i.e.
+//   Option<Vec<(Vec<u8>, Json)>> with first-match lookup.
+// - Identity.parse_iso8601_ms is injected
+//   (parse_iso8601_ms closure). Contract: the oracle
+//   function verbatim — total (every failure is None,
+//   it catches all exceptions), positional fields only
+//   (separators at 4/7/10/13/16 are never checked,
+//   int_of_string grammar applies to each slice, so
+//   "0x27" is year 39 and "1_" is month 1 while " 1"
+//   fails), out-of-range fields roll over arithmetically
+//   (month 13, day 99, hour 99), fraction truncated to
+//   milliseconds ("." alone is 0), offset body has ':'
+//   stripped then hours = first two chars and minutes
+//   only when at least four chars remain (so +05:3 is
+//   +05:00 and +05:300 is +05:30), ""/"Z"/"z" are UTC.
+// - Connect.console_server / Connect.console_headers are
+//   injected. Contract: console_server(metadata) is
+//   metadata "server" when a string, else
+//   "https://opencode.ai/console", with a leading
+//   "https://console.opencode.ai" (exact, or followed by
+//   '/') rewritten to the default server keeping the
+//   suffix; console_headers(access, metadata) is
+//   [("authorization", "Bearer " ^ access)] plus
+//   ("x-org-id", orgID) when metadata orgID is a string.
+//   Both are total and pure in the oracle.
+// - The service's IO surface is injected as in the
+//   oracle: credential (active Console credential; inner
+//   Err is a resolution failure reported as Unavailable),
+//   http_get (GET returning (status, body); inner Err is
+//   the transport failure), refresh, now_ms. The 15
+//   second overall timeout belongs to the transport.
+//
+// Exceptions: Rattle panic is abort, so a raising oracle
+// closure is a closure returning Err(payload), payload
+// being the Failure message bytes. get / read_budgets /
+// read_go / announce return Result<_, Vec<u8>> and
+// propagate the payload at exactly the points the oracle
+// propagates the exception — there is no try/with
+// anywhere in the oracle module: a raising credential,
+// http_get, now_ms or refresh is never converted to
+// Unavailable. announce records the workspace before
+// calling refresh, so a raising refresh still starts the
+// one-minute throttle (probe-pinned).
+//
+// Semantics pinned by the probe
+// (diff29/usage_limits/probe_usage_limits.out):
+// - origin_of strips a path only when the first '/' is
+//   immediately followed by another '/': "a/b" and
+//   "https:/x" pass through whole, "//host/path" is
+//   "//host", and the authority ends at the next '/'
+//   wherever it is ("https://x?y/z" -> "https://x?y").
+// - Field helpers are first-match on duplicate keys;
+//   finite_field rejects non-numbers and non-finite
+//   numbers (1e999, nan/inf Number text) but keeps -0;
+//   a model's spentDollars and input_price_at_least are
+//   optional-finite (bad shape degrades to None, never
+//   rejects the budget), every other budget/meter field
+//   is required, literals are exact and case-sensitive,
+//   an empty ruleID is accepted.
+// - read_budgets / read_go: 403 is the empty half (Ok []
+//   / Ok None) whatever the body; any other non-2xx is
+//   Unavailable with the status; a 2xx body that fails
+//   Json.parse (JSONC comments accepted, trailing junk
+//   rejected), has the wrong shape, or holds one bad
+//   budget/meter is Unavailable "invalid response";
+//   transport Err is Unavailable carrying the cause.
+//   Budgets URL is server ^ "/api/policies/current-
+//   budgets" verbatim (trailing slash doubles); Go URL
+//   is origin_of(server) ^ "/zen/go/v1/usage". Header
+//   order is accept first, then console_headers (budgets)
+//   or authorization + x-opencode-org-id (Go); External
+//   credentials send "Bearer " with an empty access.
+// - get: credential Err is Unavailable with that message;
+//   no credential, an External credential (even with
+//   orgID metadata), or metadata without a string orgID
+//   (first match wins, empty string proceeds) is Ok None
+//   with no HTTP at all. Budgets are read before Go and
+//   a budgets failure short-circuits (Go never asked);
+//   announce runs only when Go is present, after both
+//   reads, and its raise loses the info. workspace_name
+//   is metadata orgName when a string; usage_url is
+//   server ^ "/" ^ workspace_id ^ "/activity/overview"
+//   verbatim.
+// - announce throttle: refresh "opencode" unless the
+//   same workspace was announced with now - last <
+//   60000 (exactly 60000 refreshes again; a backwards
+//   clock suppresses until it passes last + 60000);
+//   workspaces throttle independently.
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Meter {
+    pub percent: f64,
+    pub limited: bool,
+    pub resets_at: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Go {
+    pub rolling: Meter,
+    pub weekly: Meter,
+    pub monthly: Meter,
+}
+
+#[derive(Clone, Drop)]
+pub struct BudgetModel {
+    pub provider_id: Vec<u8>,
+    pub model_id: Vec<u8>,
+    pub name: Vec<u8>,
+    pub spent: Option<f64>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Budget {
+    pub id: Vec<u8>,
+    pub limit: f64,
+    pub spent: f64,
+    pub scope: Vec<u8>,    // "each" | "combined"
+    pub per: Vec<u8>,      // "set" | "model"
+    pub coverage: Vec<u8>, // "all" | "models"
+    pub models: Vec<BudgetModel>,
+    pub vendors: Vec<Vec<u8>>,
+    pub input_price_at_least: Option<f64>,
+    pub picked: bool,
+    pub shared: bool,
+    pub resets_at: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub workspace_id: Vec<u8>,
+    pub workspace_name: Option<Vec<u8>>,
+    pub usage_url: Vec<u8>,
+    pub go: Option<Go>,
+    pub budgets: Vec<Budget>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Unavailable {
+    pub tag: Vec<u8>,
+    pub message: Vec<u8>,
+}
+
+pub fn unavailable(message: Vec<u8>) -> Unavailable {
+    Unavailable {
+        tag: b"UsageLimits.UnavailableError".to_vec(),
+        message,
+    }
+}
+
+// Credential.metadata projection.
+pub type Metadata = Vec<(Vec<u8>, Json)>;
+
+// Credential.value projection (see header): only the
+// fields this module reads.
+#[derive(Clone, Drop)]
+pub enum CredentialValue {
+    Key {
+        key: Vec<u8>,
+        metadata: Option<Metadata>,
+    },
+    OAuth {
+        access: Vec<u8>,
+        metadata: Option<Metadata>,
+    },
+    External {
+        metadata: Option<Metadata>,
+    },
+}
+
+// Injected closures (see header contract). The outer
+// Err(Vec<u8>) is a raising oracle closure carrying the
+// Failure payload; inner results are the oracle values.
+pub type CredentialFn = Box<
+    dyn FnMut() -> Result<Result<Option<CredentialValue>, Vec<u8>>, Vec<u8>>
+        + Drop,
+>;
+// GET returning (status, body); inner Err is the
+// transport failure.
+pub type HttpGetFn = Box<
+    dyn FnMut(
+            &[u8],
+            &[(Vec<u8>, Vec<u8>)],
+        ) -> Result<Result<(i64, Vec<u8>), Vec<u8>>, Vec<u8>>
+        + Drop,
+>;
+pub type RefreshFn =
+    Box<dyn FnMut(&[u8]) -> Result<(), Vec<u8>> + Drop>;
+pub type NowMsFn = Box<dyn FnMut() -> Result<i64, Vec<u8>> + Drop>;
+// Identity.parse_iso8601_ms (total, see header).
+pub type ParseIso8601MsFn =
+    Box<dyn FnMut(&[u8]) -> Option<i64> + Drop>;
+// Connect.console_server (total, see header).
+pub type ConsoleServerFn =
+    Box<dyn FnMut(&Metadata) -> Vec<u8> + Drop>;
+// Connect.console_headers (total, see header).
+pub type ConsoleHeadersFn = Box<
+    dyn FnMut(&[u8], &Metadata) -> Vec<(Vec<u8>, Vec<u8>)> + Drop,
+>;
+
+#[derive(Drop)]
+pub struct Service {
+    pub credential: CredentialFn,
+    pub http_get: HttpGetFn,
+    pub refresh: RefreshFn,
+    pub now_ms: NowMsFn,
+    pub parse_iso8601_ms: ParseIso8601MsFn,
+    pub console_server: ConsoleServerFn,
+    pub console_headers: ConsoleHeadersFn,
+    // Oracle (string, int) Hashtbl.t; association list,
+    // replace-in-place keeps one entry per workspace.
+    pub announced: Vec<(Vec<u8>, i64)>,
+}
+
+// Oracle make_service ~credential ~http ~refresh ~now_ms,
+// plus the Identity/Connect dependency closures.
+pub fn make_service(
+    credential: CredentialFn,
+    http_get: HttpGetFn,
+    refresh: RefreshFn,
+    now_ms: NowMsFn,
+    parse_iso8601_ms: ParseIso8601MsFn,
+    console_server: ConsoleServerFn,
+    console_headers: ConsoleHeadersFn,
+) -> Service {
+    Service {
+        credential,
+        http_get,
+        refresh,
+        now_ms,
+        parse_iso8601_ms,
+        console_server,
+        console_headers,
+        announced: Vec::new(),
+    }
+}
+
+pub fn metadata_of(credential: &CredentialValue) -> Metadata {
+    match credential {
+        CredentialValue::Key { metadata, .. }
+        | CredentialValue::OAuth { metadata, .. }
+        | CredentialValue::External { metadata } => match metadata {
+            Some(metadata) => metadata.clone(),
+            None => Vec::new(),
+        },
+    }
+}
+
+pub fn access_of(credential: &CredentialValue) -> Vec<u8> {
+    match credential {
+        CredentialValue::Key { key, .. } => key.clone(),
+        CredentialValue::OAuth { access, .. } => access.clone(),
+        CredentialValue::External { .. } => Vec::new(),
+    }
+}
+
+pub fn origin_of(url: &[u8]) -> Vec<u8> {
+    let mut first: Option<usize> = None;
+    for i in 0..url.len() {
+        if url[i] == b'/' {
+            first = Some(i);
+            break;
+        }
+    }
+    match first {
+        None => url.to_vec(),
+        Some(first) => {
+            if first + 1 < url.len() && url[first + 1] == b'/' {
+                let authority_start = first + 2;
+                let mut slash: Option<usize> = None;
+                for i in authority_start..url.len() {
+                    if url[i] == b'/' {
+                        slash = Some(i);
+                        break;
+                    }
+                }
+                match slash {
+                    Some(slash) => url[..slash].to_vec(),
+                    None => url.to_vec(),
+                }
+            } else {
+                url.to_vec()
+            }
+        }
+    }
+}
+
+fn assoc_opt<'a>(
+    name: &[u8],
+    fields: &'a [(Vec<u8>, Json)],
+) -> Option<&'a Json> {
+    for (key, value) in fields {
+        if key.as_slice() == name {
+            return Some(value);
+        }
+    }
+    None
+}
+
+pub fn finite_field(
+    fields: &[(Vec<u8>, Json)],
+    name: &[u8],
+) -> Option<f64> {
+    match assoc_opt(name, fields) {
+        Some(value) => match json::as_float(value) {
+            Some(number) if number.is_finite() => Some(number),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn string_field(
+    fields: &[(Vec<u8>, Json)],
+    name: &[u8],
+) -> Option<Vec<u8>> {
+    match assoc_opt(name, fields) {
+        Some(value) => json::as_string(value),
+        None => None,
+    }
+}
+
+pub fn bool_field(
+    fields: &[(Vec<u8>, Json)],
+    name: &[u8],
+) -> Option<bool> {
+    match assoc_opt(name, fields) {
+        Some(value) => json::as_bool(value),
+        None => None,
+    }
+}
+
+// Oracle date_field, with Identity.parse_iso8601_ms
+// injected (see header contract).
+pub fn date_field(
+    fields: &[(Vec<u8>, Json)],
+    name: &[u8],
+    parse_iso8601_ms: &mut dyn FnMut(&[u8]) -> Option<i64>,
+) -> Option<i64> {
+    match string_field(fields, name) {
+        Some(text) => parse_iso8601_ms(&text),
+        None => None,
+    }
+}
+
+pub fn literal_field(
+    fields: &[(Vec<u8>, Json)],
+    name: &[u8],
+    allowed: &[&[u8]],
+) -> Option<Vec<u8>> {
+    match string_field(fields, name) {
+        Some(value) => {
+            for candidate in allowed {
+                if value.as_slice() == *candidate {
+                    return Some(value);
+                }
+            }
+            None
+        }
+        None => None,
+    }
+}
+
+// Oracle budget_of_json, with Identity.parse_iso8601_ms
+// injected (see header contract).
+pub fn budget_of_json(
+    value: &Json,
+    parse_iso8601_ms: &mut dyn FnMut(&[u8]) -> Option<i64>,
+) -> Option<Budget> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let models: Option<Vec<BudgetModel>> =
+        match assoc_opt(b"models", fields) {
+            Some(Json::Array(items)) => {
+                let mut acc: Option<Vec<BudgetModel>> =
+                    Some(Vec::new());
+                for item in items.iter().rev() {
+                    acc = match (item, acc) {
+                        (Json::Object(model), Some(rest)) => {
+                            match (
+                                string_field(model, b"providerID"),
+                                string_field(model, b"modelID"),
+                                string_field(model, b"name"),
+                            ) {
+                                (
+                                    Some(provider_id),
+                                    Some(model_id),
+                                    Some(name),
+                                ) => {
+                                    let mut out = vec![BudgetModel {
+                                        provider_id,
+                                        model_id,
+                                        name,
+                                        spent: finite_field(
+                                            model,
+                                            b"spentDollars",
+                                        ),
+                                    }];
+                                    out.extend(rest);
+                                    Some(out)
+                                }
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                }
+                acc
+            }
+            _ => None,
+        };
+    let vendors: Option<Vec<Vec<u8>>> =
+        match assoc_opt(b"vendors", fields) {
+            Some(Json::Array(items)) => {
+                let mut acc: Option<Vec<Vec<u8>>> = Some(Vec::new());
+                for item in items.iter().rev() {
+                    acc = match (item, acc) {
+                        (Json::Object(vendor), Some(rest)) => {
+                            match string_field(vendor, b"name") {
+                                Some(name) => {
+                                    let mut out = vec![name];
+                                    out.extend(rest);
+                                    Some(out)
+                                }
+                                None => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                }
+                acc
+            }
+            _ => None,
+        };
+    match (
+        string_field(fields, b"ruleID"),
+        finite_field(fields, b"limitDollars"),
+        finite_field(fields, b"spentDollars"),
+        literal_field(fields, b"scope", &[b"each", b"combined"]),
+        literal_field(fields, b"per", &[b"set", b"model"]),
+        literal_field(fields, b"coverage", &[b"all", b"models"]),
+        models,
+        vendors,
+        bool_field(fields, b"picked"),
+        bool_field(fields, b"shared"),
+        date_field(fields, b"resetsAt", parse_iso8601_ms),
+    ) {
+        (
+            Some(id),
+            Some(limit),
+            Some(spent),
+            Some(scope),
+            Some(per),
+            Some(coverage),
+            Some(models),
+            Some(vendors),
+            Some(picked),
+            Some(shared),
+            Some(resets_at),
+        ) => Some(Budget {
+            id,
+            limit,
+            spent,
+            scope,
+            per,
+            coverage,
+            models,
+            vendors,
+            input_price_at_least: finite_field(
+                fields,
+                b"inputPriceAtLeast",
+            ),
+            picked,
+            shared,
+            resets_at,
+        }),
+        _ => None,
+    }
+}
+
+// Oracle meter_of_json, with Identity.parse_iso8601_ms
+// injected (see header contract).
+pub fn meter_of_json(
+    value: &Json,
+    parse_iso8601_ms: &mut dyn FnMut(&[u8]) -> Option<i64>,
+) -> Option<Meter> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match (
+        literal_field(fields, b"status", &[b"ok", b"rate-limited"]),
+        finite_field(fields, b"percent"),
+        date_field(fields, b"resetsAt", parse_iso8601_ms),
+    ) {
+        (Some(status), Some(percent), Some(resets_at)) => {
+            Some(Meter {
+                percent,
+                limited: status.as_slice() == b"rate-limited",
+                resets_at,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn concat(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+// Console refuses budgets to a service account's key with
+// 403, and it has no budgets.
+pub fn read_budgets(
+    service: &mut Service,
+    server: &[u8],
+    credential: &CredentialValue,
+) -> Result<Result<Vec<Budget>, Unavailable>, Vec<u8>> {
+    let url = concat(&[server, b"/api/policies/current-budgets"]);
+    let mut headers: Vec<(Vec<u8>, Vec<u8>)> =
+        vec![(b"accept".to_vec(), b"application/json".to_vec())];
+    let access = access_of(credential);
+    let metadata = metadata_of(credential);
+    headers.extend((service.console_headers)(&access, &metadata));
+    match (service.http_get)(&url, &headers)? {
+        Err(cause) => Ok(Err(unavailable(concat(&[
+            b"OpenCode Console budgets are unavailable: ",
+            &cause,
+        ])))),
+        Ok((403, _)) => Ok(Ok(Vec::new())),
+        Ok((status, _)) if status < 200 || status >= 300 => {
+            Ok(Err(unavailable(
+                format!(
+                    "OpenCode Console budgets are unavailable: \
+                     status {}",
+                    status
+                )
+                .into_bytes(),
+            )))
+        }
+        Ok((_, body)) => match json::parse(&body) {
+            Ok(Json::Array(items)) => {
+                let mut acc: Option<Vec<Budget>> = Some(Vec::new());
+                for item in items.iter().rev() {
+                    acc = match (
+                        budget_of_json(
+                            item,
+                            &mut *service.parse_iso8601_ms,
+                        ),
+                        acc,
+                    ) {
+                        (Some(budget), Some(rest)) => {
+                            let mut out = vec![budget];
+                            out.extend(rest);
+                            Some(out)
+                        }
+                        _ => None,
+                    };
+                }
+                match acc {
+                    Some(budgets) => Ok(Ok(budgets)),
+                    None => Ok(Err(unavailable(
+                        b"OpenCode Console budgets are \
+                          unavailable: invalid response"
+                            .to_vec(),
+                    ))),
+                }
+            }
+            _ => Ok(Err(unavailable(
+                b"OpenCode Console budgets are unavailable: \
+                  invalid response"
+                    .to_vec(),
+            ))),
+        },
+    }
+}
+
+// Go refuses (403) a workspace the member doesn't
+// subscribe to Go in, which has no allowance to show.
+pub fn read_go(
+    service: &mut Service,
+    server: &[u8],
+    credential: &CredentialValue,
+    workspace_id: &[u8],
+) -> Result<Result<Option<Go>, Unavailable>, Vec<u8>> {
+    let url = concat(&[&origin_of(server), b"/zen/go/v1/usage"]);
+    let headers: Vec<(Vec<u8>, Vec<u8>)> = vec![
+        (b"accept".to_vec(), b"application/json".to_vec()),
+        (
+            b"authorization".to_vec(),
+            concat(&[b"Bearer ", &access_of(credential)]),
+        ),
+        (b"x-opencode-org-id".to_vec(), workspace_id.to_vec()),
+    ];
+    match (service.http_get)(&url, &headers)? {
+        Err(cause) => Ok(Err(unavailable(concat(&[
+            b"OpenCode Go usage is unavailable: ",
+            &cause,
+        ])))),
+        Ok((403, _)) => Ok(Ok(None)),
+        Ok((status, _)) if status < 200 || status >= 300 => {
+            Ok(Err(unavailable(
+                format!(
+                    "OpenCode Go usage is unavailable: status {}",
+                    status
+                )
+                .into_bytes(),
+            )))
+        }
+        Ok((_, body)) => {
+            let parsed: Option<Go> = match json::parse(&body) {
+                Ok(value) => match json::find(b"usage", &value) {
+                    Some(usage) => {
+                        let rolling = match json::find(b"rolling", usage)
+                        {
+                            Some(meter) => meter_of_json(
+                                meter,
+                                &mut *service.parse_iso8601_ms,
+                            ),
+                            None => None,
+                        };
+                        let weekly = match json::find(b"weekly", usage)
+                        {
+                            Some(meter) => meter_of_json(
+                                meter,
+                                &mut *service.parse_iso8601_ms,
+                            ),
+                            None => None,
+                        };
+                        let monthly =
+                            match json::find(b"monthly", usage) {
+                                Some(meter) => meter_of_json(
+                                    meter,
+                                    &mut *service.parse_iso8601_ms,
+                                ),
+                                None => None,
+                            };
+                        match (rolling, weekly, monthly) {
+                            (
+                                Some(rolling),
+                                Some(weekly),
+                                Some(monthly),
+                            ) => Some(Go {
+                                rolling,
+                                weekly,
+                                monthly,
+                            }),
+                            _ => None,
+                        }
+                    }
+                    None => None,
+                },
+                Err(_) => None,
+            };
+            match parsed {
+                Some(go) => Ok(Ok(Some(go))),
+                None => Ok(Err(unavailable(
+                    b"OpenCode Go usage is unavailable: invalid \
+                      response"
+                        .to_vec(),
+                ))),
+            }
+        }
+    }
+}
+
+// OCaml 63-bit int wrapping for the throttle subtraction.
+fn wrap63(x: i64) -> i64 {
+    (x << 1) >> 1
+}
+
+// A Console config fetched before the workspace
+// subscribed to Go still lacks its provider, so the
+// first read that reports Go asks the provider plugin to
+// reload, once a minute per workspace.
+pub fn announce(
+    service: &mut Service,
+    workspace_id: &[u8],
+) -> Result<(), Vec<u8>> {
+    let now = (service.now_ms)()?;
+    let mut last: Option<i64> = None;
+    for (id, at) in service.announced.iter() {
+        if id.as_slice() == workspace_id {
+            last = Some(*at);
+            break;
+        }
+    }
+    match last {
+        Some(last) if wrap63(now.wrapping_sub(last)) < 60_000 => {
+            Ok(())
+        }
+        _ => {
+            let mut replaced = false;
+            for entry in service.announced.iter_mut() {
+                if entry.0.as_slice() == workspace_id {
+                    entry.1 = now;
+                    replaced = true;
+                    break;
+                }
+            }
+            if !replaced {
+                service
+                    .announced
+                    .push((workspace_id.to_vec(), now));
+            }
+            (service.refresh)(b"opencode")
+        }
+    }
+}
+
+pub fn get(
+    service: &mut Service,
+) -> Result<Result<Option<Info>, Unavailable>, Vec<u8>> {
+    match (service.credential)()? {
+        Err(message) => Ok(Err(unavailable(message))),
+        Ok(None) => Ok(Ok(None)),
+        Ok(Some(CredentialValue::External { .. })) => Ok(Ok(None)),
+        Ok(Some(credential)) => {
+            let metadata = metadata_of(&credential);
+            let workspace_id = match assoc_opt(b"orgID", &metadata) {
+                Some(Json::String(workspace_id)) => {
+                    Some(workspace_id.clone())
+                }
+                _ => None,
+            };
+            match workspace_id {
+                None => Ok(Ok(None)),
+                Some(workspace_id) => {
+                    let server = (service.console_server)(&metadata);
+                    match read_budgets(service, &server, &credential)? {
+                        Err(error) => Ok(Err(error)),
+                        Ok(budgets) => {
+                            match read_go(
+                                service,
+                                &server,
+                                &credential,
+                                &workspace_id,
+                            )? {
+                                Err(error) => Ok(Err(error)),
+                                Ok(go) => {
+                                    if go.is_some() {
+                                        announce(
+                                            service,
+                                            &workspace_id,
+                                        )?;
+                                    }
+                                    let workspace_name =
+                                        match assoc_opt(
+                                            b"orgName",
+                                            &metadata,
+                                        ) {
+                                            Some(Json::String(
+                                                name,
+                                            )) => Some(name.clone()),
+                                            _ => None,
+                                        };
+                                    Ok(Ok(Some(Info {
+                                        usage_url: concat(&[
+                                            &server,
+                                            b"/",
+                                            &workspace_id,
+                                            b"/activity/overview",
+                                        ]),
+                                        workspace_id,
+                                        workspace_name,
+                                        go,
+                                        budgets,
+                                    })))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

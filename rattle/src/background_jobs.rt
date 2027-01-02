@@ -1,0 +1,791 @@
+// Port of OCaml lib/background_jobs.ml (cat-sla, frozen
+// oracle, 303 lines, full module): session background-job
+// registry for wait/cancel coverage of shell/image/video
+// jobs. A job settles running -> completed/error/cancelled;
+// quiet-cancelled jobs send no background-result notice,
+// finished jobs keep theirs until wait claims it inline.
+//
+// The oracle is process-global (jobs / counter / hooks /
+// blocking entries behind one mutex, watch on a thread
+// polling every 0.2s); here the registry is a caller-held
+// shared handle (Rc<RefCell<..>>, clone shares, as in
+// flag_service.rt) and each job is likewise a shared
+// handle, so list/find/claimable hand back the same record
+// register returned and mutations show through every
+// handle, exactly as OCaml record sharing. The wall clock
+// is injected (ClockFn, seconds as f64, the oracle's
+// Unix.gettimeofday); it is consulted only where the
+// oracle consults it (register, a settle/refresh/cancel
+// that actually transitions, register_blocking, and per
+// same-session unflagged candidate in blocking_hint) and
+// must not re-enter the registry. Byte strings are
+// Vec<u8>; notice_metadata keeps the oracle's shared
+// ref shape as Rc<RefCell<Vec<(Vec<u8>, Json)>>>.
+//
+// Callbacks (poll / cancel / updated hook / notify hook)
+// return Result; Err carries the Failure payload bytes
+// and is swallowed at exactly the points the oracle
+// swallows exceptions (try/with around poll, cancel and
+// both hooks), so no public function here raises: the
+// oracle has no raising path in this module. No borrow
+// is held across a callback, so callbacks may re-enter
+// the registry (list/find/register/settle/clear) as they
+// may in the oracle, where poll/notify/cancel all run
+// outside the mutex.
+//
+// Scheduling difference: watch does not spawn a thread.
+// watch() returns a Watch handle and watch_step() runs
+// one oracle loop iteration (refresh, then the atomic
+// claim check); the host repeats it with the oracle's
+// 0.2s delay while it returns Waiting. Notified means
+// this step claimed the job and fired the notify hook
+// (hook errors swallowed, claim stands; with no hook
+// installed the claim still happens and Notified is
+// still returned). Finished means the job settled
+// already-claimed or quiet-cancelled: no claim, no
+// notify. After Notified/Finished the watch is done and
+// further steps are Finished no-ops (the oracle thread
+// has exited). Multiple watches on one job: the first
+// step to observe it settled-unclaimed-not-quiet claims
+// it, the rest finish silently. clear() does not stop a
+// watch (handle-based, as in the oracle).
+//
+// Semantics pinned by diff23/probe_background_jobs.out
+// against the oracle:
+// - Auto ids are job_<kind>_<n> from one counter shared
+//   across kinds, incremented only for auto ids; an
+//   explicit id does not bump it, and an auto id can
+//   collide with (and replace) an earlier explicit id.
+//   Registering a duplicate id replaces the old entry
+//   even across sessions; the replacement is newest.
+//   The old handle stays operable (settle/claim/refresh
+//   and its notify still work) but is unlisted.
+// - list is oldest-first but refreshes newest-first;
+//   find/claimable refresh the whole session first;
+//   all_jobs/all_running refresh oldest-first across
+//   sessions. A job registered by a poll mid-list is not
+//   in that list's snapshot; clear() mid-list still
+//   returns the snapshot, refreshed.
+// - refresh polls only while Running; a poll exception
+//   is a no-op (retried next refresh); poll may return
+//   Running, which sets body and completed_at, fires the
+//   updated hook, and stays Running (re-polled later).
+//   settle with Running behaves the same. settle on a
+//   settled job is a no-op (status/body/completed_at
+//   kept, no notify). settle to Cancelled is not quiet:
+//   the job stays claimable.
+// - cancel: unknown id, wrong session, and already
+//   finished all return Missing (Already_finished is
+//   never returned by the oracle); the cancel callback
+//   runs only for a running job, before the transition,
+//   errors swallowed; if the callback settles the job,
+//   cancel still overwrites to Cancelled + quiet (body
+//   kept from the inner settle) and notifies again.
+//   cancel refreshes first, so a poll settling the job
+//   makes cancel return Missing with no callback and no
+//   quiet flag. cancel_any refreshes every session,
+//   then cancel re-refreshes the owning session (a poll
+//   settling on that second refresh yields Missing).
+// - claim is unconditional and idempotent, even while
+//   Running; a claimed-while-running job never becomes
+//   claimable and its watch finishes silently.
+//   claimable is settled + not quiet + not claimed,
+//   oldest-first.
+// - clear() drops only the job list: counter, blocking
+//   entries and both hooks survive.
+// - settle_by_id hits any session, never polls, no-ops
+//   on unknown/settled. cancel_session works from the
+//   refreshed snapshot oldest-first; a job registered
+//   by a cancel callback is not cancelled.
+// - Blocking: register_blocking returns the shared flag;
+//   re-registering an id (even cross-session) replaces
+//   the entry at the newest position and orphans the old
+//   flag. background_all flips only this session's
+//   unflagged entries, returns them oldest-first as
+//   (type, title-or-id-if-title-empty), and moves them
+//   to the tail of the raw entry order (rest @ mine).
+//   unregister leaves the flag untouched.
+//   blocking_hint returns the newest same-session
+//   unflagged entry aged >= 3.0s (young newest entries
+//   are skipped, flagged ones too).
+// - Hooks observe post-transition state: the updated
+//   hook sees the job already listed on register, the
+//   new status on settle/refresh, Cancelled+quiet on
+//   cancel. A raising updated hook never blocks the
+//   transition or the return value.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use crate::json::Json;
+
+pub type Error = Vec<u8>;
+pub type ClockFn = Rc<dyn Fn() -> f64 + Drop + 'static>;
+pub type Hook = Rc<dyn Fn(&Job) -> Result<(), Error> + Drop + 'static>;
+pub type CancelFn = Rc<dyn Fn() -> Result<(), Error> + Drop + 'static>;
+pub type PollFn =
+    Rc<dyn Fn() -> Result<Option<(Status, Vec<u8>)>, Error> + Drop + 'static>;
+pub type NoticeMetadata = Rc<RefCell<Vec<(Vec<u8>, Json)>>>;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Kind {
+    Shell,
+    Image,
+    Video,
+}
+
+pub fn kind_to_string(kind: Kind) -> &'static [u8] {
+    match kind {
+        Kind::Shell => b"shell",
+        Kind::Image => b"image",
+        Kind::Video => b"video",
+    }
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Status {
+    Running,
+    Completed,
+    ErrorStatus,
+    Cancelled,
+}
+
+pub fn status_to_string(status: Status) -> &'static [u8] {
+    match status {
+        Status::Running => b"running",
+        Status::Completed => b"completed",
+        Status::ErrorStatus => b"error",
+        Status::Cancelled => b"cancelled",
+    }
+}
+
+#[derive(Drop)]
+pub struct JobInner {
+    pub id: Vec<u8>,
+    pub session_id: Vec<u8>,
+    pub kind: Kind,
+    pub command: Option<Vec<u8>>,
+    pub path: Option<Vec<u8>>,
+    pub model: Option<Vec<u8>>,
+    pub status: Status,
+    pub body: Vec<u8>,
+    pub quiet_cancelled: bool,
+    pub claimed: bool,
+    pub started_at: f64,
+    pub completed_at: Option<f64>,
+    pub cancel: CancelFn,
+    pub poll: PollFn,
+    // ShellResult.notification metadata entries the poll
+    // settles with; the notice hook merges them after
+    // source/shellID/jobID/state.
+    pub notice_metadata: NoticeMetadata,
+}
+
+#[derive(Clone, Drop)]
+pub struct Job {
+    inner: Rc<RefCell<JobInner>>,
+}
+
+// Physical identity, the oracle's == on job records.
+pub fn same_job(a: &Job, b: &Job) -> bool {
+    Rc::ptr_eq(&a.inner, &b.inner)
+}
+
+pub fn job_id(job: &Job) -> Vec<u8> {
+    job.inner.borrow().id.clone()
+}
+
+pub fn job_session_id(job: &Job) -> Vec<u8> {
+    job.inner.borrow().session_id.clone()
+}
+
+pub fn job_kind(job: &Job) -> Kind {
+    job.inner.borrow().kind
+}
+
+pub fn job_command(job: &Job) -> Option<Vec<u8>> {
+    job.inner.borrow().command.clone()
+}
+
+pub fn job_path(job: &Job) -> Option<Vec<u8>> {
+    job.inner.borrow().path.clone()
+}
+
+pub fn job_model(job: &Job) -> Option<Vec<u8>> {
+    job.inner.borrow().model.clone()
+}
+
+pub fn job_status(job: &Job) -> Status {
+    job.inner.borrow().status
+}
+
+pub fn job_body(job: &Job) -> Vec<u8> {
+    job.inner.borrow().body.clone()
+}
+
+pub fn job_quiet_cancelled(job: &Job) -> bool {
+    job.inner.borrow().quiet_cancelled
+}
+
+pub fn job_claimed(job: &Job) -> bool {
+    job.inner.borrow().claimed
+}
+
+pub fn job_started_at(job: &Job) -> f64 {
+    job.inner.borrow().started_at
+}
+
+pub fn job_completed_at(job: &Job) -> Option<f64> {
+    job.inner.borrow().completed_at
+}
+
+pub fn job_notice_metadata(job: &Job) -> NoticeMetadata {
+    job.inner.borrow().notice_metadata.clone()
+}
+
+// The oracle's mutable fields, for hosts that write them
+// directly as OCaml code does.
+pub fn set_job_status(job: &Job, status: Status) {
+    job.inner.borrow_mut().status = status;
+}
+
+pub fn set_job_body(job: &Job, body: &[u8]) {
+    job.inner.borrow_mut().body = Vec::from(body);
+}
+
+pub fn set_job_quiet_cancelled(job: &Job, quiet: bool) {
+    job.inner.borrow_mut().quiet_cancelled = quiet;
+}
+
+pub fn set_job_claimed(job: &Job, claimed: bool) {
+    job.inner.borrow_mut().claimed = claimed;
+}
+
+pub fn set_job_completed_at(job: &Job, completed_at: Option<f64>) {
+    job.inner.borrow_mut().completed_at = completed_at;
+}
+
+#[derive(Clone, Drop)]
+pub struct Blocking {
+    pub session_id: Vec<u8>,
+    pub id: Vec<u8>,
+    pub type_: Vec<u8>,
+    pub title: Vec<u8>,
+    pub flag: Rc<Cell<bool>>,
+    pub started: f64,
+}
+
+#[derive(Drop)]
+struct Inner {
+    // Newest first, as the oracle's jobs list.
+    jobs: Vec<Job>,
+    counter: i64,
+    updated_hook: Option<Hook>,
+    notify_hook: Option<Hook>,
+    // Newest first, as the oracle's blocking_entries.
+    blocking: Vec<Blocking>,
+    clock: ClockFn,
+}
+
+#[derive(Clone, Drop)]
+pub struct Registry {
+    inner: Rc<RefCell<Inner>>,
+}
+
+pub fn make(clock: ClockFn) -> Registry {
+    Registry {
+        inner: Rc::new(RefCell::new(Inner {
+            jobs: Vec::new(),
+            counter: 0,
+            updated_hook: None,
+            notify_hook: None,
+            blocking: Vec::new(),
+            clock,
+        })),
+    }
+}
+
+fn clock_of(registry: &Registry) -> ClockFn {
+    registry.inner.borrow().clock.clone()
+}
+
+pub fn set_updated_hook(registry: &Registry, hook: Option<Hook>) {
+    registry.inner.borrow_mut().updated_hook = hook;
+}
+
+pub fn set_notify_hook(registry: &Registry, hook: Option<Hook>) {
+    registry.inner.borrow_mut().notify_hook = hook;
+}
+
+// Raw newest-first job order without refreshing (the
+// oracle's exposed jobs global).
+pub fn jobs(registry: &Registry) -> Vec<Job> {
+    registry.inner.borrow().jobs.clone()
+}
+
+pub fn counter(registry: &Registry) -> i64 {
+    registry.inner.borrow().counter
+}
+
+// Raw blocking entry order (the oracle's exposed
+// blocking_entries global).
+pub fn blocking_entries(registry: &Registry) -> Vec<Blocking> {
+    registry.inner.borrow().blocking.clone()
+}
+
+// job.ts Event.Updated: fired when a listed job starts,
+// moves to background, or ends. Hook errors swallowed.
+pub fn notify_updated(registry: &Registry, job: &Job) {
+    let hook = registry.inner.borrow().updated_hook.clone();
+    if let Some(hook) = hook {
+        let _ = hook(job);
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct RegisterParams {
+    pub session_id: Vec<u8>,
+    pub kind: Kind,
+    pub command: Option<Vec<u8>>,
+    pub path: Option<Vec<u8>>,
+    pub model: Option<Vec<u8>>,
+    pub id: Option<Vec<u8>>,
+    pub cancel: Option<CancelFn>,
+    pub poll: Option<PollFn>,
+    pub notice_metadata: Option<NoticeMetadata>,
+}
+
+pub fn register_params(session_id: &[u8], kind: Kind) -> RegisterParams {
+    RegisterParams {
+        session_id: Vec::from(session_id),
+        kind,
+        command: None,
+        path: None,
+        model: None,
+        id: None,
+        cancel: None,
+        poll: None,
+        notice_metadata: None,
+    }
+}
+
+pub fn register(registry: &Registry, params: RegisterParams) -> Job {
+    let now = clock_of(registry)();
+    let job = {
+        let mut inner = registry.inner.borrow_mut();
+        let id = match params.id {
+            Some(id) => id,
+            None => {
+                inner.counter += 1;
+                let mut id = Vec::from(b"job_" as &[u8]);
+                id.extend_from_slice(kind_to_string(params.kind));
+                id.extend_from_slice(
+                    format!("_{}", inner.counter).as_bytes(),
+                );
+                id
+            }
+        };
+        let job = Job {
+            inner: Rc::new(RefCell::new(JobInner {
+                id: id.clone(),
+                session_id: params.session_id,
+                kind: params.kind,
+                command: params.command,
+                path: params.path,
+                model: params.model,
+                status: Status::Running,
+                body: Vec::new(),
+                quiet_cancelled: false,
+                claimed: false,
+                started_at: now,
+                completed_at: None,
+                cancel: match params.cancel {
+                    Some(cancel) => cancel,
+                    None => Rc::new(|| Ok(())),
+                },
+                poll: match params.poll {
+                    Some(poll) => poll,
+                    None => Rc::new(|| Ok(None)),
+                },
+                notice_metadata: match params.notice_metadata {
+                    Some(metadata) => metadata,
+                    None => Rc::new(RefCell::new(Vec::new())),
+                },
+            })),
+        };
+        inner.jobs.retain(|j| job_id(j) != id);
+        inner.jobs.insert(0, job.clone());
+        job
+    };
+    notify_updated(registry, &job);
+    job
+}
+
+// Poll and notify outside any borrow: poll reads/truncates
+// the output file and notify publishes on the event bus,
+// either of which can block or re-enter this registry.
+pub fn refresh(registry: &Registry, job: &Job) {
+    let poll = {
+        let inner = job.inner.borrow();
+        if inner.status != Status::Running {
+            return;
+        }
+        inner.poll.clone()
+    };
+    let polled = match poll() {
+        Ok(polled) => polled,
+        Err(_) => None,
+    };
+    if let Some((status, body)) = polled {
+        let changed = settle_running(registry, job, status, &body);
+        if changed {
+            notify_updated(registry, job);
+        }
+    }
+}
+
+// The oracle's locked transition: only from Running, sets
+// status/body/completed_at. Clock consulted only when
+// the transition will happen.
+fn settle_running(
+    registry: &Registry,
+    job: &Job,
+    status: Status,
+    body: &[u8],
+) -> bool {
+    if job.inner.borrow().status != Status::Running {
+        return false;
+    }
+    let now = clock_of(registry)();
+    let mut inner = job.inner.borrow_mut();
+    if inner.status != Status::Running {
+        return false;
+    }
+    inner.status = status;
+    inner.body = Vec::from(body);
+    inner.completed_at = Some(now);
+    true
+}
+
+pub fn settle(registry: &Registry, job: &Job, status: Status, body: &[u8]) {
+    if settle_running(registry, job, status, body) {
+        notify_updated(registry, job);
+    }
+}
+
+pub fn list(registry: &Registry, session_id: &[u8]) -> Vec<Job> {
+    let mine: Vec<Job> = registry
+        .inner
+        .borrow()
+        .jobs
+        .iter()
+        .filter(|j| job_session_id(j).as_slice() == session_id)
+        .cloned()
+        .collect();
+    for job in &mine {
+        refresh(registry, job);
+    }
+    mine.iter().rev().cloned().collect()
+}
+
+pub fn find(registry: &Registry, session_id: &[u8], id: &[u8]) -> Option<Job> {
+    list(registry, session_id)
+        .into_iter()
+        .find(|j| job_id(j).as_slice() == id)
+}
+
+// cancel.ts: running -> quiet cancel (no notice); finished
+// keeps its notice; unknown id is missing. The oracle
+// returns Missing for finished too; AlreadyFinished is
+// kept for type parity and never returned.
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum CancelOutcome {
+    CancelledNow,
+    AlreadyFinished,
+    Missing,
+}
+
+pub fn cancel(registry: &Registry, session_id: &[u8], id: &[u8]) -> CancelOutcome {
+    let job = match find(registry, session_id, id) {
+        Some(job) => job,
+        None => return CancelOutcome::Missing,
+    };
+    if job_status(&job) != Status::Running {
+        return CancelOutcome::Missing;
+    }
+    let cancel_fn = job.inner.borrow().cancel.clone();
+    let _ = cancel_fn();
+    let now = clock_of(registry)();
+    {
+        let mut inner = job.inner.borrow_mut();
+        inner.status = Status::Cancelled;
+        inner.completed_at = Some(now);
+        inner.quiet_cancelled = true;
+    }
+    notify_updated(registry, &job);
+    CancelOutcome::CancelledNow
+}
+
+// wait claim: settled, unclaimed, not quiet-cancelled.
+pub fn claimable(registry: &Registry, session_id: &[u8]) -> Vec<Job> {
+    list(registry, session_id)
+        .into_iter()
+        .filter(|j| {
+            let inner = j.inner.borrow();
+            inner.status != Status::Running
+                && !inner.quiet_cancelled
+                && !inner.claimed
+        })
+        .collect()
+}
+
+pub fn claim(job: &Job) {
+    job.inner.borrow_mut().claimed = true;
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum WatchStep {
+    Waiting,
+    Notified,
+    Finished,
+}
+
+#[derive(Clone, Drop)]
+pub struct Watch {
+    registry: Registry,
+    job: Job,
+    done: Rc<Cell<bool>>,
+}
+
+// shell.ts: a settled background shell sends its
+// background-result notice without waiting for a wait/list
+// poll. The host installs the notify hook; the watch
+// claims atomically so wait-inline and notice never both
+// deliver. Here the host drives watch_step (see header).
+pub fn watch(registry: &Registry, job: &Job) -> Watch {
+    Watch {
+        registry: registry.clone(),
+        job: job.clone(),
+        done: Rc::new(Cell::new(false)),
+    }
+}
+
+pub fn watch_step(watch: &Watch) -> WatchStep {
+    if watch.done.get() {
+        return WatchStep::Finished;
+    }
+    refresh(&watch.registry, &watch.job);
+    let settled = {
+        let mut inner = watch.job.inner.borrow_mut();
+        if inner.status != Status::Running
+            && !inner.claimed
+            && !inner.quiet_cancelled
+        {
+            inner.claimed = true;
+            true
+        } else {
+            false
+        }
+    };
+    if settled {
+        watch.done.set(true);
+        let hook = watch.registry.inner.borrow().notify_hook.clone();
+        if let Some(hook) = hook {
+            let _ = hook(&watch.job);
+        }
+        WatchStep::Notified
+    } else if job_status(&watch.job) == Status::Running {
+        WatchStep::Waiting
+    } else {
+        watch.done.set(true);
+        WatchStep::Finished
+    }
+}
+
+pub fn clear(registry: &Registry) {
+    registry.inner.borrow_mut().jobs.clear();
+}
+
+pub fn settle_by_id(
+    registry: &Registry,
+    id: &[u8],
+    status: Status,
+    body: &[u8],
+) {
+    let found = registry
+        .inner
+        .borrow()
+        .jobs
+        .iter()
+        .find(|j| job_id(j).as_slice() == id)
+        .cloned();
+    if let Some(job) = found {
+        if settle_running(registry, &job, status, body) {
+            notify_updated(registry, &job);
+        }
+    }
+}
+
+pub fn all_jobs(registry: &Registry) -> Vec<Job> {
+    let all: Vec<Job> = registry
+        .inner
+        .borrow()
+        .jobs
+        .iter()
+        .rev()
+        .cloned()
+        .collect();
+    for job in &all {
+        refresh(registry, job);
+    }
+    all
+}
+
+// Job.runningBackground: every session's running
+// shell/image/video jobs, oldest first, refreshed.
+pub fn all_running(registry: &Registry) -> Vec<Job> {
+    all_jobs(registry)
+        .into_iter()
+        .filter(|j| job_status(j) == Status::Running)
+        .collect()
+}
+
+pub fn cancel_any(registry: &Registry, id: &[u8]) -> CancelOutcome {
+    let found = all_jobs(registry)
+        .into_iter()
+        .find(|j| job_id(j).as_slice() == id);
+    match found {
+        None => CancelOutcome::Missing,
+        Some(job) => cancel(registry, &job_session_id(&job), id),
+    }
+}
+
+// jobs.cancelSession: cancel every running job the
+// session owns.
+pub fn cancel_session(registry: &Registry, session_id: &[u8]) {
+    for job in list(registry, session_id) {
+        if job_status(&job) == Status::Running {
+            let _ = cancel(registry, session_id, &job_id(&job));
+        }
+    }
+}
+
+// jobs.block/backgroundAll: foreground shell and codemode
+// execute register as blocking; session.background
+// (ctrl+b) flips every blocking entry for the session,
+// the waiter polls and returns its background result.
+pub fn register_blocking(
+    registry: &Registry,
+    session_id: &[u8],
+    id: &[u8],
+    type_: &[u8],
+    title: &[u8],
+) -> Rc<Cell<bool>> {
+    let flag = Rc::new(Cell::new(false));
+    let now = clock_of(registry)();
+    let mut inner = registry.inner.borrow_mut();
+    inner.blocking.retain(|b| b.id.as_slice() != id);
+    inner.blocking.insert(
+        0,
+        Blocking {
+            session_id: Vec::from(session_id),
+            id: Vec::from(id),
+            type_: Vec::from(type_),
+            title: Vec::from(title),
+            flag: flag.clone(),
+            started: now,
+        },
+    );
+    flag
+}
+
+pub fn unregister_blocking(registry: &Registry, id: &[u8]) {
+    registry
+        .inner
+        .borrow_mut()
+        .blocking
+        .retain(|b| b.id.as_slice() != id);
+}
+
+pub fn background_all(
+    registry: &Registry,
+    session_id: &[u8],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut inner = registry.inner.borrow_mut();
+    let mut mine: Vec<Blocking> = Vec::new();
+    let mut rest: Vec<Blocking> = Vec::new();
+    for entry in std::mem::take(&mut inner.blocking) {
+        if entry.session_id.as_slice() == session_id && !entry.flag.get() {
+            mine.push(entry);
+        } else {
+            rest.push(entry);
+        }
+    }
+    for entry in &mine {
+        entry.flag.set(true);
+    }
+    let result: Vec<(Vec<u8>, Vec<u8>)> = mine
+        .iter()
+        .rev()
+        .map(|b| {
+            (
+                b.type_.clone(),
+                if b.title.is_empty() {
+                    b.id.clone()
+                } else {
+                    b.title.clone()
+                },
+            )
+        })
+        .collect();
+    rest.extend(mine);
+    inner.blocking = rest;
+    result
+}
+
+pub fn background_synthetic_text(
+    backgrounded: &[(Vec<u8>, Vec<u8>)],
+) -> Vec<u8> {
+    let mut lines: Vec<Vec<u8>> = vec![
+        Vec::from(
+            b"User requested that active blocking work be moved to the background."
+                as &[u8],
+        ),
+        Vec::new(),
+        Vec::from(b"Backgrounded work:" as &[u8]),
+    ];
+    for (type_, title) in backgrounded {
+        let mut line = Vec::from(b"- " as &[u8]);
+        line.extend_from_slice(type_);
+        line.extend_from_slice(b": ");
+        line.extend_from_slice(title);
+        lines.push(line);
+    }
+    lines.push(Vec::new());
+    lines.push(Vec::from(
+        b"The backgrounded work is still unfinished. Move on to other work if you can. If there is nothing else useful to do, finish your response. Do not wait, sleep, poll, or report the backgrounded work as complete until a later completion notification is added to the conversation."
+            as &[u8],
+    ));
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(line);
+    }
+    out
+}
+
+pub fn blocking_hint(registry: &Registry, session_id: &[u8]) -> Option<Vec<u8>> {
+    let entries = registry.inner.borrow().blocking.clone();
+    let clock = clock_of(registry);
+    for entry in &entries {
+        if entry.session_id.as_slice() == session_id
+            && !entry.flag.get()
+            && clock() - entry.started >= 3.0
+        {
+            return Some(entry.id.clone());
+        }
+    }
+    None
+}

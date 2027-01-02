@@ -1,0 +1,415 @@
+// Port of the managed-policy subset of OCaml lib/permission.ml
+// (cat-sla, frozen oracle): Wildcard.match (lines 170-287),
+// policy.ts ignores_case and its dependencies (lines 291-393,
+// minus explicit_actions / is_universal_pattern, which only
+// the unported rule evaluator uses), and the managed policy
+// section (lines 753-787: managed_statement,
+// policy_blocked_message, managed_match, managed_decision).
+// Byte strings throughout.
+//
+// Platform injection contract: the oracle reads Sys.os_type
+// and Sys.file_exists "/System/Library/CoreServices"
+// (platform_ignores_case, a lazy) directly. Here both are
+// explicit parameters on ignores_case / managed_match /
+// managed_decision:
+// - os_type: the host's Sys.os_type byte string ("Unix" on
+//   Linux, "Win32" / "Cygwin" on Windows).
+// - platform_ignores_case: the host's
+//   Sys.os_type = "Win32" || Sys.os_type = "Cygwin" ||
+//   Sys.file_exists "/System/Library/CoreServices".
+// The host computes them once, exactly as the oracle lazy
+// would; this module never probes the filesystem. On this
+// Linux machine both oracle values are os_type = "Unix" and
+// platform_ignores_case = false (probe_man.out, slice 19).
+//
+// wildcard_match takes ignore_case as an explicit parameter
+// (oracle optional ?ignore_case, default false; callers pass
+// false where the oracle omits it).
+//
+// EvaluateOptions mirrors oracle evaluate_options;
+// default_options() is a constructor because the
+// machine_case_insensitive closure field is not Clone (the
+// oracle default_options value is likewise only ever read).
+
+#[derive(Clone, Drop)]
+pub struct ManagedStatement {
+    pub m_action: Vec<u8>,
+    pub m_resource: Vec<u8>,
+    pub m_effect: Vec<u8>, // allow | deny
+    pub m_message: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct EvaluateOptions {
+    pub case_insensitive: Option<bool>,
+    pub machine_case_insensitive:
+        Option<Box<dyn FnMut(&[u8]) -> Option<bool> + Drop>>,
+}
+
+pub fn default_options() -> EvaluateOptions {
+    EvaluateOptions {
+        case_insensitive: None,
+        machine_case_insensitive: None,
+    }
+}
+
+// ---------- Wildcard.match ----------
+
+fn normalize_slashes(s: &[u8]) -> Vec<u8> {
+    s.iter()
+        .map(|&c| if c == b'\\' { b'/' } else { c })
+        .collect()
+}
+
+// Tokens after the original's regex compilation: '*' -> any
+// run, '?' -> any single char, everything else literal. A
+// trailing " *" becomes an optional group: "foo *" matches
+// "foo" and "foo ...". The original compiles to a JS RegExp
+// without the u flag, so '.' is one UTF-16 code unit: a BMP
+// character is one unit, an astral character two. Decode
+// UTF-8 into code units to match. Matching is the classic
+// two-row DP, O(tokens * units), no backtracking blowup on
+// patterns like "*a*a*a*b".
+#[derive(Clone, Copy, Drop, PartialEq)]
+enum Token {
+    Lit(i64),
+    Star,
+    Quest,
+}
+
+fn code_units(s: &[u8]) -> Vec<i64> {
+    let len = s.len();
+    let mut units: Vec<i64> = Vec::new();
+    fn push(units: &mut Vec<i64>, cp: i64) {
+        if cp < 0x10000 {
+            units.push(cp);
+        } else {
+            let v = cp - 0x10000;
+            units.push(0xD800 + (v >> 10));
+            units.push(0xDC00 + (v & 0x3FF));
+        }
+    }
+    fn cont(s: &[u8], i: usize) -> Option<i64> {
+        if i < s.len() {
+            let c = s[i] as i64;
+            if c >= 0x80 && c < 0xC0 {
+                Some(c & 0x3F)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    }
+    let mut i = 0;
+    while i < len {
+        let c = s[i] as i64;
+        if c < 0x80 {
+            push(&mut units, c);
+            i += 1;
+        } else if c >= 0xC2 && c < 0xE0 {
+            match cont(s, i + 1) {
+                Some(a) => {
+                    push(&mut units, ((c & 0x1F) << 6) | a);
+                    i += 2;
+                }
+                None => {
+                    push(&mut units, 0x110000 + c);
+                    i += 1;
+                }
+            }
+        } else if c >= 0xE0 && c < 0xF0 {
+            match (cont(s, i + 1), cont(s, i + 2)) {
+                (Some(a), Some(b)) => {
+                    push(&mut units, ((c & 0x0F) << 12) | (a << 6) | b);
+                    i += 3;
+                }
+                _ => {
+                    push(&mut units, 0x110000 + c);
+                    i += 1;
+                }
+            }
+        } else if c >= 0xF0 && c < 0xF5 {
+            match (cont(s, i + 1), cont(s, i + 2), cont(s, i + 3)) {
+                (Some(a), Some(b), Some(d)) => {
+                    push(
+                        &mut units,
+                        ((c & 0x07) << 18) | (a << 12) | (b << 6) | d,
+                    );
+                    i += 4;
+                }
+                _ => {
+                    push(&mut units, 0x110000 + c);
+                    i += 1;
+                }
+            }
+        } else {
+            push(&mut units, 0x110000 + c);
+            i += 1;
+        }
+    }
+    units
+}
+
+// JS RegExp i flag: Unicode simple case folding. Cover
+// ASCII, Latin-1, Greek and Cyrillic capitals; other units
+// fold to themselves.
+fn fold_unit(u: i64) -> i64 {
+    if u >= 0x41 && u <= 0x5A {
+        u + 0x20
+    } else if u >= 0xC0 && u <= 0xDE && u != 0xD7 {
+        u + 0x20
+    } else if u >= 0x391 && u <= 0x3A1 {
+        u + 0x20
+    } else if u >= 0x3A3 && u <= 0x3AB {
+        u + 0x20
+    } else if u >= 0x410 && u <= 0x42F {
+        u + 0x20
+    } else if u == 0x212A {
+        b'k' as i64
+    } else if u == 0x178 {
+        0xFF
+    } else if u == 0x17F {
+        b's' as i64
+    } else {
+        u
+    }
+}
+
+fn tokens_of_pattern(pattern: &[u8]) -> Vec<Token> {
+    code_units(pattern)
+        .into_iter()
+        .map(|u| {
+            if u == b'*' as i64 {
+                Token::Star
+            } else if u == b'?' as i64 {
+                Token::Quest
+            } else {
+                Token::Lit(u)
+            }
+        })
+        .collect()
+}
+
+fn match_tokens(ignore_case: bool, tokens: &[Token], input: &[i64]) -> bool {
+    let n = input.len();
+    let mut prev = vec![false; n + 1];
+    prev[0] = true;
+    for &token in tokens {
+        let mut cur = vec![false; n + 1];
+        match token {
+            Token::Star => {
+                cur[0] = prev[0];
+                for j in 1..=n {
+                    cur[j] = prev[j] || cur[j - 1];
+                }
+            }
+            Token::Quest => {
+                for j in 1..=n {
+                    cur[j] = prev[j - 1];
+                }
+            }
+            Token::Lit(c) => {
+                let c = if ignore_case { fold_unit(c) } else { c };
+                for j in 1..=n {
+                    let d = input[j - 1];
+                    let d = if ignore_case { fold_unit(d) } else { d };
+                    cur[j] = prev[j - 1] && c == d;
+                }
+            }
+        }
+        prev = cur;
+    }
+    prev[n]
+}
+
+pub fn wildcard_match(input: &[u8], pattern: &[u8], ignore_case: bool) -> bool {
+    let input = code_units(&normalize_slashes(input));
+    let pattern = normalize_slashes(pattern);
+    let len = pattern.len();
+    if len >= 2 && pattern[len - 2] == b' ' && pattern[len - 1] == b'*' {
+        // escaped.endsWith(" .*") -> "( .*)?"
+        let prefix = &pattern[..len - 2];
+        let prefix_tokens = tokens_of_pattern(prefix);
+        if match_tokens(ignore_case, &prefix_tokens, &input) {
+            return true;
+        }
+        let mut extended = prefix_tokens;
+        extended.push(Token::Lit(b' ' as i64));
+        extended.push(Token::Star);
+        match_tokens(ignore_case, &extended, &input)
+    } else {
+        match_tokens(ignore_case, &tokens_of_pattern(&pattern), &input)
+    }
+}
+
+// ---------- policy.ts ----------
+
+fn is_path_action(action: &[u8]) -> bool {
+    action == b"external_directory" || action == b"read" || action == b"edit"
+}
+
+fn is_windows_rest(s: &[u8]) -> bool {
+    let len = s.len();
+    (len >= 3
+        && ((s[0] >= b'A' && s[0] <= b'Z') || (s[0] >= b'a' && s[0] <= b'z'))
+        && s[1] == b':'
+        && (s[2] == b'/' || s[2] == b'\\'))
+        || (len >= 2 && s[0] == b'/' && s[1] == b'/')
+        || (len >= 2 && s[0] == b'\\' && s[1] == b'\\')
+}
+
+fn is_workspace_id(s: &[u8]) -> bool {
+    s.len() > 4
+        && &s[..4] == b"wrk_"
+        && s[4..].iter().all(|&c| {
+            (c >= b'a' && c <= b'z')
+                || (c >= b'A' && c <= b'Z')
+                || (c >= b'0' && c <= b'9')
+                || c == b'_'
+                || c == b'-'
+        })
+}
+
+// Machine.Name: ^[a-z][a-z0-9-]{1,62}$ and not "local".
+fn is_machine_name(s: &[u8]) -> bool {
+    let len = s.len();
+    len >= 2
+        && len <= 63
+        && s != b"local"
+        && s[0] >= b'a'
+        && s[0] <= b'z'
+        && s.iter().all(|&c| {
+            (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-'
+        })
+}
+
+// MACHINE_REST: ^(?:/(?!/)|~|[A-Za-z]:[\\/]|\\|\*$)
+fn is_machine_rest(s: &[u8]) -> bool {
+    s == b"*"
+        || (s.len() >= 1 && s[0] == b'~')
+        || (s.len() >= 1 && s[0] == b'\\')
+        || (s.len() >= 1 && s[0] == b'/' && (s.len() == 1 || s[1] != b'/'))
+        || (s.len() >= 3
+            && ((s[0] >= b'A' && s[0] <= b'Z')
+                || (s[0] >= b'a' && s[0] <= b'z'))
+            && s[1] == b':'
+            && (s[2] == b'/' || s[2] == b'\\'))
+}
+
+// policy.ts: path actions ignore case by default on darwin
+// and win32; only Windows-shaped path resources ignore case
+// on Linux, plus an explicit case_insensitive option.
+// os_type / platform_ignores_case are the injected host
+// platform values (see module header contract).
+pub fn ignores_case(
+    options: &mut EvaluateOptions,
+    action: &[u8],
+    resource: Option<&[u8]>,
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> bool {
+    if !is_path_action(action) {
+        return os_type == b"Win32" || os_type == b"Cygwin";
+    }
+    let default = options.case_insensitive.unwrap_or(platform_ignores_case);
+    match resource {
+        Some(resource) if is_windows_rest(resource) => true,
+        Some(resource) => match resource.iter().position(|&c| c == b':') {
+            Some(colon) if colon > 1 => {
+                let prefix = &resource[..colon];
+                let rest = &resource[colon + 1..];
+                if (prefix == b"local"
+                    || is_machine_name(prefix)
+                    || is_workspace_id(prefix))
+                    && is_windows_rest(rest)
+                {
+                    true
+                } else if is_workspace_id(prefix) {
+                    false
+                } else if is_machine_name(prefix) && is_machine_rest(rest) {
+                    match &mut options.machine_case_insensitive {
+                        Some(f) => f(prefix).unwrap_or(default),
+                        None => default,
+                    }
+                } else {
+                    default
+                }
+            }
+            _ => default,
+        },
+        None => default,
+    }
+}
+
+// ---------- managed policy (managed-policy.ts) ----------
+
+// Config policy statements in entry order (earliest-loaded
+// first); the earliest match wins, so a managed deny cannot
+// be lifted by a later user/project allow.
+pub fn policy_blocked_message(organization: Option<&[u8]>) -> Vec<u8> {
+    match organization {
+        Some(name) if !name.is_empty() => {
+            let mut message = Vec::from(&b"Blocked by "[..]);
+            message.extend_from_slice(name);
+            message.extend_from_slice(b"'s policy");
+            message
+        }
+        Some(_) => Vec::from(&b"Blocked by your organization's policy"[..]),
+        None => Vec::from(&b"Blocked by configuration policy"[..]),
+    }
+}
+
+pub fn managed_match(
+    options: &mut EvaluateOptions,
+    tool_action: Option<&[u8]>,
+    tool_resource: Option<&[u8]>,
+    statements: &[ManagedStatement],
+    action: &[u8],
+    resource: &[u8],
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> Option<ManagedStatement> {
+    let effective_action = tool_action.unwrap_or(action);
+    for statement in statements {
+        if statement.m_action.as_slice() == action
+            && wildcard_match(
+                resource,
+                &statement.m_resource,
+                ignores_case(
+                    options,
+                    effective_action,
+                    tool_resource,
+                    os_type,
+                    platform_ignores_case,
+                ),
+            )
+        {
+            return Some(statement.clone());
+        }
+    }
+    None
+}
+
+pub fn managed_decision(
+    statements: &[ManagedStatement],
+    action: &[u8],
+    resource: &[u8],
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> Vec<u8> {
+    let mut options = default_options();
+    match managed_match(
+        &mut options,
+        None,
+        None,
+        statements,
+        action,
+        resource,
+        os_type,
+        platform_ignores_case,
+    ) {
+        Some(statement) => statement.m_effect,
+        None => Vec::from(&b"allow"[..]),
+    }
+}

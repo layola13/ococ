@@ -1,0 +1,34 @@
+dm ep "ws://127.0.0.1:4611686018427387903" true
+dm ep "ws://127.0.0.1:4611686018427387904" false
+dm ep "ws://127.0.0.1:000" false
+dm ep "ws://127.0.0.1:00/path" false
+dm resolve unset Error reason=config path=None msg=Invalid Drive configuration: OPENCODE_DRIVE is not set
+dm resolve empty Error reason=config path=None msg=Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name
+dm resolve badname Error reason=config path=None msg=Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name
+dm resolve one Ok ws://127.0.0.1:40900 ws://127.0.0.1:40950
+dm resolve good-reg Ok ws://127.0.0.1:1 ws://127.0.0.1:2
+dm resolve bad-reg Error reason=decode path=/tmp/xhj_rattle14_fix/bad.json msg=Invalid Drive manifest: /tmp/xhj_rattle14_fix/bad.json: endpoints.ui/backend must be loopback WebSocket endpoints with an explicit port
+dm resolve missing-reg Error reason=not-found path=/tmp/xhj_rattle14_fix/nope.json msg=Drive manifest not found: /tmp/xhj_rattle14_fix/nope.json
+dm resolve dir-reg Error reason=read path=/tmp/xhj_rattle14_fix/dir.json msg=Failed to read Drive manifest: /tmp/xhj_rattle14_fix/dir.json
+dm resolve xdg Error reason=not-found path=/state/opencode-drive/instances/good.json msg=Drive manifest not found: /state/opencode-drive/instances/good.json
+dm resolve home Error reason=not-found path=/home/u/.local/state/opencode-drive/instances/good.json msg=Drive manifest not found: /home/u/.local/state/opencode-drive/instances/good.json
+dm resolve nohome Error reason=not-found path=.local/state/opencode-drive/instances/good.json msg=Drive manifest not found: .local/state/opencode-drive/instances/good.json
+dm resolve reg-empty Error reason=not-found path=good.json msg=Drive manifest not found: good.json
+dm resolve xdg-empty Error reason=not-found path=opencode-drive/instances/good.json msg=Drive manifest not found: opencode-drive/instances/good.json
+dm resolve reg-slash Ok ws://127.0.0.1:1 ws://127.0.0.1:2
+ws exact64m Frames 0 pending=10
+ws 64m+1 Error(frame too large) pending=0
+ws 64m-1 Frames 0 pending=10
+ws unmasked-huge Error(unmasked client frame) pending=0
+ws pending-err Error(unmasked client frame) pending="\129"
+ws frame+unmasked Error(unmasked client frame) pending=0
+ws frame+partial Frames 1 pending=1
+ws other3 Frames 1 pending=0
+ws nofin Frames 1 pending=0
+ws enc other15 143
+ws enc other16 144
+ws enc other127 255
+ws enc other128 128
+ws enc other255 255
+ws enc other256 exn Invalid_argument("Char.chr")
+aj dup-direct Completed

@@ -1,0 +1,311 @@
+// Port of OCaml lib/ai_media_outcomes.ml (cat-sla, frozen
+// oracle), full module: Google media outcomes, collect
+// incomplete-stream failures, compaction checkpoint
+// replay, SSE chunk invariance and image/transcription
+// event collection. Byte strings; Json from slice 3/4,
+// SSE framing from stream_sse (stream.ml subset).
+// Field lookup is first-match (List.assoc_opt), unlike
+// Json.parse dedup — directly constructed values keep
+// duplicate keys and the first wins here.
+
+use crate::json::{self, Json};
+use crate::stream_sse;
+
+#[derive(Clone, Drop)]
+pub struct Outcome {
+    pub reason: Vec<u8>,
+    pub partial: Option<Vec<u8>>,
+}
+
+fn field<'a>(name: &[u8], value: &'a Json) -> Option<&'a Json> {
+    match value {
+        Json::Object(fields) => {
+            for (key, field) in fields {
+                if key.as_slice() == name {
+                    return Some(field);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn string_field(name: &[u8], value: &Json) -> Option<Vec<u8>> {
+    match field(name, value) {
+        Some(Json::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+pub fn google_media_outcome(modality: &[u8], body: &Json) -> Result<(), Outcome> {
+    let candidate = match field(b"candidates", body) {
+        Some(Json::Array(items)) if !items.is_empty() => Some(&items[0]),
+        _ => None,
+    };
+    let finish = candidate.and_then(|c| string_field(b"finishReason", c));
+    let parts: Vec<Json> = match candidate.and_then(|c| field(b"content", c)) {
+        Some(content) => match field(b"parts", content) {
+            Some(Json::Array(parts)) => parts.clone(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let partial_text = if modality == b"transcription" {
+        let mut found = None;
+        for part in &parts {
+            if let Some(text) = field(b"audioTranscription", part)
+                .and_then(|t| string_field(b"text", t))
+            {
+                found = Some(text);
+                break;
+            }
+        }
+        found
+    } else {
+        Some(Vec::new())
+    };
+    match finish.as_deref() {
+        Some(b"MAX_TOKENS") => Err(Outcome {
+            reason: b"Incomplete".to_vec(),
+            partial: partial_text,
+        }),
+        Some(b"SAFETY" | b"PROHIBITED_CONTENT" | b"BLOCKLIST" | b"SPII") => {
+            Err(Outcome {
+                reason: b"ContentFilter".to_vec(),
+                partial: None,
+            })
+        }
+        Some(b"STOP" | b"FINISH_REASON_UNSPECIFIED") => Ok(()),
+        _ => Err(Outcome {
+            reason: b"Provider".to_vec(),
+            partial: None,
+        }),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct CollectError {
+    pub reason: Vec<u8>,
+    pub problem: Vec<u8>,
+    pub retryable: bool,
+}
+
+pub fn collect_media_response(
+    events: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>, CollectError> {
+    if events.iter().any(|event| event == b"finish") {
+        Ok(events)
+    } else {
+        Err(CollectError {
+            reason: b"Provider".to_vec(),
+            problem: b"incomplete-stream".to_vec(),
+            retryable: true,
+        })
+    }
+}
+
+pub fn collect_response(
+    modality: &[u8],
+    events: Vec<Vec<u8>>,
+) -> Result<Vec<Vec<u8>>, CollectError> {
+    match collect_media_response(events) {
+        Ok(events) => Ok(events),
+        Err(mut error) => {
+            let mut problem = b"The ".to_vec();
+            problem.extend_from_slice(modality);
+            problem.extend_from_slice(b" stream completed without a finish event");
+            error.problem = problem;
+            Err(error)
+        }
+    }
+}
+
+pub fn compaction_checkpoint(body: &Json) -> Option<Json> {
+    match field(b"output", body) {
+        Some(Json::Array(items)) if !items.is_empty() => Some(items[0].clone()),
+        _ => None,
+    }
+}
+
+pub fn replay_input(checkpoint: Json, items: Vec<Json>) -> Vec<Json> {
+    let mut out = vec![checkpoint];
+    out.extend(items);
+    out
+}
+
+pub fn tool_result_item(id: &[u8], output: &[u8]) -> Json {
+    Json::Object(vec![
+        (
+            b"type".to_vec(),
+            Json::String(b"function_call_output".to_vec()),
+        ),
+        (b"call_id".to_vec(), Json::String(id.to_vec())),
+        (b"output".to_vec(), Json::String(output.to_vec())),
+    ])
+}
+
+pub fn chunk_bytes(bytes: &[u8], size: i64) -> Vec<Vec<u8>> {
+    if size <= 0 {
+        return vec![bytes.to_vec()];
+    }
+    let size = size as usize;
+    let mut out = Vec::new();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        let take = std::cmp::min(size, bytes.len() - offset);
+        out.push(bytes[offset..offset + take].to_vec());
+        offset += take;
+    }
+    out
+}
+
+pub fn sse_payloads_of_chunks(chunks: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut buffer: Vec<u8> = Vec::new();
+    for chunk in chunks {
+        buffer.extend_from_slice(chunk);
+    }
+    match stream_sse::parse_all_result(true, None, None, &buffer) {
+        Ok(payloads) => payloads,
+        Err(_) => Vec::new(),
+    }
+}
+
+pub fn sse_events(body: &[u8]) -> Vec<Json> {
+    let payloads = match stream_sse::parse_all_result(false, None, None, body) {
+        Ok(payloads) => payloads,
+        Err(_) => Vec::new(),
+    };
+    payloads
+        .iter()
+        .filter_map(|payload| json::parse(payload).ok())
+        .collect()
+}
+
+pub fn is_sse_body(body: &[u8]) -> bool {
+    let starts = |prefix: &[u8]| body.len() >= prefix.len() && &body[..prefix.len()] == prefix;
+    if starts(b"data:") || starts(b"event:") || starts(b":") {
+        return true;
+    }
+    let mut i = 0;
+    while i + 6 <= body.len() {
+        if &body[i..i + 6] == b"\ndata:" {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[derive(Clone, Drop)]
+pub struct ImageCollect {
+    pub images: Vec<(Vec<u8>, Vec<u8>)>,
+    pub usage: Option<Json>,
+}
+
+pub fn collect_image_events(
+    route_name: &[u8],
+    events: &[Json],
+) -> Result<ImageCollect, CollectError> {
+    let mut images: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut usage: Option<Json> = None;
+    for event in events {
+        match string_field(b"type", event).as_deref() {
+            Some(b"image_generation.completed" | b"image_edit.completed") => {
+                if let Some(b64) = string_field(b"b64_json", event) {
+                    let format = string_field(b"output_format", event)
+                        .unwrap_or_else(|| b"png".to_vec());
+                    images.push((b64, format));
+                    if let Some(found) = field(b"usage", event) {
+                        usage = Some(found.clone());
+                    }
+                }
+            }
+            Some(b"error") => {
+                let message = field(b"error", event)
+                    .and_then(|error| string_field(b"message", error))
+                    .unwrap_or_else(|| b"unknown error".to_vec());
+                let mut problem = route_name.to_vec();
+                problem.extend_from_slice(b" stream failed: ");
+                problem.extend_from_slice(&message);
+                return Err(CollectError {
+                    reason: b"Provider".to_vec(),
+                    problem,
+                    retryable: false,
+                });
+            }
+            _ => {}
+        }
+    }
+    if images.is_empty() {
+        Err(CollectError {
+            reason: b"Provider".to_vec(),
+            problem: b"The image stream completed without a finish event".to_vec(),
+            retryable: true,
+        })
+    } else {
+        Ok(ImageCollect { images, usage })
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct TranscriptionCollect {
+    pub text: Vec<u8>,
+    pub language: Option<Vec<u8>>,
+    pub duration: Option<f64>,
+    pub usage: Option<Json>,
+}
+
+pub fn collect_transcription_events(
+    route_name: &[u8],
+    events: &[Json],
+) -> Result<TranscriptionCollect, CollectError> {
+    let mut transcript: Option<TranscriptionCollect> = None;
+    for event in events {
+        match string_field(b"type", event).as_deref() {
+            Some(b"transcript.text.done") => {
+                let duration = match field(b"durationSeconds", event) {
+                    Some(Json::Number(raw)) => json::float_of_string_opt(raw),
+                    _ => match field(b"duration", event) {
+                        Some(Json::Number(raw)) => json::float_of_string_opt(raw),
+                        _ => None,
+                    },
+                };
+                transcript = Some(TranscriptionCollect {
+                    text: string_field(b"text", event).unwrap_or_default(),
+                    language: string_field(b"language", event).map(|language| {
+                        language
+                            .iter()
+                            .map(|c| c.to_ascii_lowercase())
+                            .collect::<Vec<u8>>()
+                    }),
+                    duration,
+                    usage: field(b"usage", event).cloned(),
+                });
+            }
+            Some(b"error") => {
+                let message = field(b"error", event)
+                    .and_then(|error| string_field(b"message", error))
+                    .unwrap_or_else(|| b"unknown error".to_vec());
+                let mut problem = route_name.to_vec();
+                problem.extend_from_slice(b" stream failed: ");
+                problem.extend_from_slice(&message);
+                return Err(CollectError {
+                    reason: b"Provider".to_vec(),
+                    problem,
+                    retryable: false,
+                });
+            }
+            _ => {}
+        }
+    }
+    match transcript {
+        Some(transcript) => Ok(transcript),
+        None => Err(CollectError {
+            reason: b"Provider".to_vec(),
+            problem: b"The transcription stream completed without a finish event"
+                .to_vec(),
+            retryable: true,
+        }),
+    }
+}

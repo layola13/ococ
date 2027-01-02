@@ -1,0 +1,851 @@
+// Port of OCaml lib/deps.ml (cat-sla, frozen oracle,
+// 320 lines, full module): startup system-dependency
+// check. Required tools (sqlite3) gate startup, optional
+// tools only warn; detection mirrors runtime resolution
+// (which_util PATH search with the global bin appended,
+// OPENCODE_RIPGREP_PATH / downloaded rg, authoritative
+// OPENCODE_FFMPEG_PATH), plus package-manager detection,
+// install hints/argv, the first-run marker/message, and
+// the interactive install-prompt gate.
+//
+// IO injection (Host closure bundle, oracle contracts):
+// - is_executable / sys_getenv: which_util's contracts
+//   (Unix.stat S_REG + access X_OK, any Unix_error false,
+//   stat follows symlinks, a directory named like the
+//   tool is not executable; Sys.getenv_opt). The PATH
+//   search itself is crate::which_util::which, so its
+//   PATH/Path fallback quirk is inherited unchanged.
+// - readdir: Sys.readdir (entry names, no "." / "..",
+//   order unspecified; this module sorts). Sys_error
+//   must be reported as ReaddirError::SysError --
+//   downloaded_rg catches exactly that and returns None;
+//   any other oracle exception is ReaddirError::Other
+//   and propagates as Err carrying its bytes.
+// - file_exists: Sys.file_exists (follows symlinks, a
+//   dangling link is false, any error is false).
+// - mkdir: Unix.mkdir with the given mode.
+//   MkdirError::Exists is EEXIST (swallowed by the
+//   mkdir_p inside first_run, which then continues to
+//   the marker write); Other is any other Unix_error
+//   (first_run's catch-all then swallows it and the
+//   marker write is not attempted).
+// - open_out / output_string / close_out: the OCaml
+//   channel operations on the marker file (open_out
+//   creates/truncates; the i64 is an opaque channel
+//   token). first_run calls them in that order with
+//   "1\n" and swallows every error, but the sequence is
+//   preserved: an output_string error means close_out
+//   is not called and the created file stays as-is.
+// - exec_inherit: Unix.create_process prog argv with
+//   stdin/stdout/stderr inherited, then Unix.waitpid []
+//   (bare prog names search PATH, as execvp does). A
+//   Unix_error from either step is
+//   Ok(ProcessOutcome::UnixError) -- run_install maps
+//   it to 1; Exited carries the wait status code,
+//   Signaled/Stopped map to 1. Any other oracle
+//   exception is Err carrying its bytes and propagates.
+//   run_install itself never calls the host for an
+//   empty argv (returns 1).
+//
+// Query mirrors the oracle's ?path / ?bin / ?getenv
+// optional arguments. getenv is the injected override
+// lookup: Err carries the oracle exception's bytes
+// (Failure payload / Printexc form) and propagates at
+// exactly the consult point; the oracle has no try/with
+// around it. When getenv is None the default is
+// Sys.getenv_opt if path is also None, and a constant
+// None lookup if path is Some (so env overrides are
+// ignored when only a path is pinned). Note the
+// asymmetry this creates, preserved: with path None and
+// a custom getenv, overrides come from the custom
+// lookup but the PATH search still reads the real Sys
+// environment through which_util. detect_manager /
+// install_hint / install_argv take only path (the
+// oracle has no bin/getenv there): manager and sudo
+// detection never see the global bin or the overrides,
+// even when check/first_run_message/gate were given
+// them. Their Result Err is unreachable under the host
+// contracts above (default getenv, boolean
+// is_executable) and exists only to share find_tool.
+//
+// Byte strings are Vec<u8> throughout. euid and exit
+// codes are i64 holding OCaml 63-bit ints.
+//
+// Semantics pinned by diff25/probe_deps.out against the
+// oracle (real FS fixture, 287 lines):
+// - find_tool consults getenv "OPENCODE_FFMPEG_PATH" on
+//   every call, whatever the tool. For ffmpeg a
+//   non-empty override is authoritative: executable or
+//   None, no PATH/bin fallback, consulted once. An
+//   empty or absent override falls through to which,
+//   and if which fails ffmpeg consults the override a
+//   second time (a stateful getenv can then still win).
+//   For rg, which (PATH + bin) wins over
+//   OPENCODE_RIPGREP_PATH, a bad/empty override falls
+//   through to the downloaded copy under
+//   bin/ripgrep/<version>/rg: version "16.0.0" is
+//   checked first, then readdir entries in byte-sorted
+//   order (lexicographic, so "10.0" before "2.0"), first
+//   executable candidate wins; a missing/non-directory
+//   ripgrep root is None (Sys_error caught). Other
+//   tools never consult their override variable.
+// - missing preserves input order and duplicates and
+//   rechecks every entry (no caching). check computes
+//   missing required then missing optional even when
+//   required are missing, and its install hint detects
+//   the manager from path only. Messages are exact,
+//   no trailing newline; the optional-only message
+//   joins names with ", ".
+// - detect_manager order apt-get, brew, pacman, dnf,
+//   short-circuiting. package_name: rg -> ripgrep for
+//   every manager, sqlite3 -> sqlite3 only under Apt
+//   (sqlite elsewhere), anything else verbatim.
+//   install_hint with no manager lists the raw tool
+//   names (rg stays rg), with a manager the package
+//   names; empty name lists leave a trailing space.
+//   install_argv prefixes sudo only when euid != 0 and
+//   the manager is not Brew; if sudo is then missing
+//   the result is None (even for an empty name list).
+// - first_run_message checks every tool twice: a
+//   missing-names pass first (required then optional),
+//   then the label lines, optional lines evaluated
+//   before the required line (the oracle's @ chain
+//   evaluates right-to-left under ocamlc; replicated
+//   here, tail hint included). A stateful getenv/FS
+//   can therefore make a label disagree with the tail
+//   ("[missing] ffmpeg" above "All dependencies are
+//   installed.", or the reverse with a hint). The hint
+//   tail appears only when missing-names is non-empty
+//   and hint is true; all-installed always prints its
+//   line, hint or not.
+// - first_run: an existing marker (even a directory)
+//   is None with no tool checks at all. Otherwise it
+//   mkdir_p's the state dir (0o755, "" and "." are
+//   no-ops, EEXIST tolerated), writes "1\n" to the
+//   marker, swallows every failure in that whole
+//   attempt (state dir is a file, parent is a file),
+//   and still returns the message, computed after the
+//   write attempt -- so a raising getenv leaves the
+//   marker written. marker_path is Filename.concat.
+// - yes_answer trims space/tab/LF/CR/FF (not VT) and
+//   ASCII-lowercases; only "y" / "yes" accept, EOF
+//   (None) declines.
+// - run_install: [] is 1 without exec; exited code
+//   passes through (42 stays 42), signal/stop and any
+//   Unix_error (missing program, empty prog, embedded
+//   NUL in prog or args) are 1; bare names resolve via
+//   PATH.
+// - gate: first is marker absence sampled before any
+//   check. The prompt argv is computed only when
+//   interactive, something is missing, and (first or a
+//   required tool is missing), and only when a manager
+//   is detected and install_argv succeeds (sudo rule).
+//   On first run the marker is written via first_run
+//   (whose message is computed and discarded) and the
+//   list is written again with the hint suppressed
+//   exactly when a prompt follows -- tools are checked
+//   four full passes on a first run (missing_all,
+//   discarded message, written message, final check),
+//   two on later runs. The prompt writes the missing
+//   list snapshot from before the prompt, asks
+//   "Install them now? (y/n) " with no newline, and on
+//   yes writes "Running: <argv>" then runs it; a
+//   non-zero code writes the failure line. No, EOF, no
+//   manager, missing sudo, or non-interactive all keep
+//   the plain check result, which is always recomputed
+//   after any install (an install that fixes the tools
+//   clears the exit code). Later runs with only
+//   optional tools missing never prompt and write
+//   nothing. read_line/write/run_command/getenv Err
+//   propagates at its call point; a getenv raise in
+//   the opening missing_all leaves the marker
+//   unwritten, later raises leave it written.
+
+use crate::filename_util;
+use crate::which_util;
+
+pub type Error = Vec<u8>;
+
+#[derive(Clone, Drop)]
+pub struct Dep {
+    pub name: Vec<u8>,
+    pub purpose: Vec<u8>,
+    pub required: bool,
+}
+
+fn dep(name: &[u8], purpose: &[u8], required: bool) -> Dep {
+    Dep {
+        name: Vec::from(name),
+        purpose: Vec::from(purpose),
+        required,
+    }
+}
+
+pub fn required_deps() -> Vec<Dep> {
+    vec![dep(
+        b"sqlite3",
+        b"session and credential database",
+        true,
+    )]
+}
+
+pub fn optional_deps() -> Vec<Dep> {
+    vec![
+        dep(b"curl", b"HTTP fallback if sqrequest is missing", false),
+        dep(
+            b"zstd",
+            b"request compression (falls back to plain)",
+            false,
+        ),
+        dep(
+            b"gzip",
+            b"request compression (falls back to plain)",
+            false,
+        ),
+        dep(b"ffmpeg", b"image resizing", false),
+        dep(
+            b"git",
+            b"project, worktree and snapshot features",
+            false,
+        ),
+        dep(b"openssl", b"cloud credential signing", false),
+        dep(b"rg", b"fast grep tool", false),
+    ]
+}
+
+pub fn env_override(name: &[u8]) -> Option<Vec<u8>> {
+    match name {
+        b"rg" => Some(Vec::from(&b"OPENCODE_RIPGREP_PATH"[..])),
+        b"ffmpeg" => Some(Vec::from(&b"OPENCODE_FFMPEG_PATH"[..])),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum ReaddirError {
+    SysError(Vec<u8>),
+    Other(Vec<u8>),
+}
+
+#[derive(Clone, Drop)]
+pub enum MkdirError {
+    Exists,
+    Other(Vec<u8>),
+}
+
+#[derive(Clone, Drop)]
+pub enum ProcessOutcome {
+    Exited(i64),
+    Signaled,
+    Stopped,
+    UnixError(Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct Host<'a> {
+    pub is_executable: &'a mut dyn FnMut(&[u8]) -> bool,
+    pub sys_getenv: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    pub readdir: &'a mut dyn FnMut(&[u8]) -> Result<Vec<Vec<u8>>, ReaddirError>,
+    pub file_exists: &'a mut dyn FnMut(&[u8]) -> bool,
+    pub mkdir: &'a mut dyn FnMut(&[u8], i64) -> Result<(), MkdirError>,
+    pub open_out: &'a mut dyn FnMut(&[u8]) -> Result<i64, Error>,
+    pub output_string: &'a mut dyn FnMut(i64, &[u8]) -> Result<(), Error>,
+    pub close_out: &'a mut dyn FnMut(i64) -> Result<(), Error>,
+    pub exec_inherit:
+        &'a mut dyn FnMut(&[u8], &[Vec<u8>]) -> Result<ProcessOutcome, Error>,
+}
+
+#[derive(Drop)]
+pub struct Query<'a> {
+    pub path: Option<Vec<u8>>,
+    pub bin: Option<Vec<u8>>,
+    pub getenv: Option<&'a mut dyn FnMut(&[u8]) -> Result<Option<Vec<u8>>, Error>>,
+}
+
+impl<'a> Query<'a> {
+    pub fn new(path: Option<Vec<u8>>, bin: Option<Vec<u8>>) -> Query<'a> {
+        Query {
+            path,
+            bin,
+            getenv: None,
+        }
+    }
+}
+
+fn consult_getenv(
+    host: &mut Host,
+    query: &mut Query,
+    name: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    match &mut query.getenv {
+        Some(getenv) => getenv(name),
+        None => {
+            if query.path.is_none() {
+                Ok((host.sys_getenv)(name))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+}
+
+pub fn downloaded_rg(
+    host: &mut Host,
+    bin: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let root = filename_util::concat(bin, b"ripgrep");
+    let candidate = |dir: &[u8]| {
+        filename_util::concat(&filename_util::concat(&root, dir), b"rg")
+    };
+    let pinned = candidate(b"16.0.0");
+    if (host.is_executable)(&pinned) {
+        return Ok(Some(pinned));
+    }
+    let mut entries = match (host.readdir)(&root) {
+        Ok(entries) => entries,
+        Err(ReaddirError::SysError(_)) => return Ok(None),
+        Err(ReaddirError::Other(message)) => return Err(message),
+    };
+    entries.sort();
+    for dir in &entries {
+        let path = candidate(dir);
+        if (host.is_executable)(&path) {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+pub fn find_tool(
+    host: &mut Host,
+    query: &mut Query,
+    name: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    // OPENCODE_FFMPEG_PATH is authoritative when set (a
+    // stale override disables resizing, matching
+    // Image_resize), while OPENCODE_RIPGREP_PATH falls
+    // through like the original. The consult happens for
+    // every tool name.
+    let ffmpeg_override = consult_getenv(host, query, b"OPENCODE_FFMPEG_PATH")?;
+    if name == b"ffmpeg" {
+        if let Some(override_path) = &ffmpeg_override {
+            if !override_path.is_empty() {
+                return Ok(if (host.is_executable)(override_path) {
+                    Some(override_path.clone())
+                } else {
+                    None
+                });
+            }
+        }
+    }
+    let env = match &query.path {
+        Some(path) => Some(vec![(Vec::from(&b"PATH"[..]), path.clone())]),
+        None => None,
+    };
+    let found = which_util::which(
+        &mut host.is_executable,
+        &mut host.sys_getenv,
+        env.as_deref(),
+        query.bin.as_deref(),
+        name,
+    );
+    if let Some(found) = found {
+        return Ok(Some(found));
+    }
+    match env_override(name) {
+        Some(var) => {
+            let override_path = consult_getenv(host, query, &var)?;
+            if let Some(override_path) = &override_path {
+                if !override_path.is_empty()
+                    && (host.is_executable)(override_path)
+                {
+                    return Ok(Some(override_path.clone()));
+                }
+            }
+            if name == b"rg" {
+                match &query.bin {
+                    Some(bin) => {
+                        let bin = bin.clone();
+                        downloaded_rg(host, &bin)
+                    }
+                    None => Ok(None),
+                }
+            } else {
+                Ok(None)
+            }
+        }
+        None => Ok(None),
+    }
+}
+
+pub fn find_in_path(
+    host: &mut Host,
+    query: &mut Query,
+    name: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    find_tool(host, query, name)
+}
+
+pub fn present(
+    host: &mut Host,
+    query: &mut Query,
+    name: &[u8],
+) -> Result<bool, Error> {
+    Ok(find_tool(host, query, name)?.is_some())
+}
+
+pub fn missing(
+    host: &mut Host,
+    query: &mut Query,
+    deps: &[Dep],
+) -> Result<Vec<Dep>, Error> {
+    let mut out = Vec::new();
+    for dep in deps {
+        if !present(host, query, &dep.name)? {
+            out.push(dep.clone());
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Manager {
+    Apt,
+    Brew,
+    Pacman,
+    Dnf,
+}
+
+fn present_in_path(
+    host: &mut Host,
+    path: Option<&[u8]>,
+    name: &[u8],
+) -> Result<bool, Error> {
+    let mut query = Query::new(path.map(Vec::from), None);
+    present(host, &mut query, name)
+}
+
+pub fn detect_manager(
+    host: &mut Host,
+    path: Option<&[u8]>,
+) -> Result<Option<Manager>, Error> {
+    if present_in_path(host, path, b"apt-get")? {
+        Ok(Some(Manager::Apt))
+    } else if present_in_path(host, path, b"brew")? {
+        Ok(Some(Manager::Brew))
+    } else if present_in_path(host, path, b"pacman")? {
+        Ok(Some(Manager::Pacman))
+    } else if present_in_path(host, path, b"dnf")? {
+        Ok(Some(Manager::Dnf))
+    } else {
+        Ok(None)
+    }
+}
+
+pub fn package_name(manager: Manager, name: &[u8]) -> Vec<u8> {
+    if name == b"rg" {
+        Vec::from(&b"ripgrep"[..])
+    } else if name == b"sqlite3" {
+        if manager == Manager::Apt {
+            Vec::from(&b"sqlite3"[..])
+        } else {
+            Vec::from(&b"sqlite"[..])
+        }
+    } else {
+        Vec::from(name)
+    }
+}
+
+fn join(parts: &[Vec<u8>], sep: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(sep);
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+fn concat_bytes(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn install_hint(
+    host: &mut Host,
+    path: Option<&[u8]>,
+    names: &[Vec<u8>],
+) -> Result<Vec<u8>, Error> {
+    match detect_manager(host, path)? {
+        Some(manager) => {
+            let pkgs: Vec<Vec<u8>> = names
+                .iter()
+                .map(|name| package_name(manager, name))
+                .collect();
+            let pkgs = join(&pkgs, b" ");
+            Ok(match manager {
+                Manager::Apt => concat_bytes(&[b"sudo apt install ", &pkgs]),
+                Manager::Brew => concat_bytes(&[b"brew install ", &pkgs]),
+                Manager::Pacman => {
+                    concat_bytes(&[b"sudo pacman -S ", &pkgs])
+                }
+                Manager::Dnf => concat_bytes(&[b"sudo dnf install ", &pkgs]),
+            })
+        }
+        None => Ok(concat_bytes(&[
+            b"install with your system package manager: ",
+            &join(names, b" "),
+        ])),
+    }
+}
+
+pub fn install_argv(
+    host: &mut Host,
+    path: Option<&[u8]>,
+    euid: i64,
+    manager: Manager,
+    names: &[Vec<u8>],
+) -> Result<Option<Vec<Vec<u8>>>, Error> {
+    let pkgs: Vec<Vec<u8>> = names
+        .iter()
+        .map(|name| package_name(manager, name))
+        .collect();
+    let mut base: Vec<Vec<u8>> = match manager {
+        Manager::Apt => vec![
+            Vec::from(&b"apt-get"[..]),
+            Vec::from(&b"install"[..]),
+            Vec::from(&b"-y"[..]),
+        ],
+        Manager::Brew => vec![
+            Vec::from(&b"brew"[..]),
+            Vec::from(&b"install"[..]),
+        ],
+        Manager::Pacman => vec![
+            Vec::from(&b"pacman"[..]),
+            Vec::from(&b"-S"[..]),
+            Vec::from(&b"--noconfirm"[..]),
+        ],
+        Manager::Dnf => vec![
+            Vec::from(&b"dnf"[..]),
+            Vec::from(&b"install"[..]),
+            Vec::from(&b"-y"[..]),
+        ],
+    };
+    base.extend(pkgs);
+    if manager == Manager::Brew || euid == 0 {
+        Ok(Some(base))
+    } else if present_in_path(host, path, b"sudo")? {
+        let mut argv = vec![Vec::from(&b"sudo"[..])];
+        argv.extend(base);
+        Ok(Some(argv))
+    } else {
+        Ok(None)
+    }
+}
+
+// Returns (exit_code option, message): Some code = do
+// not start.
+pub fn check(
+    host: &mut Host,
+    query: &mut Query,
+) -> Result<(Option<i64>, Vec<u8>), Error> {
+    let missing_required = missing(host, query, &required_deps())?;
+    let missing_optional = missing(host, query, &optional_deps())?;
+    let optional_names: Vec<Vec<u8>> =
+        missing_optional.iter().map(|d| d.name.clone()).collect();
+    if !missing_required.is_empty() {
+        let required_names: Vec<Vec<u8>> =
+            missing_required.iter().map(|d| d.name.clone()).collect();
+        let hint = install_hint(host, query.path.as_deref(), &required_names)?;
+        let mut lines = vec![Vec::from(
+            &b"opencode: missing required system dependencies:"[..],
+        )];
+        for dep in &missing_required {
+            lines.push(concat_bytes(&[b"  ", &dep.name, b" - ", &dep.purpose]));
+        }
+        lines.push(Vec::from(
+            &b"Install them, then run opencode again:"[..],
+        ));
+        lines.push(concat_bytes(&[b"  ", &hint]));
+        Ok((Some(1), join(&lines, b"\n")))
+    } else if !optional_names.is_empty() {
+        Ok((
+            None,
+            concat_bytes(&[
+                b"opencode: optional tools not found (some features disabled): ",
+                &join(&optional_names, b", "),
+            ]),
+        ))
+    } else {
+        Ok((None, Vec::new()))
+    }
+}
+
+pub fn marker_path(state_dir: &[u8]) -> Vec<u8> {
+    filename_util::concat(state_dir, b"deps-checked")
+}
+
+fn dep_line(
+    host: &mut Host,
+    query: &mut Query,
+    dep: &Dep,
+) -> Result<Vec<u8>, Error> {
+    let status: &[u8] = if present(host, query, &dep.name)? {
+        b"installed"
+    } else {
+        b"missing"
+    };
+    let kind: &[u8] = if dep.required {
+        b"required"
+    } else {
+        b"optional"
+    };
+    Ok(concat_bytes(&[
+        b"  [",
+        status,
+        b"] ",
+        &dep.name,
+        b" (",
+        kind,
+        b") - ",
+        &dep.purpose,
+    ]))
+}
+
+pub fn first_run_message(
+    host: &mut Host,
+    query: &mut Query,
+    hint: bool,
+) -> Result<Vec<u8>, Error> {
+    let required = required_deps();
+    let optional = optional_deps();
+    let mut all = required.clone();
+    all.extend(optional.clone());
+    let missing_names: Vec<Vec<u8>> = missing(host, query, &all)?
+        .iter()
+        .map(|d| d.name.clone())
+        .collect();
+    // The oracle builds the message with an @ chain,
+    // which ocamlc evaluates right-to-left: tail hint
+    // first, then the optional label lines, then the
+    // required label line. Replicated so stateful
+    // getenv/FS consult order matches the oracle.
+    let tail: Vec<Vec<u8>> = if missing_names.is_empty() {
+        vec![Vec::from(&b"All dependencies are installed."[..])]
+    } else if !hint {
+        Vec::new()
+    } else {
+        let hint_text =
+            install_hint(host, query.path.as_deref(), &missing_names)?;
+        vec![
+            Vec::from(&b"Install the missing ones with:"[..]),
+            concat_bytes(&[b"  ", &hint_text]),
+        ]
+    };
+    let mut optional_lines = Vec::new();
+    for dep in &optional {
+        optional_lines.push(dep_line(host, query, dep)?);
+    }
+    let mut required_lines = Vec::new();
+    for dep in &required {
+        required_lines.push(dep_line(host, query, dep)?);
+    }
+    let mut lines = vec![Vec::from(
+        &b"opencode: first run - system dependencies:"[..],
+    )];
+    lines.extend(required_lines);
+    lines.extend(optional_lines);
+    lines.extend(tail);
+    Ok(join(&lines, b"\n"))
+}
+
+fn mkdir_p(host: &mut Host, dir: &[u8]) -> Result<(), Error> {
+    if !dir.is_empty() && dir != b"." && !(host.file_exists)(dir) {
+        mkdir_p(host, &filename_util::dirname(dir))?;
+        match (host.mkdir)(dir, 0o755) {
+            Ok(()) => Ok(()),
+            Err(MkdirError::Exists) => Ok(()),
+            Err(MkdirError::Other(message)) => Err(message),
+        }
+    } else {
+        Ok(())
+    }
+}
+
+fn write_marker(
+    host: &mut Host,
+    state_dir: &[u8],
+    marker: &[u8],
+) -> Result<(), Error> {
+    mkdir_p(host, state_dir)?;
+    let channel = (host.open_out)(marker)?;
+    (host.output_string)(channel, b"1\n")?;
+    (host.close_out)(channel)?;
+    Ok(())
+}
+
+pub fn first_run(
+    host: &mut Host,
+    query: &mut Query,
+    state_dir: &[u8],
+) -> Result<Option<Vec<u8>>, Error> {
+    let marker = marker_path(state_dir);
+    if (host.file_exists)(&marker) {
+        Ok(None)
+    } else {
+        // The whole marker attempt is swallowed on any
+        // failure; the message is computed afterwards
+        // either way.
+        let _ = write_marker(host, state_dir, &marker);
+        Ok(Some(first_run_message(host, query, true)?))
+    }
+}
+
+pub fn missing_all(
+    host: &mut Host,
+    query: &mut Query,
+) -> Result<Vec<Dep>, Error> {
+    let mut all = required_deps();
+    all.extend(optional_deps());
+    missing(host, query, &all)
+}
+
+pub fn missing_list_message(deps: &[Dep]) -> Vec<u8> {
+    let mut lines = vec![Vec::from(&b"Some system dependencies are missing:"[..])];
+    for dep in deps {
+        let kind: &[u8] = if dep.required {
+            b"required"
+        } else {
+            b"optional"
+        };
+        lines.push(concat_bytes(&[
+            b"  ",
+            &dep.name,
+            b" (",
+            kind,
+            b") - ",
+            &dep.purpose,
+        ]));
+    }
+    join(&lines, b"\n")
+}
+
+pub fn yes_answer(answer: Option<&[u8]>) -> bool {
+    match answer {
+        None => false,
+        Some(line) => {
+            let is_blank = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+            let mut start = 0;
+            let mut end = line.len();
+            while start < end && is_blank(line[start]) {
+                start += 1;
+            }
+            while end > start && is_blank(line[end - 1]) {
+                end -= 1;
+            }
+            let lowered: Vec<u8> = line[start..end]
+                .iter()
+                .map(|c| c.to_ascii_lowercase())
+                .collect();
+            lowered == b"y" || lowered == b"yes"
+        }
+    }
+}
+
+// Default install runner: inherit the terminal so sudo
+// can ask for a password and the package manager can
+// show progress.
+pub fn run_install(
+    host: &mut Host,
+    argv: &[Vec<u8>],
+) -> Result<i64, Error> {
+    match argv.first() {
+        None => Ok(1),
+        Some(prog) => match (host.exec_inherit)(prog, argv)? {
+            ProcessOutcome::Exited(code) => Ok(code),
+            ProcessOutcome::Signaled => Ok(1),
+            ProcessOutcome::Stopped => Ok(1),
+            ProcessOutcome::UnixError(_) => Ok(1),
+        },
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct GateResult {
+    pub exit_code: Option<i64>,
+    pub message: Vec<u8>,
+}
+
+pub fn gate(
+    host: &mut Host,
+    query: &mut Query,
+    state_dir: &[u8],
+    interactive: bool,
+    read_line: &mut dyn FnMut() -> Result<Option<Vec<u8>>, Error>,
+    write: &mut dyn FnMut(&[u8]) -> Result<(), Error>,
+    run_command: &mut dyn FnMut(&[Vec<u8>]) -> Result<i64, Error>,
+    euid: i64,
+) -> Result<GateResult, Error> {
+    let first = !(host.file_exists)(&marker_path(state_dir));
+    let missing_deps = missing_all(host, query)?;
+    let required_missing = missing_deps.iter().any(|d| d.required);
+    let prompt_argv = if interactive
+        && !missing_deps.is_empty()
+        && (first || required_missing)
+    {
+        match detect_manager(host, query.path.as_deref())? {
+            Some(manager) => {
+                let names: Vec<Vec<u8>> =
+                    missing_deps.iter().map(|d| d.name.clone()).collect();
+                install_argv(host, query.path.as_deref(), euid, manager, &names)?
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    if first {
+        // Write the marker (first_run) but print the list
+        // ourselves so the manual install hint can be
+        // suppressed when the prompt follows. The
+        // first_run message is computed and discarded,
+        // exactly as in the oracle.
+        let _ = first_run(host, query, state_dir)?;
+        let message =
+            first_run_message(host, query, prompt_argv.is_none())?;
+        let mut out = message;
+        out.push(b'\n');
+        write(&out)?;
+    }
+    if let Some(argv) = &prompt_argv {
+        let mut list = missing_list_message(&missing_deps);
+        list.push(b'\n');
+        write(&list)?;
+        write(b"Install them now? (y/n) ")?;
+        if yes_answer(read_line()?.as_deref()) {
+            let mut running =
+                concat_bytes(&[b"Running: ", &join(argv, b" ")]);
+            running.push(b'\n');
+            write(&running)?;
+            let code = run_command(argv)?;
+            if code != 0 {
+                write(
+                    format!(
+                        "opencode: dependency install failed (exit {}).\n",
+                        code
+                    )
+                    .as_bytes(),
+                )?;
+            }
+        }
+    }
+    let (exit_code, message) = check(host, query)?;
+    Ok(GateResult {
+        exit_code,
+        message,
+    })
+}

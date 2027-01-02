@@ -1,5 +1,6 @@
 // Subset of OCaml Filename (Unix) used by slice 9 ports:
-// concat/dirname (diff9 probe) and basename (diff11 probe).
+// concat/dirname (diff9 probe), basename (diff11 probe),
+// is_relative (diff15 probe: empty is relative).
 // concat: empty dir yields file; a dir ending in '/' joins
 // directly; otherwise '/' is inserted (even before an
 // absolute-looking file, giving "a//b").
@@ -60,4 +61,10 @@ pub fn basename(path: &[u8]) -> Vec<u8> {
         i -= 1;
     }
     Vec::from(&path[i..end])
+}
+
+// OCaml Filename.is_relative (Unix): only a leading '/'
+// makes a path absolute; "" is relative.
+pub fn is_relative(path: &[u8]) -> bool {
+    path.is_empty() || path[0] != b'/'
 }

@@ -1,0 +1,265 @@
+// Port of OCaml lib/project_id.ml (cat-sla, frozen
+// oracle), completing the sha1_hex subset extracted in
+// slice 14 (src/sha1.rt): project ID resolution —
+// sha1("git-remote:<host>/<path>") of the origin remote,
+// else the cached id in <git-dir>/opencode, else the
+// root commit, else sha1("directory:<dir>").
+//
+// IO injection (host closures, oracle contracts):
+// - read_file: open_in_bin + really_input_string; any
+//   error is None.
+// - exists: Sys.file_exists.
+// - is_directory: Sys.is_directory (only consulted on a
+//   path exists just confirmed; oracle would raise on a
+//   vanished path, host returns false then).
+// - realpath: Unix.realpath; None models the raise the
+//   oracle catches, keeping the input directory.
+// - root_commit: run git -C <root> rev-list
+//   --max-parents=0 HEAD 2>/dev/null, first line trimmed,
+//   Some only when exactly 40 chars; any failure None.
+// Byte strings throughout.
+
+use crate::filename_util;
+use crate::sha1;
+
+pub fn sha1_hex(text: &[u8]) -> Vec<u8> {
+    sha1::sha1_hex(text)
+}
+
+// OCaml String.trim whitespace: space, \012, \n, \r, \t.
+fn trim(text: &[u8]) -> &[u8] {
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end
+        && matches!(text[start], b' ' | 0x0c | b'\n' | b'\r' | b'\t')
+    {
+        start += 1;
+    }
+    while end > start
+        && matches!(text[end - 1], b' ' | 0x0c | b'\n' | b'\r' | b'\t')
+    {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+// project.ts url()/parts(): host lowercased, pathname
+// without leading/trailing slashes or a trailing .git
+// (case-sensitive; .git stripped once, then trailing
+// slashes again). Query/fragment are NOT stripped.
+pub fn normalize_remote(value: &[u8]) -> Option<Vec<u8>> {
+    fn parts(host: &[u8], name: &[u8]) -> Option<Vec<u8>> {
+        let mut name = name;
+        while !name.is_empty() && name[0] == b'/' {
+            name = &name[1..];
+        }
+        while !name.is_empty() && name[name.len() - 1] == b'/' {
+            name = &name[..name.len() - 1];
+        }
+        if name.len() >= 4 && &name[name.len() - 4..] == b".git" {
+            name = &name[..name.len() - 4];
+            while !name.is_empty() && name[name.len() - 1] == b'/' {
+                name = &name[..name.len() - 1];
+            }
+        }
+        if host.is_empty() || name.is_empty() {
+            None
+        } else {
+            let mut out = lowercase_ascii(host);
+            out.push(b'/');
+            out.extend_from_slice(name);
+            Some(out)
+        }
+    }
+    let value = trim(value);
+    if value.is_empty() {
+        return None;
+    }
+    let colon = value.iter().position(|&c| c == b':')?;
+    let scheme = &value[..colon];
+    let rest = &value[colon + 1..];
+    if rest.len() >= 2 && &rest[..2] == b"//" {
+        if scheme == b"file" {
+            return None;
+        }
+        let authority_path = &rest[2..];
+        let slash = authority_path.iter().position(|&c| c == b'/')?;
+        let authority = &authority_path[..slash];
+        let host = match authority.iter().rposition(|&c| c == b'@') {
+            Some(at) => &authority[at + 1..],
+            None => authority,
+        };
+        let host = match host.iter().position(|&c| c == b':') {
+            Some(port) => &host[..port],
+            None => host,
+        };
+        parts(host, &authority_path[slash..])
+    } else {
+        // scp-like [user@]host:path; the first colon splits,
+        // the last @ in the scheme part wins.
+        match scheme.iter().rposition(|&c| c == b'@') {
+            Some(at) => parts(&scheme[at + 1..], rest),
+            None => parts(scheme, rest),
+        }
+    }
+}
+
+pub fn origin_url<R>(read_file: &mut R, git_dir: &[u8]) -> Option<Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let text = read_file(&filename_util::concat(git_dir, b"config"))?;
+    let mut in_origin = false;
+    for line in text.split(|&c| c == b'\n') {
+        let line = trim(line);
+        if !line.is_empty() && line[0] == b'[' {
+            in_origin = line == b"[remote \"origin\"]";
+        } else if in_origin {
+            if let Some(eq) = line.iter().position(|&c| c == b'=') {
+                if trim(&line[..eq]) == b"url" {
+                    return Some(Vec::from(trim(&line[eq + 1..])));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn cached_id<R>(read_file: &mut R, git_dir: &[u8]) -> Option<Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let text = read_file(&filename_util::concat(git_dir, b"opencode"))?;
+    let value = trim(&text);
+    if value.is_empty() {
+        None
+    } else {
+        Some(Vec::from(value))
+    }
+}
+
+pub fn find_marker<E>(
+    exists: &mut E,
+    directory: &[u8],
+) -> Option<(Vec<u8>, Vec<u8>)>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    let mut directory = Vec::from(directory);
+    loop {
+        let git = filename_util::concat(&directory, b".git");
+        if exists(&git) {
+            return Some((directory, git));
+        }
+        let parent = filename_util::dirname(&directory);
+        if parent == directory {
+            return None;
+        }
+        directory = parent;
+    }
+}
+
+pub fn git_dir_of<R, E, D, P>(
+    read_file: &mut R,
+    exists: &mut E,
+    is_directory: &mut D,
+    realpath: &mut P,
+    directory: &[u8],
+) -> Option<(Vec<u8>, Vec<u8>)>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    E: FnMut(&[u8]) -> bool + Drop,
+    D: FnMut(&[u8]) -> bool + Drop,
+    P: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let directory = realpath(directory).unwrap_or_else(|| Vec::from(directory));
+    let (root, git) = find_marker(exists, &directory)?;
+    let git_dir = if is_directory(&git) {
+        git
+    } else {
+        // worktree/submodule: .git file with gitdir: <path>
+        match read_file(&git) {
+            Some(text) => {
+                let text = trim(&text);
+                if text.len() > 8 && &text[..8] == b"gitdir: " {
+                    let path = trim(&text[8..]);
+                    if filename_util::is_relative(path) {
+                        filename_util::concat(&root, path)
+                    } else {
+                        Vec::from(path)
+                    }
+                } else {
+                    git
+                }
+            }
+            None => git,
+        }
+    };
+    Some((root, git_dir))
+}
+
+// Normalized origin remote as host/path.
+pub fn origin_normalized<R, E, D, P>(
+    read_file: &mut R,
+    exists: &mut E,
+    is_directory: &mut D,
+    realpath: &mut P,
+    directory: &[u8],
+) -> Option<Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    E: FnMut(&[u8]) -> bool + Drop,
+    D: FnMut(&[u8]) -> bool + Drop,
+    P: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let (_root, git_dir) =
+        git_dir_of(read_file, exists, is_directory, realpath, directory)?;
+    origin_url(read_file, &git_dir)
+        .and_then(|url| normalize_remote(&url))
+}
+
+pub fn resolve<R, E, D, P, C>(
+    read_file: &mut R,
+    exists: &mut E,
+    is_directory: &mut D,
+    realpath: &mut P,
+    root_commit: &mut C,
+    directory: &[u8],
+) -> Vec<u8>
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    E: FnMut(&[u8]) -> bool + Drop,
+    D: FnMut(&[u8]) -> bool + Drop,
+    P: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    C: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    match git_dir_of(read_file, exists, is_directory, realpath, directory)
+    {
+        Some((root, git_dir)) => {
+            if let Some(normalized) = origin_url(read_file, &git_dir)
+                .and_then(|url| normalize_remote(&url))
+            {
+                let mut text = Vec::from(&b"git-remote:"[..]);
+                text.extend_from_slice(&normalized);
+                sha1_hex(&text)
+            } else if let Some(id) = cached_id(read_file, &git_dir) {
+                id
+            } else if let Some(id) = root_commit(&root) {
+                id
+            } else {
+                let mut text = Vec::from(&b"directory:"[..]);
+                text.extend_from_slice(&root);
+                sha1_hex(&text)
+            }
+        }
+        None => {
+            let mut text = Vec::from(&b"directory:"[..]);
+            text.extend_from_slice(directory);
+            sha1_hex(&text)
+        }
+    }
+}

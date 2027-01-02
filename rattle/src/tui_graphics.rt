@@ -1,0 +1,394 @@
+// Port of OCaml lib/tui_graphics.ml (cat-sla, frozen oracle,
+// 220 lines): terminal graphics protocol selection and the
+// Kitty / Sixel encoders. Byte strings are Vec<u8>, ints i64
+// carrying OCaml 63-bit values (printed and compared after
+// 63-bit wrap, so in-range values print exactly as oracle
+// Printf %d).
+//
+// Injection contract: protocol_of_env takes the getenv
+// closure explicitly, exactly as the oracle parameterizes
+// it; the oracle's protocol() binding to Sys.getenv_opt is
+// host IO and is not ported -- the host supplies getenv
+// (name bytes -> Option<value bytes>, None when unset).
+// Consultation order and short-circuiting match the oracle
+// expression order (probed): TERM, TERM_PROGRAM; a
+// tmux/screen TERM stops there (Blocks); then
+// KITTY_WINDOW_ID; WEZTERM_PANE is consulted only when the
+// kitty/ghostty term and ghostty/wezterm program checks
+// all miss (before the konsole/warpterminal checks); SIXEL
+// only when every sixel TERM check misses. Empty values
+// count as unset for KITTY_WINDOW_ID / WEZTERM_PANE /
+// SIXEL; TERM_PROGRAM matches exactly after ASCII
+// lowercasing, TERM matches by substring after ASCII
+// lowercasing.
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Protocol {
+    Kitty,
+    Sixel,
+    Blocks,
+}
+
+pub fn protocol_name(protocol: Protocol) -> Vec<u8> {
+    match protocol {
+        Protocol::Kitty => Vec::from(&b"kitty"[..]),
+        Protocol::Sixel => Vec::from(&b"sixel"[..]),
+        Protocol::Blocks => Vec::from(&b"blocks"[..]),
+    }
+}
+
+// media.tsx THUMBNAIL_FPS.
+pub fn thumbnail_fps(protocol: Protocol) -> i64 {
+    match protocol {
+        Protocol::Kitty => 15,
+        Protocol::Sixel => 10,
+        Protocol::Blocks => 12,
+    }
+}
+
+// OCaml 63-bit int wrap for values carried in i64.
+fn wrap63(x: i64) -> i64 {
+    x.wrapping_shl(1) >> 1
+}
+
+fn lowercase_ascii(data: &[u8]) -> Vec<u8> {
+    data.iter()
+        .map(|&b| if b >= b'A' && b <= b'Z' { b + 32 } else { b })
+        .collect()
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i + needle.len() <= haystack.len() {
+        if &haystack[i..i + needle.len()] == needle {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn protocol_of_env<G>(getenv: &mut G) -> Protocol
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let term = lowercase_ascii(&getenv(b"TERM").unwrap_or_default());
+    let program = lowercase_ascii(&getenv(b"TERM_PROGRAM").unwrap_or_default());
+    // A multiplexer hides both protocols.
+    if contains(&term, b"tmux") || contains(&term, b"screen") {
+        return Protocol::Blocks;
+    }
+    if !getenv(b"KITTY_WINDOW_ID").unwrap_or_default().is_empty() {
+        return Protocol::Kitty;
+    }
+    if contains(&term, b"kitty")
+        || contains(&term, b"ghostty")
+        || program == b"ghostty"
+        || program == b"wezterm"
+    {
+        return Protocol::Kitty;
+    }
+    if !getenv(b"WEZTERM_PANE").unwrap_or_default().is_empty() {
+        return Protocol::Kitty;
+    }
+    if contains(&term, b"konsole") || program == b"warpterminal" {
+        return Protocol::Kitty;
+    }
+    if contains(&term, b"foot")
+        || contains(&term, b"mlterm")
+        || contains(&term, b"contour")
+        || contains(&term, b"rio")
+        || contains(&term, b"sixel")
+    {
+        return Protocol::Sixel;
+    }
+    if !getenv(b"SIXEL").unwrap_or_default().is_empty() {
+        return Protocol::Sixel;
+    }
+    Protocol::Blocks
+}
+
+// ---------- Kitty graphics protocol ----------
+
+pub fn base64_encode(data: &[u8]) -> Vec<u8> {
+    const ALPHABET: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let n = data.len();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let count = core::cmp::min(3, n - i);
+        let b = |j: usize| -> u32 {
+            if j < count {
+                data[i + j] as u32
+            } else {
+                0
+            }
+        };
+        let v = (b(0) << 16) | (b(1) << 8) | b(2);
+        out.push(ALPHABET[((v >> 18) & 63) as usize]);
+        out.push(ALPHABET[((v >> 12) & 63) as usize]);
+        out.push(if count > 1 {
+            ALPHABET[((v >> 6) & 63) as usize]
+        } else {
+            b'='
+        });
+        out.push(if count > 2 {
+            ALPHABET[(v & 63) as usize]
+        } else {
+            b'='
+        });
+        i += 3;
+    }
+    out
+}
+
+// Transmit and display RGBA pixels (width x height) scaled
+// into cols x rows cells, C=1, q=2. Payload chunks are at
+// most 4096 base64 bytes, m=1 on all but the last. Empty
+// pixels encode to the empty string (no header at all).
+pub fn kitty_encode(
+    id: i64,
+    width: i64,
+    height: i64,
+    cols: i64,
+    rows: i64,
+    pixels: &[u8],
+) -> Vec<u8> {
+    let payload = base64_encode(pixels);
+    let total = payload.len();
+    if total == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut offset = 0;
+    let mut first = true;
+    loop {
+        let count = core::cmp::min(4096, total - offset);
+        let more = offset + count < total;
+        out.extend_from_slice(b"\x1b_G");
+        if first {
+            out.extend_from_slice(
+                format!(
+                    "a=T,f=32,s={},v={},c={},r={},i={},q=2,C=1,m={}",
+                    wrap63(width),
+                    wrap63(height),
+                    wrap63(cols),
+                    wrap63(rows),
+                    wrap63(id),
+                    if more { 1 } else { 0 }
+                )
+                .as_bytes(),
+            );
+        } else {
+            out.extend_from_slice(
+                format!("m={}", if more { 1 } else { 0 }).as_bytes(),
+            );
+        }
+        out.push(b';');
+        out.extend_from_slice(&payload[offset..offset + count]);
+        out.extend_from_slice(b"\x1b\\");
+        if !more {
+            break;
+        }
+        offset += count;
+        first = false;
+    }
+    out
+}
+
+// Delete the image (and its placements) by id: a=d,d=I.
+pub fn kitty_delete(id: i64) -> Vec<u8> {
+    let mut out = Vec::from(&b"\x1b_Ga=d,d=I,i="[..]);
+    out.extend_from_slice(format!("{}", wrap63(id)).as_bytes());
+    out.extend_from_slice(b",q=2\x1b\\");
+    out
+}
+
+// ---------- Sixel ----------
+
+pub fn cube_levels() -> [i64; 6] {
+    [0, 51, 102, 153, 204, 255]
+}
+
+fn cube_level(v: i64) -> i64 {
+    // Oracle: first i with abs(v - levels[i]) <=
+    // abs(v - levels[i+1]), capped at 5. Level spacing is
+    // 51, so no integer tie exists: 25 takes the low level,
+    // 26 the high one (likewise 76/77, ...). Subtraction
+    // and abs wrap at 63 bits as in the oracle (abs of
+    // min_int stays negative, probed: cube_index(min,0,0)=0).
+    let levels = cube_levels();
+    let v = wrap63(v);
+    let mut i: i64 = 0;
+    loop {
+        if i >= 5 {
+            return i;
+        }
+        let d0 = wrap63(v.wrapping_sub(levels[i as usize]));
+        let d1 = wrap63(v.wrapping_sub(levels[(i + 1) as usize]));
+        let a0 = if d0 >= 0 { d0 } else { wrap63(d0.wrapping_neg()) };
+        let a1 = if d1 >= 0 { d1 } else { wrap63(d1.wrapping_neg()) };
+        if a0 <= a1 {
+            return i;
+        }
+        i += 1;
+    }
+}
+
+pub fn cube_index(r: i64, g: i64, b: i64) -> i64 {
+    cube_level(r) * 36 + cube_level(g) * 6 + cube_level(b)
+}
+
+pub fn sixel_palette() -> Vec<u8> {
+    let levels = cube_levels();
+    let mut out = Vec::new();
+    for r in 0..6i64 {
+        for g in 0..6i64 {
+            for b in 0..6i64 {
+                let pct = |v: i64| levels[v as usize] * 100 / 255;
+                out.extend_from_slice(
+                    format!(
+                        "#{};2;{};{};{}",
+                        r * 36 + g * 6 + b,
+                        pct(r),
+                        pct(g),
+                        pct(b)
+                    )
+                    .as_bytes(),
+                );
+            }
+        }
+    }
+    out
+}
+
+// Encode RGBA pixels (width x height) as one Sixel image.
+// Transparent pixels (alpha < 128) and pixels truncated
+// out of the byte string are left unset. Bands of 6 rows;
+// within a band each color present gets one pass in
+// ascending color order, '$' returns to the band start,
+// '-' advances a band (emitted between bands even when a
+// band is empty). Runs of the same sixel char (bits + 63,
+// '?'..='~') use !n repeat at length >= 4; a trailing '?'
+// run is dropped, leading/interior '?' runs are kept.
+//
+// Boundary: the oracle first allocates Buffer.create
+// (width * height / 2) capacity, so absurd dimensions
+// fail allocation there before any output; that failure
+// is not replicated (capacity has no output effect, and
+// a negative wrapped capacity is accepted, probed). The
+// pixel index ((y * width) + x) * 4 wraps at 63 bits as
+// in the oracle; a wrapped-negative index (reachable
+// only after infeasibly many loop iterations, past the
+// allocation gate) reads as unset here instead of
+// raising like the oracle's String indexing.
+pub fn sixel_encode(width: i64, height: i64, pixels: &[u8]) -> Vec<u8> {
+    let width = wrap63(width);
+    let height = wrap63(height);
+    if width <= 0 || height <= 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(b"\x1bPq");
+    // raster attributes: aspect 1:1, width, height
+    out.extend_from_slice(format!("\"1;1;{};{}", width, height).as_bytes());
+    out.extend_from_slice(&sixel_palette());
+
+    let pixel = |x: i64, y: i64| -> Option<i64> {
+        let i = wrap63(wrap63(wrap63(y.wrapping_mul(width)).wrapping_add(x)).wrapping_mul(4));
+        if i < 0 || i + 3 >= pixels.len() as i64 {
+            None
+        } else if pixels[(i + 3) as usize] < 128 {
+            None
+        } else {
+            Some(cube_index(
+                pixels[i as usize] as i64,
+                pixels[(i + 1) as usize] as i64,
+                pixels[(i + 2) as usize] as i64,
+            ))
+        }
+    };
+
+    let bands = wrap63(height.wrapping_add(5)) / 6;
+    let mut band: i64 = 0;
+    while band < bands {
+        if band > 0 {
+            out.push(b'-');
+        }
+        let mut present = [false; 216];
+        let y_end = core::cmp::min(height, wrap63((band + 1).wrapping_mul(6)));
+        let mut y = wrap63(band.wrapping_mul(6));
+        while y < y_end {
+            let mut x: i64 = 0;
+            while x < width {
+                if let Some(color) = pixel(x, y) {
+                    present[color as usize] = true;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        let mut first_pass = true;
+        for color in 0..216i64 {
+            if !present[color as usize] {
+                continue;
+            }
+            if !first_pass {
+                out.push(b'$');
+            }
+            first_pass = false;
+            out.extend_from_slice(format!("#{}", color).as_bytes());
+            let mut run_char: u8 = 0;
+            let mut run_length: i64 = 0;
+            let mut x: i64 = 0;
+            while x < width {
+                let mut bits: i64 = 0;
+                for row in 0..6i64 {
+                    let y = wrap63(wrap63(band.wrapping_mul(6)).wrapping_add(row));
+                    if y < height && pixel(x, y) == Some(color) {
+                        bits |= 1 << row;
+                    }
+                }
+                // Char.chr (bits + 63): bits is 0..=63, so
+                // the char is '?'..='~', always in range.
+                let c = (bits + 63) as u8;
+                if c == run_char {
+                    run_length += 1;
+                } else {
+                    flush_run(&mut out, run_char, &mut run_length);
+                    run_char = c;
+                    run_length = 1;
+                }
+                x += 1;
+            }
+            // trailing empty columns need no sixels
+            if run_char != b'?' {
+                flush_run(&mut out, run_char, &mut run_length);
+            }
+        }
+        band += 1;
+    }
+    out.extend_from_slice(b"\x1b\\");
+    out
+}
+
+fn flush_run(out: &mut Vec<u8>, run_char: u8, run_length: &mut i64) {
+    if *run_length > 0 {
+        if *run_length >= 4 {
+            out.extend_from_slice(format!("!{}", run_length).as_bytes());
+            out.push(run_char);
+        } else {
+            for _ in 0..*run_length {
+                out.push(run_char);
+            }
+        }
+        *run_length = 0;
+    }
+}

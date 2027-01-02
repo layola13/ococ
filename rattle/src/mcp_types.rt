@@ -1,0 +1,165 @@
+// Port of the Mcp type subset of OCaml lib/mcp.ml
+// (cat-sla, frozen oracle) that mcp_resilience needs:
+// local / remote / server_config (oracle lines 83-106),
+// tool (779-789), skill_file_entry / skill (1995-2002),
+// decode_skill (2012-2061) and decode_skills (2063),
+// with string_field (267-270). Byte strings throughout.
+//
+// Projection: fields mcp_resilience never reads are
+// omitted -- local.timeout / protocol / pool and
+// remote.oauth / timeout / protocol / pool (the oracle
+// saved_key hashes them as Json.Null constants or leaves
+// them out). local.cwd / disabled and remote.identity /
+// disabled are kept even though saved_key ignores them,
+// so the projection stays visible at call sites. The
+// rest of Mcp (config decoding, JSON-RPC client, skills
+// RPC) is not ported.
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Local {
+    pub command: Vec<Vec<u8>>,
+    pub cwd: Option<Vec<u8>>,
+    pub environment: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+    pub disabled: Option<bool>,
+    pub codemode: Option<bool>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Remote {
+    pub url: Vec<u8>,
+    pub headers: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+    pub identity: Option<Vec<u8>>,
+    pub disabled: Option<bool>,
+    pub codemode: Option<bool>,
+}
+
+#[derive(Clone, Drop)]
+pub enum ServerConfig {
+    Local(Local),
+    Remote(Remote),
+}
+
+#[derive(Clone, Drop)]
+pub struct Tool {
+    pub server: Vec<u8>,
+    pub name: Vec<u8>,
+    pub title: Option<Vec<u8>>,
+    pub description: Option<Vec<u8>>,
+    pub input_schema: Json,
+    pub output_schema: Option<Json>,
+    pub annotations: Option<Json>,
+    pub meta: Option<Json>,
+    pub codemode: bool,
+}
+
+#[derive(Clone, Drop)]
+pub struct SkillFileEntry {
+    pub uri: Vec<u8>,
+    pub digest: Vec<u8>,
+    // OCaml int (63-bit); decode goes through Json.as_int,
+    // so |size| < 2^53 in practice.
+    pub size: i64,
+}
+
+// Oracle polymorphic variant [`Dynamic | `Files of ...].
+#[derive(Clone, Drop)]
+pub enum Resources {
+    Dynamic,
+    Files(Vec<SkillFileEntry>),
+}
+
+#[derive(Clone, Drop)]
+pub struct Skill {
+    pub uri: Vec<u8>,
+    pub frontmatter: Json,
+    pub resources: Resources,
+    pub raw: Json,
+}
+
+// First matching field wins; only a String value counts.
+pub fn string_field(fields: &[(Vec<u8>, Json)], key: &[u8]) -> Option<Vec<u8>> {
+    for (name, value) in fields {
+        if name.as_slice() == key {
+            return json::as_string(value);
+        }
+    }
+    None
+}
+
+fn assoc<'a>(fields: &'a [(Vec<u8>, Json)], key: &[u8]) -> Option<&'a Json> {
+    for (name, value) in fields {
+        if name.as_slice() == key {
+            return Some(value);
+        }
+    }
+    None
+}
+
+// Oracle decode_skill (lib/mcp.ml 2012-2061): uri string,
+// frontmatter object with string name and description
+// (empty strings count), resources exactly "dynamic" or
+// an array whose every entry is {uri, digest, size}
+// with size through Json.as_int (3.0 and 1e2 count,
+// 3.9 and >= 2^53 do not); one bad file drops the skill.
+pub fn decode_skill(value: &Json) -> Option<Skill> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    let uri = string_field(fields, b"uri")?;
+    let frontmatter = match assoc(fields, b"frontmatter") {
+        Some(Json::Object(fm)) => fm,
+        _ => return None,
+    };
+    if string_field(frontmatter, b"name").is_none()
+        || string_field(frontmatter, b"description").is_none()
+    {
+        return None;
+    }
+    let frontmatter_json = Json::Object(frontmatter.clone());
+    match assoc(fields, b"resources") {
+        Some(Json::String(text)) if text.as_slice() == b"dynamic" => Some(Skill {
+            uri,
+            frontmatter: frontmatter_json,
+            resources: Resources::Dynamic,
+            raw: value.clone(),
+        }),
+        Some(Json::Array(items)) => {
+            let mut files: Vec<SkillFileEntry> = Vec::new();
+            for item in items {
+                let file = match item {
+                    Json::Object(file) => file,
+                    _ => return None,
+                };
+                let file_uri = string_field(file, b"uri")?;
+                let digest = string_field(file, b"digest")?;
+                let size = json::as_int(assoc(file, b"size")?)?;
+                files.push(SkillFileEntry {
+                    uri: file_uri,
+                    digest,
+                    size,
+                });
+            }
+            Some(Skill {
+                uri,
+                frontmatter: frontmatter_json,
+                resources: Resources::Files(files),
+                raw: value.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
+// Oracle decode_skills (lib/mcp.ml 2063).
+pub fn decode_skills(entries: &[Json]) -> Vec<Skill> {
+    let mut out: Vec<Skill> = Vec::new();
+    for entry in entries {
+        if let Some(skill) = decode_skill(entry) {
+            out.push(skill);
+        }
+    }
+    out
+}

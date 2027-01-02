@@ -1,0 +1,784 @@
+// Differential driver, slice 14: ai_job_outcomes /
+// drive_manifest / oauth_page / websocket (+ sha1 subset).
+// Mirrors diff14/oracle_main14.ml scenario for scenario;
+// drive resolve runs on a fake FS mirroring the oracle's
+// /tmp/xhj_rattle14_fix fixture.
+pub mod ai_job_outcomes;
+pub mod drive_manifest;
+pub mod filename_util;
+pub mod json;
+pub mod oauth_page;
+pub mod oauth_page_tables;
+pub mod sha1;
+pub mod websocket;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use ai_job_outcomes::Outcome;
+use json::Json;
+use websocket::{FeedResult, Opcode, Parser};
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for &c in s {
+        out.push_str(&format!("{:02x}", c));
+    }
+    out
+}
+
+fn show_hex(label: &str, s: &[u8]) {
+    let h = hex(s);
+    println!("{} len={}", label, s.len());
+    let mut i = 0;
+    while i < h.len() {
+        let n = std::cmp::min(100, h.len() - i);
+        println!("{}", &h[i..i + n]);
+        i += n;
+    }
+}
+
+fn show_outcome(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Running => "Running".to_string(),
+        Outcome::Completed => "Completed".to_string(),
+        Outcome::Cancelled => "Cancelled".to_string(),
+        Outcome::Expired => "Expired".to_string(),
+        Outcome::Failed(t) => {
+            format!("Failed({})", String::from_utf8_lossy(t))
+        }
+        Outcome::InvalidOutput(m) => format!("Invalid({})", hex(m)),
+    }
+}
+
+fn j(s: &[u8]) -> Json {
+    json::parse(s).unwrap()
+}
+
+fn main() {
+    // ai_job_outcomes
+    for (label, table) in [
+        ("xai-status", ai_job_outcomes::xai_video_status_table()),
+        ("xai-failure", ai_job_outcomes::xai_video_failure_table()),
+        ("mm-status", ai_job_outcomes::minimax_video_status_table()),
+        ("mm-failure", ai_job_outcomes::minimax_video_failure_table()),
+    ] {
+        for (k, v) in &table {
+            println!(
+                "aj table {} {}={} state={}",
+                label,
+                String::from_utf8_lossy(k),
+                String::from_utf8_lossy(v),
+                String::from_utf8_lossy(&ai_job_outcomes::state_of(&table, k))
+            );
+        }
+        println!(
+            "aj table {} miss={}",
+            label,
+            String::from_utf8_lossy(&ai_job_outcomes::state_of(&table, b"nope"))
+        );
+    }
+    let c_table = vec![
+        (Vec::from(&b"c"[..]), Vec::from(&b"T"[..])),
+        (Vec::from(&b"c"[..]), Vec::from(&b"U"[..])),
+    ];
+    println!(
+        "aj fail none={} miss={} hit={}",
+        String::from_utf8_lossy(&ai_job_outcomes::failure_of(&[], None)),
+        String::from_utf8_lossy(&ai_job_outcomes::failure_of(
+            &c_table[..1],
+            Some(b"z")
+        )),
+        String::from_utf8_lossy(&ai_job_outcomes::failure_of(
+            &c_table,
+            Some(b"c")
+        ))
+    );
+    for (raw, mapped) in [
+        (&b"r"[..], &b"running"[..]),
+        (b"c", b"completed"),
+        (b"x", b"cancelled"),
+        (b"e", b"expired"),
+        (b"f", b"failed"),
+        (b"w", b"weird"),
+        (b"u", b"unknown"),
+        (b"", b"running"),
+    ] {
+        let table = vec![(Vec::from(raw), Vec::from(mapped))];
+        println!(
+            "aj status {}->{} {}",
+            String::from_utf8_lossy(raw),
+            String::from_utf8_lossy(mapped),
+            show_outcome(&ai_job_outcomes::status(b"N", &table, raw, b"FT"))
+        );
+    }
+    println!(
+        "aj status unknown {}",
+        show_outcome(&ai_job_outcomes::status(
+            b"N\"\\\n\x01\x7f\x80",
+            &[],
+            b"a\"b\\c\nd\x01\x7f\x80",
+            b"FT"
+        ))
+    );
+    for outcome in [
+        Outcome::Running,
+        Outcome::Completed,
+        Outcome::Cancelled,
+        Outcome::Expired,
+        Outcome::Failed(Vec::from(&b"T"[..])),
+        Outcome::InvalidOutput(Vec::from(&b"m"[..])),
+    ] {
+        println!(
+            "aj result {} msg={}",
+            String::from_utf8_lossy(&ai_job_outcomes::result_failure(&outcome)),
+            hex(&ai_job_outcomes::unfinished_message(
+                b"Gen", b"id1", &outcome
+            ))
+        );
+    }
+    for s in [
+        &b"{\"status\":\"pending\"}"[..],
+        b"{\"status\":\"queued\"}",
+        b"{\"status\":\"running\"}",
+        b"{\"status\":\"processing\"}",
+        b"{\"status\":\"in_progress\"}",
+        b"{\"status\":\"done\"}",
+        b"{\"status\":\"completed\"}",
+        b"{\"status\":\"cancelled\"}",
+        b"{\"status\":\"canceled\"}",
+        b"{\"status\":\"expired\"}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":\"invalid_argument\"}}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":\"failed_precondition\"}}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":\"permission_denied\"}}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":\"imagine:content-moderated\"}}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":\"nope\"}}",
+        b"{\"status\":\"failed\"}",
+        b"{\"status\":\"failed\",\"error\":\"x\"}",
+        b"{\"status\":\"failed\",\"error\":{\"code\":123}}",
+        b"{\"status\":\"failed\",\"error\":null}",
+        b"{\"status\":1}",
+        b"{\"status\":null}",
+        b"{}",
+        b"[]",
+        b"\"done\"",
+        b"null",
+        b"{\"status\":\"done\",\"status\":\"failed\"}",
+        b"{\"status\":\"bogus\"}",
+    ] {
+        println!(
+            "aj xai {} => {}",
+            hex(s),
+            show_outcome(&ai_job_outcomes::xai_video_status(&j(s)))
+        );
+    }
+    for s in [
+        &b"{\"task\":{\"status\":\"queued\"}}"[..],
+        b"{\"task\":{\"status\":\"running\"}}",
+        b"{\"task\":{\"status\":\"succeeded\"}}",
+        b"{\"task\":{\"status\":\"cancelled\"}}",
+        b"{\"task\":{\"status\":\"expired\"}}",
+        b"{\"status\":\"succeeded\"}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1002}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1004}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1026}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1027}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1039}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":2013}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":2049}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1002.0}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":\"1002\"}}}",
+        b"{\"task\":{\"status\":\"failed\",\"error\":{\"code\":true}}}",
+        b"{\"task\":{\"status\":\"failed\"}}",
+        b"{\"task\":\"x\",\"status\":\"succeeded\"}",
+        b"{\"task\":{},\"status\":\"succeeded\"}",
+        b"{\"task\":null,\"status\":\"succeeded\"}",
+        b"{}",
+        b"[]",
+    ] {
+        println!(
+            "aj mm {} => {}",
+            hex(s),
+            show_outcome(&ai_job_outcomes::minimax_video_status(&j(s)))
+        );
+    }
+    for s in [
+        &b"{\"status\":\"pending\"}"[..],
+        b"{\"status\":\"done\"}",
+        b"{\"status\":\"error\"}",
+        b"{\"status\":\"queued\"}",
+        b"{\"status\":\"processing\"}",
+        b"{\"status\":\"completed\"}",
+        b"{\"status\":\"failed\"}",
+        b"{}",
+        b"{\"status\":\"bogus\"}",
+    ] {
+        println!(
+            "aj qi {} => {}",
+            hex(s),
+            show_outcome(&ai_job_outcomes::queued_image_status(&j(s)))
+        );
+        println!(
+            "aj aai {} => {}",
+            hex(s),
+            show_outcome(&ai_job_outcomes::assemblyai_status(&j(s)))
+        );
+    }
+    let dup = Json::Object(vec![
+        (Vec::from(&b"status"[..]), Json::String(Vec::from(&b"done"[..]))),
+        (
+            Vec::from(&b"status"[..]),
+            Json::String(Vec::from(&b"failed"[..])),
+        ),
+    ]);
+    println!(
+        "aj dup-direct {} field={}",
+        show_outcome(&ai_job_outcomes::xai_video_status(&dup)),
+        ai_job_outcomes::field_string(&dup, b"status")
+            .map(|s| String::from_utf8_lossy(&s).into_owned())
+            .unwrap_or_else(|| "None".to_string())
+    );
+    println!(
+        "aj field nonobj {} {}",
+        ai_job_outcomes::field(&Json::Array(vec![]), b"x").is_none(),
+        ai_job_outcomes::field_string(&Json::String(Vec::from(&b"x"[..])), b"x")
+            .is_none()
+    );
+    // drive_manifest
+    let mut names: Vec<Vec<u8>> = [
+        &b""[..], b"a", b"1", b"Z", b"-a", b".a", b"_a", b"a.b_c-d9",
+        b"a/b", b"a b", b"a..b",
+    ]
+    .iter()
+    .map(|s| Vec::from(*s))
+    .collect();
+    names.push(vec![b'a'; 64]);
+    names.push(vec![b'a'; 65]);
+    names.push(Vec::from(&b"a\x80"[..]));
+    names.push(Vec::from(&b"\xc3\xa9"[..]));
+    names.push(Vec::from(&b"a\nb"[..]));
+    for n in &names {
+        println!("dm name {} {}", hex(n), drive_manifest::valid_name(n));
+    }
+    for v in [
+        &b"ws://127.0.0.1:0"[..],
+        b"ws://127.0.0.1:40900",
+        b"ws://127.0.0.1:65536",
+        b"ws://127.0.0.1:4611686018427387903",
+        b"ws://127.0.0.1:4611686018427387904",
+        b"ws://127.0.0.1:999999999999999999999",
+        b"ws://127.0.0.1:040900",
+        b"ws://127.0.0.1:000",
+        b"ws://127.0.0.1:+40900",
+        b"ws://127.0.0.1:0x10",
+        b"ws://127.0.0.1:4_0900",
+        b"ws://127.0.0.1:-1",
+        b"ws://127.0.0.1:40900/path",
+        b"ws://127.0.0.1:40900/a/b?c#d",
+        b"ws://127.0.0.1:/path",
+        b"ws://127.0.0.1:40900?x",
+        b"ws://127.0.0.1:40900#x",
+        b"ws://127.0.0.1:",
+        b"ws://127.0.0.1",
+        b"wss://127.0.0.1:40900",
+        b"ws://localhost:40900",
+        b"ws://127.0.0.1:40900/",
+        b"ws://127.0.0.1: 40900",
+        b"ws://127.0.0.1:40900 ",
+        b"ws://127.0.0.1:40900//",
+        b"",
+    ] {
+        println!("dm ep {} {}", hex(v), drive_manifest::valid_endpoint(v));
+    }
+    fn show_manifest(m: &drive_manifest::Manifest) -> String {
+        format!(
+            "ui={} be={} vp={} tl={}",
+            String::from_utf8_lossy(&m.ui),
+            String::from_utf8_lossy(&m.backend),
+            match m.viewport {
+                None => "None".to_string(),
+                Some((c, r)) => format!("{}x{}", c, r),
+            },
+            match &m.timeline {
+                None => "None".to_string(),
+                Some(t) => String::from_utf8_lossy(t).into_owned(),
+            }
+        )
+    }
+    println!("dm defaults {}", show_manifest(&drive_manifest::defaults()));
+    for s in [
+        &b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"}}"[..],
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1/path\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":80,\"rows\":24},\"recording\":{\"timeline\":\"/tmp/t\"},\"extra\":1}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":1,\"rows\":4611686018427387903}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":0,\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":-5,\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":80.0,\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":8e1,\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":\"80\",\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":4611686018427387904,\"rows\":24}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":null}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":null}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":{}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":{\"timeline\":\"rel\"}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":{\"timeline\":\"\"}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"recording\":{\"timeline\":\"/\"}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\"}}",
+        b"{\"endpoints\":{\"ui\":\"bad\",\"backend\":\"ws://127.0.0.1:2\"}}",
+        b"{\"endpoints\":null}",
+        b"{\"endpoints\":[]}",
+        b"{}",
+        b"[]",
+        b"{bad",
+        b"",
+        b"null",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"ui\":\"bad\",\"backend\":\"ws://127.0.0.1:2\"}}",
+        b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{},\"recording\":{}}",
+    ] {
+        let shown = match drive_manifest::decode(s) {
+            Ok(m) => format!("Ok {}", show_manifest(&m)),
+            Err(e) => format!("Error({})", String::from_utf8_lossy(&e)),
+        };
+        println!("dm decode {} => {}", hex(s), shown);
+    }
+    let dir: &[u8] = b"/tmp/xhj_rattle14_fix";
+    let show_resolve = |label: &str, env: Vec<(&[u8], Vec<u8>)>| {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let calls2 = calls.clone();
+        let mut getenv = move |k: &[u8]| {
+            calls2.borrow_mut().push(Vec::from(k));
+            env.iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| v.clone())
+        };
+        let mut read_file = |path: &[u8]| -> Result<Vec<u8>, ()> {
+            match path {
+                b"/tmp/xhj_rattle14_fix/good.json" => Ok(Vec::from(
+                    &b"{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://127.0.0.1:2\"},\"viewport\":{\"cols\":80,\"rows\":24}}"[..],
+                )),
+                b"/tmp/xhj_rattle14_fix/bad.json" => {
+                    Ok(Vec::from(&b"{\"endpoints\":{}}"[..]))
+                }
+                b"/tmp/xhj_rattle14_fix/broken.json" => {
+                    Ok(Vec::from(&b"{oops"[..]))
+                }
+                _ => Err(()),
+            }
+        };
+        let mut exists = |path: &[u8]| {
+            matches!(
+                path,
+                b"/tmp/xhj_rattle14_fix/good.json"
+                    | b"/tmp/xhj_rattle14_fix/bad.json"
+                    | b"/tmp/xhj_rattle14_fix/broken.json"
+                    | b"/tmp/xhj_rattle14_fix/dir.json"
+            )
+        };
+        let result = match drive_manifest::resolve(
+            &mut getenv,
+            &mut read_file,
+            &mut exists,
+        ) {
+            Ok(m) => format!("Ok {}", show_manifest(&m)),
+            Err(e) => format!(
+                "Error reason={} path={} msg={}",
+                String::from_utf8_lossy(&e.reason),
+                match &e.path {
+                    None => "None".to_string(),
+                    Some(x) => String::from_utf8_lossy(x).into_owned(),
+                },
+                String::from_utf8_lossy(&e.message)
+            ),
+        };
+        let calls = calls
+            .borrow()
+            .iter()
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .collect::<Vec<_>>()
+            .join(",");
+        println!("dm resolve {} {} calls={}", label, result, calls);
+    };
+    fn env<'a>(pairs: &[(&'a [u8], &[u8])]) -> Vec<(&'a [u8], Vec<u8>)> {
+        pairs.iter().map(|(k, v)| (*k, Vec::from(*v))).collect()
+    }
+    show_resolve("unset", env(&[]));
+    show_resolve("empty", env(&[(b"OPENCODE_DRIVE", b"")]));
+    show_resolve("badname", env(&[(b"OPENCODE_DRIVE", b"-x")]));
+    show_resolve("one", env(&[(b"OPENCODE_DRIVE", b"1")]));
+    show_resolve(
+        "good-reg",
+        env(&[(b"OPENCODE_DRIVE", b"good"), (b"DRIVE_REGISTRY_DIR", dir)]),
+    );
+    show_resolve(
+        "bad-reg",
+        env(&[(b"OPENCODE_DRIVE", b"bad"), (b"DRIVE_REGISTRY_DIR", dir)]),
+    );
+    show_resolve(
+        "broken-reg",
+        env(&[(b"OPENCODE_DRIVE", b"broken"), (b"DRIVE_REGISTRY_DIR", dir)]),
+    );
+    show_resolve(
+        "missing-reg",
+        env(&[(b"OPENCODE_DRIVE", b"nope"), (b"DRIVE_REGISTRY_DIR", dir)]),
+    );
+    show_resolve(
+        "dir-reg",
+        env(&[(b"OPENCODE_DRIVE", b"dir"), (b"DRIVE_REGISTRY_DIR", dir)]),
+    );
+    show_resolve(
+        "xdg",
+        env(&[
+            (b"OPENCODE_DRIVE", b"good"),
+            (b"XDG_STATE_HOME", b"/state"),
+            (b"HOME", b"/h"),
+        ]),
+    );
+    show_resolve(
+        "home",
+        env(&[(b"OPENCODE_DRIVE", b"good"), (b"HOME", b"/home/u")]),
+    );
+    show_resolve("nohome", env(&[(b"OPENCODE_DRIVE", b"good")]));
+    show_resolve(
+        "reg-empty",
+        env(&[(b"OPENCODE_DRIVE", b"good"), (b"DRIVE_REGISTRY_DIR", b"")]),
+    );
+    show_resolve(
+        "xdg-empty",
+        env(&[
+            (b"OPENCODE_DRIVE", b"good"),
+            (b"XDG_STATE_HOME", b""),
+            (b"HOME", b"/h"),
+        ]),
+    );
+    let mut dir_slash = Vec::from(dir);
+    dir_slash.push(b'/');
+    show_resolve(
+        "reg-slash",
+        vec![
+            (b"OPENCODE_DRIVE", Vec::from(&b"good"[..])),
+            (b"DRIVE_REGISTRY_DIR", dir_slash),
+        ],
+    );
+    show_resolve(
+        "home-slash",
+        env(&[(b"OPENCODE_DRIVE", b"good"), (b"HOME", b"/home/u/")]),
+    );
+    // oauth_page
+    show_hex("oa escape", &oauth_page::escape_html(b"<a href=\"x\">&'</a>\x00\xff\x80"));
+    show_hex("oa escape-empty", &oauth_page::escape_html(b""));
+    show_hex(
+        "oa script_string",
+        &oauth_page::script_string(b"</script><b>\"\\\n\x01\xc3\xa9<"),
+    );
+    show_hex("oa light", &oauth_page::light_vars());
+    show_hex("oa dark", &oauth_page::dark_vars());
+    show_hex("oa styles", &oauth_page::styles());
+    show_hex("oa wordmark", &oauth_page::wordmark());
+    show_hex(
+        "oa card",
+        &oauth_page::render_card(
+            b"st<\">",
+            b"H<&",
+            b"M<raw>&",
+            Some(b" \t\n\r D<& \x0b "),
+            b"F<&",
+        ),
+    );
+    show_hex(
+        "oa card-nodetail",
+        &oauth_page::render_card(b"success", b"H", b"M", None, b"F"),
+    );
+    show_hex(
+        "oa card-blankdetail",
+        &oauth_page::render_card(
+            b"success",
+            b"H",
+            b"M",
+            Some(b"  \t\n\r "),
+            b"F",
+        ),
+    );
+    show_hex(
+        "oa card-vtab",
+        &oauth_page::render_card(
+            b"success",
+            b"H",
+            b"M",
+            Some(b"\x0bD\x0c"),
+            b"F",
+        ),
+    );
+    show_hex(
+        "oa doc",
+        &oauth_page::render_document(b"T<&", b"B<raw>", None),
+    );
+    show_hex(
+        "oa doc-script",
+        &oauth_page::render_document(b"T", b"B", Some(b"S<raw>")),
+    );
+    show_hex("oa success-none", &oauth_page::success(None, true));
+    show_hex(
+        "oa success-prov",
+        &oauth_page::success(Some(b"P<&"), true),
+    );
+    show_hex("oa success-noclose", &oauth_page::success(None, false));
+    show_hex(
+        "oa success-prov-noclose",
+        &oauth_page::success(Some(b"P"), false),
+    );
+    show_hex("oa error", &oauth_page::error(None, b"detail<&"));
+    show_hex(
+        "oa error-prov",
+        &oauth_page::error(Some(b"P<&"), b"  d  "),
+    );
+    show_hex("oa error-blank", &oauth_page::error(None, b"   "));
+    show_hex("oa cancelled", &oauth_page::cancelled(None));
+    show_hex(
+        "oa cancelled-prov",
+        &oauth_page::cancelled(Some(b"P<&")),
+    );
+    show_hex(
+        "oa bootstrap-script",
+        &oauth_page::bootstrap_script(b"/tok</script>", None),
+    );
+    show_hex(
+        "oa bootstrap",
+        &oauth_page::bootstrap(b"/tok</script>", None),
+    );
+    show_hex(
+        "oa bootstrap-prov",
+        &oauth_page::bootstrap(b"/t", Some(b"P<&")),
+    );
+    // websocket
+    println!(
+        "ws sha1 empty={} abc={} a56={} a64={} long={}",
+        String::from_utf8_lossy(&sha1::sha1_hex(b"")),
+        String::from_utf8_lossy(&sha1::sha1_hex(b"abc")),
+        String::from_utf8_lossy(&sha1::sha1_hex(&vec![b'a'; 56])),
+        String::from_utf8_lossy(&sha1::sha1_hex(&vec![b'a'; 64])),
+        String::from_utf8_lossy(&sha1::sha1_hex(&vec![b'a'; 1000000]))
+    );
+    println!(
+        "ws accept {}",
+        String::from_utf8_lossy(&websocket::accept_key(
+            b"dGhlIHNhbXBsZSBub25jZQ=="
+        ))
+    );
+    println!(
+        "ws accept-empty {}",
+        String::from_utf8_lossy(&websocket::accept_key(b""))
+    );
+    show_hex(
+        "ws handshake",
+        &websocket::handshake_response(b"dGhlIHNhbXBsZSBub25jZQ=="),
+    );
+    for s in [
+        &b""[..], b"f", b"fo", b"foo", b"foob", b"fooba", b"foobar",
+        b"\x00\xff\xfe",
+    ] {
+        println!(
+            "ws b64 {}={}",
+            hex(s),
+            String::from_utf8_lossy(&websocket::base64_encode(s))
+        );
+    }
+    for s in [&b""[..], b"00ff", b"00FF", b"zz", b"abc", b"0g1h", b"deadbeef"] {
+        println!("ws hexbytes {}={}", hex(s), hex(&websocket::hex_to_bytes(s)));
+    }
+    for n in [0i64, 1, 2, 3, 7, 8, 9, 10, 11, 15, -1, 100] {
+        println!(
+            "ws opcode {}={}",
+            n,
+            websocket::int_of_opcode(websocket::opcode_of_int(n))
+        );
+    }
+    fn show_frame(label: &str, f: &[u8]) {
+        println!(
+            "ws {} len={} hdr={} tail={}",
+            label,
+            f.len(),
+            hex(&f[..std::cmp::min(10, f.len())]),
+            hex(&f[f.len().saturating_sub(4)..])
+        );
+    }
+    for n in [0usize, 1, 125, 126, 127, 65535, 65536, 70000] {
+        show_frame(
+            &format!("enc-{}", n),
+            &websocket::encode_frame(true, Opcode::Binary, &vec![b'x'; n])
+                .unwrap(),
+        );
+    }
+    show_frame("enc-text", &websocket::text_frame(b"hello").unwrap());
+    show_frame("enc-pong", &websocket::pong_frame(b"hi").unwrap());
+    show_frame(
+        "enc-nofin",
+        &websocket::encode_frame(false, Opcode::Text, b"hi").unwrap(),
+    );
+    for n in [3i64, 15, 16, 127, 128, 200, 255, 256, -1] {
+        match websocket::encode_frame(true, Opcode::Other(n), b"x") {
+            Ok(f) => show_frame(&format!("enc-other{}", n), &f),
+            Err(e) => println!(
+                "ws enc-other{} exn {}",
+                n,
+                String::from_utf8_lossy(&e)
+            ),
+        }
+    }
+    for (code, reason) in [
+        (1000i64, &b"bye"[..]),
+        (0, b""),
+        (65535, b""),
+        (1001, b"going away"),
+        (65536, b""),
+        (-1, b""),
+        (100000, b""),
+    ] {
+        match websocket::close_frame(code, reason) {
+            Ok(f) => show_frame(&format!("close-{}", code), &f),
+            Err(e) => println!(
+                "ws close-{} exn {}",
+                code,
+                String::from_utf8_lossy(&e)
+            ),
+        }
+    }
+    for s in [&b""[..], b"\x03", b"\x03\xe8", b"\xff\xff", b"\x03\xe8bye"] {
+        println!(
+            "ws closecode {}={}",
+            hex(s),
+            match websocket::close_code(s) {
+                Some(c) => c.to_string(),
+                None => "None".to_string(),
+            }
+        );
+    }
+    fn masked(fin: bool, opcode: u8, payload: &[u8]) -> Vec<u8> {
+        let mask: [u8; 4] = [1, 2, 3, 4];
+        let len = payload.len();
+        let hdr_len = if len < 126 {
+            2
+        } else if len <= 0xffff {
+            4
+        } else {
+            10
+        };
+        let mut out = vec![0u8; hdr_len];
+        out[0] = (if fin { 0x80 } else { 0 }) | opcode;
+        if len < 126 {
+            out[1] = 0x80 | len as u8;
+        } else if len <= 0xffff {
+            out[1] = 0x80 | 126;
+            out[2] = (len >> 8) as u8;
+            out[3] = (len & 0xff) as u8;
+        } else {
+            out[1] = 0x80 | 127;
+            for i in 0..8 {
+                out[2 + i] = ((len >> (8 * (7 - i))) & 0xff) as u8;
+            }
+        }
+        out.extend_from_slice(&mask);
+        for (i, &c) in payload.iter().enumerate() {
+            out.push(c ^ mask[i % 4]);
+        }
+        out
+    }
+    fn show_feed(label: &str, parser: &mut Parser, chunk: &[u8]) {
+        match websocket::feed(parser, chunk) {
+            FeedResult::Frames(frames) => {
+                let parts: Vec<String> = frames
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "{}/{}/{}",
+                            f.fin,
+                            websocket::int_of_opcode(f.opcode),
+                            hex(&f.payload)
+                        )
+                    })
+                    .collect();
+                println!(
+                    "ws feed {} Frames[{}] pending={}",
+                    label,
+                    parts.join(";"),
+                    hex(&parser.pending)
+                );
+            }
+            FeedResult::ProtocolError(e) => {
+                println!(
+                    "ws feed {} Error({}) pending={}",
+                    label,
+                    String::from_utf8_lossy(&e),
+                    hex(&parser.pending)
+                );
+            }
+        }
+    }
+    let mut parser = websocket::make_parser();
+    show_feed("empty", &mut parser, b"");
+    show_feed("one-byte", &mut parser, b"\x81");
+    show_feed("rest", &mut parser, &masked(true, 1, b"hello")[1..]);
+    let mut two = masked(true, 1, b"a");
+    two.extend_from_slice(&masked(true, 2, b"bc"));
+    show_feed("two", &mut parser, &two);
+    show_feed("unmasked", &mut parser, b"\x81\x02hi");
+    show_feed("after-error", &mut parser, &masked(true, 1, b"ok"));
+    let mut p2 = websocket::make_parser();
+    let mut rsv = masked(true, 1, b"x");
+    rsv[0] = 0xf1;
+    show_feed("rsv", &mut p2, &rsv);
+    show_feed("len126-partial-hdr", &mut p2, b"\x81\xfe\x00");
+    show_feed(
+        "len126-rest",
+        &mut p2,
+        &masked(true, 1, &vec![b'y'; 200])[3..],
+    );
+    show_feed("len64", &mut p2, &masked(true, 2, &vec![b'z'; 66000]));
+    show_feed("nofin", &mut p2, &masked(false, 1, b"part"));
+    show_feed("other3", &mut p2, &masked(true, 3, b""));
+    show_feed("ping", &mut p2, &masked(true, 9, b"hb"));
+    show_feed("close", &mut p2, &masked(true, 8, b"\x03\xe8bye"));
+    let mut p3 = websocket::make_parser();
+    show_feed(
+        "exact64m",
+        &mut p3,
+        b"\x81\xff\x00\x00\x00\x00\x04\x00\x00\x00",
+    );
+    let mut p4 = websocket::make_parser();
+    show_feed(
+        "64m+1",
+        &mut p4,
+        b"\x81\xff\x00\x00\x00\x00\x04\x00\x00\x01",
+    );
+    let mut p5 = websocket::make_parser();
+    show_feed(
+        "neg64",
+        &mut p5,
+        b"\x81\xff\xff\xff\xff\xff\xff\xff\xff\xff",
+    );
+    let mut p6 = websocket::make_parser();
+    show_feed(
+        "unmasked-huge",
+        &mut p6,
+        b"\x81\x7f\x00\x00\x00\x00\x04\x00\x00\x01",
+    );
+    let mut p7 = websocket::make_parser();
+    show_feed("partial1", &mut p7, b"\x81");
+    show_feed("partial-err", &mut p7, b"\x02hi");
+    show_feed("partial-then-ok", &mut p7, &masked(true, 1, b"ok")[1..]);
+    let mut p8 = websocket::make_parser();
+    let mut frame_unmasked = masked(true, 1, b"a");
+    frame_unmasked.extend_from_slice(b"\x81\x02hi");
+    show_feed("frame+unmasked", &mut p8, &frame_unmasked);
+    let mut p9 = websocket::make_parser();
+    let mut frame_partial = masked(true, 1, b"a");
+    frame_partial.push(0x81);
+    show_feed("frame+partial", &mut p9, &frame_partial);
+    show_feed("frame+partial-rest", &mut p9, &masked(true, 1, b"b")[1..]);
+    let mut p10 = websocket::make_parser();
+    show_feed("masked-no-payload-yet", &mut p10, b"\x81\x85\x01\x02");
+    show_feed(
+        "masked-payload-rest",
+        &mut p10,
+        b"\x03\x04\x69\x67\x6c\x68\x6e",
+    );
+}

@@ -1,0 +1,284 @@
+// Port of OCaml lib/config_wire.ml (cat-sla, frozen
+// oracle, 124 lines, full module): config observer
+// registration wiring. Owns the domain services the
+// observers feed (shell, websearch, tool-output bounds,
+// snapshot enablement, image/compaction settings, watcher
+// ignores, worktree directory) and the reload entry point
+// a config.updated publication drives.
+//
+// Injection contracts:
+// - Entry is the Config_load.entry projection: Document /
+//   Integration / Wellknown carry only the projected
+//   config_observers::Config (path / integration_id /
+//   organization are never read by config_wire);
+//   observer_entries flattens all three to
+//   config_observers::Entry::Document, exactly as the
+//   oracle does -- the integration distinction is lost, so
+//   layers() treats integration documents as ordinary
+//   documents (probe-pinned, diff20).
+// - paths is global_paths::Paths (home/data read).
+// - Host.exists is Sys.file_exists for the
+//   System_prompt.is_git_directory subset below (verbatim
+//   walk: <dir>/.git at each ancestor, dirname fixpoint
+//   stops); Host.tool_output is the tool_output::Host
+//   bundle for the construction-time cleanup sweep
+//   (7-day retention, result ignored as in the oracle;
+//   oracle cleanup catches Sys/Unix errors itself, the
+//   injected host reports them as HostError and the
+//   result is likewise ignored here).
+// - Shell service is created with no bin/gitbash options
+//   and a no-op on_updated; websearch with no stored
+//   selection, matching the oracle defaults.
+// - snapshot / watcher_ignore / worktree_directory /
+//   subscribers / current are shared Rc<RefCell<..>>
+//   cells mirroring the oracle refs; loaded is the
+//   config_observers shared cell. observe's subscribe
+//   prepends the refresh callback to subscribers, and
+//   reload fires subscribers in list order (most recent
+//   first) over a snapshot of the list.
+//
+// Reload asymmetry (oracle, probe-pinned): shell /
+// websearch / tool-output / snapshot replay transform
+// editors over initial state (removed keys revert);
+// image / compaction apply field-wise over current values
+// (absent fields stay stale); watcher / worktree only
+// assign when a later entry defines them (absent keys
+// leave the previous value; an empty watcher array
+// assigns the empty list).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::config_observers::{self, Config, Loaded};
+use crate::filename_util;
+use crate::global_paths::Paths;
+use crate::shell_select;
+use crate::snapshot;
+use crate::tool_output;
+
+#[derive(Clone, Drop)]
+pub enum Entry {
+    Document(Config),
+    Integration(Config),
+    Wellknown(Config),
+    Directory(Vec<u8>),
+}
+
+pub fn observer_entries(entries: &[Entry]) -> Vec<config_observers::Entry> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Document(info)
+            | Entry::Integration(info)
+            | Entry::Wellknown(info) => {
+                config_observers::Entry::Document(info.clone())
+            }
+            Entry::Directory(path) => {
+                config_observers::Entry::Directory(path.clone())
+            }
+        })
+        .collect()
+}
+
+// System_prompt.is_git_directory subset (lib/system_prompt.ml
+// 675-682): exists is Sys.file_exists.
+pub fn is_git_directory(
+    exists: &mut dyn FnMut(&[u8]) -> bool,
+    directory: &[u8],
+) -> bool {
+    let mut dir = Vec::from(directory);
+    loop {
+        if exists(&filename_util::concat(&dir, b".git")) {
+            return true;
+        }
+        let parent = filename_util::dirname(&dir);
+        if parent == dir {
+            return false;
+        }
+        dir = parent;
+    }
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub exists: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub tool_output: tool_output::Host,
+}
+
+#[derive(Drop)]
+pub struct T {
+    pub shell: shell_select::Service,
+    pub websearch: config_observers::Websearch,
+    pub tool_output: tool_output::T,
+    pub snapshot: Rc<RefCell<snapshot::T>>,
+    pub image_limits: config_observers::ImageLimits,
+    pub compaction: config_observers::CompactionSettings,
+    pub watcher_ignore: Rc<RefCell<Vec<Vec<u8>>>>,
+    pub worktree_directory: Rc<RefCell<Option<Vec<u8>>>>,
+    pub loaded: Loaded,
+    pub subscribers: Rc<RefCell<Vec<config_observers::RefreshFn>>>,
+    pub home: Vec<u8>,
+    pub directory: Vec<u8>,
+    pub entries: Vec<Entry>,
+    pub current: Rc<RefCell<Vec<Entry>>>,
+}
+
+fn apply(
+    shell: &mut shell_select::Service,
+    websearch: &mut config_observers::Websearch,
+    output: &mut tool_output::T,
+    snap: &Rc<RefCell<snapshot::T>>,
+    image_limits: &mut config_observers::ImageLimits,
+    compaction: &mut config_observers::CompactionSettings,
+    watcher_ignore: &Rc<RefCell<Vec<Vec<u8>>>>,
+    worktree_directory: &Rc<RefCell<Option<Vec<u8>>>>,
+    home: &[u8],
+    directory: &[u8],
+    loaded: &Loaded,
+) {
+    config_observers::apply_shell(shell, loaded);
+    config_observers::apply_websearch(websearch, loaded);
+    config_observers::apply_tool_output(output, loaded);
+    let snap_host_cell = snap.clone();
+    let mut snap_host = config_observers::SnapshotHost {
+        transform: Box::new(
+            move |editor: Box<dyn Fn(&mut bool) + Drop + 'static>| {
+                snapshot::transform(
+                    &mut snap_host_cell.borrow_mut(),
+                    editor,
+                );
+            },
+        ),
+    };
+    config_observers::apply_snapshot(&mut snap_host, loaded);
+    config_observers::apply_image(image_limits, loaded);
+    config_observers::apply_compaction(compaction, loaded);
+    let watcher_cell = watcher_ignore.clone();
+    config_observers::apply_location_watcher(
+        &mut move |ignore: &[Vec<u8>]| {
+            *watcher_cell.borrow_mut() = Vec::from(ignore);
+        },
+        loaded,
+    );
+    let worktree_cell = worktree_directory.clone();
+    config_observers::apply_worktree(
+        home,
+        directory,
+        &mut move |resolved: &[u8]| {
+            *worktree_cell.borrow_mut() = Some(Vec::from(resolved));
+        },
+        loaded,
+    );
+}
+
+pub fn create(
+    host: &mut Host,
+    paths: &Paths,
+    directory: &[u8],
+    project_id: &[u8],
+    entries: Vec<Entry>,
+) -> T {
+    let shell = shell_select::create(None, None, Box::new(|| {}));
+    let websearch = config_observers::websearch_create(None);
+    let mut output = tool_output::create(&paths.data);
+    let vcs_git = is_git_directory(&mut *host.exists, directory);
+    let snap = Rc::new(RefCell::new(snapshot::create(
+        Vec::from(directory),
+        Vec::from(directory),
+        paths.data.clone(),
+        Vec::from(project_id),
+        vcs_git,
+        true,
+    )));
+    let mut image_limits = config_observers::ImageLimits::new();
+    let mut compaction = config_observers::CompactionSettings::new();
+    let watcher_ignore: Rc<RefCell<Vec<Vec<u8>>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let worktree_directory: Rc<RefCell<Option<Vec<u8>>>> =
+        Rc::new(RefCell::new(None));
+    let subscribers: Rc<RefCell<Vec<config_observers::RefreshFn>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let current: Rc<RefCell<Vec<Entry>>> =
+        Rc::new(RefCell::new(entries.clone()));
+    let entries_cell = current.clone();
+    let subscribe_cell = subscribers.clone();
+    let mut shell = shell;
+    let mut websearch = websearch;
+    let loaded = config_observers::observe(
+        Rc::new(move || {
+            observer_entries(&entries_cell.borrow())
+        }),
+        &mut move |refresh: config_observers::RefreshFn| {
+            subscribe_cell.borrow_mut().insert(0, refresh);
+        },
+        Rc::new(|| {}),
+    );
+    apply(
+        &mut shell,
+        &mut websearch,
+        &mut output,
+        &snap,
+        &mut image_limits,
+        &mut compaction,
+        &watcher_ignore,
+        &worktree_directory,
+        &paths.home,
+        directory,
+        &loaded,
+    );
+    // tool-output.ts cleanupLayer: 7-day retention sweep
+    // when the service is constructed; result ignored.
+    let _ = tool_output::cleanup(&mut host.tool_output, &output);
+    T {
+        shell,
+        websearch,
+        tool_output: output,
+        snapshot: snap,
+        image_limits,
+        compaction,
+        watcher_ignore,
+        worktree_directory,
+        loaded,
+        subscribers,
+        home: paths.home.clone(),
+        directory: Vec::from(directory),
+        entries,
+        current,
+    }
+}
+
+// config.updated: re-read entries, refresh the observer
+// slice and reapply every domain editor.
+pub fn reload(t: &mut T, entries: Vec<Entry>) {
+    t.entries = entries.clone();
+    *t.current.borrow_mut() = entries.clone();
+    t.loaded.set_entries(observer_entries(&entries));
+    shell_select::reload(&mut t.shell);
+    config_observers::websearch_reload(&mut t.websearch);
+    tool_output::reload(&mut t.tool_output);
+    snapshot::reload(&mut t.snapshot.borrow_mut());
+    config_observers::apply_image(&mut t.image_limits, &t.loaded);
+    config_observers::apply_compaction(&mut t.compaction, &t.loaded);
+    let watcher_cell = t.watcher_ignore.clone();
+    config_observers::apply_location_watcher(
+        &mut move |ignore: &[Vec<u8>]| {
+            *watcher_cell.borrow_mut() = Vec::from(ignore);
+        },
+        &t.loaded,
+    );
+    let worktree_cell = t.worktree_directory.clone();
+    let home = t.home.clone();
+    let directory = t.directory.clone();
+    config_observers::apply_worktree(
+        &home,
+        &directory,
+        &mut move |resolved: &[u8]| {
+            *worktree_cell.borrow_mut() = Some(Vec::from(resolved));
+        },
+        &t.loaded,
+    );
+    let subscribers = t.subscribers.borrow().clone();
+    for refresh in &subscribers {
+        refresh();
+    }
+}

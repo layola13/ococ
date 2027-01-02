@@ -1,0 +1,47 @@
+A1 rev=1 failed=false
+A1 log []
+A2 val=0 rev=3
+A2 log [reportA:anonymous:Failure("anon-boom")]
+A2 failed=true
+B1 disposed val=0 rev=3
+B1 disposed log [notify:B=1;notify:B=0]
+B2 after disable val=0 rev=4
+B2 after disable log [reportB:manualB;notify:B=0]
+C setup [notify:C=1]
+C1 val=0 rev=4
+C1 log [reportC:C;notify:C=0;report-caught:listener-c;reportC-done;notify:C=0;outer-caught:listener-c]
+D setup [notify:D=1]
+D1 val=0 rev=4
+D1 log [reportD:D;notify:D=0;outer-caughtD:report-after-thunk]
+E setup [notify:EA=1;notify:EB=10;notify:EC=100;notify:EA=3]
+E revEA=5 revEB=3 revEC=3
+E log [reportE:manualE;notify:EA=0;notify:EC=0;notify:EB=0]
+F setup [notify:F=1;notify:F=11]
+F1 val=10 rev=5
+F1 log [reportF1:F;notify:F=10;notify:F=10]
+F failed1=true failed2=false
+F2 val=0 rev=7
+F2 log [reportF2:manualF2;notify:F=0]
+G1 val=5 rev=1
+G1 log [caughtG:inner-body;notify:G=5]
+G2 disable inner val=5 rev=1
+G2 disable inner log [reportGin:manualGin]
+G3 disable outer val=0 rev=3
+G3 disable outer log [reportGout:manualGout;notify:G=0]
+H setup [notify:H=100;notify:H=101]
+H1 after dispose val=0 rev=6
+H1 after dispose log [reportH:H;notify:H=0;notify:H=0]
+I1 val=0 rev=3
+I1 log [reportI:insideI;notify:I=0;notify:I=0]
+I failed=true
+J log [reportJ:Invalid_argument("bad-arg");notify:J=0;notify:J=0]
+K1 rev=2 failed=false
+K1 log []
+K2 val=3 rev=4
+K2 log [reportK:K;reportK-after]
+L setup [notify:L=1;notify:L=3]
+L1 val=0 rev=5
+L1 log [reportL:manualL;in-batch rev=5;notify:L=0]
+M setup [notify:M=10;notify:M=110]
+M1 val=100 rev=4
+M1 log [reportM:M;notify:M=100]

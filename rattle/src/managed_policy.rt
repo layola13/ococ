@@ -1,0 +1,307 @@
+// Port of OCaml lib/managed_policy.ml (cat-sla, frozen
+// oracle, 128 lines), full module: managed policy statements
+// from config entries, mirroring packages/core/src/
+// managed-policy.ts statements()/decision() and
+// config/plugin/policy.ts: provider.use / integration.use /
+// websearch.use / mcp.use / skill.use deny removes the
+// entry; tool.use / experimental.tool.auto /
+// experimental.permission.save are evaluated in
+// Permission.decide. Statements keep config entry order
+// (earliest-loaded first) and the earliest match wins.
+// Byte strings throughout.
+//
+// Host projection contract: oracle statements_of_entries
+// consumes Config_load.entry values and reads only
+// info.Config.policies (plus Integration's organization).
+// Here the host projects each entry to PolicyEntry before
+// calling, dropping everything this module cannot observe:
+// - Config_load.Directory _        -> PolicyEntry::Directory
+//   (the path is unobservable: directory entries contribute
+//   no statements)
+// - Config_load.Integration { organization; info; .. }
+//   -> PolicyEntry::Integration { organization,
+//      policies: info.policies }
+// - Config_load.Wellknown { info; .. }
+//   -> PolicyEntry::Wellknown { policies: info.policies }
+// - Config_load.Document { info; .. }
+//   -> PolicyEntry::Document { policies: info.policies }
+// Entry order is preserved by the host; policies is the
+// config's policies list verbatim (None when absent).
+//
+// Platform injection: decision / denied / integration_denied
+// forward os_type / platform_ignores_case to
+// permission_managed::managed_decision (see that module's
+// header for the contract; on this Linux machine the oracle
+// values are "Unix" and false).
+//
+// Credential types come from crate::credential (Store /
+// Entry / active_entry); the value type is
+// crate::auth_models::CredentialValue, which credential
+// re-exports under the alias Value (credential.rt does not
+// re-export the CredentialValue name itself).
+
+use crate::auth_models::CredentialValue;
+use crate::credential::{self, Store};
+use crate::filename_util;
+use crate::json::{self, Json};
+use crate::permission_managed::{self, ManagedStatement};
+
+#[derive(Clone, Drop)]
+pub enum PolicyEntry {
+    Directory,
+    Integration {
+        organization: Option<Vec<u8>>,
+        policies: Option<Vec<Json>>,
+    },
+    Wellknown {
+        policies: Option<Vec<Json>>,
+    },
+    Document {
+        policies: Option<Vec<Json>>,
+    },
+}
+
+// Oracle statements_of_json ?message policies: message is
+// the default blocked message (None selects
+// "Blocked by configuration policy"); a policy's own string
+// "message" field overrides it, a non-string one does not.
+pub fn statements_of_json(
+    message: Option<&[u8]>,
+    policies: &[Json],
+) -> Vec<ManagedStatement> {
+    let default_message: Vec<u8> = match message {
+        Some(message) => Vec::from(message),
+        None => Vec::from(&b"Blocked by configuration policy"[..]),
+    };
+    let mut out: Vec<ManagedStatement> = Vec::new();
+    for policy in policies {
+        let action = json::find(b"action", policy).and_then(json::as_string);
+        let resource =
+            json::find(b"resource", policy).and_then(json::as_string);
+        let effect = json::find(b"effect", policy).and_then(json::as_string);
+        if let (Some(action), Some(resource), Some(effect)) =
+            (action, resource, effect)
+        {
+            if effect.as_slice() == b"allow" || effect.as_slice() == b"deny" {
+                let message =
+                    json::find(b"message", policy).and_then(json::as_string);
+                out.push(ManagedStatement {
+                    m_action: action,
+                    m_resource: resource,
+                    m_effect: effect,
+                    m_message: message.unwrap_or_else(|| default_message.clone()),
+                });
+            }
+        }
+    }
+    out
+}
+
+// Same normalization as Server_seed.policies, without
+// depending on it (server_seed depends on mcp_wiring, which
+// filters by policy).
+pub fn statements_of_entries(entries: &[PolicyEntry]) -> Vec<ManagedStatement> {
+    let mut out: Vec<ManagedStatement> = Vec::new();
+    for entry in entries {
+        match entry {
+            PolicyEntry::Directory => {}
+            PolicyEntry::Integration {
+                organization,
+                policies,
+            } => {
+                // Oracle: organization None is passed to
+                // policy_blocked_message as Some "" (the
+                // "your organization's" wording), never None.
+                let org: &[u8] = match organization {
+                    Some(org) => org,
+                    None => b"",
+                };
+                let message =
+                    permission_managed::policy_blocked_message(Some(org));
+                let mut statements = statements_of_json(
+                    Some(&message),
+                    match policies {
+                        Some(policies) => policies,
+                        None => &[],
+                    },
+                );
+                statements.reverse();
+                out.extend(statements);
+            }
+            PolicyEntry::Wellknown { policies } => {
+                let mut statements = statements_of_json(
+                    None,
+                    match policies {
+                        Some(policies) => policies,
+                        None => &[],
+                    },
+                );
+                statements.reverse();
+                out.extend(statements);
+            }
+            PolicyEntry::Document { policies } => {
+                // Earliest-loaded document wins; within a
+                // document the last statement wins
+                // (managed-policy.ts findLast over reversed
+                // entries), so reverse each document here
+                // and take the first match.
+                let mut statements = statements_of_json(
+                    None,
+                    match policies {
+                        Some(policies) => policies,
+                        None => &[],
+                    },
+                );
+                statements.reverse();
+                out.extend(statements);
+            }
+        }
+    }
+    out
+}
+
+pub fn decision(
+    statements: &[ManagedStatement],
+    action: &[u8],
+    resource: &[u8],
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> Vec<u8> {
+    permission_managed::managed_decision(
+        statements,
+        action,
+        resource,
+        os_type,
+        platform_ignores_case,
+    )
+}
+
+pub fn denied(
+    statements: &[ManagedStatement],
+    action: &[u8],
+    resource: &[u8],
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> bool {
+    decision(statements, action, resource, os_type, platform_ignores_case)
+        .as_slice()
+        == b"deny"
+}
+
+// integration.use resource: <integration>#<account> when a
+// connection with a known account backs it, else the bare ID.
+pub fn integration_resource(
+    integration_id: &[u8],
+    account: Option<&[u8]>,
+) -> Vec<u8> {
+    match account {
+        Some(account) => {
+            let mut resource = Vec::from(integration_id);
+            resource.push(b'#');
+            resource.extend_from_slice(account);
+            resource
+        }
+        None => Vec::from(integration_id),
+    }
+}
+
+pub fn account_of_value(value: &CredentialValue) -> Option<Vec<u8>> {
+    let metadata = match value {
+        CredentialValue::Key { metadata, .. } => metadata,
+        CredentialValue::OAuth { metadata, .. } => metadata,
+        CredentialValue::External { metadata, .. } => metadata,
+    };
+    let fields = metadata.as_ref()?;
+    let field = |name: &[u8]| -> Option<Vec<u8>> {
+        // List.assoc_opt: first matching field wins, even
+        // when its value is unusable.
+        for (key, value) in fields {
+            if key.as_slice() == name {
+                return match value {
+                    Json::String(value) if !value.is_empty() => {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                };
+            }
+        }
+        None
+    };
+    match field(b"orgID") {
+        Some(found) => Some(found),
+        None => field(b"accountID"),
+    }
+}
+
+pub fn integration_denied(
+    statements: &[ManagedStatement],
+    credentials: &Store,
+    integration_id: &[u8],
+    os_type: &[u8],
+    platform_ignores_case: bool,
+) -> bool {
+    let account = match credential::active_entry(credentials, integration_id) {
+        Some(entry) => account_of_value(&entry.value),
+        None => None,
+    };
+    let resource = integration_resource(
+        integration_id,
+        match &account {
+            Some(account) => Some(account.as_slice()),
+            None => None,
+        },
+    );
+    denied(
+        statements,
+        b"integration.use",
+        &resource,
+        os_type,
+        platform_ignores_case,
+    )
+}
+
+// plugin/module.ts matches(): a deny also matches the spec
+// as written; an allow with a wildcard never matches a
+// scheme target (git/URL) unless the resource is a bare *.
+// Earliest match wins. Filename.is_relative is
+// crate::filename_util::is_relative (Unix: only a leading
+// '/' is absolute, "" is relative; slice 15 probe).
+pub fn plugin_denied(
+    statements: &[ManagedStatement],
+    target: &[u8],
+    spec: &[u8],
+) -> bool {
+    let matches = |statement: &ManagedStatement| -> bool {
+        if statement.m_effect.as_slice() == b"deny" {
+            permission_managed::wildcard_match(
+                target,
+                &statement.m_resource,
+                false,
+            ) || permission_managed::wildcard_match(
+                spec,
+                &statement.m_resource,
+                false,
+            )
+        } else if statement.m_resource.as_slice() != b"*"
+            && (statement.m_resource.contains(&b'*')
+                || statement.m_resource.contains(&b'?'))
+            && filename_util::is_relative(target)
+            && target.contains(&b':')
+        {
+            false
+        } else {
+            permission_managed::wildcard_match(
+                target,
+                &statement.m_resource,
+                false,
+            )
+        }
+    };
+    for statement in statements {
+        if statement.m_action.as_slice() == b"plugin.use" && matches(statement)
+        {
+            return statement.m_effect.as_slice() == b"deny";
+        }
+    }
+    false
+}

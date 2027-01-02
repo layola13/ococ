@@ -1,0 +1,334 @@
+// Port of OCaml lib/auth_models.ml (cat-sla, frozen
+// oracle), full module: auth list / models command output
+// logic. Byte strings; Json (slice 3/4) and
+// Fuzzy.locale_compare (slice 6) reused.
+//
+// Credential dependency is the entry/value types,
+// method_name, and list: the store itself is not ported,
+// so [connections] takes the list operation as an injected
+// closure (contract: Credential.list store integration_id
+// — entries for that integration in store order; the
+// caller reverses, probe-pinned).
+
+use crate::fuzzy;
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Status {
+    pub message: Vec<u8>,
+    pub url: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Connection {
+    CredentialConnection {
+        id: Vec<u8>,
+        label: Vec<u8>,
+        method_name: Vec<u8>,
+        status: Option<Status>,
+        identity: Option<Vec<u8>>,
+    },
+    EnvConnection {
+        name: Vec<u8>,
+        status: Option<Status>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct Integration {
+    pub id: Vec<u8>,
+    pub name: Vec<u8>,
+    pub connections: Vec<Connection>,
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Format {
+    Default,
+    Json,
+}
+
+pub fn format_of_string(text: &[u8]) -> Result<Format, Vec<u8>> {
+    match text {
+        b"default" => Ok(Format::Default),
+        b"json" => Ok(Format::Json),
+        other => {
+            let mut message = b"Invalid format: ".to_vec();
+            message.extend_from_slice(other);
+            Err(message)
+        }
+    }
+}
+
+// Credential.value / entry subset (lib/credential.ml).
+#[derive(Clone, Drop)]
+pub enum CredentialValue {
+    Key {
+        key: Vec<u8>,
+        metadata: Option<Vec<(Vec<u8>, Json)>>,
+    },
+    OAuth {
+        method_id: Vec<u8>,
+        refresh: Vec<u8>,
+        access: Vec<u8>,
+        expires: i64,
+        metadata: Option<Vec<(Vec<u8>, Json)>>,
+    },
+    External {
+        method_id: Vec<u8>,
+        metadata: Option<Vec<(Vec<u8>, Json)>>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct CredentialEntry {
+    pub id: Vec<u8>,
+    pub integration_id: Vec<u8>,
+    pub label: Vec<u8>,
+    pub active: bool,
+    pub value: CredentialValue,
+}
+
+pub fn credential_method_name(value: &CredentialValue) -> Vec<u8> {
+    match value {
+        CredentialValue::Key { .. } => b"key".to_vec(),
+        CredentialValue::OAuth { .. } => b"oauth".to_vec(),
+        CredentialValue::External { .. } => b"external".to_vec(),
+    }
+}
+
+#[derive(Drop)]
+pub struct SharedGroup {
+    pub identity_name: Vec<u8>,
+    pub shared_integration_id: Vec<u8>,
+    pub status_of: Box<dyn FnMut(&CredentialValue) -> Option<Status> + Drop>,
+}
+
+pub fn connections(
+    list: &mut dyn FnMut(&[u8]) -> Vec<CredentialEntry>,
+    integration_id: &[u8],
+    env_names: &[Vec<u8>],
+    getenv: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    shared: &mut [SharedGroup],
+) -> Vec<Connection> {
+    let mut out: Vec<Connection> = Vec::new();
+    for group in shared.iter_mut() {
+        let mut entries = list(&group.shared_integration_id);
+        entries.reverse();
+        for entry in entries {
+            let status = (group.status_of)(&entry.value);
+            out.push(Connection::CredentialConnection {
+                id: entry.id,
+                label: entry.label,
+                method_name: credential_method_name(&entry.value),
+                status,
+                identity: Some(group.identity_name.clone()),
+            });
+        }
+    }
+    let mut entries = list(integration_id);
+    entries.reverse();
+    for entry in entries {
+        out.push(Connection::CredentialConnection {
+            id: entry.id,
+            label: entry.label,
+            method_name: credential_method_name(&entry.value),
+            status: None,
+            identity: None,
+        });
+    }
+    for name in env_names {
+        let present = match getenv(name) {
+            Some(value) => !value.is_empty(),
+            None => false,
+        };
+        if present {
+            out.push(Connection::EnvConnection {
+                name: name.clone(),
+                status: None,
+            });
+        }
+    }
+    out
+}
+
+pub fn integration_of_store(
+    list: &mut dyn FnMut(&[u8]) -> Vec<CredentialEntry>,
+    id: &[u8],
+    name: &[u8],
+    env_names: &[Vec<u8>],
+    getenv: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    shared: &mut [SharedGroup],
+) -> Integration {
+    Integration {
+        id: id.to_vec(),
+        name: name.to_vec(),
+        connections: connections(list, id, env_names, getenv, shared),
+    }
+}
+
+pub fn status_to_json(status: &Status) -> Json {
+    let mut fields = vec![
+        (b"status".to_vec(), Json::String(b"needs_auth".to_vec())),
+        (b"message".to_vec(), Json::String(status.message.clone())),
+    ];
+    if let Some(url) = &status.url {
+        fields.push((b"url".to_vec(), Json::String(url.clone())));
+    }
+    Json::Object(fields)
+}
+
+pub fn connection_to_json(connection: &Connection) -> Json {
+    match connection {
+        Connection::CredentialConnection {
+            id,
+            label,
+            method_name,
+            status,
+            identity,
+        } => {
+            let mut fields = vec![
+                (b"type".to_vec(), Json::String(b"credential".to_vec())),
+                (b"id".to_vec(), Json::String(id.clone())),
+                (b"label".to_vec(), Json::String(label.clone())),
+                (b"method".to_vec(), Json::String(method_name.clone())),
+            ];
+            if let Some(status) = status {
+                fields.push((b"status".to_vec(), status_to_json(status)));
+            }
+            if let Some(identity) = identity {
+                fields.push((
+                    b"experimental".to_vec(),
+                    Json::Object(vec![(
+                        b"identity".to_vec(),
+                        Json::String(identity.clone()),
+                    )]),
+                ));
+            }
+            Json::Object(fields)
+        }
+        Connection::EnvConnection { name, status } => {
+            let mut fields = vec![
+                (b"type".to_vec(), Json::String(b"env".to_vec())),
+                (b"name".to_vec(), Json::String(name.clone())),
+            ];
+            if let Some(status) = status {
+                fields.push((b"status".to_vec(), status_to_json(status)));
+            }
+            Json::Object(fields)
+        }
+    }
+}
+
+pub fn pad_end(width: usize, text: &[u8]) -> Vec<u8> {
+    if text.len() >= width {
+        text.to_vec()
+    } else {
+        let mut out = text.to_vec();
+        out.resize(width, b' ');
+        out
+    }
+}
+
+pub fn auth_list_output(format: Format, integrations: &[Integration]) -> Vec<u8> {
+    let integrations: Vec<&Integration> = integrations
+        .iter()
+        .filter(|integration| !integration.connections.is_empty())
+        .collect();
+    match format {
+        Format::Json => {
+            let array = Json::Array(
+                integrations
+                    .iter()
+                    .map(|integration| {
+                        Json::Object(vec![
+                            (b"id".to_vec(), Json::String(integration.id.clone())),
+                            (
+                                b"name".to_vec(),
+                                Json::String(integration.name.clone()),
+                            ),
+                            (
+                                b"connections".to_vec(),
+                                Json::Array(
+                                    integration
+                                        .connections
+                                        .iter()
+                                        .map(connection_to_json)
+                                        .collect(),
+                                ),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            );
+            let mut out = json::to_string_pretty(&array);
+            out.push(b'\n');
+            out
+        }
+        Format::Default => {
+            let mut rows: Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> = Vec::new();
+            for integration in &integrations {
+                for connection in &integration.connections {
+                    let (source, kind): (Vec<u8>, Vec<u8>) = match connection {
+                        Connection::CredentialConnection { label, .. } => {
+                            (label.clone(), b"stored".to_vec())
+                        }
+                        Connection::EnvConnection { name, .. } => {
+                            (name.clone(), b"environment".to_vec())
+                        }
+                    };
+                    rows.push((integration.name.clone(), source, kind));
+                }
+            }
+            if rows.is_empty() {
+                return b"No authenticated integrations\n".to_vec();
+            }
+            let width = rows.iter().map(|(name, _, _)| name.len()).max().unwrap_or(0) + 2;
+            let mut out: Vec<u8> = Vec::new();
+            for (i, (name, source, kind)) in rows.iter().enumerate() {
+                if i > 0 {
+                    out.push(b'\n');
+                }
+                out.extend_from_slice(&pad_end(width, name));
+                out.extend_from_slice(&pad_end(28, source));
+                out.extend_from_slice(kind);
+            }
+            out.push(b'\n');
+            out
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Model {
+    pub provider_id: Vec<u8>,
+    pub id: Vec<u8>,
+}
+
+pub fn models_output(models: &[Model]) -> Vec<u8> {
+    let mut lines: Vec<Vec<u8>> = models
+        .iter()
+        .map(|model| {
+            let mut line = model.provider_id.clone();
+            line.push(b'/');
+            line.extend_from_slice(&model.id);
+            line
+        })
+        .collect();
+    lines.sort_by(|a, b| match fuzzy::locale_compare(a, b) {
+        x if x < 0 => std::cmp::Ordering::Less,
+        x if x > 0 => std::cmp::Ordering::Greater,
+        _ => std::cmp::Ordering::Equal,
+    });
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<u8> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(line);
+    }
+    out.push(b'\n');
+    out
+}

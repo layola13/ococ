@@ -1,0 +1,992 @@
+// Port of OCaml lib/identity_wire.ml (cat-sla, frozen
+// oracle, 235 lines), full module: identity sign-in wiring
+// over config entries -- configured/providers decoding,
+// provider request headers, /connect shared sign-in
+// registration, MCP identity registration. Byte strings;
+// Json, Auth_models (status/connection/shared_group),
+// Credential (value/entry/method_name) and Sha1 reused.
+//
+// Dependency subsets ported here because identity_wire
+// cannot be expressed without them (oracle extracts, not
+// counted as full modules): Identity types + info_of_json
+// + error/error_message + referenced/fill_value/
+// bearer_headers/request_headers + owns/rejected/claims/
+// sign_in/sign_in_status/sign_in_label (lib/identity.ml
+// 15-365 passim) with Oauth_exec.base64url_decode
+// (lib/oauth_exec.ml:206-230), and Mcp_wiring
+// integration_id/oauth_capable/server_integration_id
+// (lib/mcp_wiring.ml:127-153) over the slice-14 Sha1.
+// Config/Auth_login/Connect/Mcp shapes are projections:
+// ConfigEntry carries only identities/providers,
+// ProviderRef only name/identity, Method is generic over
+// the host's form-field type F (identity_wire only
+// constructs OAuth with form None and clears or preserves
+// method lists, so form fields are carried verbatim),
+// McpServer carries only url/oauth/identity for remote.
+//
+// Semantics probed on the oracle before porting
+// (diff27/probe27.ml, cfg/prv/grp/reg/ph/mcp cases):
+// configured/providers fold documents low-to-high with
+// remove_assoc+rev, so a replaced id moves to the end
+// and an invalid later identity entry leaves the earlier
+// one live while a later provider entry replaces name
+// and identity wholesale (name can be lost); info_of_json
+// drops oidc entries missing name/issuer/client_id and
+// command entries with any non-string argv item, unknown
+// token kinds and out-of-range callback ports degrade to
+// None fields rather than dropping the entry; command
+// and unknown identities offer no connect methods (the
+// method list is cleared, connections/status untouched),
+// undefined-identity providers pass through untouched;
+// oidc registration replaces methods with the single
+// sign-in, renames only when the provider config name is
+// present, prepends shared credential entries reversed
+// from store order (real ids) or a single saved
+// credential under the identity integration id, and sets
+// needs_auth experimental status only when required and
+// no saved credential exists -- shared entries do not
+// suppress it, they only change the connection list;
+// provider_headers asks token before headers, propagates
+// the first error, and request_headers returns the filled
+// headers verbatim (stale Authorization included) when a
+// header references the identity, else bearer_headers
+// drops every authorization header case-insensitively
+// and appends the bearer token; MCP credentials for an
+// identity remote live under identity:<id> even for
+// command/unknown identities, while registration happens
+// only for oidc (oauth disabled does not block it) and
+// plain remotes register their own mcp_ OAuth unless
+// disabled.
+//
+// Injected host effects: Identity.create_service is the
+// token service (host IO: discovery, refresh, command
+// spawn); service() takes it as a closure receiving env,
+// the configured identities, and the credentials/save
+// closures verbatim. Contract: credentials(integration)
+// is the latest saved credential for that integration,
+// save(integration, value) persists a renewed or
+// invalidated value. Service get/token/headers are
+// closures with the oracle shapes; token/headers errors
+// are the Identity Error values above.
+
+use crate::auth_models::{self, Connection, SharedGroup, Status};
+use crate::credential::{self, Entry, Value};
+use crate::json::{self, Json};
+use crate::sha1;
+
+// ---- Identity subset (lib/identity.ml) ----
+
+pub const METHOD_ID: &[u8] = b"oidc";
+
+pub fn integration_id(id: &[u8]) -> Vec<u8> {
+    let mut out = b"identity:".to_vec();
+    out.extend_from_slice(id);
+    out
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum TokenKind {
+    Access,
+    Id,
+}
+
+#[derive(Clone, Drop)]
+pub struct Oidc {
+    pub name: Vec<u8>,
+    pub issuer: Vec<u8>,
+    pub client_id: Vec<u8>,
+    pub client_secret: Option<Vec<u8>>,
+    pub scope: Option<Vec<u8>>,
+    pub token: Option<TokenKind>,
+    pub callback_port: Option<i64>,
+    pub redirect_uri: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Command {
+    pub command_name: Vec<u8>,
+    pub argv: Vec<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Info {
+    Oidc(Oidc),
+    Command(Command),
+}
+
+pub fn name_of(info: &Info) -> Vec<u8> {
+    match info {
+        Info::Oidc(identity) => identity.name.clone(),
+        Info::Command(identity) => identity.command_name.clone(),
+    }
+}
+
+fn string_field(fields: &[(Vec<u8>, Json)], key: &[u8]) -> Option<Vec<u8>> {
+    match fields.iter().find(|(name, _)| name.as_slice() == key) {
+        Some((_, Json::String(text))) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+pub fn info_of_json(value: &Json) -> Option<Info> {
+    let fields = match value {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match string_field(fields, b"type").as_deref() {
+        Some(b"oidc") => {
+            let name = string_field(fields, b"name")?;
+            let issuer = string_field(fields, b"issuer")?;
+            let client_id = string_field(fields, b"client_id")?;
+            let token = match string_field(fields, b"token").as_deref() {
+                Some(b"id") => Some(TokenKind::Id),
+                Some(b"access") => Some(TokenKind::Access),
+                _ => None,
+            };
+            let callback_port = match fields
+                .iter()
+                .find(|(name, _)| name.as_slice() == b"callback_port")
+            {
+                Some((_, value)) => match json::as_int(value) {
+                    Some(port) if (1..=65535).contains(&port) => Some(port),
+                    _ => None,
+                },
+                None => None,
+            };
+            Some(Info::Oidc(Oidc {
+                name,
+                issuer,
+                client_id,
+                client_secret: string_field(fields, b"client_secret"),
+                scope: string_field(fields, b"scope"),
+                token,
+                callback_port,
+                redirect_uri: string_field(fields, b"redirect_uri"),
+            }))
+        }
+        Some(b"command") => {
+            let name = string_field(fields, b"name")?;
+            let items = match fields
+                .iter()
+                .find(|(n, _)| n.as_slice() == b"command")
+            {
+                Some((_, Json::Array(items))) => items,
+                _ => return None,
+            };
+            let mut argv: Vec<Vec<u8>> = Vec::new();
+            for item in items {
+                if let Json::String(text) = item {
+                    argv.push(text.clone());
+                }
+            }
+            if argv.len() == items.len() {
+                Some(Info::Command(Command {
+                    command_name: name,
+                    argv,
+                }))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum Error {
+    NotFound(Vec<u8>),
+    SignInRequired {
+        identity: Vec<u8>,
+        name: Vec<u8>,
+        reason: Option<Vec<u8>>,
+    },
+    TokenError {
+        identity: Vec<u8>,
+        name: Vec<u8>,
+        detail: Vec<u8>,
+    },
+}
+
+pub fn error_message(error: &Error) -> Vec<u8> {
+    match error {
+        Error::NotFound(identity) => {
+            let mut out = b"Identity \"".to_vec();
+            out.extend_from_slice(identity);
+            out.extend_from_slice(
+                b"\" isn't defined. Add it to \"identities\" in your config.",
+            );
+            out
+        }
+        Error::SignInRequired { name, reason, .. } => {
+            let mut out: Vec<u8> = Vec::new();
+            if let Some(reason) = reason {
+                out.extend_from_slice(reason);
+                out.extend_from_slice(b". ");
+            }
+            out.extend_from_slice(b"Sign in to ");
+            out.extend_from_slice(name);
+            out.extend_from_slice(b" in /connect.");
+            out
+        }
+        Error::TokenError { name, detail, .. } => {
+            let mut out = b"Could not get a token for ".to_vec();
+            out.extend_from_slice(name);
+            out.extend_from_slice(b": ");
+            out.extend_from_slice(detail);
+            out
+        }
+    }
+}
+
+// The identities header values reference as {identity:<id>}.
+pub fn referenced(headers: &[(Vec<u8>, Vec<u8>)]) -> Vec<Vec<u8>> {
+    let mut found: Vec<Vec<u8>> = Vec::new();
+    for (_, value) in headers {
+        let n = value.len();
+        let mut i = 0;
+        while i < n {
+            if i + 11 <= n && &value[i..i + 10] == b"{identity:" {
+                match value[i + 10..].iter().position(|&c| c == b'}') {
+                    Some(rel) if rel > 0 => {
+                        let close = i + 10 + rel;
+                        let id = Vec::from(&value[i + 10..close]);
+                        if !found.contains(&id) {
+                            found.push(id);
+                        }
+                        i = close + 1;
+                    }
+                    _ => i += 1,
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    // The oracle conses then reverses: first-reference order.
+    found
+}
+
+pub fn fill_value(tokens: &[(Vec<u8>, Vec<u8>)], value: &[u8]) -> Vec<u8> {
+    let n = value.len();
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        if i + 11 <= n && &value[i..i + 10] == b"{identity:" {
+            match value[i + 10..].iter().position(|&c| c == b'}') {
+                Some(rel) if rel > 0 => {
+                    let close = i + 10 + rel;
+                    let id = &value[i + 10..close];
+                    if let Some((_, token)) =
+                        tokens.iter().find(|(name, _)| name.as_slice() == id)
+                    {
+                        out.extend_from_slice(token);
+                    }
+                    i = close + 1;
+                }
+                _ => {
+                    out.push(value[i]);
+                    i += 1;
+                }
+            }
+        } else {
+            out.push(value[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn bearer_headers(
+    headers: &[(Vec<u8>, Vec<u8>)],
+    token: &[u8],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut out: Vec<(Vec<u8>, Vec<u8>)> = headers
+        .iter()
+        .filter(|(key, _)| {
+            !key.eq_ignore_ascii_case(b"authorization")
+        })
+        .cloned()
+        .collect();
+    let mut value = b"Bearer ".to_vec();
+    value.extend_from_slice(token);
+    out.push((b"Authorization".to_vec(), value));
+    out
+}
+
+pub fn request_headers(
+    identity: &[u8],
+    token: &[u8],
+    headers: &[(Vec<u8>, Vec<u8>)],
+    filled: &[(Vec<u8>, Vec<u8>)],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    if referenced(headers)
+        .iter()
+        .any(|id| id.as_slice() == identity)
+    {
+        Vec::from(filled)
+    } else {
+        bearer_headers(filled, token)
+    }
+}
+
+fn strip_trailing_slashes(text: &[u8]) -> &[u8] {
+    let mut n = text.len();
+    while n > 0 && text[n - 1] == b'/' {
+        n -= 1;
+    }
+    &text[..n]
+}
+
+fn metadata_string(
+    metadata: &Option<Vec<(Vec<u8>, Json)>>,
+    key: &[u8],
+) -> Option<Vec<u8>> {
+    match metadata {
+        Some(fields) => string_field(fields, key),
+        None => None,
+    }
+}
+
+// Whether a credential is a sign-in for this identity:
+// made by its OAuth method for the same issuer and client.
+pub fn owns(identity: &Oidc, credential: &Value) -> bool {
+    match credential {
+        Value::OAuth {
+            method_id,
+            metadata,
+            ..
+        } => {
+            method_id.as_slice() == METHOD_ID
+                && match metadata_string(metadata, b"issuer") {
+                    Some(issuer) => {
+                        strip_trailing_slashes(&issuer)
+                            == strip_trailing_slashes(&identity.issuer)
+                            && metadata_string(metadata, b"client_id")
+                                .as_deref()
+                                == Some(identity.client_id.as_slice())
+                    }
+                    None => false,
+                }
+        }
+        Value::Key { .. } | Value::External { .. } => false,
+    }
+}
+
+pub fn rejected(credential: &Value) -> bool {
+    match credential {
+        Value::OAuth {
+            metadata: Some(fields),
+            ..
+        } => matches!(
+            fields
+                .iter()
+                .find(|(name, _)| name.as_slice() == b"rejected")
+                .map(|(_, value)| value),
+            Some(Json::Bool(true))
+        ),
+        _ => false,
+    }
+}
+
+// Oauth_exec.base64url_decode: lenient, non-alphabet bytes
+// skipped, '+'/'/' accepted alongside '-'/'_'.
+pub fn base64url_decode(s: &[u8]) -> Vec<u8> {
+    fn value(c: u8) -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => -1,
+        }
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for &c in s {
+        let v = value(c);
+        if v >= 0 {
+            acc = ((acc << 6) | v) & 0xffffff;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((acc >> bits) & 0xff) as u8);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+pub struct Claims {
+    pub exp: Option<f64>,
+    pub email: Option<Vec<u8>>,
+    pub preferred_username: Option<Vec<u8>>,
+    pub claim_name: Option<Vec<u8>>,
+}
+
+pub fn claims(jwt: &[u8]) -> Option<Claims> {
+    let mut parts = jwt.split(|&c| c == b'.');
+    let _header = parts.next()?;
+    let payload = parts.next()?;
+    match json::parse(&base64url_decode(payload)) {
+        Ok(Json::Object(fields)) => Some(Claims {
+            exp: fields
+                .iter()
+                .find(|(name, _)| name.as_slice() == b"exp")
+                .and_then(|(_, value)| json::as_float(value)),
+            email: string_field(&fields, b"email"),
+            preferred_username: string_field(&fields, b"preferred_username"),
+            claim_name: string_field(&fields, b"name"),
+        }),
+        _ => None,
+    }
+}
+
+pub fn expiry(jwt: &[u8]) -> Option<i64> {
+    match claims(jwt) {
+        Some(Claims { exp: Some(exp), .. }) => Some((exp * 1000.0) as i64),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct SignIn {
+    pub sign_in_method_id: Vec<u8>,
+    pub sign_in_label: Vec<u8>,
+    pub identity_integration_id: Vec<u8>,
+    pub identity_name: Vec<u8>,
+    pub required: Option<(Vec<u8>, Vec<u8>)>,
+}
+
+pub fn sign_in(id: &[u8], identity: &Oidc, required: bool) -> SignIn {
+    let mut label = b"Sign in with ".to_vec();
+    label.extend_from_slice(&identity.name);
+    SignIn {
+        sign_in_method_id: integration_id(id),
+        sign_in_label: label.clone(),
+        identity_integration_id: integration_id(id),
+        identity_name: identity.name.clone(),
+        required: if required {
+            Some((b"needs_auth".to_vec(), label))
+        } else {
+            None
+        },
+    }
+}
+
+pub fn sign_in_status(
+    identity: &Oidc,
+    credential: &Value,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let owned = matches!(credential, Value::OAuth { .. })
+        && owns(identity, credential);
+    if owned {
+        if rejected(credential) {
+            Some((
+                b"needs_auth".to_vec(),
+                b"The sign-in expired".to_vec(),
+            ))
+        } else if identity.token == Some(TokenKind::Id)
+            && match credential {
+                Value::OAuth { metadata, .. } => {
+                    metadata_string(metadata, b"idToken").is_none()
+                }
+                _ => true,
+            }
+        {
+            Some((
+                b"needs_auth".to_vec(),
+                b"The identity provider returned no ID token".to_vec(),
+            ))
+        } else {
+            None
+        }
+    } else {
+        Some((
+            b"needs_auth".to_vec(),
+            b"The saved sign-in is for a different identity provider".to_vec(),
+        ))
+    }
+}
+
+pub fn sign_in_label(identity: &Oidc, credential: &Value) -> Vec<u8> {
+    let person = match credential {
+        Value::OAuth { metadata, .. } => {
+            match metadata_string(metadata, b"idToken") {
+                Some(id_token) => claims(&id_token),
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    let who = match person {
+        Some(person) => person
+            .email
+            .or(person.preferred_username)
+            .or(person.claim_name),
+        None => None,
+    };
+    match who {
+        Some(who) => {
+            let mut out = who;
+            out.extend_from_slice(" · ".as_bytes());
+            out.extend_from_slice(&identity.name);
+            out
+        }
+        None => identity.name.clone(),
+    }
+}
+
+#[derive(Drop)]
+pub struct Service {
+    pub get: Box<dyn FnMut(&[u8]) -> Option<Info> + Drop>,
+    pub token: Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, Error> + Drop>,
+    pub headers: Box<
+        dyn FnMut(
+                Option<&[(Vec<u8>, Vec<u8>)]>,
+            )
+                -> Result<Option<Vec<(Vec<u8>, Vec<u8>)>>, Error>
+            + Drop,
+    >,
+}
+
+// ---- Config / Auth_login / Connect / Mcp projections ----
+
+#[derive(Clone, Drop)]
+pub struct ProviderRef {
+    pub name: Option<Vec<u8>>,
+    pub identity: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct ConfigEntry {
+    pub providers: Option<Vec<(Vec<u8>, ProviderRef)>>,
+    pub identities: Option<Vec<(Vec<u8>, Json)>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Method<F> {
+    KeyMethod {
+        label: Option<Vec<u8>>,
+        form: Option<Vec<F>>,
+    },
+    OAuthMethod {
+        id: Vec<u8>,
+        label: Vec<u8>,
+        form: Option<Vec<F>>,
+    },
+    CommandMethod {
+        id: Vec<u8>,
+        label: Vec<u8>,
+        command: Vec<Vec<u8>>,
+    },
+    ExternalMethod {
+        id: Vec<u8>,
+        label: Vec<u8>,
+        form: Option<Vec<F>>,
+    },
+    EnvMethod {
+        names: Vec<Vec<u8>>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct ConnectIntegration<F> {
+    pub id: Vec<u8>,
+    pub name: Vec<u8>,
+    pub metadata_source: Option<Vec<u8>>,
+    pub methods: Vec<Method<F>>,
+    pub connections: Vec<Connection>,
+    pub experimental_status: Option<Status>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Oauth {
+    pub client_id: Option<Vec<u8>>,
+    pub client_secret: Option<Vec<u8>>,
+    pub scope: Option<Vec<u8>>,
+    pub callback_port: Option<i64>,
+    pub redirect_uri: Option<Vec<u8>>,
+    pub auth_server_metadata_url: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum OauthSetting {
+    Default,
+    Disabled,
+    Config(Oauth),
+}
+
+#[derive(Clone, Drop)]
+pub enum McpServer {
+    Local { command: Vec<Vec<u8>> },
+    Remote {
+        url: Vec<u8>,
+        oauth: OauthSetting,
+        identity: Option<Vec<u8>>,
+    },
+}
+
+// ---- Mcp_wiring subset (lib/mcp_wiring.ml:127-153) ----
+
+pub fn mcp_integration_id(name: &[u8], url: &[u8]) -> Vec<u8> {
+    let mut input = Vec::from(name);
+    input.push(0);
+    input.extend_from_slice(url);
+    let hex = sha1::sha1_hex(&input);
+    let mut out = b"mcp_".to_vec();
+    out.extend_from_slice(&hex[..16]);
+    out
+}
+
+pub fn oauth_capable(server: &McpServer) -> bool {
+    match server {
+        McpServer::Remote { oauth, identity, .. } => {
+            !matches!(oauth, OauthSetting::Disabled) && identity.is_none()
+        }
+        McpServer::Local { .. } => false,
+    }
+}
+
+pub fn server_integration_id(
+    identities: &[(Vec<u8>, Info)],
+    name: &[u8],
+    server: &McpServer,
+) -> Option<Vec<u8>> {
+    match server {
+        McpServer::Remote {
+            url, identity, ..
+        } => match identity {
+            Some(identity) => match identities
+                .iter()
+                .find(|(id, _)| id == identity)
+            {
+                Some((_, Info::Oidc(_))) => Some(mcp_integration_id(name, url)),
+                _ => None,
+            },
+            None => {
+                if oauth_capable(server) {
+                    Some(mcp_integration_id(name, url))
+                } else {
+                    None
+                }
+            }
+        },
+        McpServer::Local { .. } => None,
+    }
+}
+
+// ---- identity_wire proper ----
+
+fn remove_assoc<K: PartialEq + Drop, V: Drop>(key: &K, list: Vec<(K, V)>) -> Vec<(K, V)> {
+    // OCaml List.remove_assoc removes the first match only;
+    // the fold keeps ids unique, so this is also the only
+    // match.
+    let mut out: Vec<(K, V)> = Vec::new();
+    let mut removed = false;
+    for (k, v) in list {
+        if !removed && &k == key {
+            removed = true;
+        } else {
+            out.push((k, v));
+        }
+    }
+    out
+}
+
+// Identity.configured over decoded config entries, lowest
+// to highest priority; later document replaces same ID
+// (and moves it to the end).
+pub fn configured(entries: &[ConfigEntry]) -> Vec<(Vec<u8>, Info)> {
+    let mut acc: Vec<(Vec<u8>, Info)> = Vec::new();
+    for entry in entries {
+        if let Some(identities) = &entry.identities {
+            for (id, raw) in identities {
+                if let Some(info) = info_of_json(raw) {
+                    acc = remove_assoc(id, acc);
+                    acc.insert(0, (id.clone(), info));
+                }
+            }
+        }
+    }
+    acc.reverse();
+    acc
+}
+
+// Identity.providers: provider id -> (identity id, config
+// name); later documents win (and move to the end).
+pub fn providers(
+    entries: &[ConfigEntry],
+) -> Vec<(Vec<u8>, (Vec<u8>, Option<Vec<u8>>))> {
+    let mut acc: Vec<(Vec<u8>, (Vec<u8>, Option<Vec<u8>>))> = Vec::new();
+    for entry in entries {
+        if let Some(providers) = &entry.providers {
+            for (id, provider) in providers {
+                if let Some(identity) = &provider.identity {
+                    acc = remove_assoc(id, acc);
+                    acc.insert(
+                        0,
+                        (id.clone(), (identity.clone(), provider.name.clone())),
+                    );
+                }
+            }
+        }
+    }
+    acc.reverse();
+    acc
+}
+
+// The token service fed from config entries; create is
+// the injected Identity.create_service.
+pub fn service<E>(
+    mut create: Box<
+        dyn FnMut(
+                E,
+                Vec<(Vec<u8>, Info)>,
+                Box<dyn FnMut(&[u8]) -> Option<Value> + Drop>,
+                Box<dyn FnMut(&[u8], Value) + Drop>,
+            ) -> Service
+            + Drop,
+    >,
+    env: E,
+    entries: &[ConfigEntry],
+    credentials: Box<dyn FnMut(&[u8]) -> Option<Value> + Drop>,
+    save: Box<dyn FnMut(&[u8], Value) + Drop>,
+) -> Service {
+    create(env, configured(entries), credentials, save)
+}
+
+// What a request to a provider naming identity sends.
+pub fn provider_headers(
+    service: &mut Service,
+    identity: &[u8],
+    headers: Option<&[(Vec<u8>, Vec<u8>)]>,
+) -> Result<Vec<(Vec<u8>, Vec<u8>)>, Error> {
+    let token = (service.token)(identity)?;
+    let filled = (service.headers)(headers)?;
+    Ok(request_headers(
+        identity,
+        &token,
+        headers.unwrap_or(&[]),
+        filled.as_deref().unwrap_or(&[]),
+    ))
+}
+
+// Shared sign-in groups an integration offers.
+pub fn shared_groups(
+    entries: &[ConfigEntry],
+    provider_id: &[u8],
+) -> Vec<SharedGroup> {
+    let identities = configured(entries);
+    let refs = providers(entries);
+    let identity_id = match refs.iter().find(|(id, _)| id.as_slice() == provider_id)
+    {
+        Some((_, (identity_id, _))) => identity_id.clone(),
+        None => return Vec::new(),
+    };
+    match identities.iter().find(|(id, _)| *id == identity_id) {
+        Some((_, Info::Oidc(identity))) => {
+            let identity = identity.clone();
+            vec![SharedGroup {
+                identity_name: identity.name.clone(),
+                shared_integration_id: integration_id(&identity_id),
+                status_of: Box::new(move |credential: &Value| {
+                    sign_in_status(&identity, credential).map(
+                        |(_status, message)| Status {
+                            message,
+                            url: None,
+                        },
+                    )
+                }),
+            }]
+        }
+        _ => Vec::new(),
+    }
+}
+
+pub fn sign_in_method<F>(id: &[u8], identity: &Oidc) -> Method<F> {
+    let mut label = b"Sign in with ".to_vec();
+    label.extend_from_slice(&identity.name);
+    Method::OAuthMethod {
+        id: integration_id(id),
+        label,
+        form: None,
+    }
+}
+
+// Register identity sign-ins onto the integration list.
+// credentials: latest saved credential for an integration
+// id. required: identity_status flag.
+pub fn register_connect<F: Clone + Drop>(
+    entries: &[ConfigEntry],
+    required: bool,
+    credentials: &mut dyn FnMut(&[u8]) -> Option<Value>,
+    credential_entries: &mut dyn FnMut(&[u8]) -> Vec<Entry>,
+    integrations: Vec<ConnectIntegration<F>>,
+) -> Vec<ConnectIntegration<F>> {
+    let identities = configured(entries);
+    let refs = providers(entries);
+    integrations
+        .into_iter()
+        .map(|item| {
+            let (identity_id, provider_name) =
+                match refs.iter().find(|(id, _)| *id == item.id) {
+                    Some((_, pair)) => pair.clone(),
+                    None => return item,
+                };
+            match identities.iter().find(|(id, _)| *id == identity_id) {
+                None => item,
+                Some((_, Info::Command(_))) => ConnectIntegration {
+                    methods: Vec::new(),
+                    ..item
+                },
+                Some((_, Info::Oidc(identity))) => {
+                    let identity = identity.clone();
+                    let saved = credentials(&integration_id(&identity_id));
+                    let shared_entries =
+                        credential_entries(&integration_id(&identity_id));
+                    let mut connections: Vec<Connection> = Vec::new();
+                    if !shared_entries.is_empty() {
+                        for entry in shared_entries.iter().rev() {
+                            connections.push(Connection::CredentialConnection {
+                                id: entry.id.clone(),
+                                label: sign_in_label(&identity, &entry.value),
+                                method_name: credential::method_name(
+                                    &entry.value,
+                                ),
+                                status: sign_in_status(&identity, &entry.value)
+                                    .map(|(_status, message)| Status {
+                                        message,
+                                        url: None,
+                                    }),
+                                identity: Some(identity.name.clone()),
+                            });
+                        }
+                        connections.extend(item.connections.iter().cloned());
+                    } else {
+                        match &saved {
+                            Some(credential) => {
+                                connections.push(
+                                    Connection::CredentialConnection {
+                                        id: integration_id(&identity_id),
+                                        label: sign_in_label(
+                                            &identity, credential,
+                                        ),
+                                        method_name: b"oauth".to_vec(),
+                                        status: sign_in_status(
+                                            &identity, credential,
+                                        )
+                                        .map(|(_status, message)| Status {
+                                            message,
+                                            url: None,
+                                        }),
+                                        identity: Some(identity.name.clone()),
+                                    },
+                                );
+                                connections
+                                    .extend(item.connections.iter().cloned());
+                            }
+                            None => {
+                                connections =
+                                    item.connections.iter().cloned().collect();
+                            }
+                        }
+                    }
+                    let experimental_status = if required && saved.is_none() {
+                        let mut message = b"Sign in with ".to_vec();
+                        message.extend_from_slice(&identity.name);
+                        Some(Status {
+                            message,
+                            url: None,
+                        })
+                    } else {
+                        item.experimental_status.clone()
+                    };
+                    ConnectIntegration {
+                        name: provider_name.unwrap_or_else(|| item.name.clone()),
+                        methods: vec![sign_in_method(&identity_id, &identity)],
+                        connections,
+                        experimental_status,
+                        ..item
+                    }
+                }
+            }
+        })
+        .collect()
+}
+
+// Where a server's credentials live.
+pub fn mcp_credentials_integration(
+    name: &[u8],
+    server: &McpServer,
+) -> Option<Vec<u8>> {
+    match server {
+        McpServer::Remote { identity, .. } => match identity {
+            Some(identity) => Some(integration_id(identity)),
+            None => server_integration_id(&[], name, server),
+        },
+        McpServer::Local { .. } => None,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct McpRegistration<F> {
+    pub integration_id: Vec<u8>,
+    pub method: Method<F>,
+    pub identity: Option<Vec<u8>>,
+}
+
+// register(): identity server registers only for oidc;
+// command/unknown identity registers nothing; plain
+// remote registers its own OAuth unless oauth disabled.
+pub fn mcp_registration<F>(
+    entries: &[ConfigEntry],
+    name: &[u8],
+    server: &McpServer,
+) -> Option<McpRegistration<F>> {
+    match server {
+        McpServer::Local { .. } => None,
+        McpServer::Remote {
+            url,
+            oauth,
+            identity,
+        } => {
+            let integration = mcp_integration_id(name, url);
+            match identity {
+                Some(identity_id) => {
+                    let identities = configured(entries);
+                    match identities.iter().find(|(id, _)| id == identity_id) {
+                        Some((_, Info::Oidc(identity))) => {
+                            Some(McpRegistration {
+                                integration_id: integration,
+                                method: sign_in_method(identity_id, identity),
+                                identity: Some(identity_id.clone()),
+                            })
+                        }
+                        _ => None,
+                    }
+                }
+                None => {
+                    if matches!(oauth, OauthSetting::Disabled) {
+                        None
+                    } else {
+                        Some(McpRegistration {
+                            method: Method::OAuthMethod {
+                                id: integration.clone(),
+                                label: Vec::from(name),
+                                form: None,
+                            },
+                            integration_id: integration,
+                            identity: None,
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// auth_models re-exported for driver convenience.
+pub use auth_models::Connection as AuthConnection;

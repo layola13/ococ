@@ -1,0 +1,382 @@
+// Port of OCaml lib/repository_cache.ml (cat-sla, frozen
+// oracle, 222 lines, full module): materializes a
+// repository reference into the repos cache. A
+// missing/stale/mismatched checkout clones; an existing
+// one refreshes at most daily (attempt timestamp in KV
+// under repository-cache:<localPath>) unless forced.
+// Oracle strings are byte strings (Vec<u8>).
+//
+// Injection contracts (oracle IO is host-provided):
+// - Host.git runs `git <args>` capturing (exit code,
+//   stdout, stderr): the oracle's run_capture maps
+//   WEXITED c -> c, WSIGNALED/WSTOPPED s -> 128+s, reads
+//   stdout fully before stderr, inherits env and stdin.
+//   Spawn failure raises in the oracle; here it is the
+//   Host error channel.
+// - Host.exists is Sys.file_exists (follows symlinks,
+//   false on any error); Host.is_dir is Sys.is_directory
+//   with Sys_error -> false; Host.readdir is Sys.readdir
+//   (error propagates); Host.unlink errors are swallowed
+//   by remove_tree exactly as the oracle swallows
+//   Unix_error; Host.rmdir errors propagate; Host.mkdir
+//   is Unix.mkdir 0o755 with EEXIST distinguished
+//   (MkdirError::Exists swallowed by mkdir_p, other
+//   errors propagate).
+// - kv_get / kv_set are the oracle's parameters verbatim;
+//   now_ms defaults to the wall clock in the oracle, here
+//   always explicit.
+// - Per-path locks: the oracle serializes concurrent
+//   ensures on a module-global mutex table. This port is
+//   single-threaded: Cache is the caller-held lock
+//   registry, ensure marks the path held for its
+//   duration; reentering ensure for a held path would
+//   deadlock in the oracle and is a Host error here.
+//
+// Semantics pinned by diff21/probe21.out (real git
+// fixture) against the oracle:
+// - Invalid branch is rejected before any FS/KV access.
+// - A checkout is ours only when <path>/.git exists and
+//   `git config --get remote.origin.url` (trimmed) equals
+//   reference.remote exactly; anything else (missing,
+//   mismatched, .git file garbage) removes the tree and
+//   clones, creating the parent with mkdir_p first -- a
+//   failed clone still leaves the parent directories.
+// - Daily due: no attemptedAt, or now-attempted >= day_ms
+//   (exact boundary is due; future attempt is not due).
+//   Only attemptedAt is read: a legacy refreshedAt record
+//   is ignored despite the oracle comment, and a
+//   non-Number / unparseable attemptedAt counts as
+//   missing. Number text parses as OCaml float
+//   ("1e3" honored).
+// - record_attempt writes {"attemptedAt":<%.0f now>}
+//   (round-half-even) BEFORE fetch/reset, and after a
+//   successful clone only (failed clone records nothing,
+//   failed fetch/reset already recorded).
+// - Refresh: fetch --quiet origin, then reset --quiet
+//   --hard origin/<branch> (or origin/HEAD); fetch and
+//   reset failures are both Fetch_failed with distinct
+//   "Failed to fetch" / "Failed to refresh" prefixes and
+//   String.trim-ed stderr. Clone failure is Clone_failed
+//   "Failed to clone <remote>: <trimmed stderr>".
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::filename_util;
+use crate::json::{self, Json};
+use crate::repository::{self, Reference};
+
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
+pub enum Refresh {
+    Daily,
+    Forced,
+    Never,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
+pub enum Status {
+    Cloned,
+    Refreshed,
+    Cached,
+}
+
+#[derive(Clone, Drop)]
+pub struct Outcome {
+    pub status: Status,
+    pub local_path: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Error {
+    InvalidBranch(Vec<u8>),
+    CloneFailed(Vec<u8>),
+    FetchFailed(Vec<u8>),
+}
+
+pub fn error_message(error: &Error) -> Vec<u8> {
+    match error {
+        Error::InvalidBranch(m) | Error::CloneFailed(m) | Error::FetchFailed(m) => {
+            m.clone()
+        }
+    }
+}
+
+pub const DAY_MS: f64 = 86_400_000.0;
+
+#[derive(Clone, Drop)]
+pub enum MkdirError {
+    Exists,
+    Other(Vec<u8>),
+}
+
+pub type HostError = Vec<u8>;
+
+#[derive(Clone, Drop)]
+pub struct Host {
+    pub git: Rc<
+        dyn Fn(&[Vec<u8>]) -> Result<(i64, Vec<u8>, Vec<u8>), HostError> + Drop,
+    >,
+    pub exists: Rc<dyn Fn(&[u8]) -> bool + Drop>,
+    pub is_dir: Rc<dyn Fn(&[u8]) -> bool + Drop>,
+    pub readdir: Rc<dyn Fn(&[u8]) -> Result<Vec<Vec<u8>>, HostError> + Drop>,
+    pub unlink: Rc<dyn Fn(&[u8]) -> Result<(), HostError> + Drop>,
+    pub rmdir: Rc<dyn Fn(&[u8]) -> Result<(), HostError> + Drop>,
+    pub mkdir: Rc<dyn Fn(&[u8]) -> Result<(), MkdirError> + Drop>,
+}
+
+// Caller-held per-path lock registry (see header).
+#[derive(Clone, Drop)]
+pub struct Cache {
+    held: Rc<RefCell<Vec<Vec<u8>>>>,
+}
+
+pub fn make_cache() -> Cache {
+    Cache {
+        held: Rc::new(RefCell::new(Vec::new())),
+    }
+}
+
+fn git(
+    host: &Host,
+    args: &[&[u8]],
+) -> Result<(i64, Vec<u8>, Vec<u8>), HostError> {
+    let argv: Vec<Vec<u8>> = args.iter().map(|a| Vec::from(*a)).collect();
+    (host.git.clone())(&argv)
+}
+
+// OCaml String.trim: space, form feed, LF, CR, tab.
+fn trim(text: &[u8]) -> Vec<u8> {
+    let is_space = |c: u8| matches!(c, b' ' | 0x0c | b'\n' | b'\r' | b'\t');
+    let mut start = 0;
+    while start < text.len() && is_space(text[start]) {
+        start += 1;
+    }
+    let mut stop = text.len();
+    while stop > start && is_space(text[stop - 1]) {
+        stop -= 1;
+    }
+    Vec::from(&text[start..stop])
+}
+
+pub fn remove_tree(host: &Host, path: &[u8]) -> Result<(), HostError> {
+    if (host.is_dir.clone())(path) {
+        for name in (host.readdir.clone())(path)? {
+            remove_tree(host, &filename_util::concat(path, &name))?;
+        }
+        (host.rmdir.clone())(path)
+    } else {
+        let _ = (host.unlink.clone())(path);
+        Ok(())
+    }
+}
+
+pub fn mkdir_p(host: &Host, path: &[u8]) -> Result<(), HostError> {
+    if path.is_empty() || path == b"/" || (host.is_dir.clone())(path) {
+        return Ok(());
+    }
+    mkdir_p(host, &filename_util::dirname(path))?;
+    match (host.mkdir.clone())(path) {
+        Ok(()) => Ok(()),
+        Err(MkdirError::Exists) => Ok(()),
+        Err(MkdirError::Other(message)) => Err(message),
+    }
+}
+
+pub fn checkout_origin(
+    host: &Host,
+    local_path: &[u8],
+) -> Result<Option<Vec<u8>>, HostError> {
+    if !(host.exists.clone())(&filename_util::concat(local_path, b".git")) {
+        return Ok(None);
+    }
+    let (code, stdout, _) = git(
+        host,
+        &[
+            b"-C",
+            local_path,
+            b"config",
+            b"--get",
+            b"remote.origin.url",
+        ],
+    )?;
+    if code == 0 {
+        Ok(Some(trim(&stdout)))
+    } else {
+        Ok(None)
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum EnsureError {
+    Cache(Error),
+    Host(HostError),
+}
+
+pub fn ensure<K, S, N>(
+    cache: &Cache,
+    host: &Host,
+    repos: &[u8],
+    kv_get: &mut K,
+    kv_set: &mut S,
+    branch: Option<&[u8]>,
+    refresh: Refresh,
+    now_ms: &mut N,
+    reference: &Reference,
+) -> Result<Outcome, EnsureError>
+where
+    K: FnMut(&[u8]) -> Option<Json>,
+    S: FnMut(&[u8], Json),
+    N: FnMut() -> f64,
+{
+    if let Some(branch) = branch {
+        if let Err(repository::Error::InvalidBranch(_, message)) =
+            repository::validate_branch(branch)
+        {
+            return Err(EnsureError::Cache(Error::InvalidBranch(message)));
+        }
+    }
+    let local_path = repository::cache_path(repos, reference, branch);
+    {
+        let mut held = cache.held.borrow_mut();
+        if held.contains(&local_path) {
+            return Err(EnsureError::Host(Vec::from(
+                &b"repository-cache lock reentered"[..],
+            )));
+        }
+        held.push(local_path.clone());
+    }
+    let result = ensure_locked(
+        host, kv_get, kv_set, branch, refresh, now_ms, reference, &local_path,
+    );
+    cache.held.borrow_mut().retain(|p| p != &local_path);
+    result
+}
+
+fn ensure_locked<K, S, N>(
+    host: &Host,
+    kv_get: &mut K,
+    kv_set: &mut S,
+    branch: Option<&[u8]>,
+    refresh: Refresh,
+    now_ms: &mut N,
+    reference: &Reference,
+    local_path: &[u8],
+) -> Result<Outcome, EnsureError>
+where
+    K: FnMut(&[u8]) -> Option<Json>,
+    S: FnMut(&[u8], Json),
+    N: FnMut() -> f64,
+{
+    let mut key = Vec::from(&b"repository-cache:"[..]);
+    key.extend_from_slice(local_path);
+    let record_attempt = |kv_set: &mut S, now_ms: &mut N| {
+        kv_set(
+            &key,
+            Json::Object(vec![(
+                Vec::from(&b"attemptedAt"[..]),
+                Json::Number(format!("{:.0}", now_ms()).into_bytes()),
+            )]),
+        );
+    };
+    let origin = checkout_origin(host, local_path).map_err(EnsureError::Host)?;
+    match origin {
+        Some(origin) if origin == reference.remote => {
+            let due = match refresh {
+                Refresh::Forced => true,
+                Refresh::Never => false,
+                Refresh::Daily => {
+                    let attempted = match kv_get(&key) {
+                        Some(json) => match json::find(b"attemptedAt", &json) {
+                            Some(Json::Number(text)) => {
+                                json::float_of_string_opt(text)
+                            }
+                            _ => None,
+                        },
+                        None => None,
+                    };
+                    match attempted {
+                        None => true,
+                        Some(attempted) => now_ms() - attempted >= DAY_MS,
+                    }
+                }
+            };
+            if !due {
+                return Ok(Outcome {
+                    status: Status::Cached,
+                    local_path: Vec::from(local_path),
+                });
+            }
+            record_attempt(kv_set, now_ms);
+            let (code, _, stderr) = git(
+                host,
+                &[b"-C", local_path, b"fetch", b"--quiet", b"origin"],
+            )
+            .map_err(EnsureError::Host)?;
+            if code != 0 {
+                let mut message = Vec::from(&b"Failed to fetch "[..]);
+                message.extend_from_slice(&reference.remote);
+                message.extend_from_slice(b": ");
+                message.extend_from_slice(&trim(&stderr));
+                return Err(EnsureError::Cache(Error::FetchFailed(message)));
+            }
+            let target = match branch {
+                Some(branch) => {
+                    let mut t = Vec::from(&b"origin/"[..]);
+                    t.extend_from_slice(branch);
+                    t
+                }
+                None => Vec::from(&b"origin/HEAD"[..]),
+            };
+            let (code, _, stderr) = git(
+                host,
+                &[
+                    b"-C",
+                    local_path,
+                    b"reset",
+                    b"--quiet",
+                    b"--hard",
+                    &target,
+                ],
+            )
+            .map_err(EnsureError::Host)?;
+            if code == 0 {
+                Ok(Outcome {
+                    status: Status::Refreshed,
+                    local_path: Vec::from(local_path),
+                })
+            } else {
+                let mut message = Vec::from(&b"Failed to refresh "[..]);
+                message.extend_from_slice(&reference.remote);
+                message.extend_from_slice(b": ");
+                message.extend_from_slice(&trim(&stderr));
+                Err(EnsureError::Cache(Error::FetchFailed(message)))
+            }
+        }
+        _ => {
+            remove_tree(host, local_path).map_err(EnsureError::Host)?;
+            mkdir_p(host, &filename_util::dirname(local_path))
+                .map_err(EnsureError::Host)?;
+            let mut args: Vec<&[u8]> = vec![b"clone", b"--quiet"];
+            if let Some(branch) = branch {
+                args.push(b"--branch");
+                args.push(branch);
+            }
+            args.push(&reference.remote);
+            args.push(local_path);
+            let (code, _, stderr) = git(host, &args).map_err(EnsureError::Host)?;
+            if code == 0 {
+                record_attempt(kv_set, now_ms);
+                Ok(Outcome {
+                    status: Status::Cloned,
+                    local_path: Vec::from(local_path),
+                })
+            } else {
+                let mut message = Vec::from(&b"Failed to clone "[..]);
+                message.extend_from_slice(&reference.remote);
+                message.extend_from_slice(b": ");
+                message.extend_from_slice(&trim(&stderr));
+                Err(EnsureError::Cache(Error::CloneFailed(message)))
+            }
+        }
+    }
+}

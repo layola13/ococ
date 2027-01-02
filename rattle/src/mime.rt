@@ -1,0 +1,616 @@
+// Port of OCaml lib/mime.ml (cat-sla, frozen oracle), full
+// module (476 lines): container sniffer detect_media_type,
+// extension tables, essence, is_text, detect_media/detect,
+// base64 validation/decode, detect_media_from_base64,
+// audio_video, is_textual. Byte strings Vec<u8>/&[u8].
+// essence/is_valid_base64/base64_decode signatures unchanged
+// from the slice18/22 subsets. Semantics pinned by
+// diff24/probe_mime.out (382 lines), notably: RIFF with an
+// unknown form returns None without falling through (RIFF +
+// "ftyp" at 4 is None) while FORM unknown falls through to
+// the ftyp check; ftyp compatible brands are scanned only
+// for generic mif1/msf1 majors, in whole 4-byte slots inside
+// min(box_size, len) starting at offset 16 (minor version at
+// 12..16 is not a slot); EBML matroska needle must lie in
+// bytes 4..64; ID3 version byte 2..=4; AAC (b1 & 0xf6 ==
+// 0xf0) before MPEG layer 1/2 (Layer I and reserved version
+// excluded, bitrate index 0 allowed, 15 and sample-rate 3
+// rejected); Ogg theora marker at exactly offset 28;
+// detect_media wants exact GIF87a/GIF89a (GIF88a drops to
+// None/text), BMP dib in a fixed set with pixels >= 14+dib,
+// "%PDF-" with dash (detect_media_type accepts bare "%PDF"),
+// container results filtered to audio//video//avif/heic,
+// then an embedded-PDF search in the first 1024 bytes
+// (version D.D, whitespace incl. VT/FF, '%' + 4 high bytes
+// with j+4 < head_len, text prefix, non-text whole sample);
+// is_text truncated UTF-8 at the sample end checks only
+// continuation shape (overlong/surrogate/too-big truncated
+// sequences pass), controls are <9 or 14..31 (tab/LF/VT/FF/CR
+// and DEL free) at ratio <= 0.3; extension_media_type takes
+// the last dot anywhere (no dot means the whole path is the
+// extension, so "png" matches), ASCII-lowercased, no trim;
+// media_type_extension consults aliases before the extension
+// table (audio/mp3 -> mp3, image/jpeg -> jpg first match);
+// detect_media_from_base64 strips whitespace only when one
+// occurs in the first 96 chars and then only from the first
+// 256 chars, decodes at most 64 chars (48 bytes);
+// is_textual is case-sensitive with "+json"/"+xml" alone
+// passing the suffix tests. No oracle exception surface:
+// every function is total on byte strings.
+
+fn starts_with(bytes: &[u8], prefix: &[u8]) -> bool {
+    bytes.len() >= prefix.len() && &bytes[..prefix.len()] == prefix
+}
+
+fn ascii(bytes: &[u8], start: usize, stop: usize) -> &[u8] {
+    let stop = stop.min(bytes.len());
+    if start >= stop {
+        &[]
+    } else {
+        &bytes[start..stop]
+    }
+}
+
+fn contains_sub(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i + needle.len() <= haystack.len() {
+        if &haystack[i..i + needle.len()] == needle {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn some(s: &[u8]) -> Option<Vec<u8>> {
+    Some(Vec::from(s))
+}
+
+// ai/src/utils/media-type.ts detectMediaType
+pub fn detect_media_type(bytes: &[u8]) -> Option<Vec<u8>> {
+    let len = bytes.len();
+    if starts_with(bytes, b"\x89PNG\r\n\x1a\n") {
+        some(b"image/png")
+    } else if starts_with(bytes, b"\xff\xd8\xff") {
+        some(b"image/jpeg")
+    } else if starts_with(bytes, b"GIF8") {
+        some(b"image/gif")
+    } else if len >= 12 && ascii(bytes, 0, 4) == b"RIFF" {
+        match ascii(bytes, 8, 12) {
+            b"WEBP" => some(b"image/webp"),
+            b"WAVE" => some(b"audio/wav"),
+            b"AVI " => some(b"video/x-msvideo"),
+            _ => None,
+        }
+    } else if len >= 12
+        && ascii(bytes, 0, 4) == b"FORM"
+        && (ascii(bytes, 8, 12) == b"AIFF" || ascii(bytes, 8, 12) == b"AIFC")
+    {
+        some(b"audio/aiff")
+    } else if starts_with(bytes, b"%PDF") {
+        some(b"application/pdf")
+    } else if len >= 12 && ascii(bytes, 4, 8) == b"ftyp" {
+        // AVIF, HEIC, QuickTime and M4A share MP4's container;
+        // the major brand tells them apart, and generic HEIF
+        // brands list avif/avis among the compatible brands
+        // that follow the minor version.
+        let brand = ascii(bytes, 8, 12);
+        let box_size = ((bytes[0] as usize) << 24)
+            | ((bytes[1] as usize) << 16)
+            | ((bytes[2] as usize) << 8)
+            | (bytes[3] as usize);
+        let box_end = box_size.min(len);
+        let count = if box_end >= 16 { (box_end - 16) / 4 } else { 0 };
+        let mut compatible_avif = false;
+        let mut index = 0;
+        while index < count {
+            let slot = ascii(bytes, 16 + index * 4, 20 + index * 4);
+            if slot == b"avif" || slot == b"avis" {
+                compatible_avif = true;
+            }
+            index += 1;
+        }
+        let generic = brand == b"mif1" || brand == b"msf1";
+        if brand == b"avif" || brand == b"avis" || (generic && compatible_avif) {
+            some(b"image/avif")
+        } else if generic
+            || brand == b"heic"
+            || brand == b"heix"
+            || brand == b"hevc"
+            || brand == b"hevx"
+        {
+            some(b"image/heic")
+        } else if brand == b"qt  " {
+            some(b"video/quicktime")
+        } else if brand == b"M4A " {
+            some(b"audio/mp4")
+        } else {
+            some(b"video/mp4")
+        }
+    } else if starts_with(bytes, b"\x1a\x45\xdf\xa3") {
+        // EBML header; its DocType element (ID 0x4282) names
+        // WebM or Matroska within the first few dozen bytes.
+        if contains_sub(ascii(bytes, 4, 64), b"\x42\x82\x88matroska") {
+            some(b"video/x-matroska")
+        } else {
+            some(b"video/webm")
+        }
+    } else if starts_with(bytes, b"ID3")
+        && len >= 4
+        && bytes[3] >= 2
+        && bytes[3] <= 4
+    {
+        some(b"audio/mpeg")
+    } else if len >= 3 && bytes[0] == 0xff {
+        let b1 = bytes[1];
+        let b2 = bytes[2];
+        // AAC ADTS: a 12-bit sync and layer bits 00.
+        if b1 & 0xf6 == 0xf0 {
+            some(b"audio/aac")
+        } else {
+            // MPEG audio Layer II or III frame: an 11-bit
+            // sync, a defined version and a valid bitrate
+            // and sample rate. Layer I is left out because
+            // its header matches a UTF-16LE byte order mark.
+            let layer = (b1 >> 1) & 0x03;
+            if b1 & 0xe0 == 0xe0
+                && (b1 >> 3) & 0x03 != 1
+                && (layer == 1 || layer == 2)
+                && b2 >> 4 != 0x0f
+                && (b2 >> 2) & 0x03 != 0x03
+            {
+                some(b"audio/mpeg")
+            } else {
+                None
+            }
+        }
+    } else if starts_with(bytes, b"OggS\x00") {
+        // An Ogg page; a Theora identification header in the
+        // first packet marks video.
+        if ascii(bytes, 28, 35) == b"\x80theora" {
+            some(b"video/ogg")
+        } else {
+            some(b"audio/ogg")
+        }
+    } else if starts_with(bytes, b"fLaC") {
+        some(b"audio/flac")
+    } else {
+        None
+    }
+}
+
+const EXTENSION_TABLE: &[(&[u8], &[u8])] = &[
+    (b"png", b"image/png"),
+    (b"jpg", b"image/jpeg"),
+    (b"jpeg", b"image/jpeg"),
+    (b"gif", b"image/gif"),
+    (b"webp", b"image/webp"),
+    (b"avif", b"image/avif"),
+    (b"heic", b"image/heic"),
+    (b"heif", b"image/heif"),
+    (b"pdf", b"application/pdf"),
+    (b"mp4", b"video/mp4"),
+    (b"mov", b"video/quicktime"),
+    (b"webm", b"video/webm"),
+    (b"mkv", b"video/x-matroska"),
+    (b"avi", b"video/x-msvideo"),
+    (b"mp3", b"audio/mpeg"),
+    (b"m4a", b"audio/mp4"),
+    (b"wav", b"audio/wav"),
+    (b"ogg", b"audio/ogg"),
+    (b"flac", b"audio/flac"),
+    (b"aac", b"audio/aac"),
+    (b"aif", b"audio/aiff"),
+    (b"aiff", b"audio/aiff"),
+    (b"txt", b"text/plain"),
+    (b"md", b"text/markdown"),
+    (b"csv", b"text/csv"),
+];
+
+pub fn extensions() -> Vec<(Vec<u8>, Vec<u8>)> {
+    EXTENSION_TABLE
+        .iter()
+        .map(|(k, v)| (Vec::from(*k), Vec::from(*v)))
+        .collect()
+}
+
+pub fn extension_media_type(path: &[u8]) -> Option<Vec<u8>> {
+    let dot = path.iter().rposition(|c| *c == b'.');
+    let raw = match dot {
+        Some(index) => &path[index + 1..],
+        None => path,
+    };
+    let ext: Vec<u8> = raw.iter().map(|c| c.to_ascii_lowercase()).collect();
+    EXTENSION_TABLE
+        .iter()
+        .find(|(k, _)| *k == ext.as_slice())
+        .map(|(_, v)| Vec::from(*v))
+}
+
+// Media type of a file's contents: sniffed magic bytes, then
+// the path's extension.
+pub fn file_media_type(bytes: &[u8], path: &[u8]) -> Option<Vec<u8>> {
+    match detect_media_type(bytes) {
+        Some(found) => Some(found),
+        None => extension_media_type(path),
+    }
+}
+
+const EXTENSION_ALIAS_TABLE: &[(&[u8], &[u8])] = &[
+    (b"audio/mp3", b"mp3"),
+    (b"audio/m4a", b"m4a"),
+    (b"audio/x-m4a", b"m4a"),
+    (b"audio/webm", b"webm"),
+    (b"audio/wave", b"wav"),
+    (b"audio/x-wav", b"wav"),
+    (b"audio/x-flac", b"flac"),
+];
+
+pub fn extension_aliases() -> Vec<(Vec<u8>, Vec<u8>)> {
+    EXTENSION_ALIAS_TABLE
+        .iter()
+        .map(|(k, v)| (Vec::from(*k), Vec::from(*v)))
+        .collect()
+}
+
+// The bare type, lowercased and without parameters
+// ("Application/PDF; name=a.pdf" is "application/pdf").
+// Trim set is exactly space/tab/LF/CR (probe: VT 0x0b and FF
+// 0x0c are NOT trimmed); lowercasing is ASCII-only.
+pub fn essence(mime: &[u8]) -> Vec<u8> {
+    let bare_end = mime.iter().position(|c| *c == b';').unwrap_or(mime.len());
+    let bare = &mime[..bare_end];
+    let mut start = 0;
+    let mut stop = bare.len();
+    let trimmable = |c: u8| c == b' ' || c == b'\t' || c == b'\n' || c == b'\r';
+    while start < bare.len() && trimmable(bare[start]) {
+        start += 1;
+    }
+    while stop > start && trimmable(bare[stop - 1])
+    {
+        stop -= 1;
+    }
+    bare[start..stop]
+        .iter()
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+pub fn media_type_extension(media_type: &[u8]) -> Option<Vec<u8>> {
+    let type_ = essence(media_type);
+    if let Some((_, found)) = EXTENSION_ALIAS_TABLE
+        .iter()
+        .find(|(k, _)| *k == type_.as_slice())
+    {
+        return Some(Vec::from(*found));
+    }
+    EXTENSION_TABLE
+        .iter()
+        .find(|(_, known)| *known == type_.as_slice())
+        .map(|(k, _)| Vec::from(*k))
+}
+
+// core/src/mime.ts isText: a sample may end inside a UTF-8
+// character (streaming decode), NUL bytes are binary, and
+// more than 30% control bytes is binary.
+pub fn is_text(bytes: &[u8]) -> bool {
+    let len = bytes.len();
+    if len == 0 {
+        return true;
+    }
+    if bytes.contains(&0) {
+        return false;
+    }
+    let mut i = 0;
+    while i < len {
+        let c = bytes[i];
+        if c < 0x80 {
+            i += 1;
+            continue;
+        }
+        let (extra, min_code): (usize, u32) = if (0xc2..=0xdf).contains(&c) {
+            (1, 0x80)
+        } else if (0xe0..=0xef).contains(&c) {
+            (2, 0x800)
+        } else if (0xf0..=0xf4).contains(&c) {
+            (3, 0x10000)
+        } else {
+            return false;
+        };
+        if i + extra >= len {
+            // Truncated at the sample end: the continuation
+            // bytes present must still be continuation bytes.
+            // No overlong/surrogate/range check here (probe).
+            let mut j = i + 1;
+            while j < len {
+                if bytes[j] & 0xc0 != 0x80 {
+                    return false;
+                }
+                j += 1;
+            }
+            break;
+        }
+        let lead_mask: u32 = if extra == 1 {
+            0x1f
+        } else if extra == 2 {
+            0x0f
+        } else {
+            0x07
+        };
+        let mut code: u32 = (c as u32) & lead_mask;
+        let mut j = 1;
+        while j <= extra {
+            let byte = bytes[i + j];
+            if byte & 0xc0 != 0x80 {
+                return false;
+            }
+            code = (code << 6) | ((byte as u32) & 0x3f);
+            j += 1;
+        }
+        if code < min_code || code > 0x10ffff || (0xd800..=0xdfff).contains(&code) {
+            return false;
+        }
+        i += extra + 1;
+    }
+    let mut controls = 0usize;
+    for c in bytes {
+        let code = *c;
+        if code < 9 || (code > 13 && code < 32) {
+            controls += 1;
+        }
+    }
+    (controls as f64) / (len as f64) <= 0.3
+}
+
+pub fn detect_media(bytes: &[u8]) -> Option<Vec<u8>> {
+    let len = bytes.len();
+    if starts_with(bytes, b"\x89PNG\r\n\x1a\n") {
+        return some(b"image/png");
+    }
+    if starts_with(bytes, b"\xff\xd8\xff") {
+        return some(b"image/jpeg");
+    }
+    let signature = ascii(bytes, 0, 6);
+    if signature == b"GIF87a" || signature == b"GIF89a" {
+        return some(b"image/gif");
+    }
+    if len >= 18 && starts_with(bytes, b"BM") {
+        let get_u32_le = |offset: usize| -> u64 {
+            (bytes[offset] as u64)
+                | ((bytes[offset + 1] as u64) << 8)
+                | ((bytes[offset + 2] as u64) << 16)
+                | ((bytes[offset + 3] as u64) << 24)
+        };
+        let pixels = get_u32_le(10);
+        let dib = get_u32_le(14);
+        // Pixels follow the 14-byte file header and a Windows
+        // or OS/2 DIB header, possibly beyond this sample.
+        if [12u64, 16, 40, 52, 56, 64, 108, 124].contains(&dib)
+            && pixels >= 14 + dib
+        {
+            return some(b"image/bmp");
+        }
+    }
+    if starts_with(bytes, b"%PDF-") {
+        return some(b"application/pdf");
+    }
+    if starts_with(bytes, b"RIFF") && ascii(bytes, 8, 12) == b"WEBP" {
+        return some(b"image/webp");
+    }
+    // Audio, video and ISO-BMFF images share the model
+    // layer's sniffer so attachments, reads and stored
+    // blobs agree.
+    if let Some(container) = detect_media_type(bytes) {
+        if (container.len() >= 6
+            && (&container[..6] == b"audio/" || &container[..6] == b"video/"))
+            || container == b"image/avif"
+            || container == b"image/heic"
+        {
+            return Some(container);
+        }
+    }
+    // A PDF header within the first kilobyte, preceded only
+    // by text, in an otherwise binary sample.
+    let head = ascii(bytes, 0, 1024);
+    let mut pdf_at: Option<usize> = None;
+    let mut i = 0;
+    while i + 9 <= head.len() {
+        if &head[i..i + 5] == b"%PDF-"
+            && head[i + 5].is_ascii_digit()
+            && head[i + 6] == b'.'
+            && head[i + 7].is_ascii_digit()
+        {
+            let mut j = i + 8;
+            while j < head.len()
+                && matches!(head[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+            {
+                j += 1;
+            }
+            if j + 4 < head.len()
+                && head[j] == b'%'
+                && head[j + 1] >= 0x80
+                && head[j + 2] >= 0x80
+                && head[j + 3] >= 0x80
+                && head[j + 4] >= 0x80
+            {
+                pdf_at = Some(i);
+                break;
+            }
+        }
+        i += 1;
+    }
+    match pdf_at {
+        Some(pdf) if pdf > 0 && is_text(&bytes[..pdf]) && !is_text(bytes) => {
+            some(b"application/pdf")
+        }
+        _ => None,
+    }
+}
+
+pub fn detect(bytes: &[u8]) -> Vec<u8> {
+    match detect_media(bytes) {
+        Some(mime) => mime,
+        None => {
+            if is_text(bytes) {
+                Vec::from(b"text/plain" as &[u8])
+            } else {
+                Vec::from(b"application/octet-stream" as &[u8])
+            }
+        }
+    }
+}
+
+// Base64 subset (lib/mime.ml 354-420), added slice 22 for
+// session_blob: valid_base64 / is_valid_base64 /
+// base64_decode. Semantics pinned by diff22/probe22.out:
+// decode processes whole 4-char groups only (a trailing
+// partial group is dropped entirely, so "aGk" decodes to
+// empty), unknown bytes value 0, '=' suppresses its byte
+// only in positions 3/4 of a group (mid-string padding
+// decodes through), whitespace is NOT skipped by decode.
+// is_valid_base64 strips ASCII whitespace (space/tab/LF/
+// CR/VT/FF) before validating; empty is invalid.
+
+pub fn valid_base64(value: &[u8]) -> bool {
+    let len = value.len();
+    if len == 0 || len % 4 == 1 {
+        return false;
+    }
+    let mut i = 0;
+    while i < len {
+        let c = value[i];
+        if c.is_ascii_alphanumeric() || c == b'+' || c == b'/' {
+            i += 1;
+        } else if c == b'=' {
+            if len - i > 2 {
+                return false;
+            }
+            if !value[i..].iter().all(|c| *c == b'=') {
+                return false;
+            }
+            break;
+        } else {
+            return false;
+        }
+    }
+    value[len - 1] != b'=' || len % 4 == 0
+}
+
+pub fn is_space(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+pub fn is_valid_base64(value: &[u8]) -> bool {
+    if value.is_empty() {
+        false
+    } else if !value.iter().any(|c| is_space(*c)) {
+        valid_base64(value)
+    } else {
+        let stripped: Vec<u8> =
+            value.iter().copied().filter(|c| !is_space(*c)).collect();
+        valid_base64(&stripped)
+    }
+}
+
+pub fn base64_decode(value: &[u8]) -> Vec<u8> {
+    fn value_of(c: u8) -> u8 {
+        match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => 0,
+        }
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 4 <= value.len() {
+        let a = value_of(value[i]);
+        let b = value_of(value[i + 1]);
+        let c = value_of(value[i + 2]);
+        let d = value_of(value[i + 3]);
+        out.push((a << 2) | (b >> 4));
+        if value[i + 2] != b'=' {
+            out.push(((b & 15) << 4) | (c >> 2));
+        }
+        if value[i + 3] != b'=' {
+            out.push(((c & 3) << 6) | d);
+        }
+        i += 4;
+    }
+    out
+}
+
+// Sniffs media magic bytes from the leading 48 decoded
+// bytes of a base64 string.
+pub fn detect_media_from_base64(value: &[u8]) -> Option<Vec<u8>> {
+    fn slice(s: &[u8], start: usize, stop: usize) -> &[u8] {
+        let stop = stop.min(s.len());
+        if start >= stop {
+            &[]
+        } else {
+            &s[start..stop]
+        }
+    }
+    let sample: Vec<u8> = if slice(value, 0, 96).iter().any(|c| is_space(*c)) {
+        slice(value, 0, 256)
+            .iter()
+            .copied()
+            .filter(|c| !is_space(*c))
+            .collect()
+    } else {
+        Vec::from(value)
+    };
+    let head = slice(&sample, 0, 64);
+    if head.len() < 4 {
+        None
+    } else {
+        let usable = head.len() - (head.len() % 4);
+        detect_media(&base64_decode(&head[..usable]))
+    }
+}
+
+// Audio and video formats Gemini, the main model family
+// that accepts them, documents. Other containers stay
+// binary files, since a stored attachment the provider
+// rejects would fail every later request. Note
+// video/x-matroska is not in the list.
+const AUDIO_VIDEO_TABLE: &[&[u8]] = &[
+    b"audio/wav",
+    b"audio/mpeg",
+    b"audio/aiff",
+    b"audio/aac",
+    b"audio/ogg",
+    b"audio/flac",
+    b"audio/mp4",
+    b"video/mp4",
+    b"video/mpeg",
+    b"video/quicktime",
+    b"video/x-msvideo",
+    b"video/x-flv",
+    b"video/webm",
+    b"video/x-ms-wmv",
+    b"video/3gpp",
+];
+
+pub fn audio_video() -> Vec<Vec<u8>> {
+    AUDIO_VIDEO_TABLE.iter().map(|s| Vec::from(*s)).collect()
+}
+
+pub fn is_textual(mime: &[u8]) -> bool {
+    mime.is_empty()
+        || (mime.len() >= 5 && &mime[..5] == b"text/")
+        || mime == b"application/json"
+        || (mime.len() >= 5 && &mime[mime.len() - 5..] == b"+json")
+        || mime == b"application/xml"
+        || (mime.len() >= 4 && &mime[mime.len() - 4..] == b"+xml")
+        || mime == b"application/javascript"
+        || mime == b"application/x-javascript"
+}

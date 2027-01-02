@@ -1,0 +1,61 @@
+// Port of OCaml lib/snapshot.ml state subset (cat-sla,
+// frozen oracle, lines 12-48): create / reload / transform /
+// enabled. The git capture machinery (837-line module) is
+// not ported; config_wire and config_observers need only
+// the enablement state. Transform editors receive the bool
+// cell (oracle: a setter closure; here &mut bool, assign or
+// leave, same contract as config_observers::SnapshotHost).
+// reload replays editors over a cell starting at true.
+
+#[derive(Drop)]
+pub struct T {
+    pub directory: Vec<u8>,
+    pub project_directory: Vec<u8>,
+    pub data: Vec<u8>,
+    pub project_id: Vec<u8>,
+    pub vcs_git: bool,
+    pub local: bool,
+    pub enabled_flag: bool,
+    pub transforms: Vec<Box<dyn Fn(&mut bool) + Drop>>,
+    // Oracle discovered cache cell, always None in this
+    // subset (discovery is part of the unported machinery).
+    pub discovered: Option<Option<(Vec<u8>, Vec<u8>, Vec<u8>)>>,
+}
+
+pub fn create(
+    directory: Vec<u8>,
+    project_directory: Vec<u8>,
+    data: Vec<u8>,
+    project_id: Vec<u8>,
+    vcs_git: bool,
+    local: bool,
+) -> T {
+    T {
+        directory,
+        project_directory,
+        data,
+        project_id,
+        vcs_git,
+        local,
+        enabled_flag: true,
+        transforms: Vec::new(),
+        discovered: None,
+    }
+}
+
+pub fn reload(t: &mut T) {
+    let mut editor = true;
+    for transform in &t.transforms {
+        transform(&mut editor);
+    }
+    t.enabled_flag = editor;
+}
+
+pub fn transform(t: &mut T, editor: Box<dyn Fn(&mut bool) + Drop>) {
+    t.transforms.push(editor);
+    reload(t);
+}
+
+pub fn enabled(t: &T) -> bool {
+    t.local && t.vcs_git && t.enabled_flag
+}

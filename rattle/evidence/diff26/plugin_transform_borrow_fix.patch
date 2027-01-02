@@ -1,0 +1,32 @@
+--- ../src/plugin_transform.rt	2027-01-02 05:17:20.418049560 +0000
++++ plugin_transform.rt	2027-01-02 05:21:07.778620806 +0000
+@@ -342,7 +342,8 @@
+             }
+         }),
+         update: Rc::new(move |id: &[u8], update: UpdateFn| {
+-            match assoc(&update_current.borrow(), id) {
++            let existing = assoc(&update_current.borrow(), id);
++            match existing {
+                 None => Ok(()),
+                 Some(existing) => {
+                     let updated = set_field(
+@@ -515,7 +516,8 @@
+             },
+         ),
+         models_remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+-            if let Some(record) = assoc(&models_remove_current.borrow(), provider_id) {
++            let record = assoc(&models_remove_current.borrow(), provider_id);
++            if let Some(record) = record {
+                 let mut models = record.models.clone();
+                 remove_all(&mut models, model_id);
+                 replace_all(
+@@ -629,7 +631,8 @@
+             },
+         ),
+         remove: Rc::new(move |provider_id: &[u8], model_id: &[u8]| {
+-            if let Some(models) = assoc(&remove_current.borrow().models, provider_id) {
++            let models = assoc(&remove_current.borrow().models, provider_id);
++            if let Some(models) = models {
+                 let mut models = models;
+                 remove_all(&mut models, model_id);
+                 replace_all(

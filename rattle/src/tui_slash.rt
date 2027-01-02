@@ -1,0 +1,506 @@
+// Port of OCaml lib/tui_slash.ml (cat-sla, frozen oracle, 301
+// lines, full module): TUI slash command registry (39 commands:
+// App 21 / Prompt 4 / Session 10 / Feature 4), resolve by name
+// or alias, autocomplete completion_options (builtin + plugin +
+// server commands), and mini_options for the mini prompt.
+// Oracle strings are byte strings (Vec<u8>). No IO, no injected
+// closures, and no oracle exception surface: nothing here raises
+// Failure, so no Err channel is needed (panic=abort).
+//
+// The completion_option record is the Tui_input subset this
+// module touches (lib/tui_input.ml lines 61-91: option_kind,
+// completion_option, its constructor); tui_input itself is not
+// ported yet, so the subset lives here and moves when it lands.
+// Oracle optional arguments become a CompletionOptions struct
+// plus default_completion_options() carrying the oracle defaults
+// (server/plugin empty, in_session and goal_enabled true,
+// highlights/update/restart false); registry, builtin tables and
+// goal_server_command are constructors returning fresh values
+// where the oracle has module-level values.
+//
+// Semantics pinned by diff23/probe_tui_slash.out against the
+// oracle:
+// - resolve is exact byte equality against name or aliases,
+//   first registry match wins; no case folding, no slash
+//   stripping, no trim ("" / "New" / "/new" / "new " all miss).
+//   Singular model/agent/session/theme resolve via aliases;
+//   worktree (singular), fmt/form/permission, and the server
+//   names goal/automation/review/init do not resolve.
+// - is_session_command_name is true only for the ten Session
+//   context names (rename..terminal); Prompt cd/editor and
+//   Feature btw are false, as are aliases and unknowns.
+// - completion_options: Session commands drop out when
+//   in_session is false; highlights/update/restart are gated by
+//   their own flags (the conditional field itself is not read).
+//   Counts: default 40, in_session=false 30, all conditionals
+//   43, goal_enabled=false 39.
+// - Server merge folds builtin_server_commands (goal first)
+//   over the caller list, prepending each builtin whose name is
+//   not already present; a caller entry therefore overrides the
+//   builtin of the same name (description None included), and
+//   goal_enabled=false removes only the builtin goal (a caller
+//   goal survives). Caller duplicates are kept verbatim, in
+//   caller order, after the prepended builtins.
+// - No dedup across builtin/plugin/server: a server or plugin
+//   "new" coexists with builtin /new. The combined list is
+//   builtin @ plugin @ server, stable-sorted by display bytes
+//   (String.compare: "/0abc" < "/Apple" < "/Zebra" < "/_x" <
+//   "/agents", non-ASCII bytes last), so ties keep that order.
+// - Every display is space-padded to max_len + 2, where max_len
+//   ranges over display lengths and alias length + 1 (the slash
+//   an alias would carry); a long plugin alias widens all rows.
+//   Builtin description falls back to title; server/plugin
+//   descriptions pass through (None stays None). Only server
+//   options are queueable; only plugin options carry command_id;
+//   is_directory is always false, kind always OCommand.
+// - mini_options hides server entries whose name exactly equals
+//   a mini builtin (editor/settings/new/compact/exit/quit/q;
+//   "Editor" is not hidden), suffixes ":mcp" only for source
+//   exactly "mcp", keeps duplicates, and stable-sorts server @
+//   builtins by display ("/foo" < "/foo-bar" < "/foo:mcp").
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Context {
+    App,
+    Prompt,
+    Session,
+    Feature,
+}
+
+#[derive(Clone, Drop)]
+pub struct Command {
+    pub id: Vec<u8>,
+    pub title: Vec<u8>,
+    pub description: Option<Vec<u8>>,
+    pub group: Vec<u8>,
+    pub name: Vec<u8>,
+    pub aliases: Vec<Vec<u8>>,
+    pub arguments: bool,
+    pub context: Context,
+    pub conditional: bool,
+}
+
+fn cmd(
+    description: Option<&[u8]>,
+    aliases: &[&[u8]],
+    arguments: bool,
+    conditional: bool,
+    context: Context,
+    id: &[u8],
+    title: &[u8],
+    group: &[u8],
+    name: &[u8],
+) -> Command {
+    Command {
+        id: Vec::from(id),
+        title: Vec::from(title),
+        description: description.map(|d| Vec::from(d)),
+        group: Vec::from(group),
+        name: Vec::from(name),
+        aliases: aliases.iter().map(|a| Vec::from(*a)).collect(),
+        arguments,
+        context,
+        conditional,
+    }
+}
+
+pub fn registry() -> Vec<Command> {
+    vec![
+        cmd(None, &[b"resume", b"continue", b"session"], false, false, Context::App,
+            b"session.list", b"Switch session", b"Session", b"sessions"),
+        cmd(None, &[], false, false, Context::App,
+            b"session.new", b"New session", b"Session", b"new"),
+        cmd(None, &[], false, false, Context::App,
+            b"session.clear", b"Clear session", b"Session", b"clear"),
+        cmd(None, &[b"projects", b"project"], false, false, Context::App,
+            b"open.menu", b"Open session or project", b"Session", b"open"),
+        cmd(None, &[b"model"], false, false, Context::App,
+            b"model.list", b"Switch model", b"Agent", b"models"),
+        cmd(None, &[b"agent"], false, false, Context::App,
+            b"agent.list", b"Switch agent", b"Agent", b"agents"),
+        cmd(None, &[], false, false, Context::App,
+            b"usage.show", b"View usage", b"Agent", b"usage"),
+        cmd(None, &[], false, false, Context::App,
+            b"mcp.list", b"MCP servers", b"Agent", b"mcps"),
+        cmd(None, &[b"thinking", b"effort"], false, false, Context::App,
+            b"variant.list", b"Switch model variant", b"Agent", b"variants"),
+        cmd(None, &[b"login", b"auth"], false, false, Context::App,
+            b"provider.connect", b"Connect an integration", b"Integration", b"connect"),
+        cmd(None, &[], false, true, Context::App,
+            b"opencode.highlights", b"Show release highlights", b"System", b"highlights"),
+        cmd(None, &[], false, false, Context::App,
+            b"opencode.settings", b"Open settings", b"System", b"settings"),
+        cmd(None, &[], false, false, Context::App,
+            b"opencode.status", b"View status", b"System", b"status"),
+        cmd(None, &[], false, true, Context::App,
+            b"opencode.update", b"Update OpenCode", b"System", b"update"),
+        cmd(None, &[b"web"], false, false, Context::App,
+            b"server.pair", b"Pair device", b"System", b"pair"),
+        cmd(None, &[], false, true, Context::App,
+            b"service.restart", b"Restart service", b"System", b"restart"),
+        cmd(None, &[], false, false, Context::App,
+            b"location.reload", b"Reload configuration", b"System", b"reload"),
+        cmd(None, &[], false, false, Context::App,
+            b"opencode.debug", b"View debug info", b"System", b"debug"),
+        cmd(None, &[b"theme"], false, false, Context::App,
+            b"theme.switch", b"Switch theme", b"System", b"themes"),
+        cmd(None, &[], false, false, Context::App,
+            b"help.show", b"Help", b"System", b"help"),
+        cmd(None, &[b"quit", b"q"], false, false, Context::App,
+            b"app.exit", b"Exit the app", b"System", b"exit"),
+        cmd(None, &[], true, false, Context::Prompt,
+            b"session.cd", b"Change working directory", b"Session", b"cd"),
+        cmd(None, &[], false, false, Context::Prompt,
+            b"prompt.editor", b"Open editor", b"Session", b"editor"),
+        cmd(None, &[], false, false, Context::Prompt,
+            b"prompt.skills", b"Skills", b"Prompt", b"skills"),
+        cmd(Some(b"Manage workspaces"), &[], false, false, Context::Prompt,
+            b"session.move", b"Manage workspaces", b"Session", b"worktrees"),
+        cmd(None, &[], true, false, Context::Session,
+            b"session.rename", b"Rename session", b"Session", b"rename"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.timeline", b"Jump to message", b"Session", b"timeline"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.find", b"Find in session", b"Session", b"find"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.fork", b"Fork session", b"Session", b"fork"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.compact", b"Compact session", b"Session", b"compact"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.undo", b"Undo previous message", b"Session", b"undo"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.redo", b"Redo", b"Session", b"redo"),
+        cmd(None, &[], false, false, Context::Session,
+            b"messages.copy", b"Copy last assistant message", b"Session", b"copy"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.export", b"Export session transcript", b"Session", b"export"),
+        cmd(None, &[], false, false, Context::Session,
+            b"session.terminal", b"New terminal", b"Session", b"terminal"),
+        cmd(Some(b"One-shot answer from the session's context without adding to the conversation"), &[], true, false, Context::Feature,
+            b"session.aside", b"Ask a side question", b"Session", b"btw"),
+        cmd(None, &[], false, false, Context::Feature,
+            b"diff.open", b"Open diff viewer", b"VCS", b"diff"),
+        cmd(None, &[], false, false, Context::Feature,
+            b"plugins.list", b"Plugins", b"System", b"plugins"),
+        cmd(None, &[], false, false, Context::Feature,
+            b"stats.open", b"Usage statistics", b"System", b"stats"),
+    ]
+}
+
+pub fn resolve(name: &[u8]) -> Option<Command> {
+    registry()
+        .into_iter()
+        .find(|c| c.name.as_slice() == name || c.aliases.iter().any(|a| a.as_slice() == name))
+}
+
+pub fn is_slash_name(name: &[u8]) -> bool {
+    resolve(name).is_some()
+}
+
+pub fn is_session_command_name(name: &[u8]) -> bool {
+    match resolve(name) {
+        Some(c) => c.context == Context::Session,
+        None => false,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct ServerCommand {
+    pub server_name: Vec<u8>,
+    pub server_description: Option<Vec<u8>>,
+}
+
+pub fn goal_server_command() -> ServerCommand {
+    ServerCommand {
+        server_name: Vec::from(&b"goal"[..]),
+        server_description: Some(Vec::from(
+            &b"keep working until an objective is met [pause|resume|clear]"[..],
+        )),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct PluginCommand {
+    pub plugin_id: Vec<u8>,
+    pub plugin_name: Vec<u8>,
+    pub plugin_aliases: Vec<Vec<u8>>,
+    pub plugin_description: Option<Vec<u8>>,
+    pub plugin_arguments: bool,
+}
+
+pub fn builtin_server_commands() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (
+            Vec::from(&b"goal"[..]),
+            Vec::from(
+                &b"keep working until an objective is met [pause|resume|clear]"[..],
+            ),
+        ),
+        (
+            Vec::from(&b"automation"[..]),
+            Vec::from(
+                &b"create an automation, or list, pause, resume and delete this project's automations"[..],
+            ),
+        ),
+        (
+            Vec::from(&b"review"[..]),
+            Vec::from(
+                &b"review changes [commit|branch|pr], defaults to uncommitted"[..],
+            ),
+        ),
+        (
+            Vec::from(&b"init"[..]),
+            Vec::from(&b"guided AGENTS.md setup"[..]),
+        ),
+    ]
+}
+
+pub fn is_builtin_server_command(name: &[u8]) -> bool {
+    builtin_server_commands()
+        .iter()
+        .any(|(n, _)| n.as_slice() == name)
+}
+
+// Tui_input subset (lib/tui_input.ml lines 61-91).
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum OptionKind {
+    OFile,
+    OAgent,
+    OSkill,
+    OReference,
+    OCommand,
+}
+
+#[derive(Clone, Drop)]
+pub struct CompletionOption {
+    pub display: Vec<u8>,
+    pub value: Vec<u8>,
+    pub description: Option<Vec<u8>>,
+    pub kind: OptionKind,
+    pub is_directory: bool,
+    pub aliases: Vec<Vec<u8>>,
+    pub queueable: bool,
+    pub takes_arguments: bool,
+    pub command_id: Option<Vec<u8>>,
+}
+
+pub fn completion_option(
+    description: Option<Vec<u8>>,
+    is_directory: bool,
+    aliases: Vec<Vec<u8>>,
+    queueable: bool,
+    takes_arguments: bool,
+    command_id: Option<Vec<u8>>,
+    kind: OptionKind,
+    display: Vec<u8>,
+    value: Vec<u8>,
+) -> CompletionOption {
+    CompletionOption {
+        display,
+        value,
+        description,
+        kind,
+        is_directory,
+        aliases,
+        queueable,
+        takes_arguments,
+        command_id,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct CompletionOptions {
+    pub server: Vec<ServerCommand>,
+    pub plugin: Vec<PluginCommand>,
+    pub in_session: bool,
+    pub goal_enabled: bool,
+    pub highlights: bool,
+    pub update: bool,
+    pub restart: bool,
+}
+
+pub fn default_completion_options() -> CompletionOptions {
+    CompletionOptions {
+        server: Vec::new(),
+        plugin: Vec::new(),
+        in_session: true,
+        goal_enabled: true,
+        highlights: false,
+        update: false,
+        restart: false,
+    }
+}
+
+fn slash(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"/"[..]);
+    out.extend_from_slice(name);
+    out
+}
+
+pub fn completion_options(opts: &CompletionOptions) -> Vec<CompletionOption> {
+    let enabled = |c: &Command| -> bool {
+        (c.context != Context::Session || opts.in_session)
+            && match c.name.as_slice() {
+                b"highlights" => opts.highlights,
+                b"update" => opts.update,
+                b"restart" => opts.restart,
+                _ => true,
+            }
+    };
+    let builtin: Vec<CompletionOption> = registry()
+        .into_iter()
+        .filter(|c| enabled(c))
+        .map(|c| {
+            completion_option(
+                Some(match &c.description {
+                    Some(d) => d.clone(),
+                    None => c.title.clone(),
+                }),
+                false,
+                c.aliases.clone(),
+                false,
+                c.arguments,
+                None,
+                OptionKind::OCommand,
+                slash(&c.name),
+                c.name.clone(),
+            )
+        })
+        .collect();
+    // Fold builtins over the caller server list, prepending each
+    // builtin not already present by name (oracle List.fold_left).
+    let mut server: Vec<ServerCommand> = opts.server.clone();
+    for (name, description) in builtin_server_commands() {
+        if !opts.goal_enabled && name.as_slice() == b"goal" {
+            continue;
+        }
+        if server.iter().any(|s| s.server_name == name) {
+            continue;
+        }
+        server.insert(
+            0,
+            ServerCommand {
+                server_name: name,
+                server_description: Some(description),
+            },
+        );
+    }
+    let server_options: Vec<CompletionOption> = server
+        .iter()
+        .map(|s| {
+            completion_option(
+                s.server_description.clone(),
+                false,
+                Vec::new(),
+                true,
+                false,
+                None,
+                OptionKind::OCommand,
+                slash(&s.server_name),
+                s.server_name.clone(),
+            )
+        })
+        .collect();
+    let plugin_options: Vec<CompletionOption> = opts
+        .plugin
+        .iter()
+        .map(|c| {
+            completion_option(
+                c.plugin_description.clone(),
+                false,
+                c.plugin_aliases.clone(),
+                false,
+                c.plugin_arguments,
+                Some(c.plugin_id.clone()),
+                OptionKind::OCommand,
+                slash(&c.plugin_name),
+                c.plugin_name.clone(),
+            )
+        })
+        .collect();
+    let mut all: Vec<CompletionOption> = Vec::new();
+    all.extend(builtin);
+    all.extend(plugin_options);
+    all.extend(server_options);
+    // OCaml List.sort is stable; sort_by is stable here too.
+    all.sort_by(|a, b| a.display.cmp(&b.display));
+    let mut max_len = 0usize;
+    for o in all.iter() {
+        if o.display.len() > max_len {
+            max_len = o.display.len();
+        }
+        for alias in o.aliases.iter() {
+            if alias.len() + 1 > max_len {
+                max_len = alias.len() + 1;
+            }
+        }
+    }
+    for o in all.iter_mut() {
+        let pad = max_len + 2 - o.display.len();
+        for _ in 0..pad {
+            o.display.push(b' ');
+        }
+    }
+    all
+}
+
+#[derive(Clone, Drop)]
+pub struct MiniOption {
+    pub mini_name: Vec<u8>,
+    pub mini_display: Vec<u8>,
+    pub mini_description: Vec<u8>,
+}
+
+pub fn mini_builtins() -> Vec<(Vec<u8>, Vec<u8>)> {
+    vec![
+        (
+            Vec::from(&b"editor"[..]),
+            Vec::from(&b"compose in your external editor"[..]),
+        ),
+        (
+            Vec::from(&b"settings"[..]),
+            Vec::from(&b"configure Mini transcript output"[..]),
+        ),
+        (
+            Vec::from(&b"new"[..]),
+            Vec::from(&b"start a new session"[..]),
+        ),
+        (
+            Vec::from(&b"compact"[..]),
+            Vec::from(&b"compact older session context to free space"[..]),
+        ),
+        (Vec::from(&b"exit"[..]), Vec::from(&b"close OpenCode"[..])),
+        (Vec::from(&b"quit"[..]), Vec::from(&b"close OpenCode"[..])),
+        (Vec::from(&b"q"[..]), Vec::from(&b"close OpenCode"[..])),
+    ]
+}
+
+// Oracle mini_options ?(server = []) (): server entries are
+// (name, description, source) triples.
+pub fn mini_options(server: &[(Vec<u8>, Vec<u8>, Vec<u8>)]) -> Vec<MiniOption> {
+    let hidden: Vec<Vec<u8>> = mini_builtins().into_iter().map(|(n, _)| n).collect();
+    let mut out: Vec<MiniOption> = Vec::new();
+    for (name, description, source) in server.iter() {
+        if hidden.iter().any(|h| h == name) {
+            continue;
+        }
+        let mut display = slash(name);
+        if source.as_slice() == b"mcp" {
+            display.extend_from_slice(b":mcp");
+        }
+        out.push(MiniOption {
+            mini_name: name.clone(),
+            mini_display: display,
+            mini_description: description.clone(),
+        });
+    }
+    for (name, description) in mini_builtins() {
+        out.push(MiniOption {
+            mini_display: slash(&name),
+            mini_name: name,
+            mini_description: description,
+        });
+    }
+    out.sort_by(|a, b| a.mini_display.cmp(&b.mini_display));
+    out
+}

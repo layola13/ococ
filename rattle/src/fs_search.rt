@@ -1,0 +1,508 @@
+// Port of OCaml lib/fs_search.ml (cat-sla, frozen oracle,
+// 298 lines, full module): two layers over one
+// ignore-aware index. FFF layer (default in a VCS
+// location, OPENCODE_DISABLE_FFF unset): trims the query,
+// matches loosely (subsequence with typo tolerance), an
+// empty query lists everything including the root "/"
+// directory entry; scores sort descending, shorter path
+// first on ties. Ripgrep layer (fff disabled / non-VCS /
+// home): fuzzysort over the rg index, empty query lists
+// nothing. The index comes from rg --files --hidden,
+// falling back to a plain walk when rg is absent or
+// fails; cached per directory for 10s.
+//
+// Injection contracts (oracle IO is host-provided):
+// - Host.getenv is Sys.getenv_opt; Host.os_type is
+//   Sys.os_type ("Win32" gate only consulted when
+//   OPENCODE_DISABLE_FFF is unset).
+// - Host.exists is Sys.file_exists (the .git probe).
+// - Host.find_rg / Host.run_rg are Tool_glob.find_rg /
+//   run_rg: run_rg collects stdout lines until is_item
+//   (always true here) matched max_items times or the
+//   search timeout passes; outcome code is the exit code
+//   (128+signal), stderr captured, timed_out flagged.
+//   The exact argv is pinned in rg_files below.
+// - Host.readdir is Sys.readdir with Sys_error -> None,
+//   entries in readdir order; Host.lstat_kind is
+//   Unix.lstat st_kind (symlinks not followed, errors
+//   -> None), so symlinks and special files are skipped.
+// - Host.now is Unix.gettimeofday (seconds).
+// - The oracle index cache is module-global; here the
+//   caller holds FsSearch.
+//
+// Semantics pinned by diff22/probe22.out against the
+// oracle (real FS fixture, rg seam doubled):
+// - truthy_env: exactly "1" or ASCII-case-insensitive
+//   "true" (no trim); DISABLE_FFF set to anything else
+//   (including "" / "0" / "false" / "yes") leaves fff
+//   enabled. fff also needs <dir>/.git to exist and
+//   directory != HOME (HOME unset compares against "").
+// - rg_files: rg absent -> walk; outcome Ok with
+//   code 0 OR any lines -> those lines (code 2 with
+//   lines counts); Ok code 1 with no lines, or Error,
+//   -> walk. argv: --no-config --files --hidden
+//   --glob !.git, max_items 100000.
+// - walk skips ".git" entries at every level, recurses
+//   depth <= 32, stops starting new directories once
+//   100000 files are collected (a single directory's
+//   entries are all taken). Relative paths join with
+//   "/" regardless of platform.
+// - index cache: fresh while now - at < 10.0 exactly;
+//   a file added within the window stays invisible.
+// - directories_of: first-seen order, trailing slash,
+//   "/abs.txt" yields "/", "a//b.txt" yields "a/" and
+//   "a//", "trailing/" yields "trailing/".
+// - trim strips space/tab only (newlines stay).
+// - fff_score: optimal-alignment DP (boundary/camel/
+//   exact-case bonuses, gap and leading penalties),
+//   basename/stem/prefix/substring boosts, depth and
+//   length decay; empty query scores the boosts only
+//   (90 for "a.txt"). Loose fallback needs qn >= 3 and
+//   LCS*2 >= qn, scored matched*2 - 50 with no boosts.
+// - find: kind "file"/"directory" filter, anything else
+//   (including None) is both; fff empty query puts the
+//   root entry first (except kind=file) then sorts by
+//   depth, length, path; limit <= 0 yields nothing.
+//   Ripgrep layer does not trim: query " " searches
+//   fuzzysort for a space and finds nothing here.
+
+use crate::filename_util;
+use crate::fuzzy;
+
+#[derive(Clone, PartialEq, Eq, Drop)]
+pub struct Entry {
+    pub path: Vec<u8>,
+    pub kind: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct RgOutcome {
+    pub lines: Vec<Vec<u8>>,
+    pub code: i64,
+    pub stderr: Vec<u8>,
+    pub timed_out: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Drop)]
+pub enum FileKind {
+    Dir,
+    Reg,
+    Other,
+}
+
+#[derive(Drop)]
+pub struct Host<'a> {
+    pub getenv: &'a mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+    pub os_type: Vec<u8>,
+    pub exists: &'a mut dyn FnMut(&[u8]) -> bool,
+    pub find_rg: &'a mut dyn FnMut() -> Option<Vec<u8>>,
+    pub run_rg: &'a mut dyn FnMut(
+        &[u8],
+        &[Vec<u8>],
+        i64,
+    ) -> Result<RgOutcome, Vec<u8>>,
+    pub readdir: &'a mut dyn FnMut(&[u8]) -> Option<Vec<Vec<u8>>>,
+    pub lstat_kind: &'a mut dyn FnMut(&[u8]) -> Option<FileKind>,
+    pub now: &'a mut dyn FnMut() -> f64,
+}
+
+#[derive(Drop)]
+pub struct FsSearch {
+    cache: Vec<(Vec<u8>, f64, Vec<Vec<u8>>)>,
+}
+
+pub fn create() -> FsSearch {
+    FsSearch { cache: Vec::new() }
+}
+
+pub fn truthy_env(host: &mut Host, name: &[u8]) -> bool {
+    match (host.getenv)(name) {
+        Some(value) => {
+            value == b"1"
+                || value
+                    .iter()
+                    .map(|c| c.to_ascii_lowercase())
+                    .collect::<Vec<u8>>()
+                    == b"true"
+        }
+        None => false,
+    }
+}
+
+pub fn fff_enabled(host: &mut Host, directory: &[u8]) -> bool {
+    let gate = match (host.getenv)(b"OPENCODE_DISABLE_FFF") {
+        None => host.os_type != b"Win32",
+        Some(_) => !truthy_env(host, b"OPENCODE_DISABLE_FFF"),
+    };
+    if !gate {
+        return false;
+    }
+    let git = filename_util::concat(directory, b".git");
+    if !(host.exists)(&git) {
+        return false;
+    }
+    let home = (host.getenv)(b"HOME").unwrap_or_default();
+    directory != home.as_slice()
+}
+
+fn rg_files(host: &mut Host, directory: &[u8]) -> Option<Vec<Vec<u8>>> {
+    (host.find_rg)()?;
+    let args: Vec<Vec<u8>> = [
+        &b"--no-config"[..],
+        b"--files",
+        b"--hidden",
+        b"--glob",
+        b"!.git",
+    ]
+    .iter()
+    .map(|arg| Vec::from(*arg))
+    .collect();
+    match (host.run_rg)(directory, &args, 100_000) {
+        Ok(outcome) if outcome.code == 0 || !outcome.lines.is_empty() => {
+            Some(outcome.lines)
+        }
+        _ => None,
+    }
+}
+
+fn walk_files(host: &mut Host, directory: &[u8]) -> Vec<Vec<u8>> {
+    fn walk(
+        host: &mut Host,
+        files: &mut Vec<Vec<u8>>,
+        relative: &[u8],
+        absolute: &[u8],
+        depth: i64,
+    ) {
+        if depth <= 32 && files.len() < 100_000 {
+            if let Some(names) = (host.readdir)(absolute) {
+                for name in names {
+                    if name != b".git" {
+                        let child_rel = if relative.is_empty() {
+                            name.clone()
+                        } else {
+                            let mut rel = Vec::from(relative);
+                            rel.push(b'/');
+                            rel.extend_from_slice(&name);
+                            rel
+                        };
+                        let mut child_abs = Vec::from(absolute);
+                        child_abs.push(b'/');
+                        child_abs.extend_from_slice(&name);
+                        match (host.lstat_kind)(&child_abs) {
+                            Some(FileKind::Dir) => {
+                                walk(host, files, &child_rel, &child_abs,
+                                     depth + 1)
+                            }
+                            Some(FileKind::Reg) => files.push(child_rel),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(host, &mut files, b"", directory, 0);
+    files
+}
+
+pub fn index(
+    search: &mut FsSearch,
+    host: &mut Host,
+    directory: &[u8],
+) -> Vec<Vec<u8>> {
+    let now = (host.now)();
+    if let Some((_, at, files)) = search
+        .cache
+        .iter()
+        .find(|(dir, _, _)| dir.as_slice() == directory)
+    {
+        if now - at < 10.0 {
+            return files.clone();
+        }
+    }
+    let files = match rg_files(host, directory) {
+        Some(files) => files,
+        None => walk_files(host, directory),
+    };
+    match search
+        .cache
+        .iter_mut()
+        .find(|(dir, _, _)| dir.as_slice() == directory)
+    {
+        Some((_, at, slot)) => {
+            *at = now;
+            *slot = files.clone();
+        }
+        None => search
+            .cache
+            .push((Vec::from(directory), now, files.clone())),
+    }
+    files
+}
+
+pub fn directories_of(files: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut dirs: Vec<Vec<u8>> = Vec::new();
+    for file in files {
+        let parts: Vec<&[u8]> = file.split(|c| *c == b'/').collect();
+        let mut acc: Vec<u8> = Vec::new();
+        for part in &parts[..parts.len().saturating_sub(1)] {
+            acc.extend_from_slice(part);
+            acc.push(b'/');
+            if !seen.contains(&acc) {
+                seen.push(acc.clone());
+                dirs.push(acc.clone());
+            }
+        }
+    }
+    dirs
+}
+
+pub fn trim(text: &[u8]) -> Vec<u8> {
+    let mut first = 0;
+    while first < text.len()
+        && (text[first] == b' ' || text[first] == b'\t')
+    {
+        first += 1;
+    }
+    let mut last = text.len();
+    while last > 0 && (text[last - 1] == b' ' || text[last - 1] == b'\t') {
+        last -= 1;
+    }
+    if last <= first {
+        Vec::new()
+    } else {
+        Vec::from(&text[first..last])
+    }
+}
+
+pub fn fff_score(query: &[u8], path: &[u8]) -> Option<i64> {
+    let q: Vec<u8> =
+        query.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let p: Vec<u8> = path.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let qn = q.len();
+    let pn = p.len();
+    let boundary = |pi: usize| -> bool {
+        pi == 0
+            || matches!(path[pi - 1], b'/' | b'.' | b'-' | b'_' | b' ')
+            || (path[pi - 1].is_ascii_lowercase()
+                && path[pi].is_ascii_uppercase())
+    };
+    let neg: i64 = -1_000_000;
+    let mut dp = vec![vec![neg; pn + 1]; qn + 1];
+    for pi in 0..=pn {
+        dp[0][pi] = 0;
+    }
+    for qi in 1..=qn {
+        for pi in 1..=pn {
+            if q[qi - 1] == p[pi - 1] {
+                let bonus = 10
+                    + if boundary(pi - 1) { 18 } else { 0 }
+                    + if query[qi - 1] == path[pi - 1] { 2 } else { 0 };
+                let from_gap = if qi == 1 {
+                    bonus - ((pi - 1) as i64).min(20)
+                } else {
+                    let mut best = neg;
+                    let mut prev = qi - 1;
+                    while prev + 2 <= pi {
+                        if dp[qi - 1][prev] > neg / 2 {
+                            best = best.max(
+                                dp[qi - 1][prev]
+                                    - ((pi - 1 - prev) as i64).min(12),
+                            );
+                        }
+                        prev += 1;
+                    }
+                    if best <= neg / 2 {
+                        neg
+                    } else {
+                        best + bonus
+                    }
+                };
+                let from_consecutive =
+                    if qi > 1 && dp[qi - 1][pi - 1] > neg / 2 {
+                        dp[qi - 1][pi - 1] + bonus + 14
+                    } else {
+                        neg
+                    };
+                dp[qi][pi] = from_gap.max(from_consecutive);
+            }
+        }
+    }
+    let mut best = neg;
+    for pi in qn..=pn {
+        if dp[qn][pi] > best {
+            best = dp[qn][pi];
+        }
+    }
+    let score = if qn == 0 {
+        Some(0)
+    } else if best <= neg / 2 {
+        None
+    } else {
+        Some(best)
+    };
+    match score {
+        None => {
+            // Longest common subsequence length.
+            let mut prev = vec![0i64; pn + 1];
+            for qi in 0..qn {
+                let mut cur = vec![0i64; pn + 1];
+                for pi in 0..pn {
+                    cur[pi + 1] = if q[qi] == p[pi] {
+                        prev[pi] + 1
+                    } else {
+                        prev[pi + 1].max(cur[pi])
+                    };
+                }
+                prev = cur;
+            }
+            let matched = prev[pn];
+            if qn >= 3 && matched * 2 >= qn as i64 {
+                Some(matched * 2 - 50)
+            } else {
+                None
+            }
+        }
+        Some(mut score) => {
+            let basename: &[u8] =
+                match p.iter().rposition(|c| *c == b'/') {
+                    Some(slash) if slash + 1 < pn => &p[slash + 1..],
+                    _ => &p,
+                };
+            let contains = |hay: &[u8], needle: &[u8]| -> bool {
+                !needle.is_empty()
+                    && hay.len() >= needle.len()
+                    && (0..=hay.len() - needle.len())
+                        .any(|i| &hay[i..i + needle.len()] == needle)
+            };
+            let stem: &[u8] =
+                match basename.iter().rposition(|c| *c == b'.') {
+                    Some(dot) if dot > 0 => &basename[..dot],
+                    _ => basename,
+                };
+            let starts = |hay: &[u8]| -> bool {
+                hay.len() >= qn && &hay[..qn] == q.as_slice()
+            };
+            let depth =
+                p.iter().filter(|c| **c == b'/').count() as i64;
+            if basename == q.as_slice() || stem == q.as_slice() {
+                score += 220;
+            }
+            if starts(basename) {
+                score += 90;
+            }
+            if contains(basename, &q) {
+                score += 60;
+            }
+            if contains(&p, &q) {
+                score += 25;
+            }
+            Some(score - depth * 4 - ((pn / 8) as i64).min(12))
+        }
+    }
+}
+
+pub fn find(
+    search: &mut FsSearch,
+    host: &mut Host,
+    directory: &[u8],
+    query: &[u8],
+    kind: Option<&[u8]>,
+    limit: i64,
+) -> Vec<Entry> {
+    let files = index(search, host, directory);
+    let directories = directories_of(&files);
+    let file_entries = |files: &[Vec<u8>]| -> Vec<Entry> {
+        files
+            .iter()
+            .map(|path| Entry {
+                path: path.clone(),
+                kind: Vec::from(&b"file"[..]),
+            })
+            .collect()
+    };
+    let dir_entries = |directories: &[Vec<u8>]| -> Vec<Entry> {
+        directories
+            .iter()
+            .map(|path| Entry {
+                path: path.clone(),
+                kind: Vec::from(&b"directory"[..]),
+            })
+            .collect()
+    };
+    let items = match kind {
+        Some(b"file") => file_entries(&files),
+        Some(b"directory") => dir_entries(&directories),
+        _ => {
+            let mut items = file_entries(&files);
+            items.extend(dir_entries(&directories));
+            items
+        }
+    };
+    let take = |entries: Vec<Entry>| -> Vec<Entry> {
+        if limit <= 0 {
+            Vec::new()
+        } else {
+            entries.into_iter().take(limit as usize).collect()
+        }
+    };
+    if fff_enabled(host, directory) {
+        let query = trim(query);
+        if query.is_empty() {
+            let root = match kind {
+                Some(b"file") => Vec::new(),
+                _ => vec![Entry {
+                    path: Vec::from(&b"/"[..]),
+                    kind: Vec::from(&b"directory"[..]),
+                }],
+            };
+            let mut sorted = items;
+            sorted.sort_by(|a, b| {
+                let depth = |entry: &Entry| {
+                    entry.path.split(|c| *c == b'/').count()
+                };
+                depth(a)
+                    .cmp(&depth(b))
+                    .then(a.path.len().cmp(&b.path.len()))
+                    .then(a.path.cmp(&b.path))
+            });
+            let mut out = root;
+            out.extend(sorted);
+            take(out)
+        } else {
+            let mut scored: Vec<(i64, Entry)> = items
+                .into_iter()
+                .filter_map(|entry| {
+                    fff_score(&query, &entry.path)
+                        .map(|score| (score, entry))
+                })
+                .collect();
+            scored.sort_by(|(score_a, a), (score_b, b)| {
+                score_b
+                    .cmp(score_a)
+                    .then(a.path.len().cmp(&b.path.len()))
+                    .then(a.path.cmp(&b.path))
+            });
+            take(scored.into_iter().map(|(_, entry)| entry).collect())
+        }
+    } else if query.is_empty() {
+        Vec::new()
+    } else {
+        let paths: Vec<Vec<u8>> =
+            items.iter().map(|entry| entry.path.clone()).collect();
+        let indexes = fuzzy::go(
+            0.0,
+            limit,
+            |item: &Vec<u8>| vec![Some(item.clone())],
+            |_scores, combined, _index| combined,
+            query,
+            &paths,
+        );
+        indexes
+            .into_iter()
+            .map(|i| items[i].clone())
+            .collect()
+    }
+}

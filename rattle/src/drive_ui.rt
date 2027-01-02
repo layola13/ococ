@@ -1,0 +1,763 @@
+// Port of OCaml lib/drive_ui.ml (cat-sla, frozen oracle,
+// 288 lines, full module): the Drive ui endpoint, a
+// loopback WebSocket JSON-RPC control server (role "ui",
+// surface "terminal") exposing the core frontend protocol
+// plus terminal capture/recording methods. The TUI
+// supplies the harness; the socket layer is host-injected.
+//
+// Injection contracts (oracle IO is host-provided):
+// - Harness closures are the oracle harness record.
+//   capture/state/snapshot/matches return Err(Raise) for
+//   an oracle exception: Raise::Failure carries the
+//   Failure payload (dispatch catches it and answers a
+//   JSON-RPC error frame), Raise::Other carries the
+//   Printexc bytes of any other exception (dispatch
+//   propagates it, serve_client cleans up). execute
+//   returns Result<Json, Vec<u8>> exactly as the oracle:
+//   Err(message) becomes failwith message in handle.
+//   params is passed by reference (oracle by value; the
+//   closure must not retain it).
+// - Host.write is Unix.write: writes a prefix, returns
+//   the byte count (> 0, or Err with the Printexc bytes
+//   of the Unix_error). write_all loops over partial
+//   writes exactly as the oracle; a 0 return would loop
+//   forever there too, so the host must not return 0.
+// - Host.read is Unix.read with the given capacity
+//   (4096 in serve_client, as the oracle chunk): Ok of
+//   at most capacity bytes, Ok(empty) is EOF (read 0),
+//   Err is the Unix_error Printexc bytes.
+// - Host.close is Unix.close; Err is swallowed wherever
+//   the oracle swallows Unix_error (cleanup, stop).
+// - Host.listen is the whole oracle start socket setup
+//   for the raw parsed port: socket PF_INET SOCK_STREAM,
+//   close-on-exec, SO_REUSEADDR, bind loopback, listen
+//   16. The oracle ADDR_INET truncates the port to 16
+//   bits at bind (probed: 65536 binds ephemeral, 99999
+//   binds 34463, -1 binds 65535), so the host must bind
+//   port & 0xffff. Err carries the Unix_error Printexc
+//   bytes (e.g. Unix.Unix_error(Unix.EADDRINUSE,
+//   "bind", "") on double bind, probed).
+// - Host.getsockname is Unix.getsockname projected:
+//   Ok(Some(actual_port)) for ADDR_INET, Ok(None) for
+//   any other address (start falls back to the raw
+//   parsed port), Err propagates out of start (the
+//   oracle leaks the listen fd on that path too).
+// - Host.accept is Unix.accept ~cloexec:true on the
+//   listen fd. Err means Unix_error, which the oracle
+//   accept loop swallows and retries after 0.05s; any
+//   other oracle exception would kill that thread and
+//   has no channel here.
+// - Threads are not started: start only listens.
+//   accept_step runs one iteration of the oracle accept
+//   loop; the host loop is
+//     loop { match accept_step(..) {
+//       Stopped => break,
+//       Spawn(fd) => thread::spawn(serve_client(.., fd)),
+//       Retry => sleep(50ms) } }
+//   Note the oracle checks stopped before each accept,
+//   so an accept that returns after stop still spawns a
+//   client, and stop closing the listen fd does not
+//   reliably wake a blocked accept (probed: connect
+//   after stop still completes into the backlog).
+// - serve_client is a step machine (Client/client_feed/
+//   client_eof: feed one read chunk, get the writes in
+//   order plus whether the connection is closed) driven
+//   by serve_client over Host read/write_all/close.
+//   Writes are computed as a batch per chunk: if a host
+//   write fails mid-batch, later writes of that chunk
+//   (and their dispatch side effects) have already been
+//   computed, where the oracle interleaves write/read
+//   and would stop at the failed write. The host must
+//   serialize sends per client (oracle send mutex).
+//
+// Oracle exceptions (panic=abort precedent): failwith
+// becomes Err carrying the Failure payload, except
+// parse_endpoint's int_of_string failure, which carries
+// the Printexc form Failure("int_of_string") so the two
+// failure sources stay distinguishable (probed).
+//
+// Semantics pinned by diff24/probe_drive_ui.out:
+// - capabilities: the 15 names in oracle order,
+//   including ui.click.semantic and
+//   ui.recording.pointer, which handle nevertheless
+//   rejects as unknown methods (probed).
+// - handshake checks in order: expectedRole (string
+//   field, missing/non-string reads as ""), then
+//   offeredVersions must contain Json.Number "1" with
+//   that exact source text (1.0/1e0/01/"+1"/"1" string
+//   all rejected, probed), then requiredCapabilities
+//   (non-strings filtered out, non-array reads as [])
+//   subset of capabilities, missing listed in required
+//   order with duplicates kept. Success object field
+//   order: protocolVersion, role, server{name,version},
+//   capabilities, surface.
+// - handle: capture/state/snapshot ignore params;
+//   ui.matches text defaults ""; ui.recording.finish
+//   always fails "UI recording is not available"; the
+//   eight actions ui.type/press/enter/arrow/focus/
+//   click/mouse/resize go to execute (Err message
+//   becomes the Failure payload); anything else fails
+//   "Unknown simulation method: " ^ method.
+// - dispatch: parse error answers error frame id null
+//   with the parser message; a Failure from handle
+//   answers an error frame with the request id (null
+//   when absent, and that error frame is sent even
+//   without id); a successful result without id is not
+//   sent but handle still ran; id is echoed verbatim
+//   (any Json value, number source text kept, duplicate
+//   keys already deduped by the parser to last value);
+//   missing/non-string method reads as "", missing
+//   params as {}, non-object request likewise. A
+//   Failure raised by send itself during the result
+//   frame is caught and re-answered as an error frame;
+//   a Failure from the error-frame send propagates.
+// - parse_endpoint: exact prefix "ws://127.0.0.1:" and
+//   at least one more byte, else Invalid Drive ui
+//   endpoint; port text is up to the first '/',
+//   int_of_string grammar (sign, 0x/0o/0b, underscores
+//   after the first digit incl. trailing/doubled,
+//   "_1" and "0x_1f" rejected, 63-bit range).
+// - header_value: first line whose pre-colon name,
+//   trimmed and ASCII-lowercased, equals the
+//   ASCII-lowercased query (query itself not trimmed);
+//   value trimmed (space \t \n \r \x0c); colon-less
+//   lines skipped; empty value is Some("").
+// - serve_client: headers accumulate until \r\n\r\n
+//   (find first, so a terminator already buffered wins
+//   over the size check; without one, buffered
+//   > 65536 fails before the next read; read 0 fails
+//   "closed during handshake" -- all three just close
+//   with no writes); leftover bytes after the
+//   terminator are fed as frames before further reads;
+//   missing Sec-WebSocket-Key closes with no writes,
+//   empty key still handshakes; Ping answers pong with
+//   the same payload (fin ignored), Close exits with
+//   no echo, Text/Binary/Continuation append to the
+//   fragment and dispatch only on fin (fragment cleared
+//   before dispatch), Pong/Other ignored; protocol
+//   error writes close frame 1002 then exits (frames
+//   earlier in the same chunk are lost inside
+//   websocket::feed, as the oracle); read 0 exits; any
+//   exception is swallowed after closing the fd once.
+
+use crate::json::{self, Json};
+use crate::websocket;
+
+pub fn capabilities() -> Vec<Vec<u8>> {
+    [
+        &b"ui.type"[..],
+        b"ui.press",
+        b"ui.enter",
+        b"ui.arrow",
+        b"ui.focus",
+        b"ui.click",
+        b"ui.click.semantic",
+        b"ui.mouse",
+        b"ui.resize",
+        b"ui.matches",
+        b"ui.state",
+        b"ui.snapshot",
+        b"ui.capture",
+        b"ui.recording.finish",
+        b"ui.recording.pointer",
+    ]
+    .iter()
+    .map(|cap| Vec::from(*cap))
+    .collect()
+}
+
+#[derive(Clone, Drop)]
+pub enum Raise {
+    Failure(Vec<u8>),
+    Other(Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct Harness {
+    pub capture: Box<dyn FnMut() -> Result<Json, Raise> + Drop>,
+    pub state: Box<dyn FnMut() -> Result<Json, Raise> + Drop>,
+    pub snapshot: Box<dyn FnMut() -> Result<Json, Raise> + Drop>,
+    pub matches: Box<dyn FnMut(&[u8]) -> Result<bool, Raise> + Drop>,
+    pub execute:
+        Box<dyn FnMut(&[u8], &Json) -> Result<Json, Vec<u8>> + Drop>,
+}
+
+#[derive(Drop)]
+pub struct DriveUi {
+    pub harness: Harness,
+    pub version: Vec<u8>,
+    pub listen_fd: i64,
+    pub url: Vec<u8>,
+    pub stopped: bool,
+}
+
+#[derive(Drop)]
+pub struct Host<'a> {
+    pub write: &'a mut dyn FnMut(i64, &[u8]) -> Result<i64, Vec<u8>>,
+    pub read: &'a mut dyn FnMut(i64, i64) -> Result<Vec<u8>, Vec<u8>>,
+    pub close: &'a mut dyn FnMut(i64) -> Result<(), Vec<u8>>,
+    pub listen: &'a mut dyn FnMut(i64) -> Result<i64, Vec<u8>>,
+    pub accept: &'a mut dyn FnMut(i64) -> Result<i64, Vec<u8>>,
+    pub getsockname:
+        &'a mut dyn FnMut(i64) -> Result<Option<i64>, Vec<u8>>,
+}
+
+pub fn write_all(
+    host: &mut Host,
+    fd: i64,
+    text: &[u8],
+) -> Result<(), Vec<u8>> {
+    let mut offset = 0usize;
+    while offset < text.len() {
+        let n = (host.write)(fd, &text[offset..])?;
+        if n > 0 {
+            offset += (n as usize).min(text.len() - offset);
+        }
+    }
+    Ok(())
+}
+
+pub fn string_field(obj: &Json, name: &[u8]) -> Option<Vec<u8>> {
+    match json::find(name, obj) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+fn failure(parts: &[&[u8]]) -> Raise {
+    let mut message = Vec::new();
+    for part in parts {
+        message.extend_from_slice(part);
+    }
+    Raise::Failure(message)
+}
+
+pub fn handshake(t: &DriveUi, params: &Json) -> Result<Json, Raise> {
+    let expected = string_field(params, b"expectedRole");
+    if expected.as_deref() != Some(&b"ui"[..]) {
+        return Err(failure(&[
+            b"Expected simulation endpoint role ",
+            expected.as_deref().unwrap_or(b""),
+            b", received ui",
+        ]));
+    }
+    let offered: &[Json] = match json::find(b"offeredVersions", params) {
+        Some(Json::Array(versions)) => versions,
+        _ => &[],
+    };
+    let supported = offered.iter().any(|version| match version {
+        Json::Number(text) => text.as_slice() == b"1",
+        _ => false,
+    });
+    if !supported {
+        return Err(failure(&[
+            b"No mutually supported simulation protocol version",
+        ]));
+    }
+    let required: Vec<Vec<u8>> =
+        match json::find(b"requiredCapabilities", params) {
+            Some(Json::Array(caps)) => caps
+                .iter()
+                .filter_map(|cap| match cap {
+                    Json::String(cap) => Some(cap.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+    let known = capabilities();
+    let missing: Vec<&[u8]> = required
+        .iter()
+        .map(|cap| cap.as_slice())
+        .filter(|cap| !known.iter().any(|k| k.as_slice() == *cap))
+        .collect();
+    if !missing.is_empty() {
+        let mut message =
+            Vec::from(&b"Simulation endpoint is missing required capabilities: "[..]);
+        for (i, cap) in missing.iter().enumerate() {
+            if i > 0 {
+                message.extend_from_slice(b", ");
+            }
+            message.extend_from_slice(cap);
+        }
+        return Err(Raise::Failure(message));
+    }
+    Ok(Json::Object(vec![
+        (
+            Vec::from(&b"protocolVersion"[..]),
+            Json::Number(Vec::from(&b"1"[..])),
+        ),
+        (Vec::from(&b"role"[..]), Json::String(Vec::from(&b"ui"[..]))),
+        (
+            Vec::from(&b"server"[..]),
+            Json::Object(vec![
+                (
+                    Vec::from(&b"name"[..]),
+                    Json::String(Vec::from(&b"opencode"[..])),
+                ),
+                (
+                    Vec::from(&b"version"[..]),
+                    Json::String(t.version.clone()),
+                ),
+            ]),
+        ),
+        (
+            Vec::from(&b"capabilities"[..]),
+            Json::Array(
+                known.into_iter().map(Json::String).collect(),
+            ),
+        ),
+        (
+            Vec::from(&b"surface"[..]),
+            Json::String(Vec::from(&b"terminal"[..])),
+        ),
+    ]))
+}
+
+pub fn handle(
+    t: &mut DriveUi,
+    method: &[u8],
+    params: &Json,
+) -> Result<Json, Raise> {
+    match method {
+        b"simulation.handshake" => handshake(t, params),
+        b"ui.capture" => (t.harness.capture)(),
+        b"ui.state" => (t.harness.state)(),
+        b"ui.snapshot" => (t.harness.snapshot)(),
+        b"ui.matches" => {
+            let text = string_field(params, b"text")
+                .unwrap_or_default();
+            Ok(Json::Bool((t.harness.matches)(&text)?))
+        }
+        b"ui.recording.finish" => {
+            Err(failure(&[b"UI recording is not available"]))
+        }
+        b"ui.type" | b"ui.press" | b"ui.enter" | b"ui.arrow"
+        | b"ui.focus" | b"ui.click" | b"ui.mouse"
+        | b"ui.resize" => match (t.harness.execute)(method, params) {
+            Ok(state) => Ok(state),
+            Err(message) => Err(Raise::Failure(message)),
+        },
+        other => Err(failure(&[b"Unknown simulation method: ", other])),
+    }
+}
+
+fn error_frame(id: Option<Json>, message: &[u8]) -> Vec<u8> {
+    json::to_string(&Json::Object(vec![
+        (
+            Vec::from(&b"jsonrpc"[..]),
+            Json::String(Vec::from(&b"2.0"[..])),
+        ),
+        (Vec::from(&b"id"[..]), id.unwrap_or(Json::Null)),
+        (
+            Vec::from(&b"error"[..]),
+            Json::Object(vec![
+                (
+                    Vec::from(&b"code"[..]),
+                    Json::Number(Vec::from(&b"-32000"[..])),
+                ),
+                (
+                    Vec::from(&b"message"[..]),
+                    Json::String(Vec::from(message)),
+                ),
+            ]),
+        ),
+    ]))
+}
+
+pub fn dispatch(
+    t: &mut DriveUi,
+    send: &mut dyn FnMut(&[u8]) -> Result<(), Raise>,
+    input: &[u8],
+) -> Result<(), Raise> {
+    let request = match json::parse(input) {
+        Ok(request) => request,
+        Err(error) => return send(&error_frame(None, &error.message)),
+    };
+    let id = json::find(b"id", &request).cloned();
+    let method = string_field(&request, b"method").unwrap_or_default();
+    let params = json::find(b"params", &request)
+        .cloned()
+        .unwrap_or_else(|| Json::Object(Vec::new()));
+    match handle(t, &method, &params) {
+        Ok(result) => match id {
+            None => Ok(()),
+            Some(id) => {
+                let frame = json::to_string(&Json::Object(vec![
+                    (
+                        Vec::from(&b"jsonrpc"[..]),
+                        Json::String(Vec::from(&b"2.0"[..])),
+                    ),
+                    (Vec::from(&b"id"[..]), id.clone()),
+                    (Vec::from(&b"result"[..]), result),
+                ]));
+                match send(&frame) {
+                    Err(Raise::Failure(message)) => {
+                        send(&error_frame(Some(id), &message))
+                    }
+                    other => other,
+                }
+            }
+        },
+        Err(Raise::Failure(message)) => {
+            send(&error_frame(id, &message))
+        }
+        Err(other) => Err(other),
+    }
+}
+
+// OCaml int_of_string: optional sign, then 0x/0o/0b
+// prefixed or decimal digits; underscores may appear
+// after the first digit (trailing and doubled too,
+// probed) but not first or right after the prefix.
+// Range is the 63-bit OCaml int.
+fn int_of_string(text: &[u8]) -> Option<i64> {
+    let mut i = 0usize;
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    let radix: i128 = if i + 1 < text.len()
+        && text[i] == b'0'
+        && matches!(text[i + 1], b'x' | b'X' | b'o' | b'O' | b'b' | b'B')
+    {
+        let radix = match text[i + 1] {
+            b'x' | b'X' => 16,
+            b'o' | b'O' => 8,
+            _ => 2,
+        };
+        i += 2;
+        radix
+    } else {
+        10
+    };
+    let digit = |c: u8| -> Option<i128> {
+        let value = match c {
+            b'0'..=b'9' => (c - b'0') as i128,
+            b'a'..=b'z' => (c - b'a') as i128 + 10,
+            b'A'..=b'Z' => (c - b'A') as i128 + 10,
+            _ => return None,
+        };
+        if value < radix {
+            Some(value)
+        } else {
+            None
+        }
+    };
+    if i >= text.len() {
+        return None;
+    }
+    let mut value: i128 = digit(text[i])?;
+    i += 1;
+    while i < text.len() {
+        if text[i] == b'_' {
+            i += 1;
+            continue;
+        }
+        value = value * radix + digit(text[i])?;
+        if value > (1i128 << 62) {
+            return None;
+        }
+        i += 1;
+    }
+    let value = if negative { -value } else { value };
+    if value < -(1i128 << 62) || value > (1i128 << 62) - 1 {
+        return None;
+    }
+    Some(value as i64)
+}
+
+pub fn parse_endpoint(endpoint: &[u8]) -> Result<i64, Vec<u8>> {
+    let prefix: &[u8] = b"ws://127.0.0.1:";
+    if endpoint.len() <= prefix.len()
+        || &endpoint[..prefix.len()] != prefix
+    {
+        let mut message =
+            Vec::from(&b"Invalid Drive ui endpoint: "[..]);
+        message.extend_from_slice(endpoint);
+        return Err(message);
+    }
+    let rest = &endpoint[prefix.len()..];
+    let port_text = match rest.iter().position(|c| *c == b'/') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    match int_of_string(port_text) {
+        Some(port) => Ok(port),
+        None => Err(Vec::from(&b"Failure(\"int_of_string\")"[..])),
+    }
+}
+
+// OCaml String.trim: strips ' ', '\t', '\n', '\r', '\x0c'.
+fn trim(text: &[u8]) -> &[u8] {
+    let is_space =
+        |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end && is_space(text[start]) {
+        start += 1;
+    }
+    while end > start && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+pub fn header_value(
+    headers: &[Vec<u8>],
+    name: &[u8],
+) -> Option<Vec<u8>> {
+    let query = lowercase_ascii(name);
+    for line in headers {
+        if let Some(i) = line.iter().position(|c| *c == b':') {
+            if lowercase_ascii(trim(&line[..i])) == query {
+                return Some(Vec::from(trim(&line[i + 1..])));
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Drop)]
+pub struct Step {
+    pub writes: Vec<Vec<u8>>,
+    pub closed: bool,
+}
+
+#[derive(Drop)]
+pub struct Client {
+    headers: Option<Vec<u8>>,
+    parser: websocket::Parser,
+    fragment: Vec<u8>,
+    closed: bool,
+}
+
+pub fn make_client() -> Client {
+    Client {
+        headers: Some(Vec::new()),
+        parser: websocket::make_parser(),
+        fragment: Vec::new(),
+        closed: false,
+    }
+}
+
+fn feed_frames(
+    t: &mut DriveUi,
+    client: &mut Client,
+    data: &[u8],
+    writes: &mut Vec<Vec<u8>>,
+) {
+    let frames = match websocket::feed(&mut client.parser, data) {
+        websocket::FeedResult::Frames(frames) => frames,
+        websocket::FeedResult::ProtocolError(_) => {
+            if let Ok(frame) = websocket::close_frame(1002, b"") {
+                writes.push(frame);
+            }
+            client.closed = true;
+            return;
+        }
+    };
+    for frame in frames {
+        match frame.opcode {
+            websocket::Opcode::Ping => {
+                if let Ok(pong) =
+                    websocket::pong_frame(&frame.payload)
+                {
+                    writes.push(pong);
+                }
+            }
+            websocket::Opcode::Close => {
+                client.closed = true;
+                return;
+            }
+            websocket::Opcode::Text
+            | websocket::Opcode::Binary
+            | websocket::Opcode::Continuation => {
+                client.fragment.extend_from_slice(&frame.payload);
+                if frame.fin {
+                    let message =
+                        std::mem::take(&mut client.fragment);
+                    let mut send = |text: &[u8]| {
+                        match websocket::text_frame(text) {
+                            Ok(frame) => {
+                                writes.push(frame);
+                                Ok(())
+                            }
+                            Err(message) => {
+                                Err(Raise::Other(message))
+                            }
+                        }
+                    };
+                    if dispatch(t, &mut send, &message).is_err() {
+                        client.closed = true;
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// Feed one read chunk (empty chunk is read 0 / EOF).
+// Returns the writes in oracle order and whether the
+// connection is now closed (cleanup: host closes fd).
+pub fn client_feed(
+    t: &mut DriveUi,
+    client: &mut Client,
+    chunk: &[u8],
+) -> Step {
+    let mut writes = Vec::new();
+    if client.closed {
+        return Step { writes, closed: true };
+    }
+    if chunk.is_empty() {
+        client.closed = true;
+        return Step { writes, closed: true };
+    }
+    if let Some(mut buf) = client.headers.take() {
+        buf.extend_from_slice(chunk);
+        let mut found = None;
+        let mut i = 0;
+        while i + 4 <= buf.len() {
+            if &buf[i..i + 4] == b"\r\n\r\n" {
+                found = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        match found {
+            None => {
+                if buf.len() > 65536 {
+                    client.closed = true;
+                } else {
+                    client.headers = Some(buf);
+                }
+                return Step {
+                    writes,
+                    closed: client.closed,
+                };
+            }
+            Some(i) => {
+                let headers: Vec<Vec<u8>> = buf[..i]
+                    .split(|c| *c == b'\n')
+                    .map(Vec::from)
+                    .collect();
+                let leftover = Vec::from(&buf[i + 4..]);
+                match header_value(&headers, b"sec-websocket-key") {
+                    None => {
+                        client.closed = true;
+                        return Step { writes, closed: true };
+                    }
+                    Some(key) => {
+                        writes.push(websocket::handshake_response(
+                            &key,
+                        ));
+                        if !leftover.is_empty() {
+                            feed_frames(
+                                t,
+                                client,
+                                &leftover,
+                                &mut writes,
+                            );
+                        }
+                        return Step {
+                            writes,
+                            closed: client.closed,
+                        };
+                    }
+                }
+            }
+        }
+    }
+    feed_frames(t, client, chunk, &mut writes);
+    Step {
+        writes,
+        closed: client.closed,
+    }
+}
+
+// Read 0, or a read error: both end in cleanup with no
+// further writes, in either phase.
+pub fn client_eof(client: &mut Client) -> Step {
+    client.closed = true;
+    Step {
+        writes: Vec::new(),
+        closed: true,
+    }
+}
+
+pub fn serve_client(host: &mut Host, t: &mut DriveUi, fd: i64) {
+    let mut client = make_client();
+    loop {
+        let step = match (host.read)(fd, 4096) {
+            Ok(chunk) if !chunk.is_empty() => {
+                client_feed(t, &mut client, &chunk)
+            }
+            _ => client_eof(&mut client),
+        };
+        let mut failed = false;
+        for write in &step.writes {
+            if write_all(host, fd, write).is_err() {
+                failed = true;
+                break;
+            }
+        }
+        if failed || step.closed {
+            break;
+        }
+    }
+    let _ = (host.close)(fd);
+}
+
+pub fn start(
+    host: &mut Host,
+    endpoint: &[u8],
+    version: &[u8],
+    harness: Harness,
+) -> Result<DriveUi, Vec<u8>> {
+    let port = parse_endpoint(endpoint)?;
+    let listen_fd = (host.listen)(port)?;
+    let actual_port = match (host.getsockname)(listen_fd)? {
+        Some(actual) => actual,
+        None => port,
+    };
+    Ok(DriveUi {
+        harness,
+        version: Vec::from(version),
+        listen_fd,
+        url: format!("ws://127.0.0.1:{}", actual_port).into_bytes(),
+        stopped: false,
+    })
+}
+
+pub fn url(t: &DriveUi) -> Vec<u8> {
+    t.url.clone()
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum AcceptStep {
+    Stopped,
+    Spawn(i64),
+    Retry,
+}
+
+pub fn accept_step(host: &mut Host, t: &DriveUi) -> AcceptStep {
+    if t.stopped {
+        return AcceptStep::Stopped;
+    }
+    match (host.accept)(t.listen_fd) {
+        Ok(fd) => AcceptStep::Spawn(fd),
+        Err(_) => AcceptStep::Retry,
+    }
+}
+
+pub fn stop(host: &mut Host, t: &mut DriveUi) {
+    t.stopped = true;
+    let _ = (host.close)(t.listen_fd);
+}

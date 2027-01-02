@@ -1,0 +1,268 @@
+// Port of OCaml lib/drive_manifest.ml (cat-sla, frozen
+// oracle), full module: OPENCODE_DRIVE instance resolution
+// and manifest schema validation (loopback ws endpoints
+// with explicit ports, optional viewport positive-int
+// cols/rows, optional recording.timeline absolute path).
+//
+// Injection contracts (oracle IO): getenv mirrors
+// Sys.getenv_opt; read_file mirrors open_in_bin +
+// really_input_string, Err(()) on any Sys_error; exists
+// mirrors Sys.file_exists, consulted only after a read
+// failure to split read vs not-found. getenv call order
+// matches the oracle, including the eager HOME lookup
+// (Option.value default is evaluated before the choice).
+// Byte strings.
+
+use crate::filename_util;
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Manifest {
+    pub ui: Vec<u8>,
+    pub backend: Vec<u8>,
+    pub viewport: Option<(i64, i64)>,
+    pub timeline: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Error {
+    pub reason: Vec<u8>,
+    pub path: Option<Vec<u8>>,
+    pub message: Vec<u8>,
+}
+
+pub fn defaults() -> Manifest {
+    Manifest {
+        ui: Vec::from(&b"ws://127.0.0.1:40900"[..]),
+        backend: Vec::from(&b"ws://127.0.0.1:40950"[..]),
+        viewport: None,
+        timeline: None,
+    }
+}
+
+pub fn valid_name(name: &[u8]) -> bool {
+    let n = name.len();
+    if n < 1 || n > 64 {
+        return false;
+    }
+    let c = name[0];
+    if !c.is_ascii_alphanumeric() {
+        return false;
+    }
+    name[1..]
+        .iter()
+        .all(|&c| c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-')
+}
+
+// Oracle: int_of_string port >= 0 && string_of_int port =
+// port_text. The canonical-form check rejects every
+// non-decimal spelling int_of_string would accept (sign,
+// 0x, underscores, leading zeros); the value must fit the
+// OCaml 63-bit int (max 4611686018427387903, probed).
+fn valid_port(text: &[u8]) -> bool {
+    if text.is_empty() || !text.iter().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if text.len() > 1 && text[0] == b'0' {
+        return false;
+    }
+    let mut value: i64 = 0;
+    for &c in text {
+        let digit = (c - b'0') as i64;
+        if value > (4611686018427387903i64 - digit) / 10 {
+            return false;
+        }
+        value = value * 10 + digit;
+    }
+    true
+}
+
+pub fn valid_endpoint(value: &[u8]) -> bool {
+    let prefix: &[u8] = b"ws://127.0.0.1:";
+    if value.len() <= prefix.len() || &value[..prefix.len()] != prefix {
+        return false;
+    }
+    let rest = &value[prefix.len()..];
+    let port_text = match rest.iter().position(|&c| c == b'/') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    valid_port(port_text)
+}
+
+fn string_field(obj: Option<&Json>, name: &[u8]) -> Option<Vec<u8>> {
+    match obj {
+        Some(obj) => match json::find(name, obj) {
+            Some(Json::String(value)) => Some(value.clone()),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+// Json.Number keeps source text; oracle int_of_string_opt
+// on it: only canonical integers within 63-bit range parse
+// (80.0 / 8e1 do not, probed).
+fn positive_int(text: &[u8]) -> Option<i64> {
+    if text.is_empty() || !text.iter().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut value: i64 = 0;
+    for &c in text {
+        let digit = (c - b'0') as i64;
+        if value > (4611686018427387903i64 - digit) / 10 {
+            return None;
+        }
+        value = value * 10 + digit;
+    }
+    if value > 0 {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+pub fn decode(contents: &[u8]) -> Result<Manifest, Vec<u8>> {
+    let json = match json::parse(contents) {
+        Ok(json) => json,
+        Err(e) => return Err(e.message),
+    };
+    let endpoints = json::find(b"endpoints", &json);
+    let ui = string_field(endpoints, b"ui");
+    let backend = string_field(endpoints, b"backend");
+    match (ui, backend) {
+        (Some(ui), Some(backend))
+            if valid_endpoint(&ui) && valid_endpoint(&backend) =>
+        {
+            let viewport = match json::find(b"viewport", &json) {
+                None => Ok(None),
+                Some(obj) => {
+                    let pos = |name: &[u8]| match json::find(name, obj) {
+                        Some(Json::Number(text)) => positive_int(text),
+                        _ => None,
+                    };
+                    match (pos(b"cols"), pos(b"rows")) {
+                        (Some(cols), Some(rows)) => Ok(Some((cols, rows))),
+                        _ => Err(Vec::from(
+                            &b"viewport cols/rows must be positive integers"[..],
+                        )),
+                    }
+                }
+            };
+            let timeline = match json::find(b"recording", &json) {
+                None => Ok(None),
+                Some(obj) => match json::find(b"timeline", obj) {
+                    Some(Json::String(path))
+                        if !path.is_empty() && path[0] == b'/' =>
+                    {
+                        Ok(Some(path.clone()))
+                    }
+                    _ => Err(Vec::from(
+                        &b"recording.timeline must be an absolute path"[..],
+                    )),
+                },
+            };
+            match (viewport, timeline) {
+                (Ok(viewport), Ok(timeline)) => Ok(Manifest {
+                    ui,
+                    backend,
+                    viewport,
+                    timeline,
+                }),
+                (Err(message), _) | (_, Err(message)) => Err(message),
+            }
+        }
+        _ => Err(Vec::from(
+            &b"endpoints.ui/backend must be loopback WebSocket endpoints with an explicit port"[..],
+        )),
+    }
+}
+
+fn config_error(message: &[u8]) -> Error {
+    Error {
+        reason: Vec::from(&b"config"[..]),
+        path: None,
+        message: Vec::from(message),
+    }
+}
+
+pub fn resolve<G, R, E>(
+    getenv: &mut G,
+    read_file: &mut R,
+    exists: &mut E,
+) -> Result<Manifest, Error>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+    R: FnMut(&[u8]) -> Result<Vec<u8>, ()>,
+    E: FnMut(&[u8]) -> bool,
+{
+    let name = match getenv(b"OPENCODE_DRIVE") {
+        None => {
+            return Err(config_error(
+                b"Invalid Drive configuration: OPENCODE_DRIVE is not set",
+            ))
+        }
+        Some(name) => name,
+    };
+    if !valid_name(&name) {
+        return Err(config_error(
+            b"Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name",
+        ));
+    }
+    if name.as_slice() == b"1" {
+        return Ok(defaults());
+    }
+    // Eager like the oracle: HOME is consulted even when
+    // XDG_STATE_HOME is set (and, probed, before it: the
+    // labelled ~default argument evaluates first), and the
+    // fallback state path is built either way.
+    let home = getenv(b"HOME").unwrap_or_default();
+    let xdg = getenv(b"XDG_STATE_HOME");
+    let state = match xdg {
+        Some(state) => state,
+        None => filename_util::concat(&home, b".local/state"),
+    };
+    let directory = match getenv(b"DRIVE_REGISTRY_DIR") {
+        Some(directory) => directory,
+        None => filename_util::concat(&state, b"opencode-drive/instances"),
+    };
+    let mut file_name = name.clone();
+    file_name.extend_from_slice(b".json");
+    let file = filename_util::concat(&directory, &file_name);
+    let contents = match read_file(&file) {
+        Ok(contents) => contents,
+        Err(()) => {
+            if exists(&file) {
+                let mut message = Vec::from(&b"Failed to read Drive manifest: "[..]);
+                message.extend_from_slice(&file);
+                return Err(Error {
+                    reason: Vec::from(&b"read"[..]),
+                    path: Some(file),
+                    message,
+                });
+            } else {
+                let mut message = Vec::from(&b"Drive manifest not found: "[..]);
+                message.extend_from_slice(&file);
+                return Err(Error {
+                    reason: Vec::from(&b"not-found"[..]),
+                    path: Some(file),
+                    message,
+                });
+            }
+        }
+    };
+    match decode(&contents) {
+        Ok(manifest) => Ok(manifest),
+        Err(message) => {
+            let mut full = Vec::from(&b"Invalid Drive manifest: "[..]);
+            full.extend_from_slice(&file);
+            full.extend_from_slice(b": ");
+            full.extend_from_slice(&message);
+            Err(Error {
+                reason: Vec::from(&b"decode"[..]),
+                path: Some(file),
+                message: full,
+            })
+        }
+    }
+}

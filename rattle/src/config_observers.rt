@@ -1,0 +1,673 @@
+// Port of OCaml lib/config_observers.ml (cat-sla, frozen
+// oracle), full module: built-in single-key config observers
+// (config/plugin/observers.ts + entry-observer.ts). Each reads
+// the domain's entries once, applies the selected key to its
+// editor, and reapplies on config.updated (the domain reload
+// replays transform editors). Byte strings throughout,
+// integers i64.
+//
+// Injection contracts (dependencies not ported as modules):
+// - Config below is the shell/snapshots/extra subset of the
+//   oracle Config.t record (lib/config.ml lines 68-95); the
+//   host projects its Config.t onto this subset. Extra values
+//   are crate::json::Json, first matching key wins, exactly
+//   like List.assoc_opt over config.extra.
+// - Loaded is the oracle { mutable entries } cell as a shared
+//   handle (Rc<RefCell<..>>, clone shares). Transform editors
+//   registered by apply_shell / apply_tool_output /
+//   apply_snapshot / apply_websearch capture a Loaded clone
+//   and re-read entries() on every domain reload replay, so
+//   host mutation of the cell is observed live, as in the
+//   oracle. apply_image / apply_compaction /
+//   apply_location_watcher / apply_worktree are immediate:
+//   they iterate a snapshot of the entries at call time and
+//   register nothing (oracle asymmetry, probe-pinned).
+// - Shell_select and Tool_output are the existing crate
+//   modules (shell_select::Service + transform editor cell,
+//   tool_output::T + transform/configure).
+// - Snapshot is not ported: SnapshotHost.transform is the
+//   injection bundle. Contract mirrors Snapshot.transform /
+//   reload (lib/snapshot.ml): the host appends the editor to
+//   its transform list and replays all editors over a bool
+//   cell starting at true; the resulting cell is the enabled
+//   flag (the local && vcs_git gate stays host-side). The
+//   editor assigns the cell only when a snapshots value is
+//   configured, leaving it otherwise.
+// - observe / observe_sources take host closures. They are
+//   Rc<dyn Fn> (not FnMut) so callbacks the host saves and
+//   fires later (refresh, notify, change) can re-enter:
+//   e.g. a reload that synchronously fires refresh, or a
+//   flush whose reload notifies again (pending was cleared
+//   before reload_sources runs, oracle order). Host state
+//   lives behind the host's own Rc<RefCell<..>>. subscribe
+//   receives the refresh/notify callback as an Rc the host
+//   may save and call any number of times.
+// - observe's select slice is compared with PartialEq,
+//   mirroring the oracle's structural <> on the selected
+//   value; the host picks the slice type (for a JSON slice,
+//   encode it, e.g. json::to_string bytes: oracle Number
+//   "1" vs "1.0" are structurally unequal, probe-pinned).
+// - Websearch state is caller-held. stored is consulted on
+//   every websearch_selection query that falls through
+//   (selection unset, or a Provider id not among providers);
+//   its result is returned unvalidated. Transform editors
+//   are Rc<dyn Fn(&mut Websearch)> so an editor may itself
+//   register a transform or reload re-entrantly; reload
+//   iterates a snapshot of the transform list, as the
+//   oracle's List.iter over the list value does.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use crate::filename_util;
+use crate::json::{self, Json};
+use crate::shell_select;
+use crate::tool_output;
+
+#[derive(Clone, Drop)]
+pub struct Config {
+    pub shell: Option<Vec<u8>>,
+    pub snapshots: Option<bool>,
+    pub extra: Vec<(Vec<u8>, Json)>,
+}
+
+impl Config {
+    pub fn new() -> Config {
+        Config {
+            shell: None,
+            snapshots: None,
+            extra: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum Entry {
+    Document(Config),
+    IntegrationDocument(Config),
+    Directory(Vec<u8>),
+}
+
+pub fn document(config: Config) -> Entry {
+    Entry::Document(config)
+}
+
+pub fn info_of(entry: &Entry) -> Option<&Config> {
+    match entry {
+        Entry::Document(config) | Entry::IntegrationDocument(config) => {
+            Some(config)
+        }
+        Entry::Directory(_) => None,
+    }
+}
+
+// Config.latest: the last document defining the key wins;
+// documents whose pick is None and Directory entries are
+// skipped, integration documents count like documents here.
+pub fn latest<T: Drop, F: Drop>(mut pick: F, entries: &[Entry]) -> Option<T>
+where
+    F: FnMut(&Config) -> Option<T>,
+{
+    let mut acc: Option<T> = None;
+    for entry in entries {
+        if let Some(config) = info_of(entry) {
+            if let Some(value) = pick(config) {
+                acc = Some(value);
+            }
+        }
+    }
+    acc
+}
+
+pub fn extra(key: &[u8], config: &Config) -> Option<Json> {
+    for (name, value) in &config.extra {
+        if name.as_slice() == key {
+            return Some(value.clone());
+        }
+    }
+    None
+}
+
+// Integration defaults apply only when no higher layer sets
+// the key; ordinary files still merge field by field. An
+// integration document survives only at the last index that
+// defines the key (a Null value still defines it); when no
+// entry defines it, every integration document is dropped.
+// Documents and directories always survive, in order.
+pub fn layers(entries: &[Entry], key: &[u8]) -> Vec<Entry> {
+    let mut last: i64 = -1;
+    for (index, entry) in entries.iter().enumerate() {
+        if let Some(config) = info_of(entry) {
+            if extra(key, config).is_some() {
+                last = index as i64;
+            }
+        }
+    }
+    let mut out: Vec<Entry> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        match entry {
+            Entry::IntegrationDocument(_) => {
+                if index as i64 == last {
+                    out.push(entry.clone());
+                }
+            }
+            _ => out.push(entry.clone()),
+        }
+    }
+    out
+}
+
+// The oracle loaded cell: { mutable entries }. Clone shares
+// the cell.
+#[derive(Clone, Drop)]
+pub struct Loaded {
+    entries: Rc<RefCell<Vec<Entry>>>,
+}
+
+impl Loaded {
+    pub fn new(entries: Vec<Entry>) -> Loaded {
+        Loaded {
+            entries: Rc::new(RefCell::new(entries)),
+        }
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        self.entries.borrow().clone()
+    }
+
+    pub fn set_entries(&self, entries: Vec<Entry>) {
+        *self.entries.borrow_mut() = entries;
+    }
+}
+
+pub type EntriesFn = Rc<dyn Fn() -> Vec<Entry> + Drop + 'static>;
+pub type ReloadFn = Rc<dyn Fn() + Drop + 'static>;
+pub type RefreshFn = Rc<dyn Fn() + Drop + 'static>;
+
+// entry-observer observe: initial read, subscribe, re-read to
+// close the race (the returned cell holds the re-read, not
+// the initial read); refresh reloads only when the selected
+// slice changed, or always without a select. Refresh always
+// stores the fresh entries before reloading, even when the
+// slice is unchanged.
+fn observe_impl<T: PartialEq + Drop + 'static>(
+    entries: EntriesFn,
+    subscribe: &mut dyn FnMut(RefreshFn),
+    reload: ReloadFn,
+    select: Option<Rc<dyn Fn(&[Entry]) -> T + Drop + 'static>>,
+) -> Loaded {
+    let loaded = Loaded::new(entries());
+    let refresh_loaded = loaded.clone();
+    let refresh_entries = entries.clone();
+    let refresh: RefreshFn = Rc::new(move || {
+        let next = refresh_entries();
+        let changed = match &select {
+            None => true,
+            Some(select) => {
+                let current = refresh_loaded.entries();
+                select(&current) != select(&next)
+            }
+        };
+        refresh_loaded.set_entries(next);
+        if changed {
+            reload();
+        }
+    });
+    subscribe(refresh);
+    loaded.set_entries(entries());
+    loaded
+}
+
+pub fn observe(
+    entries: EntriesFn,
+    subscribe: &mut dyn FnMut(RefreshFn),
+    reload: ReloadFn,
+) -> Loaded {
+    observe_impl::<bool>(entries, subscribe, reload, None)
+}
+
+pub fn observe_with_select<T: PartialEq + Drop + 'static>(
+    entries: EntriesFn,
+    subscribe: &mut dyn FnMut(RefreshFn),
+    reload: ReloadFn,
+    select: Rc<dyn Fn(&[Entry]) -> T + Drop + 'static>,
+) -> Loaded {
+    observe_impl(entries, subscribe, reload, Some(select))
+}
+
+// isDirectorySource: anything at or under <root>/<name> for a
+// config directory entry; no file-suffix check. The root is
+// Filename.concat path name, so an empty name gives
+// "<path>/" and an absolute name gives "<path>//<name>".
+pub fn is_directory_source(
+    entries: &[Entry],
+    file: &[u8],
+    names: &[Vec<u8>],
+) -> bool {
+    for entry in entries {
+        if let Entry::Directory(path) = entry {
+            for name in names {
+                let root = filename_util::concat(path, name);
+                if root.as_slice() == file
+                    || (file.len() > root.len()
+                        && &file[..root.len()] == root.as_slice()
+                        && file[root.len()] == b'/')
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+// observeSources with the 100ms debounce expressed as a
+// manual flush: notify marks pending, flush reloads once.
+#[derive(Clone, Drop)]
+pub struct Sources {
+    pub loaded_documents: Rc<RefCell<Vec<Vec<u8>>>>,
+    pending: Rc<Cell<bool>>,
+    reload_sources: Rc<dyn Fn() + Drop + 'static>,
+}
+
+impl Sources {
+    pub fn pending(&self) -> bool {
+        self.pending.get()
+    }
+}
+
+pub fn observe_sources(
+    entries: EntriesFn,
+    directories: Vec<Vec<u8>>,
+    load: Rc<dyn Fn() -> Vec<Vec<u8>> + Drop + 'static>,
+    reload: ReloadFn,
+    subscribe_updated: &mut dyn FnMut(RefreshFn),
+    subscribe_changes: &mut dyn FnMut(Rc<dyn Fn(&[u8]) + Drop + 'static>),
+) -> Sources {
+    let loaded_documents: Rc<RefCell<Vec<Vec<u8>>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let pending = Rc::new(Cell::new(false));
+    let reload_loaded = loaded_documents.clone();
+    let reload_load = load.clone();
+    let reload_sources: Rc<dyn Fn() + Drop + 'static> = Rc::new(move || {
+        let documents = reload_load();
+        *reload_loaded.borrow_mut() = documents;
+        reload();
+    });
+    let notify_pending = pending.clone();
+    let notify: RefreshFn = Rc::new(move || {
+        notify_pending.set(true);
+    });
+    let change_notify = notify.clone();
+    let change: Rc<dyn Fn(&[u8]) + Drop + 'static> =
+        Rc::new(move |path: &[u8]| {
+            if is_directory_source(&entries(), path, &directories) {
+                change_notify();
+            }
+        });
+    // Oracle order: subscribe_changes, subscribe_updated,
+    // then the initial load. A callback fired synchronously
+    // during subscribe marks pending before that load.
+    subscribe_changes(change);
+    subscribe_updated(notify);
+    *loaded_documents.borrow_mut() = load();
+    Sources {
+        loaded_documents,
+        pending,
+        reload_sources,
+    }
+}
+
+pub fn flush_sources(state: &Sources) {
+    if state.pending.get() {
+        state.pending.set(false);
+        (state.reload_sources)();
+    }
+}
+
+// --- domain observers ---
+
+pub const SHELL_ID: &[u8] = b"opencode.config.shell";
+pub const WEBSEARCH_ID: &[u8] = b"opencode.config.websearch";
+pub const TOOL_OUTPUT_ID: &[u8] = b"opencode.config.tool-output";
+pub const SNAPSHOT_ID: &[u8] = b"opencode.config.snapshot";
+pub const IMAGE_ID: &[u8] = b"opencode.config.image";
+pub const COMPACTION_ID: &[u8] = b"opencode.config.compaction";
+pub const LOCATION_WATCHER_ID: &[u8] = b"opencode.config.location-watcher";
+pub const WORKTREE_ID: &[u8] = b"opencode.config.worktree";
+
+pub fn apply_shell(service: &mut shell_select::Service, loaded: &Loaded) {
+    let loaded = loaded.clone();
+    shell_select::transform(
+        service,
+        Box::new(move |cell: &mut Option<Vec<u8>>| {
+            if let Some(configured) =
+                latest(|c: &Config| c.shell.clone(), &loaded.entries())
+            {
+                *cell = Some(configured);
+            }
+        }),
+    );
+}
+
+pub fn apply_tool_output(output: &mut tool_output::T, loaded: &Loaded) {
+    let loaded = loaded.clone();
+    tool_output::transform(
+        output,
+        Box::new(move |limits: &mut tool_output::Limits| {
+            if let Some(configured) =
+                latest(|c: &Config| extra(b"tool_output", c), &loaded.entries())
+            {
+                let max_lines = json::find(b"max_lines", &configured)
+                    .and_then(|value| json::as_int(value));
+                let max_bytes = json::find(b"max_bytes", &configured)
+                    .and_then(|value| json::as_int(value));
+                tool_output::configure(limits, max_lines, max_bytes);
+            }
+        }),
+    );
+}
+
+// Snapshot injection bundle; see the contract at the top.
+#[derive(Drop)]
+pub struct SnapshotHost {
+    pub transform:
+        Box<dyn FnMut(Box<dyn Fn(&mut bool) + Drop + 'static>) + Drop>,
+}
+
+pub fn apply_snapshot(snapshot: &mut SnapshotHost, loaded: &Loaded) {
+    let loaded = loaded.clone();
+    (snapshot.transform)(Box::new(move |cell: &mut bool| {
+        if let Some(configured) =
+            latest(|c: &Config| c.snapshots, &loaded.entries())
+        {
+            *cell = configured;
+        }
+    }));
+}
+
+// WebSearch selection state (websearch.ts default/selection):
+// false disables, "random" picks from providers, an id
+// selects that provider; unset falls back to the stored KV
+// selection.
+#[derive(Clone, Drop, PartialEq)]
+pub enum Selection {
+    Disabled,
+    Random,
+    Provider(Vec<u8>),
+}
+
+pub type WebsearchEditor = Rc<dyn Fn(&mut Websearch) + Drop + 'static>;
+
+#[derive(Drop)]
+pub struct Websearch {
+    pub providers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub selection: Option<Selection>,
+    transforms: Vec<WebsearchEditor>,
+    stored: Rc<dyn Fn() -> Option<Selection> + Drop + 'static>,
+}
+
+pub fn websearch_create(
+    stored: Option<Rc<dyn Fn() -> Option<Selection> + Drop + 'static>>,
+) -> Websearch {
+    Websearch {
+        providers: Vec::new(),
+        selection: None,
+        transforms: Vec::new(),
+        stored: match stored {
+            Some(stored) => stored,
+            None => Rc::new(|| None),
+        },
+    }
+}
+
+// Reload resets the selection, replays the transform editors
+// over a snapshot of the list, then restores the providers
+// as they were before the reload (providers added by an
+// editor are visible to later editors, then discarded).
+pub fn websearch_reload(ws: &mut Websearch) {
+    let providers = ws.providers.clone();
+    ws.selection = None;
+    let transforms = ws.transforms.clone();
+    for transform in &transforms {
+        transform(ws);
+    }
+    ws.providers = providers;
+}
+
+pub fn websearch_transform(ws: &mut Websearch, editor: WebsearchEditor) {
+    ws.transforms.push(editor);
+    websearch_reload(ws);
+}
+
+pub fn websearch_add(ws: &mut Websearch, id: &[u8], name: &[u8]) {
+    if !ws.providers.iter().any(|(provider, _)| provider.as_slice() == id) {
+        ws.providers.push((Vec::from(id), Vec::from(name)));
+    }
+}
+
+// Sorted by provider name, byte order (String.compare),
+// stable for equal names.
+pub fn websearch_providers(ws: &Websearch) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut providers = ws.providers.clone();
+    providers.sort_by(|a, b| a.1.cmp(&b.1));
+    providers
+}
+
+pub fn websearch_selection(ws: &Websearch) -> Option<Selection> {
+    match &ws.selection {
+        Some(Selection::Disabled) | Some(Selection::Random) => {
+            ws.selection.clone()
+        }
+        Some(Selection::Provider(id))
+            if ws
+                .providers
+                .iter()
+                .any(|(provider, _)| provider == id) =>
+        {
+            ws.selection.clone()
+        }
+        _ => (ws.stored)(),
+    }
+}
+
+pub fn websearch_default(
+    ws: &Websearch,
+) -> Result<Option<(Vec<u8>, Vec<u8>)>, Vec<u8>> {
+    match websearch_selection(ws) {
+        Some(Selection::Disabled) => Err(Vec::from(&b"WebSearch.Disabled"[..])),
+        // First provider in insertion order, not sorted order.
+        Some(Selection::Random) => Ok(ws.providers.first().cloned()),
+        Some(Selection::Provider(id)) => Ok(ws
+            .providers
+            .iter()
+            .find(|(provider, _)| *provider == id)
+            .cloned()),
+        None => Ok(None),
+    }
+}
+
+pub fn websearch_available(ws: &Websearch) -> bool {
+    !ws.providers.is_empty()
+        && websearch_selection(ws) != Some(Selection::Disabled)
+}
+
+pub fn apply_websearch(ws: &mut Websearch, loaded: &Loaded) {
+    let loaded = loaded.clone();
+    websearch_transform(
+        ws,
+        Rc::new(move |editor: &mut Websearch| {
+            match latest(|c: &Config| extra(b"websearch", c), &loaded.entries())
+            {
+                Some(Json::Bool(false)) => {
+                    editor.selection = Some(Selection::Disabled);
+                }
+                Some(configured) => {
+                    let provider = json::find(b"provider", &configured)
+                        .and_then(|value| json::as_string(value));
+                    match provider {
+                        Some(provider) if provider.as_slice() == b"random" => {
+                            editor.selection = Some(Selection::Random);
+                        }
+                        Some(provider) => {
+                            editor.selection =
+                                Some(Selection::Provider(provider));
+                        }
+                        None => {}
+                    }
+                }
+                None => {}
+            }
+        }),
+    );
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct ImageLimits {
+    pub auto_resize: Option<bool>,
+    pub max_width: Option<i64>,
+    pub max_height: Option<i64>,
+    pub max_base64_bytes: Option<i64>,
+}
+
+impl ImageLimits {
+    pub fn new() -> ImageLimits {
+        ImageLimits {
+            auto_resize: None,
+            max_width: None,
+            max_height: None,
+            max_base64_bytes: None,
+        }
+    }
+}
+
+// Field by field over layers(entries, "media"): a present
+// field overwrites, a wrong-typed present field overwrites
+// with None, an absent field leaves the current value.
+pub fn apply_image(limits: &mut ImageLimits, loaded: &Loaded) {
+    for entry in layers(&loaded.entries(), b"media") {
+        let media = match info_of(&entry) {
+            Some(config) => extra(b"media", config),
+            None => None,
+        };
+        if let Some(media) = media {
+            if let Some(configured) = json::find(b"image", &media) {
+                if let Some(value) = json::find(b"auto_resize", configured) {
+                    limits.auto_resize = json::as_bool(value);
+                }
+                if let Some(value) = json::find(b"max_width", configured) {
+                    limits.max_width = json::as_int(value);
+                }
+                if let Some(value) = json::find(b"max_height", configured) {
+                    limits.max_height = json::as_int(value);
+                }
+                if let Some(value) = json::find(b"max_base64_bytes", configured)
+                {
+                    limits.max_base64_bytes = json::as_int(value);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct CompactionSettings {
+    pub auto: Option<bool>,
+    pub background: Option<bool>,
+    pub buffer: Option<i64>,
+    pub keep: Option<i64>,
+}
+
+impl CompactionSettings {
+    pub fn new() -> CompactionSettings {
+        CompactionSettings {
+            auto: None,
+            background: None,
+            buffer: None,
+            keep: None,
+        }
+    }
+}
+
+pub fn apply_compaction(settings: &mut CompactionSettings, loaded: &Loaded) {
+    for entry in layers(&loaded.entries(), b"compaction") {
+        let configured = match info_of(&entry) {
+            Some(config) => extra(b"compaction", config),
+            None => None,
+        };
+        if let Some(configured) = configured {
+            if let Some(value) = json::find(b"auto", &configured) {
+                settings.auto = json::as_bool(value);
+            }
+            if let Some(value) = json::find(b"background", &configured) {
+                settings.background = json::as_bool(value);
+            }
+            if let Some(value) = json::find(b"buffer", &configured) {
+                settings.buffer = json::as_int(value);
+            }
+            if let Some(keep) = json::find(b"keep", &configured) {
+                if let Some(value) = json::find(b"tokens", keep) {
+                    settings.keep = json::as_int(value);
+                }
+            }
+        }
+    }
+}
+
+// Every entry in order (no layers filtering); each watcher
+// ignore array calls ignore once with the string items only,
+// including when that leaves an empty list.
+pub fn apply_location_watcher(
+    ignore: &mut dyn FnMut(&[Vec<u8>]),
+    loaded: &Loaded,
+) {
+    for entry in loaded.entries() {
+        let watcher = match info_of(&entry) {
+            Some(config) => extra(b"watcher", config),
+            None => None,
+        };
+        if let Some(watcher) = watcher {
+            if let Some(Json::Array(items)) = json::find(b"ignore", &watcher) {
+                let patterns: Vec<Vec<u8>> = items
+                    .iter()
+                    .filter_map(|item| json::as_string(item))
+                    .collect();
+                ignore(&patterns);
+            }
+        }
+    }
+}
+
+// Every entry in order (no layers filtering); "~/..." joins
+// onto home, other relative directories onto the canonical
+// project directory, absolute directories pass through.
+// Filename.concat semantics throughout (empty directory
+// resolves to "<project>/", "~/" to "<home>/").
+pub fn apply_worktree(
+    home: &[u8],
+    project_canonical: &[u8],
+    configure: &mut dyn FnMut(&[u8]),
+    loaded: &Loaded,
+) {
+    for entry in loaded.entries() {
+        let worktree = match info_of(&entry) {
+            Some(config) => extra(b"worktree", config),
+            None => None,
+        };
+        if let Some(worktree) = worktree {
+            let directory = json::find(b"directory", &worktree)
+                .and_then(|value| json::as_string(value));
+            if let Some(directory) = directory {
+                let resolved =
+                    if directory.len() >= 2 && &directory[..2] == b"~/" {
+                        filename_util::concat(home, &directory[2..])
+                    } else if filename_util::is_relative(&directory) {
+                        filename_util::concat(project_canonical, &directory)
+                    } else {
+                        directory
+                    };
+                configure(&resolved);
+            }
+        }
+    }
+}

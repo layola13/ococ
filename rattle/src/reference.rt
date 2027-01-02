@@ -1,0 +1,426 @@
+// Port of OCaml lib/reference.ml (cat-sla, frozen oracle,
+// 230 lines, full module): named local/Git sources
+// registered through Plugin_transform.State transforms.
+// Listing derives each source's path (Git sources under
+// the repository cache, invalid or local-file Git sources
+// dropped), changes materialize Git references through
+// the repository cache and publish reference.updated,
+// and hourly polling runs only while a Git reference
+// exists. Oracle strings are byte strings (Vec<u8>).
+//
+// Injection contracts (the oracle already injects
+// ensure/publish/schedule; getenv is added for
+// Repository's OPENCODE_REPO_CLONE_GITHUB_BASE_URL read):
+// - ensure takes EnsureInput and may fail (oracle raise):
+//   refresh catches every failure per source and
+//   continues, publish still runs.
+// - publish is the reference.updated publication.
+// - schedule(ms, callback) arms a one-shot timer and
+//   returns its cancel; the callback clears the polling
+//   slot, refreshes, then re-syncs polling (rescheduling
+//   while a Git source remains) -- no publish on timer.
+// - getenv is consulted only inside Repository.parse /
+//   parse_remote github-remote construction.
+//
+// Semantics pinned by diff21/probe21.out against the
+// oracle:
+// - list_of: Local always listed; Git dropped when
+//   Repository.parse fails, when it is a local file
+//   reference, or when branch validation fails (empty
+//   branch included). Duplicate names are kept, in order.
+// - source_to_json field order: type, path/repository,
+//   branch, description, hidden; absent optionals omitted
+//   (empty string / false kept). infos_to_json carries
+//   name/path/source only -- description/hidden ride
+//   inside source, so a description-only edit still
+//   changes the changes-projection and republishes.
+// - Notify order on change: sync_polling first (schedule
+//   or cancel), then refresh (ensure per Git info, in
+//   list order), then publish. State.changes dedupes on
+//   the infos JSON: a no-op reload publishes nothing.
+// - Editor add replaces every entry with the name in
+//   place, else appends; remove drops every entry with
+//   the name; get is first match. Transforms replay over
+//   a fresh empty list on each rebuild (State semantics).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::json::Json;
+use crate::plugin_transform_state::{self, EditorValue, Error, State};
+use crate::repository::{self, Reference as RepoReference};
+
+#[derive(Clone, Drop)]
+pub enum Source {
+    Local {
+        path: Vec<u8>,
+        description: Option<Vec<u8>>,
+        hidden: Option<bool>,
+    },
+    Git {
+        repository: Vec<u8>,
+        branch: Option<Vec<u8>>,
+        description: Option<Vec<u8>>,
+        hidden: Option<bool>,
+    },
+}
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub name: Vec<u8>,
+    pub path: Vec<u8>,
+    pub description: Option<Vec<u8>>,
+    pub hidden: Option<bool>,
+    pub source: Source,
+}
+
+pub const UPDATED_EVENT: &[u8] = b"reference.updated";
+
+type Sources = Rc<RefCell<Vec<(Vec<u8>, Source)>>>;
+
+#[derive(Clone, Drop)]
+pub struct Editor {
+    sources: Sources,
+}
+
+impl Editor {
+    pub fn add(&self, name: &[u8], source: Source) {
+        let mut sources = self.sources.borrow_mut();
+        if sources.iter().any(|(key, _)| key.as_slice() == name) {
+            for (key, value) in sources.iter_mut() {
+                if key.as_slice() == name {
+                    *value = source.clone();
+                }
+            }
+        } else {
+            sources.push((Vec::from(name), source));
+        }
+    }
+
+    pub fn remove(&self, name: &[u8]) {
+        self.sources
+            .borrow_mut()
+            .retain(|(key, _)| key.as_slice() != name);
+    }
+
+    pub fn list(&self) -> Vec<(Vec<u8>, Source)> {
+        self.sources.borrow().clone()
+    }
+
+    pub fn get(&self, name: &[u8]) -> Option<Source> {
+        self.sources
+            .borrow()
+            .iter()
+            .find(|(key, _)| key.as_slice() == name)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct EnsureInput {
+    pub reference: RepoReference,
+    pub branch: Option<Vec<u8>>,
+    pub refresh: Vec<u8>, // "daily"
+}
+
+pub type Getenv = Rc<dyn Fn(&[u8]) -> Option<Vec<u8>> + Drop>;
+pub type Ensure = Rc<dyn Fn(&EnsureInput) -> Result<(), Vec<u8>> + Drop>;
+pub type Publish = Rc<dyn Fn() + Drop>;
+pub type Cancel = Rc<dyn Fn() + Drop>;
+pub type Schedule =
+    Rc<dyn Fn(i64, Rc<dyn Fn() + Drop>) -> Cancel + Drop>;
+
+#[derive(Clone, Drop)]
+pub struct Service {
+    state: State<Sources>,
+    repos: Vec<u8>,
+    getenv: Getenv,
+    ensure: Ensure,
+    publish: Publish,
+    schedule: Schedule,
+    polling_cancel: Rc<RefCell<Option<Cancel>>>,
+}
+
+fn description_of(source: &Source) -> Option<Vec<u8>> {
+    match source {
+        Source::Local { description, .. } | Source::Git { description, .. } => {
+            description.clone()
+        }
+    }
+}
+
+fn hidden_of(source: &Source) -> Option<bool> {
+    match source {
+        Source::Local { hidden, .. } | Source::Git { hidden, .. } => *hidden,
+    }
+}
+
+pub fn list_of<G>(
+    getenv: &mut G,
+    repos: &[u8],
+    sources: &[(Vec<u8>, Source)],
+) -> Vec<Info>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    let mut out = Vec::new();
+    for (name, source) in sources {
+        let info = |path: Vec<u8>| Info {
+            name: name.clone(),
+            path,
+            description: description_of(source),
+            hidden: hidden_of(source),
+            source: source.clone(),
+        };
+        match source {
+            Source::Local { path, .. } => out.push(info(path.clone())),
+            Source::Git {
+                repository,
+                branch,
+                ..
+            } => {
+                if let Some(reference) = repository::parse(getenv, repository) {
+                    if repository::is_remote(&reference) {
+                        let branch_ok = match branch {
+                            None => true,
+                            Some(branch) => {
+                                repository::validate_branch(branch).is_ok()
+                            }
+                        };
+                        if branch_ok {
+                            out.push(info(repository::cache_path(
+                                repos,
+                                &reference,
+                                branch.as_deref(),
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn source_to_json(source: &Source) -> Json {
+    let mut fields: Vec<(Vec<u8>, Json)> = Vec::new();
+    match source {
+        Source::Local {
+            path,
+            description,
+            hidden,
+        } => {
+            fields.push((Vec::from(&b"type"[..]), Json::String(Vec::from(&b"local"[..]))));
+            fields.push((Vec::from(&b"path"[..]), Json::String(path.clone())));
+            if let Some(value) = description {
+                fields.push((
+                    Vec::from(&b"description"[..]),
+                    Json::String(value.clone()),
+                ));
+            }
+            if let Some(value) = hidden {
+                fields.push((Vec::from(&b"hidden"[..]), Json::Bool(*value)));
+            }
+        }
+        Source::Git {
+            repository,
+            branch,
+            description,
+            hidden,
+        } => {
+            fields.push((Vec::from(&b"type"[..]), Json::String(Vec::from(&b"git"[..]))));
+            fields.push((
+                Vec::from(&b"repository"[..]),
+                Json::String(repository.clone()),
+            ));
+            if let Some(value) = branch {
+                fields.push((Vec::from(&b"branch"[..]), Json::String(value.clone())));
+            }
+            if let Some(value) = description {
+                fields.push((
+                    Vec::from(&b"description"[..]),
+                    Json::String(value.clone()),
+                ));
+            }
+            if let Some(value) = hidden {
+                fields.push((Vec::from(&b"hidden"[..]), Json::Bool(*value)));
+            }
+        }
+    }
+    Json::Object(fields)
+}
+
+pub fn infos_to_json(infos: &[Info]) -> Json {
+    Json::Array(
+        infos
+            .iter()
+            .map(|info| {
+                Json::Object(vec![
+                    (Vec::from(&b"name"[..]), Json::String(info.name.clone())),
+                    (Vec::from(&b"path"[..]), Json::String(info.path.clone())),
+                    (Vec::from(&b"source"[..]), source_to_json(&info.source)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn refresh(service: &Service, sources: &[(Vec<u8>, Source)]) {
+    let infos = {
+        let mut getenv = service.getenv.clone();
+        list_of(&mut |name| getenv(name), &service.repos, sources)
+    };
+    for info in &infos {
+        if let Source::Git {
+            repository,
+            branch,
+            ..
+        } = &info.source
+        {
+            let parsed = {
+                let mut getenv = service.getenv.clone();
+                repository::parse_remote(&mut |name| getenv(name), repository)
+            };
+            if let Ok(reference) = parsed {
+                let input = EnsureInput {
+                    reference,
+                    branch: branch.clone(),
+                    refresh: Vec::from(&b"daily"[..]),
+                };
+                // Materialization failures are logged, not fatal.
+                let _ = (service.ensure.clone())(&input);
+            }
+        }
+    }
+}
+
+fn sync_polling(service: &Service, sources: &[(Vec<u8>, Source)]) {
+    let infos = {
+        let mut getenv = service.getenv.clone();
+        list_of(&mut |name| getenv(name), &service.repos, sources)
+    };
+    let has_git = infos
+        .iter()
+        .any(|info| matches!(info.source, Source::Git { .. }));
+    if has_git {
+        if service.polling_cancel.borrow().is_none() {
+            let timer_service = service.clone();
+            let callback: Rc<dyn Fn() + Drop> = Rc::new(move || {
+                *timer_service.polling_cancel.borrow_mut() = None;
+                if let Ok(current) =
+                    plugin_transform_state::get(&timer_service.state)
+                {
+                    let snapshot = current.borrow().clone();
+                    refresh(&timer_service, &snapshot);
+                    sync_polling(&timer_service, &snapshot);
+                }
+            });
+            let cancel = (service.schedule.clone())(60 * 60 * 1000, callback);
+            *service.polling_cancel.borrow_mut() = Some(cancel);
+        }
+    } else {
+        let cancel = service.polling_cancel.borrow_mut().take();
+        if let Some(cancel) = cancel {
+            cancel();
+        }
+    }
+}
+
+pub fn make_service(
+    repos: &[u8],
+    getenv: Getenv,
+    ensure: Ensure,
+    publish: Publish,
+    schedule: Schedule,
+) -> Service {
+    let service_ref: Rc<RefCell<Option<Service>>> =
+        Rc::new(RefCell::new(None));
+    let notify_service = service_ref.clone();
+    let notify_repos = Vec::from(repos);
+    let notify_getenv = getenv.clone();
+    let changes = plugin_transform_state::changes(
+        move |sources: &Sources| {
+            let mut getenv = notify_getenv.clone();
+            infos_to_json(&list_of(
+                &mut |name| getenv(name),
+                &notify_repos,
+                &sources.borrow(),
+            ))
+        },
+        move |sources: &Sources| {
+            let service = notify_service.borrow().clone();
+            if let Some(service) = service {
+                let snapshot = sources.borrow().clone();
+                sync_polling(&service, &snapshot);
+                refresh(&service, &snapshot);
+                (service.publish.clone())();
+            }
+        },
+    );
+    let state = plugin_transform_state::create(
+        b"reference",
+        Rc::new(|| Rc::new(RefCell::new(Vec::new()))),
+        Rc::new(|sources: &Sources| -> EditorValue {
+            Rc::new(Editor {
+                sources: sources.clone(),
+            })
+        }),
+        Some(Rc::new(move |sources: &Sources| -> Result<(), Error> {
+            changes(sources);
+            Ok(())
+        })),
+    );
+    let service = Service {
+        state,
+        repos: Vec::from(repos),
+        getenv,
+        ensure,
+        publish,
+        schedule,
+        polling_cancel: Rc::new(RefCell::new(None)),
+    };
+    *service_ref.borrow_mut() = Some(service.clone());
+    service
+}
+
+// Registers a transform for the owning scope.
+pub fn transform(
+    service: &Service,
+    update: Rc<dyn Fn(&Editor) -> Result<(), Error> + Drop + 'static>,
+) -> Result<(), Error> {
+    plugin_transform_state::transform(
+        &service.state,
+        Rc::new(move |editor: &EditorValue| {
+            update(editor.downcast_ref::<Editor>().unwrap())
+        }),
+    )
+    .map(|_| ())
+}
+
+// As transform, returning the unregister function (scope
+// close in the original).
+pub fn transform_scoped(
+    service: &Service,
+    update: Rc<dyn Fn(&Editor) -> Result<(), Error> + Drop + 'static>,
+) -> Result<Box<dyn FnMut() -> Result<(), Error> + Drop>, Error> {
+    plugin_transform_state::transform(
+        &service.state,
+        Rc::new(move |editor: &EditorValue| {
+            update(editor.downcast_ref::<Editor>().unwrap())
+        }),
+    )
+}
+
+pub fn reload(service: &Service) -> Result<(), Error> {
+    plugin_transform_state::reload(&service.state)
+}
+
+pub fn list(service: &Service) -> Result<Vec<Info>, Error> {
+    let sources = plugin_transform_state::get(&service.state)?;
+    let mut getenv = service.getenv.clone();
+    Ok(list_of(
+        &mut |name| getenv(name),
+        &service.repos,
+        &sources.borrow(),
+    ))
+}

@@ -12,6 +12,7 @@ pub mod filename_util;
 pub mod git_executable;
 pub mod global_paths;
 pub mod instruction_builtins;
+pub mod json;
 pub mod shell_cleanup;
 
 use std::cell::{Cell, RefCell};

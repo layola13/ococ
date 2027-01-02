@@ -1,0 +1,725 @@
+// Port of OCaml lib/oauth_refresh.ml (cat-sla, frozen
+// oracle, 329 lines, full module): OAuth refresh and
+// external credential resolution -- expiring check, refresh
+// lock (file lock + in-process pending registry), stale
+// re-check, changed-meanwhile discard, empty-token Updated
+// event, token-endpoint form/parse/apply, external token
+// fetch with five-minute expiry cache, connection.resolve.
+// Byte strings are Vec<u8>; credential values/entries and
+// JSON are reused from crate::credential / crate::json
+// (the value enum itself is
+// crate::auth_models::CredentialValue, which credential
+// re-exports under the alias Value; main must declare
+// auth_models, credential and json).
+//
+// Injection contracts (panic=abort precedent: an oracle
+// exception travels the outer Err channel carrying the
+// oracle exception text, e.g. Failure payload bytes or a
+// Printexc.to_string rendering; the inner Result is the
+// oracle result type):
+// - Host bundles the store and file-lock operations:
+//     store_get(id) -> entry option
+//       (oracle Credential.get store id; the oracle store
+//       is in-memory and cannot raise, the Err channel is
+//       for host store failures and propagates at the
+//       same point)
+//     store_update(id, value) -> bool, ignored by refresh
+//       (oracle Credential.update store id ~value ())
+//     lock_acquire(dir, id) -> token
+//       Host opens dir/lock_filename(id) with
+//       O_CLOEXEC|O_CREAT|O_RDWR mode 0o600 and lockf
+//       F_LOCK (blocking). An Err carries the final
+//       exception text: a raw Unix_error rendering for
+//       open failure (probe: Unix.Unix_error(Unix.ENOENT,
+//       "open", "<path>")), or, when the lock attempt
+//       fails and the cleanup close also fails, the
+//       Fun.Finally_raised wrapping the close exception
+//       (oracle Fun.protect layering, probe-pinned).
+//     lock_release(token) -> ()
+//       Host unlocks (lockf F_ULOCK) then closes, in that
+//       order, always attempting close. An Err carries
+//       the final exception text (Fun.Finally_raised:
+//       ... for an unlock or close failure) and replaces
+//       the body result or body exception entirely,
+//       exactly as the oracle's nested Fun.protect does.
+//     default_now_ms() -> wall-clock milliseconds
+//       (oracle int_of_float (Unix.gettimeofday ()
+//       *. 1000.)); consulted only where the oracle
+//       default clock is: resolve with no injected clock,
+//       and -- quirk, probe-pinned -- inside the refresh
+//       that resolve drives, because resolve does not
+//       pass its injected now_ms into refresh. The stale
+//       re-check and timeout inside resolve therefore
+//       run on the default clock, not the injected one.
+//   lock_dir None never touches lock_acquire/release
+//   (oracle runs the body directly).
+// - pending is caller-held shared state
+//   (Rc<RefCell<Vec<Vec<u8>>>>, clone shares; oracle is a
+//   process-global Hashtbl). One registry per process
+//   reproduces the oracle. A re-entrant refresh for the
+//   same id returns AuthorizationError "credential
+//   refresh already in progress" without consulting
+//   stale/refresh or the file lock; a different id may
+//   nest. The id is registered before the file lock is
+//   taken and removed on every exit (result, auth error,
+//   exception, lock failure), so it is still registered
+//   during stale, refresh and on_updated callbacks.
+// - refresh's clock/stale/refresh/on_updated are explicit
+//   closures (oracle optional arguments): pass
+//   REFRESH_TIMEOUT_MS, host.default_now_ms and
+//   noop_on_updated() for the oracle defaults. stale and
+//   on_updated Err are oracle exceptions; refresh_fn's
+//   inner Err(message) becomes AuthorizationError, its
+//   outer Err is an exception. HTTP transport for
+//   refresh_via_endpoint is the send closure (inner Err
+//   is the transport error message, outer Err an
+//   exception); external fetch likewise (inner Err is
+//   wrapped in AuthorizationError).
+// - No borrow is held across any callback, so callbacks
+//   may re-enter (refresh another id, resolve, read the
+//   store, fetch an external token) as in the oracle.
+//
+// Semantics pinned by diff25/probe_oauth_refresh.out
+// against the oracle (verbatim credential/json, real
+// file locks):
+// - expiring: OAuth only, expires 0 never, expires <=
+//   now+margin (default 300000, boundary inclusive),
+//   negative expires counts, 63-bit wrap on now+margin.
+// - lock_filename: [A-Za-z0-9-_.] kept byte-wise, every
+//   other byte '_' (UTF-8 bytes individually), wrapped
+//   in credential-refresh-...lock. The lock file is
+//   created 0o600, stays behind empty, blocks other
+//   processes (child F_TLOCK fails), and is released on
+//   body exception. Same-process nesting on the same
+//   sanitized filename succeeds (POSIX lockf is
+//   per-process; the inner unlock drops the outer lock
+//   too -- host lock semantics, not this module's).
+// - refresh: missing/Key/External is Gone with no clock,
+//   stale or refresh call. Not stale is Already_refreshed
+//   after one clock read. Stale reads the clock again
+//   for started, calls refresh(current), and only on Ok
+//   reads the clock a third time: elapsed (63-bit wrap)
+//   strictly greater than timeout_ms is Authorization-
+//   Error "credential refresh timed out after
+//   {timeout_ms/1000} seconds" (truncating division:
+//   1500 -> 1, 999 -> 0); an Error from refresh skips
+//   the timeout check entirely. Then the row is re-read:
+//   missing/Key/External is Gone; OAuth with access or
+//   refresh changed meanwhile is Discarded_changed
+//   (latest value, store untouched); changes to expires,
+//   method, metadata, label or integration alone do not
+//   discard. Otherwise the refreshed value (any variant,
+//   unvalidated) is stored, and on_updated fires after
+//   the update only when the new OAuth access and
+//   refresh are both empty and at least one current one
+//   was not, with the ORIGINAL entry's integration_id.
+//   Exceptions from clock/stale/refresh/on_updated/lock
+//   propagate raw, never wrapped in AuthorizationError.
+// - parse_token_response: invalid JSON is "token response
+//   is not valid JSON" (JSONC comments/trailing commas
+//   accepted via crate::json); missing or non-string
+//   access_token/refresh_token (including non-object
+//   bodies) is "token response is missing access_token
+//   or refresh_token"; empty tokens are fine; duplicate
+//   keys keep the last value (Json.parse dedup).
+//   expires_in goes through Json.as_int (3600.0 and 1e3
+//   count, 3600.5 / "3600" / null / >= 2^53 do not,
+//   negative does); scope is string-only.
+// - is_invalid_grant: top-level error exactly
+//   "invalid_grant" (last duplicate wins), anything else
+//   including invalid JSON is false.
+// - form_encode: [A-Za-z0-9-_.~] kept, space '+', every
+//   other byte %XX uppercase; order and duplicates kept,
+//   empty list is "". refresh_request body order is
+//   grant_type, client_id, refresh_token, then resource
+//   when present (even empty); non-OAuth is Error
+//   "credential is not an OAuth credential" and send is
+//   not called.
+// - apply_token_response: method_id kept, tokens replaced,
+//   expires = now + expires_in*1000 (default 3600, both
+//   operations 63-bit wrapping). Scope Some splits on
+//   single spaces only (tabs/newlines stay inside a
+//   scope), drops empties, removes every existing
+//   "scopes" metadata field and appends the new scopes
+//   array last (empty scope still writes scopes: []);
+//   scope None keeps metadata untouched. Non-OAuth
+//   current is returned unchanged.
+// - refresh_via_endpoint: 200..=299 parses the body
+//   (parse errors surface, rejected_message ignored);
+//   other statuses are "Request failed: {status}" except
+//   an invalid_grant body, which yields rejected_message
+//   when supplied. Send errors pass through.
+// - external_token: cache keyed by scope only (default
+//   ""), reused while expires-now > 300000 (strictly;
+//   equal refetches; 63-bit wrap on the subtraction).
+//   Fetch errors wrap in AuthorizationError and are not
+//   cached; expires <= 0 is AuthorizationError "external
+//   provider returned an invalid token expiration", also
+//   not cached; an already-expired positive token is
+//   returned and cached (next call refetches). Cloning
+//   the provider shares the cache, as copying the oracle
+//   record shares its Hashtbl.
+// - resolve: missing is Ok None, Key/External Ok Some,
+//   both without a clock read. OAuth reads the clock
+//   once even with no refresh implementation or when not
+//   expiring (both Ok Some as stored; expires 0 never
+//   refreshes). Expiring with an implementation runs
+//   refresh (default timeout, default clock, no
+//   on_updated) and maps the outcome through
+//   outcome_value (Gone -> None); auth errors and
+//   exceptions propagate as in refresh.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::auth_models::CredentialValue;
+use crate::credential::{self, Entry, Metadata, Value};
+use crate::json::{self, Json};
+
+pub const DEFAULT_MARGIN_MS: i64 = 5 * 60 * 1000;
+pub const REFRESH_TIMEOUT_MS: i64 = 30_000;
+
+// Oracle Credential.expiring alias: margin None is the
+// five-minute default.
+pub fn expiring(value: &Value, now_ms: i64, margin_ms: Option<i64>) -> bool {
+    match margin_ms {
+        None => credential::expiring(value, now_ms),
+        Some(margin_ms) => credential::expiring_margin(value, now_ms, margin_ms),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum AuthError {
+    AuthorizationError(Vec<u8>),
+}
+
+pub fn error_message(error: &AuthError) -> Vec<u8> {
+    match error {
+        AuthError::AuthorizationError(message) => message.clone(),
+    }
+}
+
+fn auth_error(message: Vec<u8>) -> AuthError {
+    AuthError::AuthorizationError(message)
+}
+
+// Oracle 63-bit int wrap (see credential.rt).
+fn wrap63(x: i64) -> i64 {
+    (x << 1) >> 1
+}
+
+// ---- pending registry (caller-held) ----
+
+pub type Pending = Rc<RefCell<Vec<Vec<u8>>>>;
+
+pub fn create_pending() -> Pending {
+    Rc::new(RefCell::new(Vec::new()))
+}
+
+fn pending_contains(pending: &Pending, id: &[u8]) -> bool {
+    pending.borrow().iter().any(|entry| entry.as_slice() == id)
+}
+
+fn pending_remove(pending: &Pending, id: &[u8]) {
+    let mut entries = pending.borrow_mut();
+    if let Some(position) = entries.iter().position(|entry| entry.as_slice() == id) {
+        entries.remove(position);
+    }
+}
+
+// ---- host bundle ----
+
+pub type StoreGetFn =
+    Rc<dyn Fn(&[u8]) -> Result<Option<Entry>, Vec<u8>> + Drop + 'static>;
+pub type StoreUpdateFn =
+    Rc<dyn Fn(&[u8], &Value) -> Result<bool, Vec<u8>> + Drop + 'static>;
+pub type LockAcquireFn =
+    Rc<dyn Fn(&[u8], &[u8]) -> Result<i64, Vec<u8>> + Drop + 'static>;
+pub type LockReleaseFn = Rc<dyn Fn(i64) -> Result<(), Vec<u8>> + Drop + 'static>;
+pub type ClockFn = Rc<dyn Fn() -> Result<i64, Vec<u8>> + Drop + 'static>;
+pub type StaleFn =
+    Rc<dyn Fn(&Value, i64) -> Result<bool, Vec<u8>> + Drop + 'static>;
+pub type RefreshFn = Rc<
+    dyn Fn(&Value) -> Result<Result<Value, Vec<u8>>, Vec<u8>> + Drop + 'static,
+>;
+pub type OnUpdatedFn =
+    Rc<dyn Fn(&[u8], &[u8]) -> Result<(), Vec<u8>> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct Host {
+    pub store_get: StoreGetFn,
+    pub store_update: StoreUpdateFn,
+    pub lock_acquire: LockAcquireFn,
+    pub lock_release: LockReleaseFn,
+    pub default_now_ms: ClockFn,
+}
+
+pub fn noop_on_updated() -> OnUpdatedFn {
+    Rc::new(|_integration_id: &[u8], _credential_id: &[u8]| Ok(()))
+}
+
+// ---- file lock ----
+
+pub fn lock_filename(id: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"credential-refresh-"[..]);
+    for byte in id {
+        let kept = matches!(
+            byte,
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+        );
+        out.push(if kept { *byte } else { b'_' });
+    }
+    out.extend_from_slice(b".lock");
+    out
+}
+
+// Oracle with_file_lock: None runs the body directly;
+// Some acquires, runs, and always releases. A release
+// Err replaces the body result/exception (Fun.protect
+// finally semantics; see header for the host contract).
+pub fn with_file_lock<T: Drop>(
+    lock_acquire: &LockAcquireFn,
+    lock_release: &LockReleaseFn,
+    lock_dir: Option<&[u8]>,
+    id: &[u8],
+    body: &dyn Fn() -> Result<T, Vec<u8>>,
+) -> Result<T, Vec<u8>> {
+    match lock_dir {
+        None => body(),
+        Some(dir) => {
+            let token = lock_acquire(dir, id)?;
+            let result = body();
+            match lock_release(token) {
+                Ok(()) => result,
+                Err(message) => Err(message),
+            }
+        }
+    }
+}
+
+// ---- refresh ----
+
+#[derive(Clone, Drop)]
+pub enum Outcome {
+    Refreshed(Value),
+    AlreadyRefreshed(Value),
+    DiscardedChanged(Value),
+    Gone,
+}
+
+pub fn outcome_value(outcome: &Outcome) -> Option<Value> {
+    match outcome {
+        Outcome::Refreshed(value)
+        | Outcome::AlreadyRefreshed(value)
+        | Outcome::DiscardedChanged(value) => Some(value.clone()),
+        Outcome::Gone => None,
+    }
+}
+
+fn refresh_locked(
+    host: &Host,
+    timeout_ms: i64,
+    now_ms: &ClockFn,
+    on_updated: &OnUpdatedFn,
+    id: &[u8],
+    stale: &StaleFn,
+    refresh_fn: &RefreshFn,
+) -> Result<Result<Outcome, AuthError>, Vec<u8>> {
+    let entry = match (host.store_get)(id)? {
+        None => return Ok(Ok(Outcome::Gone)),
+        Some(entry) => entry,
+    };
+    let (current, current_access, current_refresh) = match &entry.value {
+        CredentialValue::Key { .. } | CredentialValue::External { .. } => {
+            return Ok(Ok(Outcome::Gone));
+        }
+        CredentialValue::OAuth { access, refresh, .. } => {
+            (entry.value.clone(), access.clone(), refresh.clone())
+        }
+    };
+    if !stale(&current, now_ms()?)? {
+        return Ok(Ok(Outcome::AlreadyRefreshed(current)));
+    }
+    let started = now_ms()?;
+    let value = match refresh_fn(&current)? {
+        Err(message) => return Ok(Err(auth_error(message))),
+        Ok(value) => value,
+    };
+    if wrap63(now_ms()?.wrapping_sub(started)) > timeout_ms {
+        return Ok(Err(auth_error(
+            format!(
+                "credential refresh timed out after {} seconds",
+                timeout_ms / 1000
+            )
+            .into_bytes(),
+        )));
+    }
+    let latest = match (host.store_get)(id)? {
+        None => return Ok(Ok(Outcome::Gone)),
+        Some(latest) => latest,
+    };
+    let (latest_value, latest_access, latest_refresh) = match &latest.value {
+        CredentialValue::Key { .. } | CredentialValue::External { .. } => {
+            return Ok(Ok(Outcome::Gone));
+        }
+        CredentialValue::OAuth { access, refresh, .. } => {
+            (latest.value.clone(), access.clone(), refresh.clone())
+        }
+    };
+    if latest_access != current_access || latest_refresh != current_refresh {
+        return Ok(Ok(Outcome::DiscardedChanged(latest_value)));
+    }
+    // Oracle ignores Credential.update's bool.
+    let _ = (host.store_update)(id, &value)?;
+    if let CredentialValue::OAuth { access, refresh, .. } = &value {
+        if access.is_empty()
+            && refresh.is_empty()
+            && (!current_access.is_empty() || !current_refresh.is_empty())
+        {
+            on_updated(&entry.integration_id, id)?;
+        }
+    }
+    Ok(Ok(Outcome::Refreshed(value)))
+}
+
+// Oracle refresh: pending check first, registration
+// before the file lock, removal on every exit.
+pub fn refresh(
+    pending: &Pending,
+    host: &Host,
+    lock_dir: Option<&[u8]>,
+    timeout_ms: i64,
+    now_ms: &ClockFn,
+    on_updated: &OnUpdatedFn,
+    id: &[u8],
+    stale: &StaleFn,
+    refresh_fn: &RefreshFn,
+) -> Result<Result<Outcome, AuthError>, Vec<u8>> {
+    if pending_contains(pending, id) {
+        return Ok(Err(auth_error(
+            b"credential refresh already in progress".to_vec(),
+        )));
+    }
+    pending.borrow_mut().push(id.to_vec());
+    let result = with_file_lock(
+        &host.lock_acquire,
+        &host.lock_release,
+        lock_dir,
+        id,
+        &|| refresh_locked(host, timeout_ms, now_ms, on_updated, id, stale, refresh_fn),
+    );
+    pending_remove(pending, id);
+    result
+}
+
+// ---- token endpoint ----
+
+#[derive(Clone, Drop)]
+pub struct TokenResponse {
+    pub access_token: Vec<u8>,
+    pub refresh_token: Vec<u8>,
+    pub expires_in: Option<i64>,
+    pub scope: Option<Vec<u8>>,
+}
+
+fn string_field(name: &[u8], json_value: &Json) -> Option<Vec<u8>> {
+    match json::find(name, json_value) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn parse_token_response(body: &[u8]) -> Result<TokenResponse, Vec<u8>> {
+    let json_value = match json::parse(body) {
+        Ok(json_value) => json_value,
+        Err(_) => return Err(b"token response is not valid JSON".to_vec()),
+    };
+    let access_token = string_field(b"access_token", &json_value);
+    let refresh_token = string_field(b"refresh_token", &json_value);
+    match (access_token, refresh_token) {
+        (Some(access_token), Some(refresh_token)) => Ok(TokenResponse {
+            access_token,
+            refresh_token,
+            expires_in: match json::find(b"expires_in", &json_value) {
+                Some(value) => json::as_int(value),
+                None => None,
+            },
+            scope: string_field(b"scope", &json_value),
+        }),
+        _ => Err(
+            b"token response is missing access_token or refresh_token".to_vec(),
+        ),
+    }
+}
+
+pub fn is_invalid_grant(body: &[u8]) -> bool {
+    match json::parse(body) {
+        Ok(json_value) => match json::find(b"error", &json_value) {
+            Some(Json::String(value)) => value.as_slice() == b"invalid_grant",
+            _ => false,
+        },
+        Err(_) => false,
+    }
+}
+
+pub fn form_encode(pairs: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
+    fn encode(text: &[u8], out: &mut Vec<u8>) {
+        for byte in text {
+            match byte {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+                | b'~' => out.push(*byte),
+                b' ' => out.push(b'+'),
+                _ => {
+                    out.extend_from_slice(format!("%{:02X}", *byte).as_bytes());
+                }
+            }
+        }
+    }
+    let mut out: Vec<u8> = Vec::new();
+    for (index, (name, value)) in pairs.iter().enumerate() {
+        if index > 0 {
+            out.push(b'&');
+        }
+        encode(name, &mut out);
+        out.push(b'=');
+        encode(value, &mut out);
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+pub struct TokenRequest {
+    pub url: Vec<u8>,
+    pub content_type: Vec<u8>,
+    pub body: Vec<u8>,
+}
+
+pub fn refresh_request(
+    url: &[u8],
+    client_id: &[u8],
+    resource: Option<&[u8]>,
+    current: &Value,
+) -> Result<TokenRequest, Vec<u8>> {
+    match current {
+        CredentialValue::OAuth { refresh, .. } => {
+            let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = vec![
+                (b"grant_type".to_vec(), b"refresh_token".to_vec()),
+                (b"client_id".to_vec(), client_id.to_vec()),
+                (b"refresh_token".to_vec(), refresh.clone()),
+            ];
+            if let Some(resource) = resource {
+                pairs.push((b"resource".to_vec(), resource.to_vec()));
+            }
+            Ok(TokenRequest {
+                url: url.to_vec(),
+                content_type: b"application/x-www-form-urlencoded".to_vec(),
+                body: form_encode(&pairs),
+            })
+        }
+        _ => Err(b"credential is not an OAuth credential".to_vec()),
+    }
+}
+
+pub fn apply_token_response(
+    now_ms: i64,
+    current: &Value,
+    tokens: &TokenResponse,
+) -> Value {
+    match current {
+        CredentialValue::OAuth {
+            method_id, metadata, ..
+        } => {
+            let metadata = match &tokens.scope {
+                Some(scope) => {
+                    let fields: Metadata = metadata.clone().unwrap_or_default();
+                    let scopes: Vec<Json> = scope
+                        .split(|byte| *byte == b' ')
+                        .filter(|part| !part.is_empty())
+                        .map(|part| Json::String(part.to_vec()))
+                        .collect();
+                    let mut out: Metadata = fields
+                        .iter()
+                        .filter(|(name, _)| name.as_slice() != b"scopes")
+                        .cloned()
+                        .collect();
+                    out.push((b"scopes".to_vec(), Json::Array(scopes)));
+                    Some(out)
+                }
+                None => metadata.clone(),
+            };
+            let expires_in = tokens.expires_in.unwrap_or(3600);
+            CredentialValue::OAuth {
+                method_id: method_id.clone(),
+                refresh: tokens.refresh_token.clone(),
+                access: tokens.access_token.clone(),
+                expires: wrap63(
+                    now_ms.wrapping_add(wrap63(expires_in.wrapping_mul(1000))),
+                ),
+                metadata,
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+pub type SendFn = Rc<
+    dyn Fn(&TokenRequest) -> Result<Result<(i64, Vec<u8>), Vec<u8>>, Vec<u8>>
+        + Drop
+        + 'static,
+>;
+
+pub fn refresh_via_endpoint(
+    url: &[u8],
+    client_id: &[u8],
+    resource: Option<&[u8]>,
+    rejected_message: Option<&[u8]>,
+    send: &SendFn,
+    now_ms: i64,
+    current: &Value,
+) -> Result<Result<Value, Vec<u8>>, Vec<u8>> {
+    let request = match refresh_request(url, client_id, resource, current) {
+        Ok(request) => request,
+        Err(message) => return Ok(Err(message)),
+    };
+    let (status, body) = match send(&request)? {
+        Ok(pair) => pair,
+        Err(message) => return Ok(Err(message)),
+    };
+    if status >= 200 && status < 300 {
+        match parse_token_response(&body) {
+            Ok(tokens) => Ok(Ok(apply_token_response(now_ms, current, &tokens))),
+            Err(message) => Ok(Err(message)),
+        }
+    } else if is_invalid_grant(&body) {
+        Ok(Err(match rejected_message {
+            Some(message) => message.to_vec(),
+            None => format!("Request failed: {}", status).into_bytes(),
+        }))
+    } else {
+        Ok(Err(format!("Request failed: {}", status).into_bytes()))
+    }
+}
+
+// ---- external credential token cache ----
+
+#[derive(Clone, Drop)]
+pub struct ExternalToken {
+    pub access: Vec<u8>,
+    pub expires: i64,
+}
+
+pub type FetchFn = Rc<
+    dyn Fn(
+            Option<&Metadata>,
+        ) -> Result<Result<ExternalToken, Vec<u8>>, Vec<u8>>
+        + Drop
+        + 'static,
+>;
+
+#[derive(Clone, Drop)]
+pub struct ExternalProvider {
+    pub method_id: Vec<u8>,
+    pub fetch: FetchFn,
+    pub cache: Rc<RefCell<Vec<(Vec<u8>, ExternalToken)>>>,
+}
+
+pub fn external_provider(method_id: &[u8], fetch: FetchFn) -> ExternalProvider {
+    ExternalProvider {
+        method_id: method_id.to_vec(),
+        fetch,
+        cache: Rc::new(RefCell::new(Vec::new())),
+    }
+}
+
+// Oracle external_token: scope None is the "" default.
+pub fn external_token(
+    provider: &ExternalProvider,
+    scope: Option<&[u8]>,
+    now_ms: i64,
+    metadata: Option<&Metadata>,
+) -> Result<Result<ExternalToken, AuthError>, Vec<u8>> {
+    let scope: &[u8] = match scope {
+        Some(scope) => scope,
+        None => b"",
+    };
+    let cached = provider
+        .cache
+        .borrow()
+        .iter()
+        .find(|(key, _)| key.as_slice() == scope)
+        .map(|(_, token)| token.clone());
+    if let Some(cached) = cached {
+        if wrap63(cached.expires.wrapping_sub(now_ms)) > DEFAULT_MARGIN_MS {
+            return Ok(Ok(cached));
+        }
+    }
+    let token = match (provider.fetch)(metadata)? {
+        Err(message) => return Ok(Err(auth_error(message))),
+        Ok(token) => token,
+    };
+    if token.expires <= 0 {
+        return Ok(Err(auth_error(
+            b"external provider returned an invalid token expiration".to_vec(),
+        )));
+    }
+    {
+        let mut cache = provider.cache.borrow_mut();
+        match cache.iter_mut().find(|(key, _)| key.as_slice() == scope) {
+            Some(slot) => slot.1 = token.clone(),
+            None => cache.push((scope.to_vec(), token.clone())),
+        }
+    }
+    Ok(Ok(token))
+}
+
+// ---- connection.resolve ----
+
+// Oracle resolve: the injected now_ms (None = default
+// clock) is read once for OAuth entries to decide
+// expiring; the refresh it drives uses the host default
+// clock, default timeout and no on_updated (see header).
+pub fn resolve(
+    pending: &Pending,
+    host: &Host,
+    lock_dir: Option<&[u8]>,
+    now_ms: Option<&ClockFn>,
+    id: &[u8],
+    refresh_impl: Option<&RefreshFn>,
+) -> Result<Result<Option<Value>, AuthError>, Vec<u8>> {
+    let entry = match (host.store_get)(id)? {
+        None => return Ok(Ok(None)),
+        Some(entry) => entry,
+    };
+    match &entry.value {
+        CredentialValue::OAuth { .. } => {
+            let now = match now_ms {
+                Some(now_ms) => now_ms()?,
+                None => (host.default_now_ms)()?,
+            };
+            match refresh_impl {
+                Some(refresh_fn) if expiring(&entry.value, now, None) => {
+                    let stale: StaleFn = Rc::new(|value: &Value, now: i64| {
+                        Ok(expiring(value, now, None))
+                    });
+                    let outcome = refresh(
+                        pending,
+                        host,
+                        lock_dir,
+                        REFRESH_TIMEOUT_MS,
+                        &host.default_now_ms,
+                        &noop_on_updated(),
+                        id,
+                        &stale,
+                        refresh_fn,
+                    )?;
+                    match outcome {
+                        Ok(outcome) => Ok(Ok(outcome_value(&outcome))),
+                        Err(error) => Ok(Err(error)),
+                    }
+                }
+                _ => Ok(Ok(Some(entry.value.clone()))),
+            }
+        }
+        value => Ok(Ok(Some(value.clone()))),
+    }
+}

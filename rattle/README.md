@@ -55,6 +55,40 @@ diff11/run_diff11.sh                                # slice 11 差分
 diff12/run_diff12.sh                                # slice 12 差分
 ./build.sh ococ_rattle13 src/main13.rt ococ_rattle13
 diff13/run_diff13.sh                                # slice 13 差分
+./build.sh ococ_rattle14 src/main14.rt ococ_rattle14
+diff14/run_diff14.sh                                # slice 14 差分
+./build.sh ococ_rattle15 src/main15.rt ococ_rattle15
+diff15/run_diff15.sh                                # slice 15 差分
+./build.sh ococ_rattle16 src/main16.rt ococ_rattle16
+diff16/run_diff16.sh                                # slice 16 差分
+./build.sh ococ_rattle17 src/main17.rt ococ_rattle17
+diff17/run_diff17.sh                                # slice 17 差分
+./build.sh ococ_rattle18 src/main18.rt ococ_rattle18
+diff18/run_diff18.sh                                # slice 18 差分
+./build.sh ococ_rattle19 src/main19.rt ococ_rattle19
+diff19/run_diff19.sh                                # slice 19 差分
+./build.sh ococ_rattle20 src/main20.rt ococ_rattle20
+diff20/run_diff20.sh                                # slice 20 差分
+./build.sh ococ_rattle21 src/main21.rt ococ_rattle21
+diff21/run_diff21.sh                                # slice 21 差分
+./build.sh ococ_rattle22 src/main22.rt ococ_rattle22
+diff22/run_diff22.sh                                # slice 22 差分
+./build.sh ococ_rattle23 src/main23.rt ococ_rattle23
+diff23/run_diff23.sh                                # slice 23 差分
+./build.sh ococ_rattle24 src/main24.rt ococ_rattle24
+diff24/run_diff24.sh                                # slice 24 差分
+./build.sh ococ_rattle25 src/main25.rt ococ_rattle25
+diff25/run_diff25.sh                                # slice 25 差分
+./build.sh ococ_rattle26 src/main26.rt ococ_rattle26
+diff26/run_diff26.sh                                # slice 26 差分
+./build.sh ococ_rattle27 src/main27.rt ococ_rattle27
+diff27/run_diff27.sh                                # slice 27 差分
+./build.sh ococ_rattle28 src/main28.rt ococ_rattle28
+diff28/run_diff28.sh                                # slice 28 差分
+./build.sh ococ_rattle29 src/main29.rt ococ_rattle29
+diff29/run_diff29.sh                                # slice 29 差分
+./build.sh ococ_rattle30 src/main30.rt ococ_rattle30
+diff30/run_diff30.sh                                # slice 30 差分
 ```
 
 ## 已移植
@@ -471,3 +505,597 @@ diff13/run_diff13.sh                                # slice 13 差分
     重试 1s/2s/4s 共 3 次、join 同 handle、unread 淘汰
     （>24h、loading 不淘汰、unread 延至 2*interval）均已钉；
     real_clock 不移植，宿主供时。
+
+- slice 14（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice14_1211/summary.txt`，
+  差分驱动 src/main14.rt + diff14/run_diff14.sh，共 2757 行
+  逐字节一致，md5 d3363526f3fd23da3ddc556bbbbdbb27；
+  slice 1–5、7–13 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 59 移植单元
+  （58 全模块 + message_value 子集）：
+  - `src/ai_job_outcomes.rt` ← `lib/ai_job_outcomes.ml`
+    （183 行）全模块：state/failure/status/result_failure/
+    unfinished_message + xAI/MiniMax/queued-image/AssemblyAI
+    四协议表。未知状态 Invalid_output（%S 转义逐字节）、
+    表映射到未知值走无引号文案、MiniMax task 非对象不回退
+    body、error.code 数字保源文本（1002.0 不命中）、重复键
+    首匹配（直接构造）与解析去重末值均已钉。
+  - `src/drive_manifest.rt` ← `lib/drive_manifest.ml`
+    （179 行）全模块：valid_name/valid_endpoint/decode/
+    resolve。端口规范十进制且 ≤63 位 max_int（0x/下划线/
+    前导零/符号全拒）、viewport 数字源文本整数（80.0/8e1
+    拒）、viewport 错优先于 timeline、resolve getenv 注入
+    且 HOME 先于 XDG_STATE_HOME 咨询（labelled default 先
+    求值）、read/exists 注入分 read/not-found/decode 三形。
+  - `src/oauth_page.rt` ← `lib/oauth_page.ml`（192 行）
+    全模块 + `src/oauth_page_tables.rt`（diff14/gen_oauth.py
+    从 oracle 转储生成，勿手改）：escape_html/render_card/
+    render_document/success/error/cancelled/script_string/
+    bootstrap。status/message/body/script 原样插入、
+    headline/footnote/title/provider 转义、detail 仅
+    空格/制表/换行/回车 trim（垂直制表保留）、模板单趟
+    组装不重扫 marker 均已钉，页面全 hex 差分。
+  - `src/websocket.rt` ← `lib/websocket.ml`（182 行）
+    全模块 + `src/sha1.rt` ← `lib/project_id.ml`
+    sha1_hex 子集（7–74 行）：accept_key/handshake/
+    base64/hex_to_bytes/encode_frame/close_frame/
+    close_code/feed 增量解析。64MiB 边界（等于等待、
+    +1 报错）、63 位长度回绕负数报错、unmasked 先于
+    长度检查、协议错 pending 原样保留且同 chunk 已完成
+    帧丢失、RSV 位忽略、Other(200) 字节保真均已钉；
+    Char.chr 越界（Other>255/负、close code 越界）走
+    Err 载 Invalid_argument("Char.chr")。
+
+
+- slice 15（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice15_1212/summary.txt`，
+  差分驱动 src/main15.rt + diff15/run_diff15.sh（真实 FS
+  fixture /tmp/xhj_rattle15_fix 双侧共用，oracle putenv、
+  Rattle 假 env；Shell_select external uname_field 以
+  diff15/uname_stub.c 钉 Linux），共 169 行逐字节一致，
+  md5 115578eb793cb1409b76d5e62172edaa；slice 1–5、7–14
+  回归仍零 diff、md5 不变，slice 6 仍 4183/4184 已知
+  1 ulp libm exp 差不变）。累计 63 移植单元
+  （62 全模块 + message_value 子集）：
+  - `src/x25519.rt` ← `lib/x25519.ml`（227 行）全模块：
+    RFC 7748 ladder、base_point/derive_public_key；
+    非 32 字节走 Err 载 Invalid_argument 文案（scalar
+    先于 u-coordinate、private key 先行已钉），差分含
+    RFC 向量、零/小阶 u、顶位置位、p-1/p 形 u 与
+    12 组生成例 DH 对称。
+  - `src/project_id.rt` ← `lib/project_id.ml`（258 行）
+    全模块补完（sha1 子集 slice 14 已抽）：normalize_remote
+    （host 小写、.git 大小写敏感只剥一次、query/fragment
+    不剥、scp 形首冒号/末 @、file: 拒）、origin_url
+    （[remote "origin"] 精确节、pushurl 不误认）、
+    cached_id、find_marker/git_dir_of（.git 文件
+    gitdir: 相对拼 root、原样保留 .. 段）、resolve
+    四级回退。read_file/exists/is_directory/realpath/
+    root_commit 五注入闭包注明契约；差分真实 fixture
+    含真实单提交 git 仓 root-commit 回退。
+  - `src/shell_select.rt` ← `lib/shell_select.ml`
+    （253 行）全模块：meta 表、name/compatible/login/ps/
+    args、gitbash/full/executable/win/unix_shells/
+    fallback/select/environment/resolve 缓存、info/list、
+    Service transform/reload。platform 显式参数（oracle
+    全局值，差分 Unix；Win32/Darwin 分支移植未差分）、
+    resolve 缓存 caller 持、Host 六闭包注入
+    （is_executable/sys_getenv/is_file/stat_size/
+    realpath/read_shells）；.exe 后缀在 Unix 亦剥、
+    ".exe" 本身不剥、bin 追加在 PATH 之后、缓存命中
+    忽略 SHELL 变化均已钉。filename_util 补 is_relative。
+  - `src/codemode_fetch.rt` ← `lib/codemode_fetch.ml`
+    （187 行）全模块：idempotent/display（JS String
+    形、嵌套数组/对象皆 [object Object]、method 空格
+    不 trim）、validate_initial/redirect（file: 大小写
+    不敏感拒、凭据拒、无 scheme 文案双空格）、
+    redirected_method、origin_of（file:/// 出 file://）、
+    encode_uri_component、opencode_headers（末现序、
+    后值胜、location[directory]= 子串抑制注入）。
+
+- slice 16（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice16_1216/summary.txt`，
+  差分驱动 src/main16.rt + diff16/run_diff16.sh（oracle
+  真实 Credential store，Rattle 注入同店序 list），共
+  200 行逐字节一致，md5 62ee5a876e0b667d030e435ece1cfca9；
+  slice 1–5、7–15 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 66 移植
+  单元（65 全模块 + message_value 子集）：
+  - `src/shell_result.rt` ← `lib/shell_result.ml`
+    （259 行）全模块：output/interrupted/notice/
+    metadata/notification/user_notification、Linux
+    信号表、utf16_length（只看 lead byte，0xff 计 2）。
+    notice 超时秒数 C %g 六位（999999999ms 出 1e+06）。
+  - `src/auth_models.rt` ← `lib/auth_models.ml`
+    （198 行）全模块：connections（shared/own 反转、
+    env 过滤）、auth_list_output default/json、
+    models_output locale 排序。Credential entry/value
+    类型 + method_name 子集，store 不移植、list 注入
+    （契约：店序条目，调用方反转）。
+  - `src/ai_media_outcomes.rt` ←
+    `lib/ai_media_outcomes.ml`（257 行）全模块 +
+    `src/stream_sse.rt` ← `lib/stream.ml` SSE 子集：
+    google outcome、collect incomplete-stream、
+    compaction checkpoint、chunk 不变性、image/
+    transcription collect。终端嗅探用 stream 严格
+    Message.json 解码（首键胜、JSONC 不命中）而非
+    json.rt；[DONE] include_done 保留且仍 terminal；
+    64MiB 帧错走 Err 载 Framing_error 文案。
+
+- slice 17（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice17_1224/summary.txt`，
+  差分驱动 src/main17.rt + diff17/run_diff17.sh（同表由
+  diff17/gen_drivers.py 从三片 inc 生成；tool_output oracle
+  真实 FS fixture、Rattle 假 FS 镜像），共 714 行逐字节
+  一致，md5 83fd2c19d0a7714d618df34b1170c249；slice 1–5、
+  7–16 回归仍零 diff、md5 不变，slice 6 仍 4183/4184 已知
+  1 ulp libm exp 差不变）。累计 68 移植单元
+  （67 全模块 + message_value 子集）：
+  - `src/tool_output.rt` ← `lib/tool_output.ml`（326 行）
+    全模块：identifier（timestamp 显式、随机字节注入、
+    counter caller 持、63 位回绕）、truncate bounded
+    重组/marker、byte_boundary（graphemes 注入，契约
+    UAX#29 分段、无效字节 U+FFFD 簇）、cleanup 7 天
+    严格大于、failure 三形文案映射。FS Host 闭包束注入。
+  - `src/credential.rt` ← `lib/credential.ml`（439 行）
+    全模块补完（slice 16 类型子集复用同一表示）：codec
+    （legacy configuration 合并、public 版删 configuration、
+    expires 界 [0,2^53)）、expiring 63 位回绕、store 全套
+    （sorted/active_entry 选择、create/activate/update/
+    remove 替换、unique_label、connection 顺序、switched
+    订阅吞错）。ascending/getenv 注入，invalid_arg 走 Err。
+  - `src/plugin_transform_state.rt` group 段补入
+    （`lib/plugin_transform.ml` State 573–806 行全段）：
+    group/with_group/disable/group_failed；grouped 失败
+    detach 全组逆注册序、per-owner notify 去重、report
+    一次、failed 后注册 no-op。oracle quirk 保真：dispose
+    不摘 group registration，disable 仍 notify 已 dispose
+    owner。plugin_transform 域注册表/编辑器段未移植。
+
+- slice 18（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice18_1230/summary.txt`，
+  差分驱动 src/main18.rt + diff18/run_diff18.sh（同表由
+  diff18/gen_drivers.py 从三片 inc 生成；oracle 替身
+  config/snapshot 子集抽取、tui_util 逐字抽取），共 2578 行
+  逐字节一致，md5 c9620b90ca77de301087443944ff2e0c；
+  slice 1–5、7–17 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 71 移植
+  单元（70 全模块 + message_value 子集）：
+  - `src/config_observers.rt` ← `lib/config_observers.ml`
+    （310 行）全模块：latest/layers、observe/sources、
+    shell/tool_output/snapshot/websearch editor replay 与
+    image/compaction/watcher/worktree 即时 apply 的不对称
+    保真、websearch 状态机。Config 子集记录投影、Loaded
+    Rc<RefCell> 共享句柄、Snapshot transform 闭包注入。
+  - `src/media_limit.rt` ← `lib/media_limit.ml`（702 行）
+    全模块 + `src/mime.rt` essence 子集 +
+    `src/media_limit_wire.rt` ← `lib/media_limit_wire.ml`
+    （220 行）全模块：parse 五 pattern、bound/measure
+    （system 计量不替换的位置错位 quirk）、learned caps
+    service caller 持、wire 历史转换与 append_notes。
+  - `src/tui_util.rt` + `src/tui_util_tables.rt`（生成，
+    勿手改）← `lib/tui_util.ml` graphemes 子集全表
+    （520 条 range）：decode/codepoints/四表判定/jamo/
+    graphemes，tool_output 注入契约的生产实现。更正：
+    oracle is_extend 含 skin-tone 修饰符
+    （lib/tui_util.ml:577，thumb+modifier 一簇）；diff17
+    抽取漏该行，slice17 替身「两簇」非 oracle 行为，
+    slice17 差分本身不受影响。
+
+- slice 19（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice19_1236/summary.txt`，
+  差分驱动 src/main19.rt + diff19/run_diff19.sh（同表由
+  diff19/gen_drivers.py 从四片 inc 生成；oracle 替身
+  permission/config_load/config/credential/server_seed/
+  ai_core 子集逐字抽取，managed_policy.ml 逐字除 effect
+  改名 effect_ 因 OCaml 5.3 保留字），共 1532 行逐字节
+  一致，md5 fc2ee170f451d3025cdd6c4a186119ff；slice 1–5、
+  7–18 回归仍零 diff、md5 不变，slice 6 仍 4183/4184 已知
+  1 ulp libm exp 差不变）。累计 75 移植单元
+  （74 全模块 + message_value 子集）：
+  - `src/ai_llm_request.rt` ← `lib/ai_llm_request.ml`
+    （205 行）全模块：tool_entry 编解码（永不失败、
+    重复键首匹配、inputSchema 原样保留）、tool_choice
+    （%S 转义文案）、tool_result/text_part/message、
+    make_request（参数结构体，可选 None/空 Vec）。
+  - `src/managed_policy.rt` ← `lib/managed_policy.ml`
+    （128 行）全模块 + `src/permission_managed.rt` ←
+    `lib/permission.ml` managed/wildcard 子集：
+    statements 过滤与 entries rev 序、wildcard DP
+    （尾随 " *" 可选组、UTF-16 单位、无效字节每字节
+    2 单位、ignore_case 折叠范围）、ignores_case 平台
+    注入（os_type + platform_ignores_case 显式参数）、
+    plugin_denied scheme 规则、account orgID 回退。
+    PolicyEntry 宿主投影注入。
+  - `src/flag_service.rt` ← `lib/flag_service.ml`
+    （170 行）全模块 + `src/server_seed_flags.rt` ←
+    `lib/server_seed.ml` flags 子集（827–955 行）：
+    resolve_flags（env all/重复键末胜、last_experimental
+    整段末胜、local_only 强制关、source 三档）、
+    make 关窗 refresh、changed 只报翻转、重入订阅者
+    快照序、start_session_search、gated_tools、registry
+    rebuild 计数。entries/getenv/subscribe/start 注入。
+  - `src/ai_tool_stream.rt` ← `lib/ai_tool_stream.ml`
+    （196 行）全模块 + `src/ai_core.rt` parse_partial
+    子集补入（oracle 162–482 行）：Allow 掩码、repair、
+    fallback 不查尾内容、原子真前缀、Invalid_argument
+    同文案 Err；流 start/append/finish/finish_all，
+    missing 泛型、adapter 省略。
+
+- slice 20（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice20_1241/summary.txt`，
+  差分驱动 src/main20.rt + diff20/run_diff20.sh（同表由
+  diff20/gen_drivers.py 从四片 inc 生成；oracle 替身
+  config/config_load/global_paths/system_prompt/snapshot/
+  mcp/provider_bedrock/kv/sqlite_store 子集逐字抽取，
+  wire 真实 FS fixture、Rattle 假 FS 镜像），共 714 行
+  逐字节一致，md5 daabbc407f76ff7cd797fe2266161bed；
+  slice 1–5、7–10、12–19 回归仍零 diff、md5 不变，
+  slice 6 仍 4183/4184 已知 1 ulp libm exp 差不变；
+  slice 11 回归构建失败为既有问题（ai_core slice19
+  新增 crate::json 依赖、main11 未声明 pub mod json，
+  待修 diff11/gen_drivers.py）。累计 79 移植单元
+  （78 全模块 + message_value 子集）：
+  - `src/tui_slot.rt` ← `lib/tui_slot.ml`（209 行）
+    全模块：replace 边界/嵌套吞没、additive 抑制与
+    降级、未知 placement 落 append、slotted/suppressed
+    序、compose/mounted_paths，纯函数无注入。
+  - `src/tui_graphics.rt` ← `lib/tui_graphics.ml`
+    （220 行）全模块：protocol_of_env（getenv 注入，
+    咨询序/短路钉住）、kitty APC 分块、sixel palette/
+    bands/run 编码；Sys.getenv_opt 绑定不移植。
+  - `src/mcp_resilience.rt` ← `lib/mcp_resilience.ml`
+    （224 行）全模块 + `src/mcp_types.rt` Mcp 子集
+    （类型/decode_skill）：retry/cold_start 63 位回绕、
+    canonical_json、saved_key、saved codec、prune
+    （now_ms/exec 注入，sql_text 端口内）。
+  - `src/config_wire.rt` ← `lib/config_wire.ml`
+    （124 行）全模块 + `src/snapshot.rt` 状态子集：
+    observer_entries 拍平 integration、create 全域
+    apply + cleanup、reload 重置/残留不对称、
+    subscribers prepend 序；exists/tool_output Host
+    注入。
+
+- slice 21（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice21_1245/summary.txt`，
+  差分驱动 src/main21.rt + diff21/run_diff21.sh（同表由
+  diff21/gen_drivers.py 从四片 inc 生成；oracle 替身
+  plugin_transform State 子集逐字抽取，cache 真实 git
+  fixture、Rattle 假 FS/git 镜像），共 692 行逐字节
+  一致，md5 671cfb780d7cb474a7045bfd53f162d0；
+  slice 1–5、7–20 回归仍零 diff、md5 不变（slice 11
+  回归构建已修：diff11/rattle_template.rt 头加
+  pub mod json，213 行零 diff、md5 8d5ae50e 不变），
+  slice 6 仍 4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 83 移植单元（82 全模块 + message_value 子集）：
+  - `src/repository.rt` ← `lib/repository.ml`（343 行）
+    全模块：parse/parse_remote/validate_branch/
+    cache_path/encode_uri_component/same。getenv 注入
+    （OPENCODE_REPO_CLONE_GITHUB_BASE_URL）；scp 形
+    先于 host/path（example.com:8080/a/b、:a/b、
+    file:relative 均 scp 形）、URL 非 github remote
+    保原文大小写、file: authority 丢弃均已钉。
+  - `src/provider_packages.rt` ←
+    `lib/provider_packages.ml`（245 行）全模块：130 行
+    表 + 20 条 keyless 表由 diff21/gen_pkg_table.py
+    生成（勿手改）；auth_of_string/get 别名/
+    package_name/loadable/uses_api_key_auth/
+    oauth_token_key（google-vertex-messages 例外）。
+  - `src/repository_cache.rt` ←
+    `lib/repository_cache.ml`（222 行）全模块：ensure
+    clone/refresh/cached、KV attemptedAt 日界、
+    record_attempt %.0f bankers、legacy refreshedAt
+    不读、fetch/reset 双失败形。git/FS/kv/now_ms 注入
+    （Host 闭包束），per-path 锁为 caller 持注册表
+    （重入为 Host error，oracle 为死锁）。
+  - `src/reference.rt` ← `lib/reference.ml`（230 行）
+    全模块：list_of 过滤（invalid/file/坏 branch
+    丢弃）、source/infos JSON 字段序、service
+    sync_polling→refresh→publish 序、changes 去重
+    （desc-only 仍 publish）、小时 timer 刷新重排、
+    ensure 失败吞没。ensure/publish/schedule/getenv
+    注入，State/changes 复用 slice 10/13 端口。
+
+- slice 22（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice22_1249/summary.txt`，
+  差分驱动 src/main22.rt + diff22/run_diff22.sh（gen_drivers.py
+  生成；oracle 替身 provider_bedrock sha256 子集逐字抽取、
+  tool_glob rg seam 双、tui_util decode 子集；fixture 双侧
+  重置、真实 FS），共 259 行逐字节一致，
+  md5 b97cf6b68ea3517f14e37129f87758bd；
+  slice 1–5、7–21 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 86 移植单元（85 全模块 + message_value 子集）：
+  - `src/bus.rt` ← `lib/bus.ml`（286 行）全模块含
+    Routing：per-aggregate seq、persist encode、listener
+    序/raising 截断、退订 identity token 复刻物理同一、
+    所有权快照（created/moved/forked/deleted）、explicit
+    location 双达、silent replay 不认领 forked。异常走
+    Err 载 Failure payload。
+  - `src/session_blob.rt` ← `lib/session_blob.ml`
+    （248 行）全模块 + `src/mime.rt` base64 子集补入
+    （lib/mime.ml 354–420）：split 去重首胜、kept-inline
+    不对称（tool text/plain 不保留）、data: 头 ;base64
+    精确结尾、stage 0o700/0o400 与已存保字节、错误串为
+    Unix 函数名。FS/Identifier 注入（Host 闭包束）。
+  - `src/fs_search.rt` ← `lib/fs_search.ml`（298 行）
+    全模块：fff 门（truthy 精确集、.git、HOME）、rg
+    argv/分支、walk 跳 .git/深度/symlink、10s 索引缓存
+    caller 持、fff_score DP+boosts+loose 兜底、find
+    双层。env/rg/readdir/lstat/now 注入。
+
+- slice 23（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice23_1256/summary.txt`，
+  差分驱动 src/main23.rt + diff23/run_diff23.sh（gen_drivers.py
+  从三片 inc 生成；oracle 替身 tui_input 61–91 逐字抽取，
+  fixture 双侧重置），共 1104 行逐字节一致，
+  md5 da9188c315e7fcd8531374d1664bcb09；
+  slice 1–5、7–22 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 89 移植单元（88 全模块 + message_value 子集）：
+  - `src/tui_slash.rt` ← `lib/tui_slash.ml`（301 行）
+    全模块 + Tui_input option 子集内嵌（61–91 行）：
+    registry 39 条、resolve 精确字节首胜、completion
+    三源不去重/stable 字节序/display 填充含 alias 长、
+    server 覆盖 builtin、mini 精确隐藏与 :mcp 后缀。
+    纯函数无注入、无异常面。
+  - `src/background_jobs.rt` ← `lib/background_jobs.ml`
+    （303 行）全模块：caller 持 Registry/Job 共享句柄、
+    auto id 单 counter、poll Running 写 body、cancel
+    Already_finished 永不返回、claim 幂等、watch 改
+    watch_step 步机（宿主 0.2s 重复）、blocking/hint
+    age≥3.0。时钟/回调注入，回调 Err 在 oracle
+    try/with 处吞。
+  - `src/debug_log.rt` ← `lib/debug_log.ml`（305 行）
+    全模块：env/args 启用集、redact 前缀/敏感键/scheme
+    全规则、truncate、init 幂等/ensure 只走 env/
+    announce 不对称、0o600 与三行头。Host 闭包束注入
+    env/clock/FS，caller 持状态。
+
+- slice 24（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice24_1304/summary.txt`，
+  差分驱动 src/main24.rt + diff24/run_diff24.sh（gen_drivers.py
+  从三片 inc 生成；oracle verbatim 拷贝，project_id 为
+  7–74 行 sha1 子集抽取、runner_dep_* 为替身子集抽取，
+  drive oracle 真实 socket），共 2430 行逐字节一致，
+  md5 10c14d46844ab592763be5fddc2d66bf；
+  slice 1–5、7–23 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 92 移植单元（91 全模块 + message_value 子集）：
+  - `src/mime.rt` ← `lib/mime.ml`（476 行）全模块补完
+    （essence/base64 子集升全，签名不变）：detect_media_type/
+    detect_media/detect/is_text/extension 表与 alias/
+    detect_media_from_base64/audio_video/is_textual。RIFF
+    未知 form 不回落而 FORM 回落、ftyp compatible 仅 generic
+    品牌扫、EBML 针界 4..64、AAC 先于 MPEG、嵌入 PDF
+    条件、is_text 截断 UTF-8 只查形状、base64 空白剥离
+    触发界均已钉；纯函数无注入无异常面。
+  - `src/drive_ui.rt` ← `lib/drive_ui.ml`（288 行）
+    全模块：capabilities/handshake/handle/dispatch/
+    parse_endpoint/header_value/serve_client/start/stop。
+    Harness 五闭包（Raise::Failure 被 dispatch catch 转
+    错误帧、Raise::Other 传播）、socket Host 闭包束注入、
+    serve_client 步机（喂块→writes/closed）、start 不起
+    线程 accept_step 一迭代宿主契约。offeredVersions 只认
+    Number "1" 精确源文本、无 id 成功不发送但副作用执行、
+    parse_endpoint int_of_string 全语法、bind 端口截断
+    16 位均已钉。
+  - `src/runner_multistep.rt` ← `lib/runner_multistep.ml`
+    （230 行）全模块：ask_of_mode/create 统计 emit/
+    maybe_compact/prompt/drain/三 surface outcome 映射。
+    Permission/Session_runner/Compaction/store/Acp 全
+    注入投影（句柄 token、reply/plan/stop_reason 闭包），
+    stats/last_compaction caller 持共享句柄；事件序、
+    计数先于 on_event、admit Error 短路、reason 文案、
+    无 try/with 异常传播均已钉。
+
+- slice 25（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice25_1313/summary.txt`，
+  差分驱动 src/main25.rt + diff25/run_diff25.sh（gen_drivers.py
+  从三片 inc 生成；oracle verbatim 拷贝，
+  oauth_refresh_dep_message.ml 为 Identifier.ascending
+  确定性替身，deps/file_access oracle 真实 FS fixture），
+  共 1021 行逐字节一致，
+  md5 6c0e7b19df8c58688a5daaeb684b90b2；
+  slice 1–5、7–24 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 95 移植单元（94 全模块 + message_value 子集）：
+  - `src/deps.rt` ← `lib/deps.ml`（320 行）全模块：
+    find_tool/check/first_run/gate/install。ffmpeg 覆盖
+    权威与二次咨询、rg 下载版回落、getenv 缺省不对称、
+    manager 看不到 bin/覆盖、first_run_message 双查与
+    optional 行先求值、gate 首跑四查均已钉；Host 闭包束
+    注入 which/FS/exec，Query 镜像可选参数。
+  - `src/file_access.rt` ← `lib/file_access.ml`（320 行）
+    全模块：resolve/resolve_path/windows_path/
+    external_boundary/project_root/real_prefix/key/always/
+    parent。词法 root-relative、win32 C:/foo 拼 directory
+    quirk、resolve 永不 win32、双 contained internal、
+    real_prefix 深度/loop/NUL 均已钉；Unix 三探针 FsHost
+    注入，type/exists Rc 闭包。
+  - `src/oauth_refresh.rt` ← `lib/oauth_refresh.ml`
+    （329 行）全模块：expiring/lock/refresh/endpoint/
+    外部缓存/resolve。pending 重入、meanwhile discard
+    判据、empty-token on_updated、invalid_grant 文案、
+    scope 切分、缓存严格界、resolve 不传注入时钟 quirk
+    均已钉；复用 credential/json，store/锁/时钟/send/
+    fetch 注入，pending caller 持。
+
+- slice 26（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice26_1322/summary.txt`，
+  差分驱动 src/main26.rt + diff26/run_diff26.sh（gen_drivers.py
+  从 inc 对生成；oracle verbatim 拷贝，探针
+  diff26/probe_plugin_transform.ml 612 行先行），
+  共 702 行逐字节一致，
+  md5 718b9c64e59fdd581eb27bdd42a83a02；
+  slice 1–5、7–25 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。
+  累计 96 移植单元（95 全模块 + message_value 子集）：
+  - `src/plugin_transform.rt` ← `lib/plugin_transform.ml`
+    域段（1–572、816–1174 行，约 940 行）全模块补完
+    （State 573–815 在 plugin_transform_state.rt）：
+    agent/command/skill/provider/model 五编辑器、泛型
+    Registry、client/reverse_handler、seed 解析六函数、
+    editor_ref 五个、create_registry/registry_*/
+    seed_json/apply_snapshot。重复键全替换/全删、clone
+    首位末值去重、force id 前置、非对象 update 原样、
+    provider entry 创建副作用与抛错 phantom、model
+    list 重复 provider 重复输出、register 不立即调用、
+    seed 形状不对称、seed_json model.providers 用当前
+    providers、apply_snapshot 五域 FIFO 事件序/dispose
+    逆序/相同 snapshot 仅 provider+model 重发均已钉；
+    update/client/on_event/report 异常走 Err 载 Failure
+    payload，client 双层 Result。
+  - `src/plugin_transform_state.rt` 两处修正：增补
+    changes_result（fallible 版 changes，published 先
+    更新再 notify）；batch 通知序 LIFO→FIFO（oracle
+    cons+List.rev 为最旧先发，slice 10/17 单 State
+    batch 未暴露，apply_snapshot 五域事件序暴露，
+    回归 slice 10/17 仍零 diff）。
+
+
+- slice 27（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice27_1329/summary.txt`，
+  差分驱动 src/main27.rt + diff27/run_diff27.sh（oracle
+  替身由 diff27/gen_stubs.py 逐字抽取，探针
+  diff27/probe27.ml 329 行先行），共 404 行逐字节一致，
+  md5 72d041a14f94c9d425260fb9411a7b66；slice 1–5、7–26
+  回归仍零 diff、md5 不变，slice 6 仍 4183/4184 已知
+  1 ulp libm exp 差不变）。累计 99 移植单元
+  （98 全模块 + message_value 子集）：
+  - `src/identity_wire.rt` ← `lib/identity_wire.ml`
+    （235 行）全模块 + Identity 子集（info_of_json/
+    error/referenced/fill/bearer/request_headers/owns/
+    rejected/claims/sign_in_status/sign_in_label +
+    Oauth_exec.base64url_decode）与 Mcp_wiring
+    integration_id 子集：configured/providers 替换移
+    末位、command/unknown 清 methods、oidc 单 sign-in
+    + shared 连接逆序 prepend、required 且无 saved 才
+    needs_auth、provider_headers token 先行且引用时
+    filled 原样（含旧 Authorization）、MCP identity
+    凭据落 identity:<id> 而注册仅 oidc。Config/
+    Auth_login/Connect/Mcp 投影（Method 对 form 字段
+    类型泛型），create_service 注入。
+  - `src/jsonc_edit.rt` ← `lib/jsonc_edit.ml`（363 行）
+    全模块 + `src/config_update.rt` ←
+    `lib/config_update.ml`（319 行）全模块：重复键末
+    occurrence 替换/删除、key 转义朴素解码（\n 键
+    名为 anb、\u0061 不命中）、trailing comma 插入
+    末键/中间键换行不对称、非对象中间值整段替换、
+    patch last-key-wins、legacy agent/mode 原地编辑
+    与 variant 拆分、title small_model 空 agents.title
+    保留、update 选最后存在候选。FS Host 闭包束注入
+    （stat/read/exists/mkdir/write/current），
+    update_lock 为 caller 持 token。
+  - `src/tui_util.rt` width/ansi/path 段补入（oracle
+    50–88 + 937–1656，wide 表 108 range 生成入
+    tui_util_tables.rt）：cp_width/grapheme_width/
+    strip_ansi/string_width（ZWJ/keycap/VS16/RI 才走
+    grapheme 路径）、titlecase/locale_number（K/M 界、
+    int_of_float 越界 0、string_of_float %.12g）、
+    take_width ANSI 透传+reset、truncate_basename/
+    truncate_file_path（drive/UNC root）、wrap_rows/
+    wrap_cursor、path-format 全段。tui_util 余
+    timing/clamp/utf8 助手与 1657–2291 未移植。
+
+- slice 28（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice28_1341/summary.txt`，
+  差分驱动 src/main28.rt + diff28/run_diff28.sh（三片
+  inc 对在 diff28/generation|tsp|tui/，探针先行），共
+  1725 行逐字节一致，md5 6f44748538eec18ed458e14288e816a9；
+  slice 1–5、7–27 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 102
+  移植单元（101 全模块 + message_value 子集）：
+  - `src/generation.rt` ← `lib/generation.ml`（337 行）
+    全模块：虚拟毫秒时钟 drive/wait/result_events、
+    polling/duration 解析与 format_duration、observation
+    JSON。首 poll t=0、poll 严格在 deadline 前、
+    interrupt 仅 sleep 内 now<at<=until、take emit 后查、
+    终态恒经 route.result 取值、NaN/inf 按 OCaml 多态
+    min/max。route/emit/expand 闭包注入（Ready/Hang），
+    异常走 Err 全传播（oracle 无 try/with）。
+  - `src/tool_schema_projection.rt` ←
+    `lib/tool_schema_projection.ml`（392 行）全模块：
+    gemini/moonshot sanitizer、cut_loops $ref 切环、
+    object_root 塌缩、sanitizer 选择（显式>protocol>
+    模型名，未知阻断回落）、tools namespace 递归、
+    empty_input/strip_schema_key/issue 文案。纯函数，
+    唯一注入 validate 闭包（Issues/Thrown 两通道）。
+  - `src/tui_util.rt` 余部收尾（1266→2437 行，全模块
+    2291 行闭合）：timing_log（env/now/append 注入）/
+    clamp/map_tail/take_tail、utf8 助手、1657–2291
+    filetype（表生成入 tui_util_tables.rt）/marquee/
+    model/session/permission/error-details/collapse/
+    parse/traits。唯一偏离 session_family 环输入
+    oracle 不终止、端口 seen 守卫终止。
+
+- slice 29（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice29_1347/summary.txt`，
+  差分驱动 src/main29.rt + diff29/run_diff29.sh（四片
+  inc 对在 diff29/jsonfix|usage_limits|server9|ai_speech/，
+  探针先行），共 1503 行逐字节一致，
+  md5 9a739e901e4704ed2bf596199743c261；
+  slice 1–5、7–28 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 105
+  移植单元（104 全模块 + message_value 子集）：
+  - json 修复：`src/json.rt` float_of_string_opt 本体
+    跳前导 C isspace（space/\t/\n/\x0b/\x0c/\r，符号前
+    亦可；尾随与符号后空白仍拒），对齐 oracle；
+    generation.rt 本地 wrapper 删除直调。差分 83 行
+    （直测 + as_float/equal + duration VT 形）。
+  - `src/usage_limits.rt` ← `lib/usage_limits.ml`
+    （346 行）全模块：budget/meter 解码、read_budgets/
+    read_go、announce 节流、get。Credential 投影、
+    Identity.parse_iso8601_ms 与 Connect console 两函数
+    注入（头注契约，oracle 逐字抽取替身）；raising 点
+    走 Err 全传播永不转 Unavailable。
+  - `src/server9.rt` ← `lib/server9.ml`（352 行）
+    全模块：follow 队列/backoff/reindex/catch-up、race
+    guard、stats SQL、静态资产/content-type/CSP/theme
+    preload/etag/If-None-Match/brotli。caller 持状态
+    步机（wait_idle 改 step + 广播点契约）、事件
+    identity token、etag int_of_string 抛错走 Err。
+  - `src/ai_speech.rt` ← `lib/ai_speech.ml`（399 行）
+    全模块：describe 三 provider、check_unsupported、
+    classify 三方、parse_record/records_of_chunks。
+    纯函数无注入无异常面；?speed/?language 以
+    Option<Option<_>> 镜像。
+
+- slice 30（2027-01-02，证据
+  `~/workspace/ococ-sla/evidence/rattle_slice30_1355/summary.txt`，
+  差分驱动 src/main30.rt + diff30/run_diff30.sh（三片
+  inc 对在 diff30/skill_discovery|openapi|qr/，探针先行），
+  共 1396 行逐字节一致，
+  md5 170e9402742db8e5468436273062abf7；
+  slice 1–5、7–29 回归仍零 diff、md5 不变，slice 6 仍
+  4183/4184 已知 1 ulp libm exp 差不变）。累计 108
+  移植单元（107 全模块 + message_value 子集）：
+  - `src/skill_discovery.rt` ← `lib/skill_discovery.ml`
+    （374 行）全模块：index 解码、fetch 重试、pull
+    缓存/staging swap、pull_memoized。sha1_hex 实为
+    MD5（端口内实现）；Http_engine.split_head 旧 index
+    切分 bug-for-bug 保真；Host 闭包束注入
+    http/sleep/random/FS，pull_cache caller 持。
+  - `src/openapi.rt` ← `lib/openapi.ml`（402 行）
+    全模块：lift 参数 description、canonical/shape、
+    collapse/stabilize 匿名改名（sha256 12hex）、
+    base64/gunzip、document/web。Openapi_snapshot 与
+    Global_paths.current 注入，run_gzip 宿主闭包，
+    cache caller 持；canonical/stabilize 抛错走 Err。
+  - `src/qr.rt` ← `lib/qr.ml`（416 行）全模块：
+    ECC L byte mode、版本 1–40 最小选择（最大 2953
+    字节）、8 掩码 penalty 选优、format/version 信息、
+    svg/unicode 渲染。纯函数无依赖；raising 点走 Err
+    载 Invalid_argument 文案。
+
+## 下一步
+
+skill_discovery、openapi、qr 全模块已落地。剩余盘点：
+cat-sla/lib 270 模块 337213 行，已移植全模块 107 个
+（25553 行，7.6%），剩余 163 模块 311660 行。
+下一片候选（小模块/依赖已就绪优先）：
+api_with 403 / connect_exec 413 / wellknown 415 行；
+mcp_skill 421 / worktree_wire 424 / form_elicitation
+433 行。
+每片先探 oracle 钉语义、子集优先，差分入 evidence。
+证明模式（verdict）暂不用，日常 --unproved。

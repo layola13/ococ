@@ -1,0 +1,417 @@
+// Port of OCaml lib/ai_llm_request.ml (cat-sla, frozen oracle,
+// 205 lines, Json-only): LLM request constructors — ergonomic
+// input normalizes into a plain request: system text parts, a
+// user message from the prompt, recursive tool namespaces,
+// tool-choice modes, and tool-result values typed by shape.
+// Request options stay separate from route/model defaults.
+// Strings are byte strings (Vec<u8>); Json is crate::json::Json.
+//
+// Quirks pinned by diff19/probe_req.ml (338 lines, incl. every
+// single byte through tool_choice_of_string):
+// - tool_entry_of_json never fails: a non-object, or an object
+//   whose first "type" field is not exactly String "namespace"
+//   (missing, wrong type, "Namespace", ...), decodes as a Tool;
+//   missing/wrong-typed name/description default to "", a
+//   missing inputSchema defaults to Object [] but a present
+//   one is kept verbatim (even Null or a String), async is
+//   Some only when the first "async" field is a Bool (Some
+//   false is kept and re-encoded). Namespace description is
+//   Some only for a String, tools only for an Array (items
+//   decode recursively, non-objects become default Tools).
+//   Duplicate keys: first occurrence wins for every field
+//   (List.assoc_opt), including a first non-Bool async or a
+//   first Null namespace description shadowing later values.
+//   Extra fields are ignored in both branches.
+// - tool_entry_to_json field order is type/name/description/
+//   inputSchema[/async] for tools and type/name[/description]/
+//   tools for namespaces; None optionals are omitted, never
+//   Null.
+// - tool_choice_of_string accepts exactly "auto"/"none"/
+//   "required" (case- and whitespace-sensitive); anything
+//   else, including "" and "tool", is Err carrying the oracle
+//   message with the name in OCaml %S quoting: double quotes
+//   around, \" and \\ escaped, \n \r \t \b named, printable
+//   ASCII (32..=126) raw, every other byte as \ddd decimal
+//   (so \f is \012, \v is \011, 0x7f is \127, UTF-8 bytes are
+//   escaped per byte).
+// - tool_result_value infers "text" only for Json::String,
+//   "json" for every other shape; an explicit result_type
+//   (even "") always wins.
+// - text_part appends cache as {"type": cache} only when
+//   present (Some "" included).
+// - make_request: kind is always "language"; a system string
+//   becomes exactly one text part (no cache), otherwise the
+//   system list is empty; the prompt becomes a user message
+//   appended AFTER any supplied messages.
+
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub enum ToolEntry {
+    Tool {
+        name: Vec<u8>,
+        description: Vec<u8>,
+        input_schema: Json,
+        async_: Option<bool>,
+    },
+    Namespace {
+        name: Vec<u8>,
+        description: Option<Vec<u8>>,
+        tools: Vec<ToolEntry>,
+    },
+}
+
+fn s(value: &[u8]) -> Json {
+    Json::String(Vec::from(value))
+}
+
+fn field<'a>(name: &[u8], fields: &'a [(Vec<u8>, Json)]) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(key, _)| key.as_slice() == name)
+        .map(|(_, value)| value)
+}
+
+fn string_field(name: &[u8], fields: &[(Vec<u8>, Json)]) -> Option<Vec<u8>> {
+    match field(name, fields) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn tool_entry_to_json(entry: &ToolEntry) -> Json {
+    match entry {
+        ToolEntry::Tool {
+            name,
+            description,
+            input_schema,
+            async_,
+        } => {
+            let mut fields = vec![
+                (Vec::from(&b"type"[..]), s(b"tool")),
+                (Vec::from(&b"name"[..]), Json::String(name.clone())),
+                (
+                    Vec::from(&b"description"[..]),
+                    Json::String(description.clone()),
+                ),
+                (
+                    Vec::from(&b"inputSchema"[..]),
+                    input_schema.clone(),
+                ),
+            ];
+            if let Some(async_) = async_ {
+                fields.push((Vec::from(&b"async"[..]), Json::Bool(*async_)));
+            }
+            Json::Object(fields)
+        }
+        ToolEntry::Namespace {
+            name,
+            description,
+            tools,
+        } => {
+            let mut fields = vec![
+                (Vec::from(&b"type"[..]), s(b"namespace")),
+                (Vec::from(&b"name"[..]), Json::String(name.clone())),
+            ];
+            if let Some(description) = description {
+                fields.push((
+                    Vec::from(&b"description"[..]),
+                    Json::String(description.clone()),
+                ));
+            }
+            fields.push((
+                Vec::from(&b"tools"[..]),
+                Json::Array(tools.iter().map(tool_entry_to_json).collect()),
+            ));
+            Json::Object(fields)
+        }
+    }
+}
+
+pub fn tool_entry_of_json(json: &Json) -> ToolEntry {
+    let fields = match json {
+        Json::Object(fields) => fields,
+        _ => {
+            return ToolEntry::Tool {
+                name: Vec::new(),
+                description: Vec::new(),
+                input_schema: Json::Object(Vec::new()),
+                async_: None,
+            };
+        }
+    };
+    match field(b"type", fields) {
+        Some(Json::String(type_)) if type_.as_slice() == b"namespace" => {
+            let tools = match field(b"tools", fields) {
+                Some(Json::Array(items)) => {
+                    items.iter().map(tool_entry_of_json).collect()
+                }
+                _ => Vec::new(),
+            };
+            ToolEntry::Namespace {
+                name: string_field(b"name", fields).unwrap_or_default(),
+                description: string_field(b"description", fields),
+                tools,
+            }
+        }
+        _ => ToolEntry::Tool {
+            name: string_field(b"name", fields).unwrap_or_default(),
+            description: string_field(b"description", fields)
+                .unwrap_or_default(),
+            input_schema: match field(b"inputSchema", fields) {
+                Some(value) => value.clone(),
+                None => Json::Object(Vec::new()),
+            },
+            async_: match field(b"async", fields) {
+                Some(Json::Bool(value)) => Some(*value),
+                _ => None,
+            },
+        },
+    }
+}
+
+// GenerationOptions portable knobs, in schema field order.
+// (Oracle value list; returned fresh on each call.)
+pub fn generation_option_fields() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"maxTokens"[..]),
+        Vec::from(&b"temperature"[..]),
+        Vec::from(&b"topP"[..]),
+        Vec::from(&b"topK"[..]),
+        Vec::from(&b"frequencyPenalty"[..]),
+        Vec::from(&b"presencePenalty"[..]),
+        Vec::from(&b"seed"[..]),
+        Vec::from(&b"stop"[..]),
+    ]
+}
+
+#[derive(Clone, Drop)]
+pub enum ToolChoice {
+    Auto,
+    NoneChoice,
+    Required,
+    ToolNamed(Vec<u8>),
+}
+
+// OCaml %S quoting (see header): quotes around, \" \\ \n \r \t
+// \b named, printable ASCII raw, other bytes as \ddd decimal.
+fn quote_ocaml(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+// A tool-choice string is always a mode; forcing a tool takes
+// the object form. Err carries the oracle %S message bytes.
+pub fn tool_choice_of_string(name: &[u8]) -> Result<ToolChoice, Vec<u8>> {
+    match name {
+        b"auto" => Ok(ToolChoice::Auto),
+        b"none" => Ok(ToolChoice::NoneChoice),
+        b"required" => Ok(ToolChoice::Required),
+        _ => {
+            let mut message =
+                Vec::from(&b"force a tool with { type: \"tool\", name: "[..]);
+            message.extend_from_slice(&quote_ocaml(name));
+            message.extend_from_slice(b" }");
+            Err(message)
+        }
+    }
+}
+
+pub fn tool_choice_to_json(choice: &ToolChoice) -> Json {
+    match choice {
+        ToolChoice::Auto => {
+            Json::Object(vec![(Vec::from(&b"type"[..]), s(b"auto"))])
+        }
+        ToolChoice::NoneChoice => {
+            Json::Object(vec![(Vec::from(&b"type"[..]), s(b"none"))])
+        }
+        ToolChoice::Required => {
+            Json::Object(vec![(Vec::from(&b"type"[..]), s(b"required"))])
+        }
+        ToolChoice::ToolNamed(name) => Json::Object(vec![
+            (Vec::from(&b"type"[..]), s(b"tool")),
+            (Vec::from(&b"name"[..]), Json::String(name.clone())),
+        ]),
+    }
+}
+
+// ToolResultValue.make: strings are text unless typed json.
+// result_type is the oracle ?result_type optional.
+pub fn tool_result_value(result_type: Option<&[u8]>, result: &Json) -> Json {
+    let type_: Vec<u8> = match result_type {
+        Some(type_) => Vec::from(type_),
+        None => match result {
+            Json::String(_) => Vec::from(&b"text"[..]),
+            _ => Vec::from(&b"json"[..]),
+        },
+    };
+    Json::Object(vec![
+        (Vec::from(&b"type"[..]), Json::String(type_)),
+        (Vec::from(&b"value"[..]), result.clone()),
+    ])
+}
+
+// id/name are the oracle ~id/~name labels, result_type the
+// ?result_type optional.
+pub fn tool_result_part(
+    id: &[u8],
+    name: &[u8],
+    result_type: Option<&[u8]>,
+    result: &Json,
+) -> Json {
+    Json::Object(vec![
+        (Vec::from(&b"type"[..]), s(b"tool-result")),
+        (Vec::from(&b"id"[..]), Json::String(Vec::from(id))),
+        (Vec::from(&b"name"[..]), Json::String(Vec::from(name))),
+        (
+            Vec::from(&b"result"[..]),
+            tool_result_value(result_type, result),
+        ),
+    ])
+}
+
+#[derive(Clone, Drop)]
+pub struct Message {
+    pub role: Vec<u8>,
+    pub content: Vec<Json>,
+}
+
+// cache is the oracle ?cache optional.
+pub fn text_part(cache: Option<&[u8]>, text: &[u8]) -> Json {
+    let mut fields = vec![
+        (Vec::from(&b"type"[..]), s(b"text")),
+        (Vec::from(&b"text"[..]), Json::String(Vec::from(text))),
+    ];
+    if let Some(cache) = cache {
+        fields.push((
+            Vec::from(&b"cache"[..]),
+            Json::Object(vec![(
+                Vec::from(&b"type"[..]),
+                Json::String(Vec::from(cache)),
+            )]),
+        ));
+    }
+    Json::Object(fields)
+}
+
+pub fn user_message(text: &[u8]) -> Message {
+    Message {
+        role: Vec::from(&b"user"[..]),
+        content: vec![text_part(None, text)],
+    }
+}
+
+pub fn assistant_message(text: &[u8]) -> Message {
+    Message {
+        role: Vec::from(&b"assistant"[..]),
+        content: vec![text_part(None, text)],
+    }
+}
+
+// Chronological system updates are their own messages,
+// separate from the initial system prompt.
+pub fn system_message(parts: Vec<Json>) -> Message {
+    Message {
+        role: Vec::from(&b"system"[..]),
+        content: parts,
+    }
+}
+
+pub fn tool_message(parts: Vec<Json>) -> Message {
+    Message {
+        role: Vec::from(&b"tool"[..]),
+        content: parts,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Request {
+    pub model_id: Vec<u8>,
+    pub provider: Vec<u8>,
+    pub kind: Vec<u8>,
+    pub system: Vec<Json>,
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolEntry>,
+    pub tool_choice: Option<ToolChoice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub native: Option<Json>,
+    pub http: Option<Json>,
+    // Model defaults/compatibility ride on the model, never
+    // copied into the request.
+    pub model_options: Option<Json>,
+    pub model_compatibility: Option<Json>,
+}
+
+// make_request parameters, mirroring the oracle labeled and
+// optional arguments: model_id/provider are the required
+// ~model_id/~provider labels; system/prompt/tool_choice/
+// max_tokens/temperature/native/http/model_options/
+// model_compatibility are the ?optionals (None = omitted);
+// messages/tools are the ?(messages = []) / ?(tools = [])
+// defaulted optionals (empty Vec = omitted). No injected
+// closures: the oracle module is pure.
+#[derive(Clone, Drop)]
+pub struct MakeRequestParams {
+    pub model_id: Vec<u8>,
+    pub provider: Vec<u8>,
+    pub system: Option<Vec<u8>>,
+    pub prompt: Option<Vec<u8>>,
+    pub messages: Vec<Message>,
+    pub tools: Vec<ToolEntry>,
+    pub tool_choice: Option<ToolChoice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub native: Option<Json>,
+    pub http: Option<Json>,
+    pub model_options: Option<Json>,
+    pub model_compatibility: Option<Json>,
+}
+
+// ai.request normalization: prompt becomes a user message
+// after any supplied messages; system string becomes one text
+// part; passing a built request back through returns it
+// unchanged (physical identity of messages is the caller's
+// record).
+pub fn make_request(params: MakeRequestParams) -> Request {
+    let mut messages = params.messages;
+    if let Some(prompt) = &params.prompt {
+        messages.push(user_message(prompt));
+    }
+    Request {
+        model_id: params.model_id,
+        provider: params.provider,
+        kind: Vec::from(&b"language"[..]),
+        system: match &params.system {
+            Some(text) => vec![text_part(None, text)],
+            None => Vec::new(),
+        },
+        messages,
+        tools: params.tools,
+        tool_choice: params.tool_choice,
+        max_tokens: params.max_tokens,
+        temperature: params.temperature,
+        native: params.native,
+        http: params.http,
+        model_options: params.model_options,
+        model_compatibility: params.model_compatibility,
+    }
+}

@@ -1,0 +1,275 @@
+// Port of OCaml lib/oauth_page.ml (cat-sla, frozen
+// oracle), full module: branded HTML pages for local
+// OAuth callback servers. Constants and templates live in
+// oauth_page_tables.rt, generated from the oracle by
+// diff14/gen_oauth.py (do not hand-edit). Assembly is
+// single-pass like the oracle's Printf.sprintf: substituted
+// values are never rescanned for markers. Escaping matches
+// the oracle exactly, including the raw (unescaped)
+// status, message, body and script insertions. Byte
+// strings.
+
+use crate::json::{self, Json};
+use crate::oauth_page_tables as tables;
+
+fn join(chunks: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for chunk in chunks {
+        out.extend_from_slice(chunk);
+    }
+    out
+}
+
+pub fn light_vars() -> Vec<u8> {
+    join(tables::LIGHT_VARS_CHUNKS)
+}
+
+pub fn dark_vars() -> Vec<u8> {
+    join(tables::DARK_VARS_CHUNKS)
+}
+
+pub fn styles() -> Vec<u8> {
+    join(tables::STYLES_CHUNKS)
+}
+
+pub fn wordmark() -> Vec<u8> {
+    join(tables::WORDMARK_CHUNKS)
+}
+
+pub fn auto_close_script() -> Vec<u8> {
+    join(tables::AUTO_CLOSE_SCRIPT_CHUNKS)
+}
+
+pub fn escape_html(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(value.len());
+    for &c in value {
+        match c {
+            b'&' => out.extend_from_slice(b"&amp;"),
+            b'<' => out.extend_from_slice(b"&lt;"),
+            b'>' => out.extend_from_slice(b"&gt;"),
+            b'"' => out.extend_from_slice(b"&quot;"),
+            b'\'' => out.extend_from_slice(b"&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+// Single-pass marker substitution over a generated
+// template; earliest marker wins at each position.
+fn assemble(template: &[u8], subs: &[(&[u8], Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < template.len() {
+        let mut matched = false;
+        for (marker, value) in subs {
+            if template[i..].starts_with(marker) {
+                out.extend_from_slice(value);
+                i += marker.len();
+                matched = true;
+                break;
+            }
+        }
+        if !matched {
+            out.push(template[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn render_card(
+    status: &[u8],
+    headline: &[u8],
+    message: &[u8],
+    detail: Option<&[u8]>,
+    footnote: &[u8],
+) -> Vec<u8> {
+    let detail = match detail {
+        Some(detail) => {
+            let mut start = 0;
+            let mut stop = detail.len();
+            while start < detail.len()
+                && matches!(detail[start], b' ' | b'\t' | b'\n' | b'\r')
+            {
+                start += 1;
+            }
+            while stop > start
+                && matches!(detail[stop - 1], b' ' | b'\t' | b'\n' | b'\r')
+            {
+                stop -= 1;
+            }
+            if start == stop {
+                None
+            } else {
+                Some(&detail[start..stop])
+            }
+        }
+        None => None,
+    };
+    let detail_part = match detail {
+        Some(detail) => {
+            let mut part = Vec::from(&b"id=\"oc-detail\">"[..]);
+            part.extend_from_slice(&escape_html(detail));
+            part
+        }
+        None => Vec::from(&b"id=\"oc-detail\" hidden>"[..]),
+    };
+    assemble(
+        &join(tables::CARD_TEMPLATE_CHUNKS),
+        &[
+            (b"@@STATUS@@", Vec::from(status)),
+            (b"@@WORDMARK@@", wordmark()),
+            (b"@@ICON_SPINNER@@", join(tables::ICON_SPINNER_CHUNKS)),
+            (b"@@ICON_CHECK@@", join(tables::ICON_CHECK_CHUNKS)),
+            (b"@@ICON_CROSS@@", join(tables::ICON_CROSS_CHUNKS)),
+            (b"@@ICON_DASH@@", join(tables::ICON_DASH_CHUNKS)),
+            (b"@@HEADLINE@@", escape_html(headline)),
+            (b"@@MESSAGE@@", Vec::from(message)),
+            (b"id=\"oc-detail\">@@DETAIL@@", detail_part),
+            (b"@@FOOTNOTE@@", escape_html(footnote)),
+        ],
+    )
+}
+
+pub fn render_document(
+    title: &[u8],
+    body: &[u8],
+    script: Option<&[u8]>,
+) -> Vec<u8> {
+    let script_part = match script {
+        Some(script) => {
+            let mut part = Vec::from(&b"\n    <script>"[..]);
+            part.extend_from_slice(script);
+            part.extend_from_slice(b"</script>");
+            part
+        }
+        None => Vec::new(),
+    };
+    assemble(
+        &join(tables::DOCUMENT_TEMPLATE_CHUNKS),
+        &[
+            (b"@@TITLE@@", escape_html(title)),
+            (b"@@STYLES@@", styles()),
+            (b"@@BODY@@", Vec::from(body)),
+            (b"\n    <script>@@SCRIPT@@</script>", script_part),
+        ],
+    )
+}
+
+fn connected_message(provider: Option<&[u8]>, verb: &[u8], fallback: &[u8]) -> Vec<u8> {
+    match provider {
+        Some(provider) => {
+            let mut message = Vec::from(&b"OpenCode "[..]);
+            message.extend_from_slice(verb);
+            message.extend_from_slice(&escape_html(provider));
+            message.push(b'.');
+            message
+        }
+        None => Vec::from(fallback),
+    }
+}
+
+pub fn success(provider: Option<&[u8]>, auto_close: bool) -> Vec<u8> {
+    let body = render_card(
+        b"success",
+        b"Authorization successful",
+        &connected_message(
+            provider,
+            b"is now connected to ",
+            b"OpenCode is now authorized.",
+        ),
+        None,
+        b"You can close this window.",
+    );
+    let script = auto_close_script();
+    render_document(
+        b"Authorization successful",
+        &body,
+        if auto_close { Some(&script) } else { None },
+    )
+}
+
+pub fn error(provider: Option<&[u8]>, detail: &[u8]) -> Vec<u8> {
+    let body = render_card(
+        b"error",
+        b"Authorization failed",
+        &connected_message(
+            provider,
+            b"couldn't finish connecting to ",
+            b"OpenCode couldn't complete authorization.",
+        ),
+        Some(detail),
+        b"Close this window and try again from OpenCode.",
+    );
+    render_document(b"Authorization failed", &body, None)
+}
+
+pub fn cancelled(provider: Option<&[u8]>) -> Vec<u8> {
+    let body = render_card(
+        b"cancelled",
+        b"Authorization cancelled",
+        &match provider {
+            Some(provider) => {
+                let mut message =
+                    Vec::from(&b"You didn't connect OpenCode to "[..]);
+                message.extend_from_slice(&escape_html(provider));
+                message.push(b'.');
+                message
+            }
+            None => Vec::from(&b"OpenCode wasn't connected."[..]),
+        },
+        None,
+        b"You can close this window.",
+    );
+    render_document(b"Authorization cancelled", &body, None)
+}
+
+pub fn script_string(value: &[u8]) -> Vec<u8> {
+    let json = json::to_string(&Json::String(Vec::from(value)));
+    let mut out = Vec::with_capacity(json.len());
+    for &c in &json {
+        if c == b'<' {
+            out.extend_from_slice(b"\\u003c");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub fn bootstrap_script(token_path: &[u8], provider: Option<&[u8]>) -> Vec<u8> {
+    assemble(
+        &join(tables::BOOTSTRAP_TEMPLATE_CHUNKS),
+        &[
+            (
+                b"\"@@PROVIDER@@\"",
+                script_string(provider.unwrap_or(b"")),
+            ),
+            (b"\"@@TOKEN@@\"", script_string(token_path)),
+        ],
+    )
+}
+
+pub fn bootstrap(token_path: &[u8], provider: Option<&[u8]>) -> Vec<u8> {
+    let body = render_card(
+        b"pending",
+        b"Finishing sign-in",
+        &match provider {
+            Some(provider) => {
+                let mut message = Vec::from(&b"Completing your "[..]);
+                message.extend_from_slice(&escape_html(provider));
+                message.extend_from_slice(b" authorization.");
+                message
+            }
+            None => Vec::from(&b"Completing authorization."[..]),
+        },
+        None,
+        b"You can close this window once sign-in finishes.",
+    );
+    render_document(
+        b"Finishing sign-in",
+        &body,
+        Some(&bootstrap_script(token_path, provider)),
+    )
+}

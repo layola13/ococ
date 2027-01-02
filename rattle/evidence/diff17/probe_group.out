@@ -1,0 +1,81 @@
+1a ungrouped [notify:A=1]
+1b val=1 rev=4 failed=true
+1b log [report:A:Failure("boom"):failed=true:revA=3;notify:A=1;report-after-thunk;notify:A=1]
+1c after dispose val=1 rev=4
+1c log []
+1d failed-reg val=1 rev=4
+1d log []
+1e failed-dispose rev=4
+1f reload val=1 rev=5
+1f log [notify:A=1]
+1g val=3 rev=6
+1g log [notify:A=3]
+2a val=0 rev=4
+2a log [notify:B=5;report2:B;notify:B=0]
+2b after saved thunk val=0 rev=5
+2b log [notify:B=0]
+2c thunk twice rev=6
+2c log [notify:B=0]
+3 setup [notify:3X=1;notify:3Y=10;notify:3X=3;notify:3Y=30]
+3 valX=0 revX=5 valY=0 revY=6 failed=true
+3 log [report3:3Y;notify:3Y=0;notify:3X=0;notify:3Y=0]
+4a revC=3 revD=3 failed=true
+4a log [notify:C=1;report4:D;notify:D=0;notify:C=0;notify:D=0]
+4b revC=3 revD=3 valC=0
+4b log []
+4c setup [notify:C2=1;notify:D2=10]
+4d disposed revC2=3 valC2=0
+4d log [notify:C2=0]
+4e revC2=4 revD2=4 valC2=0 valD2=0
+4e log [report4b:D2;notify:D2=0;notify:C2=0;notify:D2=0]
+5a val=111
+5a log [notify:E=1;notify:E=11;notify:E=111]
+5b after disable g5b val=101 rev=5 failedB=true failedA=false
+5b log [report5b:manual;notify:E=101]
+5c after disable g5a val=0 rev=8
+5c log [report5a:manual;notify:E=0]
+5d val=7 (7 kept => ungrouped after raise)
+5d log [caught:body-boom;notify:E=7;report5c:manual]
+5e with_group value=42
+6a setup [notify:F=1;notify:F=11]
+6b rev=4 failed=true
+6b log [report6;caught6:report-boom]
+6c get val=1 rev=4
+6c log []
+7a setup [notify:GY=10]
+7b setup [notify:HY=10;notify:HX=1]
+7c revHX=4 revHY=2 failed=true
+7c log [report7b:HX;notify:HX=0;caught7b:listener-boom]
+7d valHX=0 valHY=0
+7d log []
+8a val=1 rev=4 runs=3
+8a log [notify:H=1;report8:H;notify:H=1;notify:H=1]
+8b val=101 runs=5
+8b log [notify:H=101]
+8c setup [notify:H2=10;notify:H2=110]
+8d val=100 runs=[grouped;after]
+8d log [report8b:H2;notify:H2=100;notify:H2=100]
+9a reports=1 failed=true
+9b val=0 rev=0
+9b log []
+10b val=0 rev=3
+10b log [report10b:J2;report-get J2=0 rev=2;notify:J2=0;notify:J2=0]
+11a setup [notify:K=3]
+11b val=0 rev=4
+11b log [report11:K;in-batch val=0 rev=2;notify:K=0]
+12a setup [notify:L=4]
+12b val=4 rev=2
+12b log []
+12c val=4 rev=3 failed=true
+12c log [report12:manual12]
+12d val=4 rev=3
+12d log []
+13 log [report13:M:Failure("a\"b\\c\nd\te\001\255\128");notify:M=0;notify:M=0]
+14a setup [notify:O=10;notify:N=1]
+14b valN=0 revN=5 valO=0 revO=3 failed=true
+14b log [notify:N=0;report14:N;notify:N=0;notify:O=0;notify:N=0]
+15 log []
+16a val=101 rev=2
+16a log [notify:P16=101;notify:P16=101]
+16b val=0 rev=5
+16b log [report16:manual16;notify:P16=0]

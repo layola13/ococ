@@ -1,0 +1,340 @@
+parse 0 [image] max=3 msg=6d6178203320696d61676573
+parse 1 [image] max=3 msg=6d6178696d756d203320696d61676573
+parse 2 [image] max=3 msg=4d4158203320494d41474553
+parse 3 [image,pdf,video,audio] max=3 msg=6d61783a33
+parse 4 [image] max=3 msg=6d61783a203320696d61676573
+parse 5 [image] max=3 msg=6d617820283320696d61676573
+parse 6 [image,pdf,video,audio] max=3 msg=6d61782833
+parse 7 [image,pdf,video,audio] max=3 msg=6d617820616c6c6f7765642033
+parse 8 [image] max=3 msg=6d617820616c6c6f77656420696d616765732033
+parse 9 [image] max=3 msg=6d617820616c6c6f776564206e756d626572206f6620696d616765732069732033
+parse 10 [image] max=3 msg=6d6178206e756d626572206f6620696d616765732033
+parse 11 [image] max=3 msg=6d617820696d616765732033
+parse 12 [image] max=3 msg=6d617820696d616765733a2033
+parse 13 [image] max=3 msg=6d617820696d6167657320666f72206d6f64656c206770742d346f2069732033
+parse 14 [image,pdf,video,audio] max=3 msg=6d617820666f72206d6f64656c20782033
+parse 15 [image,pdf,video,audio] max=3 msg=6d6178206f662033
+parse 16 [image,pdf,video,audio] max=3 msg=6d61782069732033
+parse 17 [image] max=None msg=6d6178206f6620696d616765732033
+parse 18 [image] max=None msg=6d617820697320696d616765732033
+parse 19 [image,pdf,video,audio] max=None msg=6d6178696d616c2033
+parse 20 [image] max=None msg=786d6178203320696d61676573
+parse 21 [image] max=None msg=5f6d6178203320696d61676573
+parse 22 [image] max=None msg=6d61783320696d61676573
+parse 23 [image,pdf,video,audio] max=None msg=6d61782033696d61676573
+parse 24 [image] max=0 msg=6d6178203020696d61676573
+parse 25 [image] max=7 msg=6d6178203030303720696d61676573
+parse 26 [image] max=4611686018427387903 msg=6d617820393939393939393939393939393939393939393939393920696d61676573
+parse 27 [image] max=4611686018427387903 msg=6d6178203436313136383630313834323733383739303320696d61676573
+parse 28 [image] max=4611686018427387903 msg=6d6178203436313136383630313834323733383739303420696d61676573
+parse 29 [image] max=3 msg=6d617820332e3520696d61676573
+parse 30 [image] max=3 msg=6d6178090a203320696d61676573
+parse 31 [image] max=3 msg=6d61780b3320696d61676573
+parse 32 [image] max=None msg=6d6178206f6e6520696d616765
+parse 33 [pdf] max=2 msg=6d6178696d756d20616c6c6f776564206e756d626572206f6620646f63756d656e74733a2032
+parse 34 [image] max=3 msg=6174206d6f7374203320696d61676573
+parse 35 [image] max=3 msg=6174206d6f73742033206e657720696d61676573
+parse 36 [image] max=3 msg=6174206d6f7374203320696d616765287329
+parse 37 [image,pdf,video,audio] max=None msg=6174206d6f7374203320696d6167657378
+parse 38 [image] max=None msg=6174206d6f737420332020696d61676573
+parse 39 [image] max=3 msg=4154204d4f5354203320494d41474553
+parse 40 [image] max=None msg=6174206d6f7374206f6e6520696d616765
+parse 41 [pdf] max=3 msg=6174206d6f7374203320706466
+parse 42 [pdf] max=3 msg=6174206d6f7374203320646f63756d656e74
+parse 43 [audio] max=3 msg=6174206d6f7374203320617564696f73
+parse 44 [image] max=3 msg=696d61676573203e2033
+parse 45 [image,pdf,video,audio] max=3 msg=3130203e2033
+parse 46 [image,pdf,video,audio] max=3 msg=7061676573203e2033
+parse 47 [image,pdf,video,audio] max=3 msg=706167653e33
+parse 48 [image] max=3 msg=696d6167653e33
+parse 49 [image] max=2 msg=333e3220696d61676573
+parse 50 [image,pdf,video,audio] max=None msg=61203e2033
+parse 51 [image] max=None msg=696d61676573203e3e2033
+parse 52 [image] max=5 msg=313020696d61676573203e2035
+parse 53 [image] max=3 msg=696d61676573203e203033
+parse 54 [video] max=2 msg=766964656f733e32
+parse 55 [image,pdf,video,audio] max=3 msg=6c696d6974206f662033
+parse 56 [image,pdf,video,audio] max=3 msg=6c696d6974202833
+parse 57 [image,pdf,video,audio] max=3 msg=6c696d69742833
+parse 58 [image,pdf,video,audio] max=None msg=6c696d69742033
+parse 59 [image,pdf,video,audio] max=None msg=6c696d697473206f662033
+parse 60 [image,pdf,video,audio] max=None msg=6c696d6974206f66206f662033
+parse 61 [image] max=3 msg=6c696d6974206f66203320696d61676573
+parse 62 [image] max=1 msg=6d617920696e636c756465206f6e6520696d616765
+parse 63 [image] max=1 msg=6d617920696e636c756465204f6e6520696d616765
+parse 64 [image] max=2 msg=6d617920696e636c756465203220696d61676573
+parse 65 [image] max=1 msg=6d617920696e636c756465206f6e6520696d61676573
+parse 66 [pdf] max=12 msg=6d617920696e636c75646520313220646f63756d656e7473
+parse 67 [image] max=1 msg=6d617920696e636c756465203120696d61676520706572206d657373616765
+parse 68 [image] max=None msg=6f6e6520696d616765
+parse 69 [image] max=3 msg=6c696d6974206f6620392c206d6178203320696d61676573
+parse 70 [image] max=3 msg=6174206d6f7374203820696d616765732c206d61782033
+parse 71 [image] max=5 msg=6d617920696e636c756465203220696d616765733b206174206d6f7374203520696d61676573
+parse 72 [image] max=9 msg=696d61676573203e20392c206c696d6974206f662034
+parse 73 [pdf,image] max=None msg=696d6167657320616e642070646673
+parse 74 [pdf,image] max=None msg=7064667320616e6420696d61676573
+parse 75 [image] max=None msg=746f6f5f6d616e795f696d61676573
+parse 76 [pdf,video,audio] max=None msg=746f6f5f6d616e795f7064667320746f6f5f6d616e795f766964656f7320746f6f5f6d616e795f617564696f73
+parse 77 [image] max=None msg=746f6f206d616e7920696d61676573
+parse 78 [image,pdf,video,audio] max=None msg=646f63756d656e746174696f6e
+parse 79 [pdf] max=None msg=646f63756d656e7473
+parse 80 [image] max=None msg=696d616765
+parse 81 [image,pdf,video,audio] max=None msg=68656c6c6f
+parse 82 [image,pdf,video,audio] max=None msg=
+parse 83 [image,pdf,video,audio] max=None msg=6d6178
+parse 84 [pdf,video,audio,image] max=None msg=617564696f20766964656f2070646620696d616765
+parse 85 [image] max=3 msg=6d6178203320696d6167657320706572207475726e
+parse 86 [image] max=3 msg=6d6178203320696d6167657320706572207475726e73
+essence 0 496d6167652f504e473b20636861727365743d78 -> 696d6167652f706e67
+essence 1 20746578742f68746d6c203b20613d62 -> 746578742f68746d6c
+essence 2 09696d6167652f706e670d0a -> 696d6167652f706e67
+essence 3 0b696d6167652f706e67 -> 0b696d6167652f706e67
+essence 4 696d6167652f706e670c -> 696d6167652f706e670c
+essence 5  -> 
+essence 6 3b -> 
+essence 7 203b20 -> 
+essence 8 494d4147452f504446 -> 696d6167652f706466
+essence 9 6170706c69636174696f6e2f7064663b6e616d653d78 -> 6170706c69636174696f6e2f706466
+essence 10 696d616765202f706e67 -> 696d616765202f706e67
+essence 11 696d6167652f706e673b20 -> 696d6167652f706e67
+essence 12 2020 -> 
+essence 13 c38442432f78 -> c38462632f78
+kind 696d6167652f706e673b78 media=image modality=image
+kind 494d4147452f504e47 media=image modality=None
+kind 6170706c69636174696f6e2f706466 media=pdf modality=pdf
+kind 6170706c69636174696f6e2f70646678 media=None modality=None
+kind 6170706c69636174696f6e2f7064663b78 media=pdf modality=None
+kind 696d616765 media=None modality=None
+kind 696d6167652f media=image modality=image
+kind 617564696f2f6d706567 media=audio modality=audio
+kind 766964656f2f6d7034 media=video modality=video
+kind 746578742f706c61696e media=None modality=None
+kind  media=None modality=None
+kind 20696d6167652f706e6720 media=image modality=None
+note image/png 612e706e67 -> 5b5468697320696d616765207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e6765722076697369626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c20726574726965766520697420616761696e207769746820616e20617661696c61626c6520746f6f6c206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note image/png None -> 5b5468697320696d616765207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e6765722076697369626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c20726574726965766520697420616761696e207769746820616e20617661696c61626c6520746f6f6c206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note application/pdf 646f632e706466 -> 5b5468697320504446207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c207265616420646f632e70646620616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note application/pdf None -> 5b5468697320504446207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c2072656164207468652066696c6520616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note video/mp4  -> 5b5468697320766964656f207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c20726561642020616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note audio/mpeg None -> 5b5468697320617564696f207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c2072656164207468652066696c6520616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note text/plain 782e747874 -> 5b54686973206174746163686d656e74207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c207265616420782e74787420616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note text/plain None -> 5b54686973206174746163686d656e74207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e67657220617661696c61626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c2072656164207468652066696c6520616761696e206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+note IMAGE/PNG; x=1 None -> 5b5468697320696d616765207761732072656d6f76656420746f207265647563652074686520726571756573742073697a6520616e64206973206e6f206c6f6e6765722076697369626c652e20446f206e6f74206d616b6520636c61696d732061626f75742069747320636f6e74656e74732066726f6d206d656d6f72792e204966206e65656465642c20726574726965766520697420616761696e207769746820616e20617661696c61626c6520746f6f6c206f722061736b20746865207573657220746f2061747461636820697420616761696e2e5d
+bytes len=0 base64=0 bytes=0 remote=0
+bytes len=1 base64=1 bytes=4 remote=0
+bytes len=2 base64=2 bytes=4 remote=0
+bytes len=3 base64=3 bytes=4 remote=0
+bytes len=4 base64=4 bytes=8 remote=0
+bytes len=5 base64=5 bytes=8 remote=0
+bytes len=6 base64=6 bytes=8 remote=0
+bytes len=7 base64=7 bytes=12 remote=0
+bytes len=100 base64=100 bytes=136 remote=0
+b_empty measure i=0 p=0 v=0 a=0 bytes=0
+b_empty bound 
+b_img_25 measure i=1 p=0 v=0 a=0 bytes=26214400
+b_img_25 bound user[M:image/png:26214400:-]
+b_img_26 measure i=1 p=0 v=0 a=0 bytes=27262976
+b_img_26 bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]]
+b_img_10x3 measure i=3 p=0 v=0 a=0 bytes=31457280
+b_img_10x3 bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],M:image/png:10485760:-]
+b_img_15_10 measure i=2 p=0 v=0 a=0 bytes=26214400
+b_img_15_10 bound user[M:image/png:15728640:-,M:image/png:10485760:-]
+b_img_15_11 measure i=2 p=0 v=0 a=0 bytes=27262976
+b_img_15_11 bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],M:image/png:11534336:-]
+b_remote_prefix measure i=4 p=0 v=0 a=0 bytes=31457280
+b_remote_prefix bound user[M:image/png:0:r.png,T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],M:image/png:10485760:-]
+b_system_user measure i=2 p=0 v=0 a=0 bytes=41943040
+b_system_user bound system[M:image/png:20971520:-] | user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]]
+b_user_system_user measure i=3 p=0 v=0 a=0 bytes=41943040
+b_user_system_user bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]] | system[M:image/png:20971520:-] | user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]]
+b_audio5 measure i=0 p=0 v=0 a=5 bytes=50
+b_audio5 bound user[T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],M:audio/mpeg:10:-,M:audio/mpeg:10:-]
+b_video3x25 measure i=0 p=0 v=3 a=0 bytes=78643200
+b_video3x25 bound user[T:[This video was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],T:[This video was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],M:video/mp4:26214400:-]
+b_av_mix measure i=0 p=0 v=3 a=3 bytes=60
+b_av_mix bound user[T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],T:[This audio was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],M:video/mp4:10:-,M:video/mp4:10:-,M:video/mp4:10:-]
+b_pdf30 measure i=0 p=1 v=0 a=0 bytes=31457280
+b_pdf30 bound user[M:application/pdf:31457280:-]
+b_unknown measure i=1 p=0 v=0 a=0 bytes=1048576
+b_unknown bound user[M:text/plain:31457280:-,M:image/png:1048576:-]
+b_toolfile measure i=3 p=0 v=0 a=0 bytes=31457302
+b_toolfile bound assistant[R[t:hi,t:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],f:image/png:https://x/y.png:-]] | user[M:image/png:10485760:-]
+b_ov_count measure i=3 p=0 v=0 a=0 bytes=15
+b_ov_count bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],M:image/png:5:-]
+b_ov_count0 measure i=2 p=0 v=0 a=0 bytes=5
+b_ov_count0 bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]]
+b_ov_total measure i=1 p=1 v=0 a=1 bytes=12
+b_ov_total bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This PDF was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],M:text/plain:100:-,M:audio/mpeg:4:-]
+b_ov_dup measure i=2 p=0 v=0 a=0 bytes=10
+b_ov_dup bound user[T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],M:image/png:5:-]
+b_ov_remote_total measure i=3 p=0 v=0 a=0 bytes=16
+b_ov_remote_total bound user[M:image/png:0:r.png,T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.],T:[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]]
+b_measure_roles measure i=1 p=2 v=1 a=1 bytes=1048615
+b_measure_roles bound system[M:image/png:1048576:-] | assistant[R[f:application/pdf:data:application/pdf;base64,AAAA:-,f:application/pdf:file:///x.pdf:-,f:video/mp4:datax:-,t:t]] | user[T:x,M:audio/mpeg:7:-]
+window -5 -> -5/-5
+window 0 -> 0/0
+window 1 -> 1/1
+window 2 -> 2/1
+window 3 -> 3/2
+window 4 -> 4/3
+window 5 -> 5/3
+window 100 -> 100/75
+window 101 -> 101/75
+window 4611686018427387903 -> 4611686018427387903/3458764513820540928
+window 4611686018427387902 -> 4611686018427387902/3458764513820540928
+window 4611686018427387903 -> 4611686018427387903/3458764513820540928
+merge 0 None + None = None
+merge 1 None + [image:3/3] = [image:3/3]
+merge 2 [image:3/3] + None = [image:3/3]
+merge 3 [image:5/5] + [image:3/3] = [image:3/3]
+merge 4 [image:3/3] + [image:5/5] = [image:3/3]
+merge 5 [image:3/3] + [image:3/3] = [image:3/3]
+merge 6 [image:5/5,pdf:9/9] + [pdf:4/4,image:6/6] = [pdf:4/4,image:5/5]
+merge 7 [] + [image:3/3] = [image:3/3]
+merge 8 [image:3/3] + [] = [image:3/3]
+next count=10 max=3 prev=4611686018427387903 -> Explicit 3
+next count=10 max=5 prev=3 -> Reuse
+next count=10 max=3 prev=3 -> Reuse
+next count=10 max=10 prev=4611686018427387903 -> Halved 5
+next count=10 max=None prev=4611686018427387903 -> Halved 5
+next count=10 max=None prev=4 -> Reuse
+next count=10 max=None prev=20 -> Halved 5
+next count=10 max=None prev=21 -> Halved 5
+next count=1 max=None prev=4611686018427387903 -> None
+next count=1 max=0 prev=5 -> Explicit 0
+next count=1 max=0 prev=0 -> Reuse
+next count=0 max=0 prev=5 -> Halved 0
+next count=2 max=None prev=4611686018427387903 -> Halved 1
+next count=3 max=None prev=4611686018427387903 -> Halved 1
+next count=10 max=0 prev=4611686018427387903 -> Explicit 0
+next count=10 max=12 prev=8 -> Reuse
+next count=10 max=8 prev=12 -> Explicit 8
+next count=5 max=5 prev=5 -> Halved 2
+next count=5 max=None prev=5 -> Halved 2
+next count=5 max=None prev=4 -> Reuse
+next count=5 max=None prev=10 -> Halved 2
+next count=5 max=None prev=11 -> Halved 2
+route 70726f762f6d312f | 70726f762f6d312f68747470733a2f2f78
+svc0 bounds None
+svc1 record true
+svc1 s1 counts=[image:3/2] total=None
+svc1 s2 counts=[image:3/2] total=None
+svc1 other-route None
+svc2 reuse true
+svc2 s1 counts=[image:3/2] total=None
+svc3 scoped true
+svc3 s3 counts=[image:3/2] total=None
+svc3 s4 None
+scoped per-turn ok=true other-session=None
+scoped per-message ok=true other-session=None
+scoped per-turns ok=true other-session=counts=[image:3/2] total=None
+scoped per-2space ok=true other-session=counts=[image:3/2] total=None
+scoped PER-TURN ok=true other-session=None
+scoped per-turn-x ok=true other-session=counts=[image:3/2] total=None
+svc4 halved true
+svc4 s1 counts=[image:5/3] total=None s2 None
+svc5 sent0 false
+svc5 bounds None
+svc6 allkinds true
+svc6 s2 counts=[pdf:2/1,image:2/1] total=None
+payload 0 -> false bounds None
+payload -5 -> false bounds None
+payload 100 -> true bounds None
+payload 50 -> true bounds counts=[] total=99/49
+payload 1000 -> true bounds counts=[] total=49/24
+payload 1 -> true bounds counts=[] total=48/24
+payload 1 -> false bounds counts=[] total=0/0
+svc7 counts+payload counts=[image:5/3] total=99/49
+svc7 +pdf counts=[pdf:4/3,image:5/3] total=99/49
+svc8 cleared s1 counts=[image:3/2] total=None s2 counts=[image:3/2] total=None
+svc9 noshrink true bounds None
+svc9 count1 false bounds counts=[image:5/3] total=None
+wire route empty 702f6d2f full 702f6d2f68747470733a2f2f78
+wire recoveries 4
+recoverable 6d656469612d6c696d6974 true
+recoverable 7061796c6f61642d746f6f2d6c61726765 true
+recoverable 6f74686572 false
+recoverable  false
+attach 0 M:image/png:4:a.png
+attach 1 M:image/png:0:-
+attach 2 None
+attach 3 None
+attach 4 M:image/png:0:-
+attach 5 M:image/png:0:-
+attach 6 M:image/png:2:-
+attach 7 None
+attach 8 None
+attach 9 None
+attach 10 None
+of_history user[T:look,M:image/png:4:a.png,M:application/pdf:0:-] | user[] | user[T:plain] | user[T:syn] | system[T:sys] | assistant[T:hi,R[t:out,f:image/png:data:image/png;base64,AAAA:f.png],R[t:partial]] | user[T:skilltext] | user[T:ls
+file.txt] | user[T:pwd] | user[T:The working directory has been changed to /tmp/x.] | user[] | user[] | user[] | user[]
+measure_history i=2 p=1 v=0 a=0 bytes=30
+is_note 5b5468697320696d616765207761732072656d6f7665645d true
+is_note 5b5468697320 true
+is_note 5b54686973 false
+is_note 5b7468697320785d false
+is_note 205b5468697320785d false
+is_note  false
+is_note 5b54686973785d false
+removed_notes [[This one]] | [[This tool note]] | []
+append_notes U[hello
+
+n1
+
+n2|files=none] | U[keep|files=none] | U[n3|files=none] | Syn[
+
+n4] | A[text:ans,text:n5] | Sys[sys]
+append_mismatch Invalid_argument 4c6973742e6d617032
+bound_history default U[pics
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]|files=none] counts i=1 bytes=10485760
+record_failure media true
+bound_history capped U[pics
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]|files=none] counts i=1 bytes=10485760
+record_failure payload true
+record_failure other false
+bound_history after clear (route cap kept) U[pics
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]|files=none] counts i=1
+parseX [pdf,image] max=3 msg=6d6178203320696d616765732c206d617820352070646673
+parseX [pdf,image] max=3 msg=3520696d61676573203e20332070646673
+parseX [image] max=4 msg=6572726f723a20746f6f5f6d616e795f696d616765732c206d61782069732034
+parseX [image] max=3 msg=6d6178203320696d61676573206d6178203520696d61676573
+windowX 6 -> 6/4
+windowX 7 -> 7/5
+windowX 8 -> 8/6
+windowX 9 -> 9/6
+nextX count=-1 max=None prev=5 -> None
+nextX count=5 max=None prev=-1 -> Reuse
+nextX count=5 max=-2 prev=3 -> Explicit -2
+nextX count=0 max=None prev=0 -> None
+replace seen image/png/-/5;video/mp4/v/6
+replace out system[M:image/png:1048576:-] | user[T:REPLACED,T:keep] | assistant[R[f:video/mp4:data:x:v,t:t]]
+b_av_exact measure i=0 p=0 v=0 a=4 bytes=62914560
+b_av_exact bound user[M:audio/mpeg:15728640:-,M:audio/mpeg:15728640:-,M:audio/mpeg:15728640:-,M:audio/mpeg:15728640:-]
+b_ov_pdf measure i=0 p=2 v=0 a=0 bytes=10
+b_ov_pdf bound user[T:[This PDF was removed to reduce the request size and is no longer available. Do not make claims about its contents from memory. If needed, read the file again or ask the user to attach it again.],M:application/pdf:5:-]
+b_ov_neg_total Invalid_argument 696e646578206f7574206f6620626f756e6473
+b_ov_neg_count Invalid_argument 696e646578206f7574206f6620626f756e6473
+svcX r1 true counts=[image:5/3] total=None
+svcX r2 explicit-tighter true counts=[image:3/2] total=None
+svcX r3 reuse true counts=[image:3/2] total=None
+svcX r4 scoped-tighter true s1=counts=[image:2/1] total=None s2=counts=[image:3/2] total=None
+svcX clear-unknown ok s1=counts=[image:2/1] total=None
+wireX cap ok=true U[pics
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]|files=none] counts i=1 bytes=4
+wireX payload ok=true U[pics
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]
+
+[This image was removed to reduce the request size and is no longer visible. Do not make claims about its contents from memory. If needed, retrieve it again with an available tool or ask the user to attach it again.]|files=none] counts i=1 bytes=4

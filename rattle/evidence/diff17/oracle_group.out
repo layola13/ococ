@@ -1,0 +1,201 @@
+grp-notify 41 1
+grp-report 1 state=41 cause=4661696c7572652822626f6f6d2229 failed=true rev=3
+grp-notify 41 1
+grp-report 1 after-thunk
+grp-notify 41 1
+grp1a val=1 rev=4
+grp1a failed=true
+grp1b dispose val=1 rev=4
+grp1c failed-reg val=1 rev=4
+grp1d failed-dispose val=1 rev=4
+grp-notify 41 1
+grp1e reload val=1 rev=5
+grp-notify 41 3
+grp1f ungrouped-after val=3 rev=6
+grp-notify 41 7
+grp1g new-group val=7 rev=7
+grp-notify 42 5
+grp-report 2 state=42 cause=4661696c7572652822622d626f6f6d2229
+grp-notify 42 0
+grp2a val=0 rev=4
+grp-notify 42 0
+grp2b saved-thunk val=0 rev=5
+grp-notify 42 0
+grp2c thunk-twice val=0 rev=6
+grp-notify 58 1
+grp-notify 59 10
+grp-notify 58 3
+grp-notify 59 30
+grp-report 3 state=59 cause=4661696c7572652822792d626f6f6d2229
+grp-notify 59 0
+grp-notify 58 0
+grp-notify 59 0
+grp3 x val=0 rev=5
+grp3 y val=0 rev=6
+grp3 failed=true
+grp-notify 43 1
+grp-notify 44 10
+grp-notify 43 0
+grp4a disposed val=0 rev=3
+grp-report 4 state=44 cause=4661696c7572652822642d626f6f6d2229
+grp-notify 44 0
+grp-notify 43 0
+grp-notify 44 0
+grp4b c val=0 rev=4
+grp4b d val=0 rev=4
+grp-notify 4332 1
+grp-notify 4332 0
+grp4c disposed val=0 rev=3
+grp-report 4c state=6d616e75616c3463 cause=4661696c75726528226334632229
+grp-notify 4332 0
+grp4d disable-stale val=0 rev=4
+grp-notify 45 1
+grp-notify 45 11
+grp-notify 45 111
+grp5a val=111 rev=3
+grp-report 5b state=6d616e75616c3562 cause=4661696c75726528226d35622229
+grp-notify 45 101
+grp5b disable-inner val=101 rev=5
+grp5b failed-a=false failed-b=true
+grp-report 5a state=6d616e75616c3561 cause=4661696c75726528226d35612229
+grp-notify 45 0
+grp5c disable-outer val=0 rev=8
+grp5d body-raise err=626f64792d626f6f6d
+grp-notify 45 7
+grp-report 5d state=6d616e75616c3564 cause=4661696c75726528226d35642229
+grp5e ungrouped-after-raise val=7 rev=9
+grp5f with-group-value=42
+grp5g inner-raise err=696e6e65722d626f6479
+grp-notify 4532 5
+grp5g val=5 rev=1
+grp-report 5g-in state=6d616e75616c35672d696e cause=4661696c75726528226d3567696e2229
+grp5h disable-inner val=5 rev=1
+grp-report 5g-out state=6d616e75616c35672d6f7574 cause=4661696c75726528226d35676f75742229
+grp-notify 4532 0
+grp5i disable-outer val=0 rev=3
+grp-notify 46 1
+grp-notify 46 11
+grp-report 6 state=46 cause=4661696c7572652822662d626f6f6d2229
+grp6 reload err=7265706f72742d626f6f6d
+grp6 get val=1 rev=4
+grp6 failed=true
+grp-notify 4859 10
+grp-notify 4858 1
+grp-report 7 state=4858 cause=4661696c757265282268782d626f6f6d2229
+grp-notify 4858 0
+grp7 reload err=6c697374656e65722d626f6f6d
+grp7 hx val=0 rev=4
+grp7 hy val=0 rev=2
+grp-notify 4358 1
+grp-report 7b state=4358 cause=4661696c757265282263782d626f6f6d2229
+grp-notify 4358 0
+grp7b thunk err=6c697374656e65722d626f6f6d
+grp-report 7b done
+grp-notify 4358 0
+grp7b reload err=6c697374656e65722d626f6f6d
+grp7b get val=0 rev=4
+grp-notify 4437 1
+grp-report 7c state=4437 cause=4661696c757265282264372d626f6f6d2229
+grp-notify 4437 0
+grp7c reload err=7265706f72742d61667465722d7468756e6b
+grp7c get val=0 rev=4
+grp-notify 48 1
+grp-report 8 state=48 cause=4661696c7572652822682d626f6f6d2229
+grp-notify 48 1
+grp-notify 48 1
+grp8a val=1 rev=4
+grp8a runs=3
+grp-notify 4832 10
+grp-notify 4832 110
+grp-report 8b state=4832 cause=4661696c757265282268322d626f6f6d2229
+grp-notify 4832 100
+grp-notify 4832 100
+grp8b val=100 rev=5
+grp8b runs=grouped;after
+grp-notify 4d38 10
+grp-notify 4d38 110
+grp-report 8c state=4d38 cause=4661696c75726528226d382d626f6f6d2229
+grp-notify 4d38 100
+grp8c val=100 rev=4
+grp-report 9 state=7339 cause=4661696c757265282263392229
+grp9 reports=1 failed=true
+grp9 failed-reg val=0 rev=0
+grp-report 10 state=4a cause=4661696c75726528226a2d626f6f6d2229
+grp10 report-get val=0 rev=2
+grp-notify 4a 0
+grp-notify 4a 0
+grp10 val=0 rev=3
+grp-notify 4b 3
+grp-report 11 state=4b cause=4661696c75726528226b2d626f6f6d2229
+grp11 in-batch val=0 rev=4
+grp-notify 4b 0
+grp11 val=0 rev=4
+grp-notify 4c3131 1
+grp-notify 4c3131 3
+grp-report 11b state=6d616e75616c313162 cause=4661696c7572652822633131622229
+grp11b in-batch rev=5
+grp-notify 4c3131 0
+grp11b val=0 rev=5
+grp-notify 4c 4
+grp12 closed val=4 rev=2
+grp-report 12 state=6d616e75616c3132 cause=4661696c75726528226331322229
+grp12 disable val=4 rev=3
+grp12 failed-reg val=4 rev=3
+grp-report 13 state=4d cause=4661696c7572652822615c22625c5c635c6e645c74655c3030315c3235355c3132382229
+grp-notify 4d 0
+grp-notify 4d 0
+grp13 val=0 rev=3
+grp13 p-helper 71756f746564
+grp-notify 4f 10
+grp-notify 4e 1
+grp-notify 4e 0
+grp-report 14 state=4e cause=4661696c75726528226e2d626f6f6d2229
+grp-notify 4e 0
+grp-notify 4f 0
+grp-notify 4e 0
+grp14 n val=0 rev=5
+grp14 o val=0 rev=3
+grp15 rev=1 failed=false
+grp-report 15 state=616e6f6e796d6f7573 cause=4661696c7572652822616e6f6e2d626f6f6d2229
+grp15 get val=0 rev=3
+grp15b rev=2 failed=false
+grp-report 15b state=4b3135 cause=4661696c75726528226b31352d626f6f6d2229
+grp15b get val=3 rev=4
+grp-notify 503136 101
+grp-notify 503136 101
+grp16 val=101 rev=2
+grp-report 16 state=6d616e75616c3136 cause=4661696c75726528226331362229
+grp-notify 503136 0
+grp16 disable val=0 rev=5
+grp-notify 4541 1
+grp-notify 4542 10
+grp-notify 4543 100
+grp-notify 4541 3
+grp-report 17 state=6d616e75616c3137 cause=4661696c75726528226331372229
+grp-notify 4541 0
+grp-notify 4543 0
+grp-notify 4542 0
+grp17 ea val=0 rev=5
+grp17 eb val=0 rev=3
+grp17 ec val=0 rev=3
+grp-notify 463138 1
+grp-notify 463138 11
+grp-report 18a state=463138 cause=4661696c75726528226631382d626f6f6d2229
+grp-notify 463138 10
+grp-notify 463138 10
+grp18 val=10 rev=5
+grp18 failed-a=true failed-b=false
+grp-report 18b state=6d616e75616c313862 cause=4661696c7572652822633138622229
+grp-notify 463138 0
+grp18 disable-b val=0 rev=7
+grp-notify 483139 100
+grp-notify 483139 101
+grp-report 19 state=483139 cause=4661696c75726528226831392d626f6f6d2229
+grp-notify 483139 0
+grp-notify 483139 0
+grp19 val=0 rev=6
+grp-report 20 state=696e736964653230 cause=4661696c75726528226332302229
+grp-notify 493230 0
+grp-notify 493230 0
+grp20 val=0 rev=3
+grp20 failed=true

@@ -1,0 +1,538 @@
+// Port of OCaml lib/repository.ml (cat-sla, frozen oracle,
+// 343 lines, full module): repository reference parsing.
+// Oracle strings are byte strings (Vec<u8>).
+//
+// Injection contract: github_remote reads
+// OPENCODE_REPO_CLONE_GITHUB_BASE_URL via Sys.getenv_opt in
+// the oracle; here parse / parse_remote / build_remote take
+// an injected getenv closure consulted exactly where the
+// oracle consults it (only when a github.com remote is
+// built without an explicit remote). The bare Sys binding
+// is not ported; the host supplies getenv.
+//
+// Exceptions are the Err channel: Invalid_reference /
+// Unsupported_local / Invalid_branch carry the oracle's
+// (input, message) pair verbatim.
+//
+// Semantics pinned by diff21/probe21.out against the oracle:
+// - normalize: trim space/tab/LF/CR only, strip one leading
+//   "git+", cut at first '#', strip trailing '/'s.
+// - github: shorthand needs exactly two space-free parts;
+//   parts trim each segment and strip one ".git" suffix,
+//   dropping empties (" owner / repo " parses).
+// - scp-like [user@]host:path is tried before host/path:
+//   "example.com:8080/a/b" is host example.com with path
+//   segments [8080;a;b] and the original as remote;
+//   ":a/b" gives host ":a"; "@host:a/b" host "host";
+//   "file:relative/path" is scp-like host "file" (remote,
+//   not file:). A '/' before the colon kills scp form.
+// - direct host/path needs host_like first segment ('.' or
+//   ':' or "localhost"); two segments otherwise default to
+//   github.com; three plain segments do not parse.
+// - safe_host: non-empty, no leading '-', every
+//   ':'-separated part a safe segment (not "."/"..", no
+//   ':'/space/tab/LF/'/'\\'); safe_segment("") is true.
+// - URL form: protocol is up to and including the first
+//   ':' of "://"; host is after the last '@' in the
+//   authority, percent-decoded, then lowercased in the
+//   record -- but a non-github remote keeps the original
+//   cleaned text verbatim (case included); a github.com
+//   host (case-insensitive) rebuilds the remote through
+//   github_remote. Pathname percent-decoded before parts,
+//   so %2F splits segments and %2e%2e is rejected.
+// - file: only exact lowercase "file:"; authority dropped
+//   (file://host/tmp is /tmp), relative rest without '/'
+//   gets a leading '/'; segments split on '/' and '\\',
+//   each stripped of one trailing ':'; repo strips ".git"
+//   but segments/path keep it; label is the decoded path.
+// - label: github.com with exactly two segments is the
+//   path alone, otherwise host/path.
+// - validate_branch: [A-Za-z0-9/_.-]+, no leading '-',
+//   no ".."; "." and "a//b" and trailing '/' are valid.
+// - cache_path: Filename.concat fold over host split on
+//   ':' plus segments; branch suffix "@" +
+//   encode_uri_component (JS unreserved set incl !~*'()).
+
+#[derive(Clone, Drop)]
+pub struct Reference {
+    pub host: Vec<u8>,
+    pub path: Vec<u8>,
+    pub segments: Vec<Vec<u8>>,
+    pub repo: Vec<u8>,
+    pub remote: Vec<u8>,
+    pub label: Vec<u8>,
+    pub protocol: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Error {
+    InvalidReference(Vec<u8>, Vec<u8>),
+    UnsupportedLocal(Vec<u8>, Vec<u8>),
+    InvalidBranch(Vec<u8>, Vec<u8>),
+}
+
+fn trim(text: &[u8]) -> Vec<u8> {
+    let is_space = |c: u8| c == b' ' || c == b'\t' || c == b'\n' || c == b'\r';
+    let mut start = 0;
+    while start < text.len() && is_space(text[start]) {
+        start += 1;
+    }
+    let mut stop = text.len();
+    while stop > start && is_space(text[stop - 1]) {
+        stop -= 1;
+    }
+    Vec::from(&text[start..stop])
+}
+
+fn starts_with(prefix: &[u8], text: &[u8]) -> bool {
+    text.len() >= prefix.len() && &text[..prefix.len()] == prefix
+}
+
+fn ends_with(suffix: &[u8], text: &[u8]) -> bool {
+    text.len() >= suffix.len() && &text[text.len() - suffix.len()..] == suffix
+}
+
+fn strip_suffix(suffix: &[u8], text: &[u8]) -> Vec<u8> {
+    if ends_with(suffix, text) {
+        Vec::from(&text[..text.len() - suffix.len()])
+    } else {
+        Vec::from(text)
+    }
+}
+
+fn normalize_input(input: &[u8]) -> Vec<u8> {
+    let mut text = trim(input);
+    if starts_with(b"git+", &text) {
+        text = Vec::from(&text[4..]);
+    }
+    if let Some(i) = text.iter().position(|c| *c == b'#') {
+        text.truncate(i);
+    }
+    while ends_with(b"/", &text) {
+        text.truncate(text.len() - 1);
+    }
+    text
+}
+
+fn trim_git_suffix(input: &[u8]) -> Vec<u8> {
+    strip_suffix(b".git", input)
+}
+
+fn split_on(c: u8, text: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for i in 0..text.len() {
+        if text[i] == c {
+            out.push(Vec::from(&text[start..i]));
+            start = i + 1;
+        }
+    }
+    out.push(Vec::from(&text[start..]));
+    out
+}
+
+fn parts(input: &[u8]) -> Vec<Vec<u8>> {
+    split_on(b'/', input)
+        .iter()
+        .map(|item| trim_git_suffix(&trim(item)))
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+fn safe_segment(input: &[u8]) -> bool {
+    input != b"." && input != b".."
+        && !input.contains(&b':')
+        && !input
+            .iter()
+            .any(|c| matches!(c, b' ' | b'\t' | b'\n' | b'/' | b'\\'))
+}
+
+fn safe_host(input: &[u8]) -> bool {
+    !input.is_empty()
+        && !starts_with(b"-", input)
+        && split_on(b':', input).iter().all(|s| safe_segment(s))
+}
+
+fn host_like(input: &[u8]) -> bool {
+    input.contains(&b'.') || input.contains(&b':') || input == b"localhost"
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter()
+        .map(|c| {
+            if c.is_ascii_uppercase() {
+                c + 32
+            } else {
+                *c
+            }
+        })
+        .collect()
+}
+
+fn github_remote<G>(getenv: &mut G, pathname: &[u8]) -> Vec<u8>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    match getenv(b"OPENCODE_REPO_CLONE_GITHUB_BASE_URL") {
+        None => {
+            let mut out = Vec::from(&b"https://github.com/"[..]);
+            out.extend_from_slice(pathname);
+            out.extend_from_slice(b".git");
+            out
+        }
+        Some(base) if base.is_empty() => {
+            let mut out = Vec::from(&b"https://github.com/"[..]);
+            out.extend_from_slice(pathname);
+            out.extend_from_slice(b".git");
+            out
+        }
+        Some(base) => {
+            let mut out = base;
+            if !ends_with(b"/", &out) {
+                out.push(b'/');
+            }
+            out.extend_from_slice(pathname);
+            out.extend_from_slice(b".git");
+            out
+        }
+    }
+}
+
+pub fn build_remote<G>(
+    getenv: &mut G,
+    host: &[u8],
+    segments: &[Vec<u8>],
+    remote: Option<Vec<u8>>,
+    protocol: Option<Vec<u8>>,
+) -> Option<Reference>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    let segments: Vec<Vec<u8>> = segments
+        .iter()
+        .map(|s| trim_git_suffix(s))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !safe_host(host)
+        || segments.is_empty()
+        || segments.iter().any(|s| !safe_segment(s))
+    {
+        return None;
+    }
+    let mut repository_path = Vec::new();
+    for (i, segment) in segments.iter().enumerate() {
+        if i > 0 {
+            repository_path.push(b'/');
+        }
+        repository_path.extend_from_slice(segment);
+    }
+    let host = lowercase_ascii(host);
+    let remote = match remote {
+        Some(remote) => remote,
+        None => {
+            if host == b"github.com" {
+                github_remote(getenv, &repository_path)
+            } else {
+                let mut out = Vec::from(&b"https://"[..]);
+                out.extend_from_slice(&host);
+                out.push(b'/');
+                out.extend_from_slice(&repository_path);
+                out.extend_from_slice(b".git");
+                out
+            }
+        }
+    };
+    let label = if host == b"github.com" && segments.len() == 2 {
+        repository_path.clone()
+    } else {
+        let mut out = host.clone();
+        out.push(b'/');
+        out.extend_from_slice(&repository_path);
+        out
+    };
+    Some(Reference {
+        repo: segments[segments.len() - 1].clone(),
+        host,
+        path: repository_path,
+        segments,
+        remote,
+        label,
+        protocol,
+    })
+}
+
+fn percent_decode(text: &[u8]) -> Vec<u8> {
+    let hex = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] == b'%'
+            && i + 2 < text.len()
+            && hex(text[i + 1]).is_some()
+            && hex(text[i + 2]).is_some()
+        {
+            out.push(hex(text[i + 1]).unwrap() * 16 + hex(text[i + 2]).unwrap());
+            i += 3;
+        } else {
+            out.push(text[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+fn build_file(url_path: &[u8], remote: &[u8]) -> Option<Reference> {
+    let file_path = percent_decode(url_path);
+    let mut segments: Vec<Vec<u8>> = Vec::new();
+    for part in split_on(b'/', &file_path) {
+        for sub in split_on(b'\\', &part) {
+            if !sub.is_empty() {
+                segments.push(sub);
+            }
+        }
+    }
+    if segments.is_empty() {
+        return None;
+    }
+    Some(Reference {
+        host: Vec::from(&b"file"[..]),
+        label: file_path.clone(),
+        path: file_path,
+        repo: trim_git_suffix(&segments[segments.len() - 1]),
+        segments: segments
+            .iter()
+            .map(|s| strip_suffix(b":", s))
+            .collect(),
+        remote: Vec::from(remote),
+        protocol: Some(Vec::from(&b"file:"[..])),
+    })
+}
+
+fn contains_sub(text: &[u8], sub: &[u8]) -> bool {
+    if sub.is_empty() {
+        return true;
+    }
+    if sub.len() > text.len() {
+        return false;
+    }
+    (0..=text.len() - sub.len()).any(|i| &text[i..i + sub.len()] == sub)
+}
+
+pub fn parse<G>(getenv: &mut G, input: &[u8]) -> Option<Reference>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    let cleaned = normalize_input(input);
+    if cleaned.is_empty() {
+        return None;
+    }
+    if starts_with(b"github:", &cleaned) {
+        let rest = &cleaned[7..];
+        let ps = parts(rest);
+        if ps.len() == 2
+            && !ps[0].contains(&b' ')
+            && !ps[1].contains(&b' ')
+        {
+            return build_remote(getenv, b"github.com", &ps, None, None);
+        }
+        return None;
+    }
+    if !contains_sub(&cleaned, b"://") {
+        // scp-like [user@]host:path
+        let scp = match cleaned.iter().position(|c| *c == b':') {
+            Some(colon) => {
+                let before = &cleaned[..colon];
+                let after = &cleaned[colon + 1..];
+                let host = match before.iter().rposition(|c| *c == b'@') {
+                    Some(at) => &before[at + 1..],
+                    None => before,
+                };
+                if !host.is_empty()
+                    && !after.is_empty()
+                    && !before.contains(&b'/')
+                    && !host.contains(&b' ')
+                {
+                    Some((Vec::from(host), Vec::from(after)))
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        return match scp {
+            Some((host, path)) => build_remote(
+                getenv,
+                &host,
+                &parts(&path),
+                Some(cleaned.clone()),
+                None,
+            ),
+            None => {
+                let direct = parts(&cleaned);
+                if direct.len() >= 2 && host_like(&direct[0]) {
+                    build_remote(getenv, &direct[0].clone(), &direct[1..], None, None)
+                } else if direct.len() == 2 {
+                    build_remote(getenv, b"github.com", &direct, None, None)
+                } else {
+                    None
+                }
+            }
+        };
+    }
+    // URL form
+    let mut colon = None;
+    let mut i = 0;
+    while i + 2 < cleaned.len() {
+        if &cleaned[i..i + 3] == b"://" {
+            colon = Some(i);
+            break;
+        }
+        i += 1;
+    }
+    let colon = colon?;
+    let protocol = Vec::from(&cleaned[..colon + 1]);
+    let rest = &cleaned[colon + 3..];
+    if protocol == b"file:" {
+        let path = if starts_with(b"/", rest) {
+            Vec::from(rest)
+        } else {
+            match rest.iter().position(|c| *c == b'/') {
+                Some(i) => Vec::from(&rest[i..]),
+                None => {
+                    let mut out = vec![b'/'];
+                    out.extend_from_slice(rest);
+                    out
+                }
+            }
+        };
+        return build_file(&path, &cleaned);
+    }
+    let (authority, pathname) = match rest.iter().position(|c| *c == b'/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, &b""[..]),
+    };
+    let host = match authority.iter().rposition(|c| *c == b'@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    let host = percent_decode(host);
+    let segments = parts(&percent_decode(pathname));
+    let remote = if lowercase_ascii(&host) == b"github.com" {
+        let mut joined = Vec::new();
+        for (i, segment) in segments.iter().enumerate() {
+            if i > 0 {
+                joined.push(b'/');
+            }
+            joined.extend_from_slice(segment);
+        }
+        github_remote(getenv, &joined)
+    } else {
+        cleaned.clone()
+    };
+    build_remote(getenv, &host, &segments, Some(remote), Some(protocol))
+}
+
+pub fn is_file(reference: &Reference) -> bool {
+    reference.protocol.as_deref() == Some(&b"file:"[..])
+}
+
+pub fn is_remote(reference: &Reference) -> bool {
+    !is_file(reference)
+}
+
+pub fn parse_remote<G>(getenv: &mut G, input: &[u8]) -> Result<Reference, Error>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    match parse(getenv, input) {
+        None => Err(Error::InvalidReference(
+            Vec::from(input),
+            Vec::from(
+                &b"Repository must be a git URL, host/path reference, or GitHub owner/repo shorthand"[..],
+            ),
+        )),
+        Some(reference) => {
+            if !is_remote(&reference) {
+                return Err(Error::UnsupportedLocal(
+                    Vec::from(input),
+                    Vec::from(&b"Local file repositories are not supported"[..]),
+                ));
+            }
+            Ok(reference)
+        }
+    }
+}
+
+pub fn validate_branch(branch: &[u8]) -> Result<(), Error> {
+    let valid_char = |c: u8| {
+        c.is_ascii_alphanumeric() || matches!(c, b'/' | b'_' | b'.' | b'-')
+    };
+    if !branch.is_empty()
+        && branch.iter().all(|c| valid_char(*c))
+        && !starts_with(b"-", branch)
+        && !contains_sub(branch, b"..")
+    {
+        Ok(())
+    } else {
+        Err(Error::InvalidBranch(
+            Vec::from(branch),
+            Vec::from(
+                &b"Branch must contain only alphanumeric characters, /, _, ., and -, and cannot start with - or contain .."[..],
+            ),
+        ))
+    }
+}
+
+pub fn encode_uri_component(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for c in text {
+        let unreserved = c.is_ascii_alphanumeric()
+            || matches!(c, b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')');
+        if unreserved {
+            out.push(*c);
+        } else {
+            out.extend_from_slice(format!("%{:02X}", c).as_bytes());
+        }
+    }
+    out
+}
+
+pub fn cache_path(
+    root: &[u8],
+    reference: &Reference,
+    branch: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut base = Vec::from(root);
+    for part in split_on(b':', &reference.host)
+        .iter()
+        .chain(reference.segments.iter())
+    {
+        base = crate::filename_util::concat(&base, part);
+    }
+    match branch {
+        Some(branch) if !branch.is_empty() => {
+            base.push(b'@');
+            base.extend_from_slice(&encode_uri_component(branch));
+            base
+        }
+        _ => base,
+    }
+}
+
+pub fn cache_identity(reference: &Reference) -> Vec<u8> {
+    let mut out = reference.host.clone();
+    out.push(b'/');
+    out.extend_from_slice(&reference.path);
+    out
+}
+
+pub fn same(left: &Reference, right: &Reference) -> bool {
+    cache_identity(left) == cache_identity(right)
+}

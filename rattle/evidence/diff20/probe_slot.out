@@ -1,0 +1,160 @@
+contains "a" "a" = false
+contains "a" "a." = false
+contains "a" "a.b" = true
+contains "a" "ab.c" = false
+contains "" ".a" = true
+contains "" "a" = false
+contains "a.b" "a.b.c" = true
+contains "a.b" "a.bc" = false
+contains "a" "a..b" = true
+valid_path "" = false depth=1
+valid_path "." = false depth=2
+valid_path ".." = false depth=3
+valid_path ".a" = false depth=2
+valid_path "a." = false depth=2
+valid_path "a..b" = false depth=3
+valid_path "a...b" = false depth=4
+valid_path "a" = true depth=1
+valid_path "a.b" = true depth=2
+valid_path "a-b_c" = true depth=1
+valid_path "a b.c" = true depth=2
+valid_path "\255.\254" = true depth=2
+valid_path "a.." = false depth=3
+valid_path "..a" = false depth=3
+surviving_ancestor "a.b.c" [a;a.b] = Some "a.b"
+surviving_ancestor "a.b.c" [a] = Some "a"
+surviving_ancestor "a.b.c" [] = None
+surviving_ancestor "a" [a] = None
+surviving_ancestor "a.b" [a.b] = None
+surviving_ancestor ".a.b" [;.a] = Some ".a"
+surviving_ancestor ".a.b" [] = None
+surviving_ancestor "a..b" [a;a.] = Some "a."
+surviving_ancestor "a..b" [a] = Some "a"
+surviving_ancestor "a.b." [a.b;a] = Some "a.b"
+surviving_ancestor "a.b.c" [a.b.c;a] = Some "a"
+mounted_paths home=true sidebar=true = [app; prompt.footer; prompt.footer.status; prompt.footer.file; home.footer; home.footer.status]
+mounted_paths home=true sidebar=false = [app; prompt.footer; prompt.footer.status; prompt.footer.file; home.footer; home.footer.status]
+mounted_paths home=false sidebar=true = [app; prompt.footer; prompt.footer.status; prompt.footer.file; session.composer.top; session.panel; sidebar.content; sidebar.footer]
+mounted_paths home=false sidebar=false = [app; prompt.footer; prompt.footer.status; prompt.footer.file; session.composer.top; session.panel]
+== empty
+== basic
+  slot "a.b" before=[before@a.b="B1"; before@a.b="B2"] prepend=[prepend@a.b="P1"] append=[append@a.b="A1"; weird@a.b="W1"; Replace@a.b="W2"; @a.b="W3";  replace@a.b="W4"] after=[after@a.b="F1"] replace=None
+== replace-same
+  slot "a.b" before=[] prepend=[] append=[] after=[] replace=replace@a.b="R3"
+  suppressed replace@a.b="R1" by replace@a.b="R2"
+  suppressed replace@a.b="R2" by replace@a.b="R3"
+== nested-inner-first
+  slot "a" before=[] prepend=[] append=[] after=[] replace=replace@a="RA"
+  slot "b" before=[] prepend=[] append=[] after=[] replace=replace@b="RBB"
+  suppressed replace@a.x="RX" by replace@a="RA"
+  suppressed replace@a.b="RB" by replace@a="RA"
+  suppressed replace@a.b.c="RC" by replace@a="RA"
+== nested-outer-first
+  slot "b.c" before=[] prepend=[] append=[] after=[] replace=replace@b.c="RBC"
+  slot "a" before=[] prepend=[] append=[] after=[] replace=replace@a="RA"
+  suppressed replace@a.b="RB" by replace@a="RA"
+  suppressed replace@a.b.c="RC" by replace@a="RA"
+== nested-overwrite
+  slot "a" before=[] prepend=[] append=[] after=[] replace=replace@a="RA"
+  suppressed replace@a.b="RB1" by replace@a.b="RB2"
+  suppressed replace@a.b="RB2" by replace@a="RA"
+== replace-unmounted
+  suppressed replace@a.zzz="R1" by None
+  suppressed replace@zzz="R2" by None
+  suppressed replace@="R3" by None
+  suppressed replace@.a="R4" by None
+  suppressed replace@a.="R5" by None
+  suppressed replace@a..b="R6" by None
+== replace-invalid-mounted
+  suppressed replace@.a="R1" by None
+  suppressed append@a..b="A1" by None
+== boundary-additive
+  slot "a.b" before=[before@a.b="on-before"] prepend=[] append=[weird@a.b="on-weird"] after=[after@a.b="on-after"] replace=replace@a.b="RB"
+  slot "a" before=[] prepend=[prepend@a="anc-prepend"] append=[] after=[] replace=None
+  slot "a.x" before=[] prepend=[] append=[append@a.x="sib-append"] after=[] replace=None
+  suppressed before@a.b.c="in-before" by replace@a.b="RB"
+  suppressed prepend@a.b.c="in-prepend" by replace@a.b="RB"
+  suppressed append@a.b.c="in-append" by replace@a.b="RB"
+  suppressed after@a.b.c="in-after" by replace@a.b="RB"
+  suppressed weird@a.b.c="in-weird" by replace@a.b="RB"
+  suppressed prepend@a.b="on-prepend" by replace@a.b="RB"
+  suppressed append@a.b="on-append" by replace@a.b="RB"
+  suppressed append@a.b.zzz="in-unmounted" by replace@a.b="RB"
+== degrade
+  slot "a" before=[] prepend=[] append=[prepend@a.zzz="D1"] after=[] replace=None
+  slot "b" before=[] prepend=[] append=[before@b.zz.yyy="D2"; weird@b.q="D5"] after=[] replace=None
+  slot "x" before=[] prepend=[] append=[after@x.y="D3"] after=[] replace=None
+  slot "a.b" before=[] prepend=[] append=[append@a.b.zzz="D4"] after=[] replace=None
+  slot "prompt.footer" before=[] prepend=[] append=[before@prompt.footer.zzz="D8"] after=[] replace=None
+  suppressed append@zzz.yyy="D6" by None
+  suppressed append@zzz="D7" by None
+  degraded prepend@a.zzz="D1" to "a"
+  degraded before@b.zz.yyy="D2" to "b"
+  degraded after@x.y="D3" to "x"
+  degraded append@a.b.zzz="D4" to "a.b"
+  degraded weird@b.q="D5" to "b"
+  degraded before@prompt.footer.zzz="D8" to "prompt.footer"
+== degrade-into-boundary-ancestor
+  slot "a" before=[] prepend=[] append=[] after=[] replace=replace@a="RA"
+  suppressed append@a.zzz="D1" by replace@a="RA"
+  suppressed before@a.zzz="D2" by replace@a="RA"
+  suppressed prepend@a="D3" by replace@a="RA"
+== invalid-additive
+  suppressed append@="T:" by None
+  suppressed append@.a="T:.a" by None
+  suppressed append@a.="T:a." by None
+  suppressed append@a..b="T:a..b" by None
+  suppressed append@..="T:.." by None
+  suppressed append@.="T:." by None
+  suppressed append@a...b="T:a...b" by None
+== bucket-order
+  slot "b" before=[] prepend=[] append=[append@b="1"; append@b="3"] after=[] replace=None
+  slot "a" before=[] prepend=[] append=[append@a="2"; append@a="5"] after=[] replace=None
+  slot "a.x" before=[before@a.x="4"] prepend=[] append=[] after=[] replace=None
+== boundary-order-equal-depth
+  slot "x" before=[] prepend=[] append=[] after=[] replace=replace@x="RX"
+  slot "y" before=[] prepend=[] append=[] after=[] replace=replace@y="RY"
+  slot "b" before=[] prepend=[] append=[] after=[] replace=replace@b="RB"
+== boundary-order-mixed-depth
+  slot "a.b" before=[] prepend=[] append=[] after=[] replace=replace@a.b="RB"
+  slot "a.x" before=[] prepend=[] append=[] after=[] replace=replace@a.x="RXX"
+  slot "x" before=[] prepend=[] append=[] after=[] replace=replace@x="RX"
+  slot "y" before=[] prepend=[] append=[] after=[] replace=replace@y="RY"
+== boundary-plus-buckets
+  slot "a.b" before=[before@a.b="bb"] prepend=[] append=[] after=[] replace=replace@a.b="RB"
+  slot "x" before=[] prepend=[] append=[] after=[after@x="xa"] replace=replace@x="RX"
+  slot "b" before=[] prepend=[] append=[append@b="b1"] after=[] replace=None
+  slot "a" before=[] prepend=[] append=[append@a="a1"] after=[] replace=None
+  slot "b.c" before=[] prepend=[] append=[append@b.c="bc1"] after=[] replace=None
+== event-order
+  slot "a" before=[] prepend=[] append=[] after=[] replace=replace@a="RA"
+  slot "b" before=[] prepend=[] append=[prepend@b.zzz="deg1"] after=[] replace=None
+  slot "x" before=[] prepend=[] append=[before@x.zzz="deg2"] after=[] replace=None
+  suppressed replace@zzz="rep-unmounted" by None
+  suppressed replace@a.b="RB1" by replace@a.b="RB2"
+  suppressed replace@a.b="RB2" by replace@a="RA"
+  suppressed append@a.b.c="add-in" by replace@a="RA"
+  suppressed append@q.w="add-nopath" by None
+  suppressed append@.bad="add-invalid" by None
+  degraded prepend@b.zzz="deg1" to "b"
+  degraded before@x.zzz="deg2" to "x"
+== dup-paths
+  slot "a" before=[] prepend=[] append=[append@a="1"] after=[] replace=None
+== no-paths
+  suppressed replace@a="R" by None
+  suppressed append@a="1" by None
+== compose-base
+  slot "x" before=[before@x="xb"] prepend=[] append=[] after=[after@x="xaft"] replace=replace@x="rep\n\nrep2\n"
+  slot "a.b" before=[before@a.b="bef1\nbef2"] prepend=[prepend@a.b="pre"] append=[append@a.b="app\n"] after=[after@a.b=""] replace=None
+  suppressed prepend@x="xpre" by replace@x="rep\n\nrep2\n"
+compose_lines a.b = ["bef1"; "bef2"; "pre"; "child1"; ""; "child2"; "app"; ""; ""]
+compose_lines x(replace) = ["xb"; "rep"; ""; "rep2"; ""; "xaft"]
+compose_lines unmounted = ["child"]
+compose_inline a.b = "bef1  bef2  pre  child1  child2  app"
+compose_inline x = "xb  rep  rep2  xaft"
+compose_inline empty = ""
+compose_inline spaces = "   x"
+lines_of_claims empty = []
+lines_of_claims texts = [""; "x"; ""; ""; ""; "a"; ""; "b"; "\000\255"; "z"]
+slotted_for absent: before=0 replace=false
+empty_slotted: 0 0 0 0 false

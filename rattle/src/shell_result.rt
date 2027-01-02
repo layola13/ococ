@@ -1,0 +1,485 @@
+// Port of OCaml lib/shell_result.ml (cat-sla, frozen
+// oracle), full module: what the model and the user read
+// for a finished, killed or interrupted shell command.
+// Byte strings; Json from slice 3/4. The timeout notice
+// renders seconds with C printf %g (6 significant digits,
+// probe-pinned: 999999999ms -> "1e+06").
+
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub id: Vec<u8>,
+    pub status: Vec<u8>,
+    pub command: Vec<u8>,
+    pub cwd: Vec<u8>,
+    pub shell: Vec<u8>,
+    pub file: Vec<u8>,
+    pub exit: Option<i64>,
+    pub signal: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Capture {
+    pub output: Vec<u8>,
+    pub truncated: bool,
+    pub killed: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Result_ {
+    pub info: Info,
+    pub capture: Option<Capture>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Output {
+    pub output: Vec<u8>,
+    pub truncated: bool,
+    pub exit: Option<i64>,
+    pub signal: Option<Vec<u8>>,
+    pub timeout: bool,
+    pub killed: Option<Vec<u8>>,
+}
+
+pub fn no_output(exit: Option<i64>) -> Vec<u8> {
+    if exit == Some(0) {
+        b"(no output, exit code 0)".to_vec()
+    } else {
+        b"(no output)".to_vec()
+    }
+}
+
+pub fn missing() -> Vec<u8> {
+    b"Shell command output is no longer available.".to_vec()
+}
+
+#[derive(Clone, Drop)]
+pub struct UnavailableOutput {
+    pub unavailable_output: Vec<u8>,
+    pub cursor: i64,
+    pub size: i64,
+    pub unavailable_truncated: bool,
+}
+
+pub fn unavailable() -> UnavailableOutput {
+    let text = missing();
+    let len = text.len() as i64;
+    UnavailableOutput {
+        unavailable_output: text,
+        cursor: len,
+        size: len,
+        unavailable_truncated: false,
+    }
+}
+
+pub fn output(result: &Result_) -> Output {
+    Output {
+        output: match &result.capture {
+            Some(capture) => capture.output.clone(),
+            None => unavailable().unavailable_output,
+        },
+        truncated: match &result.capture {
+            Some(capture) => capture.truncated,
+            None => false,
+        },
+        exit: result.info.exit,
+        signal: result.info.signal.clone(),
+        timeout: result.info.status == b"timeout",
+        killed: match &result.capture {
+            Some(capture) => capture.killed.clone(),
+            None => None,
+        },
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Interrupted {
+    pub output: Vec<u8>,
+    pub notice: Vec<u8>,
+    pub message: Vec<u8>,
+}
+
+pub fn interrupted(result: &Result_) -> Interrupted {
+    let stopping: &[u8] = if result.info.status == b"running" {
+        b"; it is still being stopped"
+    } else {
+        b""
+    };
+    let mut stopped = b"Command interrupted by the user (shell ID: ".to_vec();
+    stopped.extend_from_slice(&result.info.id);
+    stopped.push(b')');
+    stopped.extend_from_slice(stopping);
+    stopped.push(b'.');
+    let (output, notice) = match &result.capture {
+        None => (unavailable().unavailable_output, stopped),
+        Some(capture) if capture.truncated => (capture.output.clone(), stopped),
+        Some(capture) if capture.output.is_empty() => {
+            let mut notice = b"[no output; output file: ".to_vec();
+            notice.extend_from_slice(&result.info.file);
+            notice.extend_from_slice(b"]\n\n");
+            notice.extend_from_slice(&stopped);
+            (Vec::new(), notice)
+        }
+        Some(capture) => {
+            let trimmed = if capture.output.last() == Some(&b'\n') {
+                capture.output[..capture.output.len() - 1].to_vec()
+            } else {
+                capture.output.clone()
+            };
+            let mut notice = b"[full output saved to ".to_vec();
+            notice.extend_from_slice(&result.info.file);
+            notice.extend_from_slice(b"]\n\n");
+            notice.extend_from_slice(&stopped);
+            (trimmed, notice)
+        }
+    };
+    let message = if !output.is_empty() {
+        let mut message = output.clone();
+        message.extend_from_slice(b"\n\n");
+        message.extend_from_slice(&notice);
+        message
+    } else {
+        notice.clone()
+    };
+    Interrupted {
+        output,
+        notice,
+        message,
+    }
+}
+
+// os.constants.signals on Linux.
+pub fn signal_number(signal: &[u8]) -> Option<i64> {
+    Some(match signal {
+        b"SIGHUP" => 1,
+        b"SIGINT" => 2,
+        b"SIGQUIT" => 3,
+        b"SIGILL" => 4,
+        b"SIGTRAP" => 5,
+        b"SIGABRT" | b"SIGIOT" => 6,
+        b"SIGBUS" => 7,
+        b"SIGFPE" => 8,
+        b"SIGKILL" => 9,
+        b"SIGUSR1" => 10,
+        b"SIGSEGV" => 11,
+        b"SIGUSR2" => 12,
+        b"SIGPIPE" => 13,
+        b"SIGALRM" => 14,
+        b"SIGTERM" => 15,
+        b"SIGSTKFLT" => 16,
+        b"SIGCHLD" => 17,
+        b"SIGCONT" => 18,
+        b"SIGSTOP" => 19,
+        b"SIGTSTP" => 20,
+        b"SIGTTIN" => 21,
+        b"SIGTTOU" => 22,
+        b"SIGURG" => 23,
+        b"SIGXCPU" => 24,
+        b"SIGXFSZ" => 25,
+        b"SIGVTALRM" => 26,
+        b"SIGPROF" => 27,
+        b"SIGWINCH" => 28,
+        b"SIGIO" | b"SIGPOLL" | b"SIGLOST" => 29,
+        b"SIGPWR" => 30,
+        b"SIGSYS" | b"SIGUNUSED" => 31,
+        _ => return None,
+    })
+}
+
+pub fn exit_code(output: &Output) -> Vec<u8> {
+    match output.exit {
+        Some(exit) => exit.to_string().into_bytes(),
+        None => match &output.signal {
+            None => b"unknown".to_vec(),
+            Some(signal) => match signal_number(signal) {
+                None => b"unknown".to_vec(),
+                Some(number) => {
+                    let mut text = (128 + number).to_string().into_bytes();
+                    text.extend_from_slice(b" (");
+                    text.extend_from_slice(signal);
+                    text.push(b')');
+                    text
+                }
+            },
+        },
+    }
+}
+
+// C printf %g for a finite nonzero double (precision 6,
+// trailing zeros stripped, fixed for exponents in
+// [-4, 6), scientific outside), via {:.5e} digits.
+fn format_g(f: f64) -> Vec<u8> {
+    if f.is_nan() {
+        return if f.is_sign_negative() {
+            b"-nan".to_vec()
+        } else {
+            b"nan".to_vec()
+        };
+    }
+    if f.is_infinite() {
+        return if f.is_sign_negative() {
+            b"-inf".to_vec()
+        } else {
+            b"inf".to_vec()
+        };
+    }
+    if f == 0.0 {
+        return if f.is_sign_negative() {
+            b"-0".to_vec()
+        } else {
+            b"0".to_vec()
+        };
+    }
+    let sci = format!("{:.5e}", f);
+    let bytes = sci.as_bytes();
+    let mut i = 0;
+    let negative = bytes[0] == b'-';
+    if negative {
+        i = 1;
+    }
+    let mut digits: Vec<u8> = vec![bytes[i]];
+    i += 2;
+    while i < bytes.len() && bytes[i] != b'e' {
+        digits.push(bytes[i]);
+        i += 1;
+    }
+    i += 1;
+    let exponent: i64 = sci[i..].parse().unwrap_or(0);
+    while digits.len() > 1 && digits[digits.len() - 1] == b'0' {
+        digits.pop();
+    }
+    let mut out: Vec<u8> = Vec::new();
+    if negative {
+        out.push(b'-');
+    }
+    if (-4..6).contains(&exponent) {
+        if exponent >= 0 {
+            let int_len = (exponent + 1) as usize;
+            if digits.len() <= int_len {
+                out.extend_from_slice(&digits);
+                for _ in digits.len()..int_len {
+                    out.push(b'0');
+                }
+            } else {
+                out.extend_from_slice(&digits[..int_len]);
+                out.push(b'.');
+                out.extend_from_slice(&digits[int_len..]);
+            }
+        } else {
+            out.extend_from_slice(b"0.");
+            for _ in 0..(-exponent - 1) {
+                out.push(b'0');
+            }
+            out.extend_from_slice(&digits);
+        }
+    } else {
+        out.push(digits[0]);
+        if digits.len() > 1 {
+            out.push(b'.');
+            out.extend_from_slice(&digits[1..]);
+        }
+        out.push(b'e');
+        out.push(if exponent < 0 { b'-' } else { b'+' });
+        let exp_abs = exponent.abs();
+        if exp_abs < 10 {
+            out.push(b'0');
+        }
+        out.extend_from_slice(exp_abs.to_string().as_bytes());
+    }
+    out
+}
+
+pub fn notice(timeout_ms: Option<i64>, output: &Output) -> Option<Vec<u8>> {
+    if let Some(killed) = &output.killed {
+        return Some(killed.clone());
+    }
+    if output.timeout {
+        let after: Vec<u8> = match timeout_ms {
+            Some(timeout) if timeout != 0 => {
+                let seconds = timeout as f64 / 1000.0;
+                let rendered = if seconds.fract() == 0.0 {
+                    (seconds as i64).to_string().into_bytes()
+                } else {
+                    format_g(seconds)
+                };
+                let mut after = b" after ".to_vec();
+                after.extend_from_slice(&rendered);
+                after.extend_from_slice(b" seconds");
+                after
+            }
+            _ => Vec::new(),
+        };
+        let mut text = b"Command timed out".to_vec();
+        text.extend_from_slice(&after);
+        text.extend_from_slice(
+            b". If it needs longer and isn't waiting for input, \
+              rerun with a larger timeout.\nExit code: ",
+        );
+        text.extend_from_slice(&exit_code(output));
+        Some(text)
+    } else if output.signal.is_some()
+        || (output.exit.is_some() && output.exit != Some(0))
+    {
+        let mut text = b"Exit code: ".to_vec();
+        text.extend_from_slice(&exit_code(output));
+        Some(text)
+    } else {
+        None
+    }
+}
+
+pub fn metadata(output: &Output) -> Vec<(Vec<u8>, Json)> {
+    let mut entries = vec![(b"truncated".to_vec(), Json::Bool(output.truncated))];
+    if let Some(exit) = output.exit {
+        entries.push((
+            b"exit".to_vec(),
+            Json::Number(exit.to_string().into_bytes()),
+        ));
+    }
+    if let Some(signal) = &output.signal {
+        entries.push((b"signal".to_vec(), Json::String(signal.clone())));
+    }
+    if output.timeout {
+        entries.push((b"timeout".to_vec(), Json::Bool(true)));
+    }
+    if output.killed.is_some() {
+        entries.push((b"killed".to_vec(), Json::Bool(true)));
+    }
+    entries
+}
+
+// JS string length (UTF-16 code units); the oracle walks
+// lead bytes only, so invalid/truncated sequences count
+// by lead-byte class and may overshoot the end
+// (probe-pinned: 0xff -> 2, 0x80 0x80 -> 1).
+pub fn utf16_length(s: &[u8]) -> i64 {
+    let mut i = 0usize;
+    let mut acc: i64 = 0;
+    while i < s.len() {
+        let b = s[i];
+        if b < 0x80 {
+            i += 1;
+            acc += 1;
+        } else if b < 0xe0 {
+            i += 2;
+            acc += 1;
+        } else if b < 0xf0 {
+            i += 3;
+            acc += 1;
+        } else {
+            i += 4;
+            acc += 2;
+        }
+    }
+    acc
+}
+
+pub fn background_metadata(output: &Output) -> Vec<(Vec<u8>, Json)> {
+    let text = if !output.output.is_empty() {
+        output.output.clone()
+    } else {
+        no_output(output.exit)
+    };
+    vec![(
+        b"outputLength".to_vec(),
+        Json::Number(utf16_length(&text).to_string().into_bytes()),
+    )]
+}
+
+pub fn background_render(attributes: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut text = b"<background-result ".to_vec();
+    text.extend_from_slice(attributes);
+    text.extend_from_slice(b">\n");
+    text.extend_from_slice(body);
+    text.extend_from_slice(b"\n</background-result>");
+    text
+}
+
+#[derive(Clone, Drop)]
+pub struct Notification {
+    pub text: Vec<u8>,
+    pub metadata: Vec<(Vec<u8>, Json)>,
+}
+
+pub fn notification(
+    shell_id: &[u8],
+    job_id: Option<&[u8]>,
+    command: &[u8],
+    state: &[u8],
+    text: &[u8],
+    output: Option<&Output>,
+) -> Notification {
+    let mut attributes = b"kind=\"shell\" id=\"".to_vec();
+    attributes.extend_from_slice(job_id.unwrap_or(shell_id));
+    attributes.extend_from_slice(b"\" state=\"");
+    attributes.extend_from_slice(state);
+    attributes.extend_from_slice(b"\" command=\"");
+    attributes.extend_from_slice(command);
+    attributes.push(b'"');
+    let mut meta = vec![
+        (b"source".to_vec(), Json::String(b"shell".to_vec())),
+        (b"shellID".to_vec(), Json::String(shell_id.to_vec())),
+    ];
+    if let Some(job_id) = job_id {
+        meta.push((b"jobID".to_vec(), Json::String(job_id.to_vec())));
+    }
+    meta.push((b"state".to_vec(), Json::String(state.to_vec())));
+    if let Some(output) = output {
+        meta.extend(metadata(output));
+    }
+    if let (Some(_), Some(output)) = (job_id, output) {
+        meta.extend(background_metadata(output));
+    }
+    Notification {
+        text: background_render(&attributes, text),
+        metadata: meta,
+    }
+}
+
+pub fn user_notification(result: &Result_) -> Notification {
+    let captured = output(result);
+    let status: Option<Vec<u8>> = if result.info.status == b"killed" {
+        Some(b"Cancelled".to_vec())
+    } else if captured.exit == Some(0) {
+        None
+    } else {
+        Some(match notice(None, &captured) {
+            Some(notice) => notice,
+            None => b"Exit code: unknown".to_vec(),
+        })
+    };
+    let mut parts: Vec<Vec<u8>> = vec![if !captured.output.is_empty() {
+        captured.output.clone()
+    } else {
+        no_output(captured.exit)
+    }];
+    if let Some(status) = status {
+        parts.push(status);
+    }
+    parts.retain(|item| !item.is_empty());
+    let mut body: Vec<u8> = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            body.extend_from_slice(b"\n\n");
+        }
+        body.extend_from_slice(part);
+    }
+    let state: &[u8] = if result.info.status == b"killed" {
+        b"cancelled"
+    } else {
+        b"completed"
+    };
+    let mut message = notification(
+        &result.info.id,
+        None,
+        &result.info.command,
+        state,
+        &body,
+        Some(&captured),
+    );
+    let mut text = b"The following shell command was executed by the user:\n".to_vec();
+    text.extend_from_slice(&message.text);
+    message.text = text;
+    message
+}

@@ -133,3 +133,506 @@ pub fn endpoint_render(
         Err(error)
     }
 }
+
+// --- partial JSON subset (oracle lib/ai_core.ml lines
+// 162-482: Allow / Partial_json / Malformed_json /
+// repair_json / parse_partial), appended slice 19 for
+// ai_tool_stream; the Endpoint section above is untouched.
+// Oracle raises Failure / Partial_json / Malformed_json
+// (and, on some allow-mask combinations, Invalid_argument
+// from an out-of-range String.sub in parse_str); Rattle
+// panic=abort makes catch_unwind useless, so every oracle
+// exception travels the Err channel carrying its text,
+// prefixed with the exception name: "Failure: <msg>",
+// "Partial_json: <msg>", "Malformed_json: <msg>", or the
+// bare Invalid_argument("String.sub / Bytes.sub").
+// Probed quirks (diff19/probe_tst.out): the input trim set
+// is space/tab/LF/CR only (VT/FF survive and then fail as
+// invalid number); a complete JSONC parse wins first, then
+// a repaired complete parse, then the partial fallback on
+// the original, retrying on the repaired text only when
+// the fallback raised Partial/Malformed; the fallback does
+// not check for trailing content ({"a":1} junk parses as
+// the object, [tru] with a closing bracket is not a true
+// prefix); atom prefixes advance the index past the end,
+// which later error positions reflect; parse_obj skips the
+// colon byte blindly; a duplicate key whose value fails
+// keeps the earlier value; nested numbers scan to ,]} and
+// only a lowercase 'e' is searched when truncating an
+// exponent; repair_json doubles a backslash before an
+// invalid escape (advancing one byte), passes \u through
+// when the four hex digits are not all present and hex,
+// and rewrites raw control bytes inside strings as
+// \u00xx. Allow masks are i64 bit flags, as in the oracle.
+
+use crate::json::{self, Json};
+
+pub const ALLOW_STR: i64 = 0b000000001;
+pub const ALLOW_NUM: i64 = 0b000000010;
+pub const ALLOW_ARR: i64 = 0b000000100;
+pub const ALLOW_OBJ: i64 = 0b000001000;
+pub const ALLOW_NULL: i64 = 0b000010000;
+pub const ALLOW_BOOL: i64 = 0b000100000;
+pub const ALLOW_NAN: i64 = 0b001000000;
+pub const ALLOW_INFINITY: i64 = 0b010000000;
+pub const ALLOW_NEG_INFINITY: i64 = 0b100000000;
+pub const ALLOW_INF: i64 = ALLOW_INFINITY | ALLOW_NEG_INFINITY;
+pub const ALLOW_SPECIAL: i64 =
+    ALLOW_NULL | ALLOW_BOOL | ALLOW_INF | ALLOW_NAN;
+pub const ALLOW_ATOM: i64 = ALLOW_STR | ALLOW_NUM | ALLOW_SPECIAL;
+pub const ALLOW_COLLECTION: i64 = ALLOW_ARR | ALLOW_OBJ;
+pub const ALLOW_ALL: i64 = ALLOW_ATOM | ALLOW_COLLECTION;
+
+pub fn repair_json(input: &[u8]) -> Vec<u8> {
+    let mut buf = Vec::new();
+    let len = input.len();
+    let mut quoted = false;
+    let mut i = 0;
+    while i < len {
+        let c = input[i];
+        if !quoted {
+            buf.push(c);
+            if c == b'"' {
+                quoted = true;
+            }
+            i += 1;
+        } else if c == b'"' {
+            buf.push(c);
+            quoted = false;
+            i += 1;
+        } else if c == b'\\' {
+            let next = if i + 1 < len { Some(input[i + 1]) } else { None };
+            let unicode_ok = next == Some(b'u')
+                && i + 5 < len
+                && input[i + 2..i + 6]
+                    .iter()
+                    .all(|h| h.is_ascii_digit() || (b'a'..=b'f').contains(h) || (b'A'..=b'F').contains(h));
+            if unicode_ok {
+                buf.extend_from_slice(&input[i..i + 6]);
+                i += 6;
+            } else if let Some(n) = next.filter(|n| b"\"\\/bfnrtu".contains(n)) {
+                buf.push(b'\\');
+                buf.push(n);
+                i += 2;
+            } else {
+                buf.extend_from_slice(b"\\\\");
+                i += 1;
+            }
+        } else {
+            if c <= 0x1f {
+                buf.extend_from_slice(format!("\\u{:04x}", c).as_bytes());
+            } else {
+                buf.push(c);
+            }
+            i += 1;
+        }
+    }
+    buf
+}
+
+// Internal mirror of the oracle exceptions, so the catch
+// sites keep distinguishing Partial from Malformed (and
+// Invalid_argument, which no catch site intercepts).
+#[derive(Drop)]
+enum PartialError {
+    Partial(Vec<u8>),
+    Malformed(Vec<u8>),
+    InvalidArgument,
+}
+
+impl PartialError {
+    fn render(&self) -> Vec<u8> {
+        match self {
+            PartialError::Partial(message) => {
+                let mut out = Vec::from(&b"Partial_json: "[..]);
+                out.extend_from_slice(message);
+                out
+            }
+            PartialError::Malformed(message) => {
+                let mut out = Vec::from(&b"Malformed_json: "[..]);
+                out.extend_from_slice(message);
+                out
+            }
+            PartialError::InvalidArgument => {
+                Vec::from(&b"Invalid_argument(\"String.sub / Bytes.sub\")"[..])
+            }
+        }
+    }
+}
+
+fn try_complete(text: &[u8]) -> Option<Json> {
+    match json::parse(text) {
+        Ok(value) => Some(value),
+        Err(_) => None,
+    }
+}
+
+#[derive(Drop)]
+struct PartialParser {
+    text: Vec<u8>,
+    index: usize,
+    allow: i64,
+}
+
+impl PartialParser {
+    fn partial(&self, message: &[u8]) -> PartialError {
+        PartialError::Partial(
+            format!(
+                "{} at position {}",
+                String::from_utf8_lossy(message),
+                self.index
+            )
+            .into_bytes(),
+        )
+    }
+
+    fn malformed(&self, message: &[u8]) -> PartialError {
+        PartialError::Malformed(
+            format!(
+                "{} at position {}",
+                String::from_utf8_lossy(message),
+                self.index
+            )
+            .into_bytes(),
+        )
+    }
+
+    fn skip_blank(&mut self) {
+        while self.index < self.text.len()
+            && b" \n\r\t".contains(&self.text[self.index])
+        {
+            self.index += 1;
+        }
+    }
+
+    fn starts_with_at(&self, prefix: &[u8]) -> bool {
+        self.index + prefix.len() <= self.text.len()
+            && &self.text[self.index..self.index + prefix.len()] == prefix
+    }
+
+    fn rest_is_prefix_of(&self, word: &[u8]) -> bool {
+        let rest = &self.text[self.index..];
+        rest.len() < word.len() && &word[..rest.len()] == rest
+    }
+
+    fn parse_any(&mut self) -> Result<Json, PartialError> {
+        self.skip_blank();
+        if self.index >= self.text.len() {
+            return Err(self.partial(b"Unexpected end of input"));
+        }
+        match self.text[self.index] {
+            b'"' => Ok(Json::String(self.parse_str()?)),
+            b'{' => self.parse_obj(),
+            b'[' => self.parse_arr(),
+            _ => {
+                if self.starts_with_at(b"null")
+                    || (self.allow & ALLOW_NULL != 0
+                        && self.rest_is_prefix_of(b"null"))
+                {
+                    self.index += 4;
+                    Ok(Json::Null)
+                } else if self.starts_with_at(b"true")
+                    || (self.allow & ALLOW_BOOL != 0
+                        && self.rest_is_prefix_of(b"true"))
+                {
+                    self.index += 4;
+                    Ok(Json::Bool(true))
+                } else if self.starts_with_at(b"false")
+                    || (self.allow & ALLOW_BOOL != 0
+                        && self.rest_is_prefix_of(b"false"))
+                {
+                    self.index += 5;
+                    Ok(Json::Bool(false))
+                } else if self.starts_with_at(b"Infinity")
+                    || (self.allow & ALLOW_INFINITY != 0
+                        && self.rest_is_prefix_of(b"Infinity"))
+                {
+                    self.index += 8;
+                    Ok(Json::Number(Vec::from(&b"Infinity"[..])))
+                } else if self.starts_with_at(b"-Infinity")
+                    || (self.allow & ALLOW_NEG_INFINITY != 0
+                        && self.text.len() - self.index > 1
+                        && self.rest_is_prefix_of(b"-Infinity"))
+                {
+                    self.index += 9;
+                    Ok(Json::Number(Vec::from(&b"-Infinity"[..])))
+                } else if self.starts_with_at(b"NaN")
+                    || (self.allow & ALLOW_NAN != 0
+                        && self.rest_is_prefix_of(b"NaN"))
+                {
+                    self.index += 3;
+                    Ok(Json::Number(Vec::from(&b"NaN"[..])))
+                } else {
+                    self.parse_num()
+                }
+            }
+        }
+    }
+
+    fn decode_str(&self, text: &[u8]) -> Result<Vec<u8>, PartialError> {
+        match try_complete(text) {
+            Some(Json::String(value)) => Ok(value),
+            _ => Err(self.malformed(b"invalid string")),
+        }
+    }
+
+    fn parse_str(&mut self) -> Result<Vec<u8>, PartialError> {
+        let start = self.index;
+        let mut escape = false;
+        self.index += 1;
+        while self.index < self.text.len()
+            && (self.text[self.index] != b'"'
+                || (escape && self.text[self.index - 1] == b'\\'))
+        {
+            escape = if self.text[self.index] == b'\\' {
+                !escape
+            } else {
+                false
+            };
+            self.index += 1;
+        }
+        if self.index < self.text.len() && self.text[self.index] == b'"' {
+            let end = self.index + 1 - if escape { 1 } else { 0 };
+            let text = Vec::from(&self.text[start..end]);
+            self.index += 1;
+            self.decode_str(&text)
+        } else if self.allow & ALLOW_STR != 0 {
+            let upto = self.index - if escape { 1 } else { 0 };
+            // Oracle String.sub raises Invalid_argument when
+            // the object loop calls parse_str at or past the
+            // end (start >= length makes upto exceed it).
+            if start > self.text.len() || upto > self.text.len() {
+                return Err(PartialError::InvalidArgument);
+            }
+            let mut text = Vec::from(&self.text[start..upto]);
+            text.push(b'"');
+            match self.decode_str(&text) {
+                Ok(value) => Ok(value),
+                Err(PartialError::Malformed(_)) => {
+                    let last = self
+                        .text
+                        .iter()
+                        .rposition(|c| *c == b'\\')
+                        .unwrap_or(start);
+                    if last < start {
+                        return Err(PartialError::InvalidArgument);
+                    }
+                    let mut retry = Vec::from(&self.text[start..last]);
+                    retry.push(b'"');
+                    self.decode_str(&retry)
+                }
+                Err(other) => Err(other),
+            }
+        } else {
+            Err(self.partial(b"Unterminated string literal"))
+        }
+    }
+
+    fn parse_obj(&mut self) -> Result<Json, PartialError> {
+        self.index += 1;
+        self.skip_blank();
+        let mut fields: Vec<(Vec<u8>, Json)> = Vec::new();
+        match self.parse_obj_loop(&mut fields) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                if self.allow & ALLOW_OBJ != 0 {
+                    Ok(Json::Object(fields))
+                } else {
+                    match error {
+                        PartialError::Partial(_) => {
+                            Err(self.partial(b"Expected '}' at end of object"))
+                        }
+                        other => Err(other),
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_obj_loop(
+        &mut self,
+        fields: &mut Vec<(Vec<u8>, Json)>,
+    ) -> Result<Json, PartialError> {
+        loop {
+            if self.index < self.text.len() && self.text[self.index] == b'}' {
+                self.index += 1;
+                return Ok(Json::Object(fields.clone()));
+            }
+            self.skip_blank();
+            if self.index >= self.text.len() && self.allow & ALLOW_OBJ != 0 {
+                return Ok(Json::Object(fields.clone()));
+            }
+            let key = self.parse_str()?;
+            self.skip_blank();
+            // The colon byte is skipped blindly, whatever it
+            // is (and may overshoot the end).
+            self.index += 1;
+            let value = match self.parse_any() {
+                Ok(value) => value,
+                Err(error) => {
+                    if self.allow & ALLOW_OBJ != 0 {
+                        return Err(PartialError::Partial(
+                            Vec::from(&b"object-tail"[..]),
+                        ));
+                    }
+                    return Err(error);
+                }
+            };
+            fields.retain(|(existing, _)| *existing != key);
+            fields.push((key, value));
+            self.skip_blank();
+            if self.index < self.text.len() && self.text[self.index] == b',' {
+                self.index += 1;
+            }
+        }
+    }
+
+    fn parse_arr(&mut self) -> Result<Json, PartialError> {
+        self.index += 1;
+        let mut items: Vec<Json> = Vec::new();
+        match self.parse_arr_loop(&mut items) {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                if self.allow & ALLOW_ARR != 0 {
+                    Ok(Json::Array(items))
+                } else {
+                    match error {
+                        PartialError::Partial(_) => {
+                            Err(self.partial(b"Expected ']' at end of array"))
+                        }
+                        other => Err(other),
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_arr_loop(
+        &mut self,
+        items: &mut Vec<Json>,
+    ) -> Result<Json, PartialError> {
+        loop {
+            if self.index < self.text.len() && self.text[self.index] == b']' {
+                self.index += 1;
+                return Ok(Json::Array(items.clone()));
+            }
+            let value = self.parse_any()?;
+            items.push(value);
+            self.skip_blank();
+            if self.index < self.text.len() && self.text[self.index] == b',' {
+                self.index += 1;
+            }
+        }
+    }
+
+    fn parse_num(&mut self) -> Result<Json, PartialError> {
+        if self.index == 0 {
+            if self.text.as_slice() == b"-" {
+                return Err(self.malformed(b"Not sure what '-' is"));
+            }
+            if let Some(value) = try_complete(&self.text) {
+                return Ok(value);
+            }
+            if self.allow & ALLOW_NUM != 0 {
+                if let Some(e) = self.text.iter().rposition(|c| *c == b'e') {
+                    if let Some(value) = try_complete(&self.text[..e]) {
+                        return Ok(value);
+                    }
+                }
+            }
+            Err(self.malformed(b"invalid number"))
+        } else {
+            let start = self.index;
+            if self.text[self.index] == b'-' {
+                self.index += 1;
+            }
+            while self.index < self.text.len()
+                && !b",]}".contains(&self.text[self.index])
+            {
+                self.index += 1;
+            }
+            if self.index == self.text.len() && self.allow & ALLOW_NUM == 0 {
+                return Err(self.partial(b"Unterminated number literal"));
+            }
+            let text = Vec::from(&self.text[start..self.index]);
+            if let Some(value) = try_complete(&text) {
+                return Ok(value);
+            }
+            if text.as_slice() == b"-" {
+                return Err(self.partial(b"Not sure what '-' is"));
+            }
+            if let Some(e) = self.text.iter().rposition(|c| *c == b'e') {
+                if e > start {
+                    if let Some(value) =
+                        try_complete(&self.text[start..e])
+                    {
+                        return Ok(value);
+                    }
+                }
+            }
+            Err(self.malformed(b"invalid number"))
+        }
+    }
+}
+
+fn parse_fallback(
+    allow: i64,
+    text: &[u8],
+) -> Result<Json, PartialError> {
+    let mut parser = PartialParser {
+        text: Vec::from(text),
+        index: 0,
+        allow,
+    };
+    parser.parse_any()
+}
+
+pub fn parse_partial_with_allow(
+    allow: i64,
+    json_string: &[u8],
+) -> Result<Json, Vec<u8>> {
+    let mut start = 0;
+    let mut end = json_string.len();
+    while start < end && b" \t\n\r".contains(&json_string[start]) {
+        start += 1;
+    }
+    while end > start && b" \t\n\r".contains(&json_string[end - 1]) {
+        end -= 1;
+    }
+    let input = &json_string[start..end];
+    if input.is_empty() {
+        let mut error = Vec::from(&b"Failure: "[..]);
+        error.extend_from_slice(json_string);
+        error.extend_from_slice(b" is empty");
+        return Err(error);
+    }
+    if let Some(value) = try_complete(input) {
+        return Ok(value);
+    }
+    let repaired = repair_json(input);
+    if repaired.as_slice() != input {
+        if let Some(value) = try_complete(&repaired) {
+            return Ok(value);
+        }
+    }
+    match parse_fallback(allow, input) {
+        Ok(value) => Ok(value),
+        Err(error) => match error {
+            PartialError::Partial(_) | PartialError::Malformed(_) => {
+                if repaired.as_slice() != input {
+                    match parse_fallback(allow, &repaired) {
+                        Ok(value) => Ok(value),
+                        Err(retry_error) => Err(retry_error.render()),
+                    }
+                } else {
+                    Err(error.render())
+                }
+            }
+            other => Err(other.render()),
+        },
+    }
+}
+
+pub fn parse_partial(json_string: &[u8]) -> Result<Json, Vec<u8>> {
+    parse_partial_with_allow(ALLOW_ALL, json_string)
+}

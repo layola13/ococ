@@ -1,0 +1,849 @@
+// Port of OCaml lib/tool_schema_projection.ml (cat-sla, frozen
+// oracle, 392 lines), full module: tool-schema projection for
+// the gemini / moonshot (kimi) families, object-root forcing,
+// sanitizer selection, empty-input struct detection, and the
+// Standard Schema issue / error-message helpers. Byte strings
+// (Vec<u8>); Json values and find/as_string/as_float semantics
+// are crate::json (slice 3/4): find is first-match, so a
+// directly-constructed object with duplicate keys resolves
+// every lookup to the first occurrence while field iteration
+// still visits (and may emit) every occurrence. Numbers keep
+// their source text (exclusiveMinimum:true re-emits the
+// minimum number verbatim, e.g. 9.50).
+//
+// Semantics probed on the oracle before porting
+// (diff28/tsp/probe_tsp.ml, 264 lines): the values keys
+// (const/default/enum/examples/dependentRequired) are never
+// recursed into by gemini_node, cut_loops, or moonshot_node;
+// schema_maps values recurse per-entry only when records,
+// otherwise as plain nodes (an array under $defs still has
+// its elements projected). Gemini: required is filtered to
+// declared properties only when properties is a record
+// (non-string names drop, duplicates keep); exclusiveMinimum
+// /Maximum true becomes the sibling minimum/maximum number
+// and deletes that sibling, false deletes only itself, a
+// non-boolean passes through recursed, and true with no
+// numeric sibling deletes both; tuple items array renames to
+// prefixItems, additionalItems renames to items exactly when
+// items is an array (order preserved either way). cut_loops
+// replaces an unsafe self-$ref with {}: safety is gained
+// through an optional property or potentially-empty items
+// (minItems absent/non-numeric/<=0, NaN included) and never
+// lost again inside; gemini cuts each $defs/definitions
+// entry against "#/<key>/<name>" (name verbatim, no escaping)
+// then the root against "#", and a non-object root projects
+// to {}. Moonshot: a string $ref collapses the whole node to
+// just that $ref; a missing type is derived from enum only
+// for a single type or type+null (null moved last), emitted
+// before all other fields; tuple items/prefixItems merge
+// into one items (0 -> {}, 1 -> the schema, else anyOf),
+// prefixItems non-array with no items yields items:{}, and
+// unevaluatedItems drops. object_root: {not:{type:null}}
+// (exactly one key) and a lone {type:object} anyOf branch
+// both collapse to type:object with the marker removed; any
+// other present type is left alone; a non-object schema
+// becomes {type:object}. Selection: explicit sanitizer wins,
+// then protocol default, then model name (contains_ci
+// "gemini" before "kimi", ASCII-only folding); an unknown
+// sanitizer name at any level selects nothing and blocks
+// fallthrough, leaving just the object root. tools applies
+// model_compatibility to every tool including nested
+// namespace entries. empty_input_json_schema keeps only
+// annotation keywords (duplicates kept, in order) and
+// appends type/properties/additionalProperties; strip_
+// schema_key drops every top-level $schema and turns a
+// non-object into {}.
+//
+// Injection contract: the only injected piece is the
+// validate closure of validate_standard (the oracle's
+// ~validate). The host validator returns Ok(value),
+// Err(ValidateError::Issues(issues)) for Standard Schema
+// issues, or Err(ValidateError::Thrown(message)) when the
+// underlying validator throws/rejects: Rattle panic=abort
+// has no catchable exceptions, so the oracle's propagating
+// exception travels the Result Err channel instead, as
+// ValidateFailure::Thrown carrying the exception message
+// text verbatim (the host renders its exception to message
+// bytes; the exception kind is not preserved). Issues fail
+// as ValidateFailure::Issues carrying issues_to_string.
+// Everything else is a pure function; no IO, no other
+// exception surface. Recursion depth follows schema nesting
+// exactly as the oracle (deep schemas recurse).
+
+use crate::json::{self, Json};
+
+fn bytes(s: &[u8]) -> Vec<u8> {
+    Vec::from(s)
+}
+
+fn cat(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn schema_maps() -> Vec<Vec<u8>> {
+    vec![
+        bytes(b"properties"),
+        bytes(b"patternProperties"),
+        bytes(b"$defs"),
+        bytes(b"definitions"),
+        bytes(b"dependentSchemas"),
+        bytes(b"dependencies"),
+    ]
+}
+
+pub fn values() -> Vec<Vec<u8>> {
+    vec![
+        bytes(b"const"),
+        bytes(b"default"),
+        bytes(b"enum"),
+        bytes(b"examples"),
+        bytes(b"dependentRequired"),
+    ]
+}
+
+pub fn annotation_keywords() -> Vec<Vec<u8>> {
+    vec![
+        bytes(b"title"),
+        bytes(b"description"),
+        bytes(b"default"),
+        bytes(b"examples"),
+        bytes(b"readOnly"),
+        bytes(b"writeOnly"),
+    ]
+}
+
+fn mem(key: &[u8], list: &[Vec<u8>]) -> bool {
+    list.iter().any(|k| k.as_slice() == key)
+}
+
+fn is_value_key(key: &[u8]) -> bool {
+    matches!(
+        key,
+        b"const" | b"default" | b"enum" | b"examples" | b"dependentRequired"
+    )
+}
+
+fn is_schema_map_key(key: &[u8]) -> bool {
+    matches!(
+        key,
+        b"properties"
+            | b"patternProperties"
+            | b"$defs"
+            | b"definitions"
+            | b"dependentSchemas"
+            | b"dependencies"
+    )
+}
+
+pub fn is_record(value: &Json) -> bool {
+    matches!(value, Json::Object(_))
+}
+
+pub fn fields(value: &Json) -> Vec<(Vec<u8>, Json)> {
+    match value {
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn map_values<F>(record: &Json, f: &mut F) -> Json
+where
+    F: FnMut(&Json, &[u8]) -> Json + Drop,
+{
+    Json::Object(
+        fields(record)
+            .iter()
+            .map(|(k, v)| (k.clone(), f(v, k)))
+            .collect(),
+    )
+}
+
+// --- Gemini (gemini-json-schema.ts) ---
+
+pub fn gemini_node(schema: &Json) -> Json {
+    match schema {
+        Json::Array(items) => {
+            Json::Array(items.iter().map(gemini_node).collect())
+        }
+        Json::Object(_) => {
+            let properties = match json::find(b"properties", schema) {
+                Some(p @ Json::Object(_)) => Some(p.clone()),
+                _ => None,
+            };
+            let mut out: Vec<(Vec<u8>, Json)> = Vec::new();
+            for (key, value) in fields(schema) {
+                let k = key.as_slice();
+                if is_value_key(k) {
+                    out.push((key, value));
+                } else if is_schema_map_key(k) && is_record(&value) {
+                    out.push((
+                        key,
+                        map_values(&value, &mut |v, _| gemini_node(v)),
+                    ));
+                } else if k == b"required" && properties.is_some() {
+                    match &value {
+                        Json::Array(names) => {
+                            let props = properties.as_ref().unwrap();
+                            let kept = names
+                                .iter()
+                                .filter(|name| match name {
+                                    Json::String(name) => {
+                                        json::find(name, props).is_some()
+                                    }
+                                    _ => false,
+                                })
+                                .cloned()
+                                .collect();
+                            out.push((key, Json::Array(kept)));
+                        }
+                        _ => out.push((key, gemini_node(&value))),
+                    }
+                } else if k == b"exclusiveMinimum" {
+                    match &value {
+                        Json::Bool(true) => {
+                            if let Some(m @ Json::Number(_)) =
+                                json::find(b"minimum", schema)
+                            {
+                                out.push((key, m.clone()));
+                            }
+                        }
+                        Json::Bool(false) => {}
+                        _ => out.push((key, gemini_node(&value))),
+                    }
+                } else if k == b"exclusiveMaximum" {
+                    match &value {
+                        Json::Bool(true) => {
+                            if let Some(m @ Json::Number(_)) =
+                                json::find(b"maximum", schema)
+                            {
+                                out.push((key, m.clone()));
+                            }
+                        }
+                        Json::Bool(false) => {}
+                        _ => out.push((key, gemini_node(&value))),
+                    }
+                } else if k == b"minimum"
+                    && matches!(
+                        json::find(b"exclusiveMinimum", schema),
+                        Some(Json::Bool(true))
+                    )
+                {
+                } else if k == b"maximum"
+                    && matches!(
+                        json::find(b"exclusiveMaximum", schema),
+                        Some(Json::Bool(true))
+                    )
+                {
+                } else if k == b"items" {
+                    match &value {
+                        Json::Array(items) => out.push((
+                            bytes(b"prefixItems"),
+                            Json::Array(
+                                items.iter().map(gemini_node).collect(),
+                            ),
+                        )),
+                        _ => out.push((key, gemini_node(&value))),
+                    }
+                } else if k == b"additionalItems" {
+                    match json::find(b"items", schema) {
+                        Some(Json::Array(_)) => {
+                            out.push((bytes(b"items"), gemini_node(&value)))
+                        }
+                        _ => out.push((key, gemini_node(&value))),
+                    }
+                } else {
+                    out.push((key, gemini_node(&value)));
+                }
+            }
+            Json::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+// Recursive $ref only through an optional property or
+// potentially empty array items; other self-references
+// become unconstrained.
+pub fn cut_loops(schema: &Json, target: &[u8], safe: bool) -> Json {
+    match schema {
+        Json::Array(items) => Json::Array(
+            items.iter().map(|i| cut_loops(i, target, safe)).collect(),
+        ),
+        Json::Object(_) => {
+            let is_self_ref = matches!(
+                json::find(b"$ref", schema),
+                Some(Json::String(r)) if r.as_slice() == target
+            );
+            if is_self_ref && !safe {
+                Json::Object(Vec::new())
+            } else {
+                let required: Vec<Vec<u8>> =
+                    match json::find(b"required", schema) {
+                        Some(Json::Array(names)) => names
+                            .iter()
+                            .filter_map(|n| json::as_string(n))
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                map_values(schema, &mut |value, key| {
+                    if is_value_key(key) {
+                        value.clone()
+                    } else if key == b"items" {
+                        let min_items = match json::find(b"minItems", schema)
+                        {
+                            Some(v) => json::as_float(v).unwrap_or(0.0),
+                            None => 0.0,
+                        };
+                        cut_loops(value, target, safe || !(min_items > 0.0))
+                    } else if key == b"properties" && is_record(value) {
+                        map_values(value, &mut |child, name| {
+                            cut_loops(
+                                child,
+                                target,
+                                safe || !mem(name, &required),
+                            )
+                        })
+                    } else if is_schema_map_key(key) && is_record(value) {
+                        map_values(value, &mut |child, _| {
+                            cut_loops(child, target, safe)
+                        })
+                    } else {
+                        cut_loops(value, target, safe)
+                    }
+                })
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+pub fn gemini(schema: &Json) -> Json {
+    match gemini_node(schema) {
+        normalized @ Json::Object(_) => {
+            let defs_cut = map_values(&normalized, &mut |value, key| {
+                if (key == b"$defs" || key == b"definitions")
+                    && is_record(value)
+                {
+                    map_values(value, &mut |def, name| {
+                        let target = cat(&[b"#/", key, b"/", name]);
+                        cut_loops(def, &target, false)
+                    })
+                } else {
+                    value.clone()
+                }
+            });
+            match cut_loops(&defs_cut, b"#", false) {
+                r @ Json::Object(_) => r,
+                _ => Json::Object(Vec::new()),
+            }
+        }
+        _ => Json::Object(Vec::new()),
+    }
+}
+
+// --- Moonshot (tool-schema.ts) ---
+
+pub fn tuple_items(items: &[Json]) -> Json {
+    let projected: Vec<Json> = items.iter().map(moonshot_node).collect();
+    match projected.len() {
+        0 => Json::Object(Vec::new()),
+        1 => projected.into_iter().next().unwrap(),
+        _ => Json::Object(vec![(bytes(b"anyOf"), Json::Array(projected))]),
+    }
+}
+
+pub fn enum_type(values: &[Json]) -> Option<Json> {
+    fn type_of(value: &Json) -> &'static [u8] {
+        match value {
+            Json::Null => b"null",
+            Json::Array(_) => b"array",
+            Json::Object(_) => b"object",
+            Json::Bool(_) => b"boolean",
+            Json::Number(_) => b"number",
+            Json::String(_) => b"string",
+        }
+    }
+    let mut types: Vec<&[u8]> = Vec::new();
+    for value in values {
+        let t = type_of(value);
+        if !types.contains(&t) {
+            types.push(t);
+        }
+    }
+    match types.len() {
+        1 => Some(Json::String(bytes(types[0]))),
+        2 if types.contains(&b"null".as_slice()) => {
+            let mut ordered: Vec<Json> = types
+                .iter()
+                .filter(|t| **t != b"null".as_slice())
+                .map(|t| Json::String(bytes(t)))
+                .collect();
+            ordered.push(Json::String(bytes(b"null")));
+            Some(Json::Array(ordered))
+        }
+        _ => None,
+    }
+}
+
+pub fn moonshot_node(schema: &Json) -> Json {
+    match schema {
+        Json::Array(items) => {
+            Json::Array(items.iter().map(moonshot_node).collect())
+        }
+        Json::Object(_) => {
+            if let Some(Json::String(ref_)) = json::find(b"$ref", schema) {
+                return Json::Object(vec![(
+                    bytes(b"$ref"),
+                    Json::String(ref_.clone()),
+                )]);
+            }
+            let derived_type =
+                match (json::find(b"type", schema), json::find(b"enum", schema))
+                {
+                    (None, Some(Json::Array(values))) => enum_type(values),
+                    _ => None,
+                };
+            let mut out: Vec<(Vec<u8>, Json)> = Vec::new();
+            if let Some(t) = derived_type {
+                out.push((bytes(b"type"), t));
+            }
+            for (key, value) in fields(schema) {
+                let k = key.as_slice();
+                if is_value_key(k) {
+                    out.push((key, value));
+                } else if is_schema_map_key(k) && is_record(&value) {
+                    out.push((
+                        key,
+                        map_values(&value, &mut |v, _| moonshot_node(v)),
+                    ));
+                } else if k == b"items" {
+                    match json::find(b"prefixItems", schema) {
+                        Some(Json::Array(_)) => {}
+                        _ => match &value {
+                            Json::Array(items) => {
+                                out.push((key, tuple_items(items)))
+                            }
+                            _ => out.push((key, moonshot_node(&value))),
+                        },
+                    }
+                } else if k == b"prefixItems" {
+                    match &value {
+                        Json::Array(prefix) => {
+                            let mut all = prefix.clone();
+                            match json::find(b"items", schema) {
+                                Some(item @ Json::Object(_)) => {
+                                    all.push(item.clone())
+                                }
+                                Some(Json::Array(items)) => {
+                                    all.extend(items.iter().cloned())
+                                }
+                                _ => {}
+                            }
+                            out.push((bytes(b"items"), tuple_items(&all)));
+                        }
+                        _ => {
+                            if json::find(b"items", schema).is_none() {
+                                out.push((
+                                    bytes(b"items"),
+                                    Json::Object(Vec::new()),
+                                ));
+                            }
+                        }
+                    }
+                } else if k == b"unevaluatedItems" {
+                } else {
+                    out.push((key, moonshot_node(&value)));
+                }
+            }
+            Json::Object(out)
+        }
+        other => other.clone(),
+    }
+}
+
+pub fn moonshot(schema: &Json) -> Json {
+    match moonshot_node(schema) {
+        projected @ Json::Object(_) => projected,
+        _ => Json::Object(Vec::new()),
+    }
+}
+
+// --- object root + selection ---
+
+fn first_field<'a>(
+    fields: &'a [(Vec<u8>, Json)],
+    key: &[u8],
+) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(k, _)| k.as_slice() == key)
+        .map(|(_, v)| v)
+}
+
+fn is_null_not(value: Option<&Json>) -> bool {
+    match value {
+        Some(Json::Object(nf)) => {
+            nf.len() == 1
+                && matches!(
+                    first_field(nf, b"type"),
+                    Some(Json::String(t)) if t.as_slice() == b"null"
+                )
+        }
+        _ => false,
+    }
+}
+
+pub fn object_root(schema: &Json) -> Json {
+    let fs = fields(schema);
+    let type_ = json::find(b"type", schema);
+    let not_ = json::find(b"not", schema);
+    let type_is_absent_or_object = match type_ {
+        None => true,
+        Some(Json::String(t)) => t.as_slice() == b"object",
+        Some(_) => false,
+    };
+    if type_is_absent_or_object && is_null_not(not_) {
+        let mut out = vec![(bytes(b"type"), Json::String(bytes(b"object")))];
+        out.extend(
+            fs.into_iter()
+                .filter(|(k, _)| k.as_slice() != b"not" && k.as_slice() != b"type"),
+        );
+        Json::Object(out)
+    } else if type_.is_some() {
+        schema.clone()
+    } else {
+        let any_of_object_branch = match json::find(b"anyOf", schema) {
+            Some(Json::Array(branches)) => branches.iter().any(|branch| {
+                match branch {
+                    Json::Object(bf) => {
+                        bf.len() == 1
+                            && matches!(
+                                first_field(bf, b"type"),
+                                Some(Json::String(t))
+                                    if t.as_slice() == b"object"
+                            )
+                    }
+                    _ => false,
+                }
+            }),
+            _ => false,
+        };
+        let mut out = vec![(bytes(b"type"), Json::String(bytes(b"object")))];
+        if any_of_object_branch {
+            out.extend(
+                fs.into_iter().filter(|(k, _)| k.as_slice() != b"anyOf"),
+            );
+        } else {
+            out.extend(fs);
+        }
+        Json::Object(out)
+    }
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Sanitizer {
+    Gemini,
+    Moonshot,
+    NoSanitizer,
+}
+
+pub fn sanitizer_of_name(name: &[u8]) -> Option<Sanitizer> {
+    match name {
+        b"gemini" => Some(Sanitizer::Gemini),
+        b"moonshot" => Some(Sanitizer::Moonshot),
+        b"none" => Some(Sanitizer::NoSanitizer),
+        _ => None,
+    }
+}
+
+pub fn contains_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    let lower = |s: &[u8]| -> Vec<u8> {
+        s.iter()
+            .map(|c| {
+                if *c >= b'A' && *c <= b'Z' {
+                    c + 32
+                } else {
+                    *c
+                }
+            })
+            .collect()
+    };
+    let h = lower(haystack);
+    let n = lower(needle);
+    if n.is_empty() {
+        return true;
+    }
+    if n.len() > h.len() {
+        return false;
+    }
+    (0..=h.len() - n.len()).any(|i| &h[i..i + n.len()] == n.as_slice())
+}
+
+// Explicit sanitizer wins; "none" opts out; otherwise the
+// protocol default, then the model name (gemini / kimi).
+// protocol_sanitizer is None for a custom Api.make API,
+// which converts schemas itself and therefore selects
+// "none" -- callers pass Some(b"none") then; None here means
+// the protocol declares no default.
+pub fn model_compatibility(
+    sanitizer: Option<&[u8]>,
+    protocol_sanitizer: Option<&[u8]>,
+    model_id: &[u8],
+    schema: &Json,
+) -> Json {
+    let root = object_root(schema);
+    let selected: Option<Vec<u8>> = match sanitizer {
+        Some(s) => Some(bytes(s)),
+        None => match protocol_sanitizer {
+            Some(s) => Some(bytes(s)),
+            None => {
+                if contains_ci(model_id, b"gemini") {
+                    Some(bytes(b"gemini"))
+                } else if contains_ci(model_id, b"kimi") {
+                    Some(bytes(b"moonshot"))
+                } else {
+                    None
+                }
+            }
+        },
+    };
+    let chosen = match &selected {
+        Some(name) => sanitizer_of_name(name),
+        None => None,
+    };
+    match chosen {
+        Some(Sanitizer::Gemini) => gemini(&root),
+        Some(Sanitizer::Moonshot) => moonshot(&root),
+        Some(Sanitizer::NoSanitizer) | None => root,
+    }
+}
+
+// Applied once to every request tool, including namespace
+// entries.
+#[derive(Clone, Drop)]
+pub struct ToolEntry {
+    pub name: Vec<u8>,
+    pub input_schema: Json,
+}
+
+#[derive(Clone, Drop)]
+pub struct NamespaceEntry {
+    pub name: Vec<u8>,
+    pub tools: Vec<Entry>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Entry {
+    Tool(ToolEntry),
+    Namespace(NamespaceEntry),
+}
+
+pub fn tools(
+    sanitizer: Option<&[u8]>,
+    protocol_sanitizer: Option<&[u8]>,
+    model_id: &[u8],
+    entries: &[Entry],
+) -> Vec<Entry> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Tool(t) => Entry::Tool(ToolEntry {
+                name: t.name.clone(),
+                input_schema: model_compatibility(
+                    sanitizer,
+                    protocol_sanitizer,
+                    model_id,
+                    &t.input_schema,
+                ),
+            }),
+            Entry::Namespace(ns) => Entry::Namespace(NamespaceEntry {
+                name: ns.name.clone(),
+                tools: tools(sanitizer, protocol_sanitizer, model_id, &ns.tools),
+            }),
+        })
+        .collect()
+}
+
+// --- tool.ts: empty input struct + Standard Schema ---
+
+// Effect emits { not: { type: "null" } } only for an encoded
+// struct with no properties; annotations are kept, any other
+// keyword (such as a check's minProperties) leaves the
+// schema as emitted.
+pub fn empty_input_json_schema(schema: &Json) -> Option<Json> {
+    let fs = fields(schema);
+    let rest: Vec<(Vec<u8>, Json)> = fs
+        .iter()
+        .filter(|(k, _)| k.as_slice() != b"not")
+        .cloned()
+        .collect();
+    if !is_null_not(first_field(&fs, b"not")) {
+        return None;
+    }
+    let annotations = annotation_keywords();
+    if !rest.iter().all(|(k, _)| mem(k, &annotations)) {
+        return None;
+    }
+    let mut out = rest;
+    out.push((bytes(b"type"), Json::String(bytes(b"object"))));
+    out.push((bytes(b"properties"), Json::Object(Vec::new())));
+    out.push((bytes(b"additionalProperties"), Json::Bool(false)));
+    Some(Json::Object(out))
+}
+
+#[derive(Clone, Drop)]
+pub struct Issue {
+    pub message: Vec<u8>,
+    pub path: Vec<Vec<u8>>,
+}
+
+// OCaml %S quoting (same rules as completions slice 8).
+fn quote_ocaml(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+// SchemaError rendering: message, then at ["a", "b"] when
+// pathed.
+pub fn issue_to_string(issue: &Issue) -> Vec<u8> {
+    if issue.path.is_empty() {
+        return issue.message.clone();
+    }
+    let mut out = issue.message.clone();
+    out.extend_from_slice(b"\n  at [");
+    for (i, segment) in issue.path.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(b", ");
+        }
+        out.extend_from_slice(&quote_ocaml(segment));
+    }
+    out.push(b']');
+    out
+}
+
+pub fn issues_to_string(issues: &[Issue]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, issue) in issues.iter().enumerate() {
+        if i > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(&issue_to_string(issue));
+    }
+    out
+}
+
+// What the injected validator reports: Standard Schema
+// issues, or a thrown/rejected validator's message (see the
+// injection contract in the file header).
+#[derive(Clone, Drop)]
+pub enum ValidateError {
+    Issues(Vec<Issue>),
+    Thrown(Vec<u8>),
+}
+
+// How validate_standard fails: issues rendered like an
+// Effect Schema decode, or the thrown message verbatim.
+#[derive(Clone, Drop)]
+pub enum ValidateFailure {
+    Issues(Vec<u8>),
+    Thrown(Vec<u8>),
+}
+
+// validate(): issues fail like an Effect Schema decode; a
+// throwing / rejecting validator fails with its message.
+pub fn validate_standard<T, V, F>(
+    validate: &mut F,
+    value: &V,
+) -> Result<T, ValidateFailure>
+where
+    F: FnMut(&V) -> Result<T, ValidateError> + Drop,
+{
+    match validate(value) {
+        Ok(v) => Ok(v),
+        Err(ValidateError::Issues(issues)) => {
+            Err(ValidateFailure::Issues(issues_to_string(&issues)))
+        }
+        Err(ValidateError::Thrown(message)) => {
+            Err(ValidateFailure::Thrown(message))
+        }
+    }
+}
+
+pub fn invalid_tool_input(message: &[u8]) -> Vec<u8> {
+    cat(&[b"Invalid tool input: ", message])
+}
+
+pub fn output_schema_mismatch(name: &[u8], message: &[u8]) -> Vec<u8> {
+    cat(&[
+        b"Tool ",
+        name,
+        b" returned a value that doesn't match its output schema: ",
+        message,
+    ])
+}
+
+pub fn standard_json_schema_error(
+    name: &[u8],
+    vendor: &[u8],
+    direction: &[u8],
+) -> Vec<u8> {
+    cat(&[
+        b"Tool `",
+        name,
+        b"`'s ",
+        vendor,
+        b" ",
+        direction,
+        b" schema can't produce JSON Schema. Use a schema that implements Standard JSON Schema (https://standardschema.dev/json-schema), such as a Valibot schema wrapped with `toStandardJsonSchema` from @valibot/to-json-schema.",
+    ])
+}
+
+pub fn standard_convert_error(
+    name: &[u8],
+    vendor: &[u8],
+    direction: &[u8],
+    message: &[u8],
+) -> Vec<u8> {
+    cat(&[
+        b"Tool `",
+        name,
+        b"`'s ",
+        vendor,
+        b" ",
+        direction,
+        b" schema can't be converted to JSON Schema: ",
+        message,
+    ])
+}
+
+// standardJsonSchema strips the top-level $schema key.
+pub fn strip_schema_key(schema: &Json) -> Json {
+    Json::Object(
+        fields(schema)
+            .into_iter()
+            .filter(|(k, _)| k.as_slice() != b"$schema")
+            .collect(),
+    )
+}
