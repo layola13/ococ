@@ -317,6 +317,38 @@ let normalize_target target =
         if authority_start >= n then None else find_path authority_start
     | _ -> None
 
+(* llhttp Content-Length: each field value is a comma-merged
+   list of duplicates ("5, 5"), every element digits only
+   (no sign, hex or underscore forms) and all elements
+   across all fields must agree (par813; RFC 9110 8.6).
+   Some None = header absent, Some (Some n) = length,
+   None = invalid. Shared by parse_request and the
+   read_request framing so they frame identically. *)
+let parse_content_lengths values =
+  let one text =
+    let text = trim text in
+    if
+      text <> ""
+      && String.for_all (fun c -> c >= '0' && c <= '9') text
+    then int_of_string_opt text
+    else None
+  in
+  match values with
+  | [] -> Some None
+  | _ -> (
+      let parsed =
+        List.map one
+          (List.concat_map (String.split_on_char ',') values)
+      in
+      if List.exists Option.is_none parsed then None
+      else
+        match List.filter_map Fun.id parsed with
+        | [] -> None
+        | first :: rest ->
+            if List.for_all (fun value -> value = first) rest then
+              Some (Some first)
+            else None)
+
 (* [expect_unread] is internal state from read_request (an
    Expect body that will not be pulled, par179), never wire
    input: a client-supplied x-expect-unread header is dropped
@@ -356,7 +388,11 @@ let parse_request ?(expect_unread = false) raw =
       match lines with
       | [] -> Error "empty request"
       | request_line :: header_lines -> (
-          match String.split_on_char ' ' (trim request_line) with
+          (* No trimming the request line: exactly
+             method SP target SP version, so leading or
+             trailing SP/HTAB is llhttp's bare 400, never
+             a valid request (par813; RFC 9112 3). *)
+          match String.split_on_char ' ' request_line with
           | [ method_; target; version ]
             when (version = "HTTP/1.1" || version = "HTTP/1.0")
                  (* Node's llhttp only knows its method table: an
@@ -430,16 +466,10 @@ let parse_request ?(expect_unread = false) raw =
                         else None)
                       parsed
                   in
-                  let length_ok =
-                    match lengths with
-                    | [] -> true
-                    | first :: rest ->
-                        List.for_all (fun value -> value = first) rest
-                        && (match int_of_string_opt (trim first) with
-                            | Some n -> n >= 0
-                            | None -> false)
+                  let content_length =
+                    parse_content_lengths lengths
                   in
-                  if not length_ok then
+                  if content_length = None then
                     Error "invalid content-length"
                   else if
                     version = "HTTP/1.1"
@@ -531,25 +561,26 @@ let parse_request ?(expect_unread = false) raw =
                       | None -> false
                     in
                     let body_result =
+                      (* Chunked framing with a Content-Length
+                         beside it is llhttp's bare 400, never
+                         chunked silently winning (par813;
+                         RFC 9112 6.3). *)
+                      if chunked && lengths <> [] then
+                        Error "unexpected content-length"
                       (* Expect: 100-continue on a route that does
                          not read the body: read_request returned
                          the head alone (par179). *)
-                      if expect_unread then Ok ""
+                      else if expect_unread then Ok ""
                       else if chunked then decode_chunked raw_body
                       else
-                        match lengths with
-                        | first :: _ ->
-                            let n =
-                              Option.value
-                                (int_of_string_opt (trim first))
-                                ~default:0
-                            in
+                        match content_length with
+                        | Some (Some n) ->
                             if String.length raw_body < n then
                               Error
                                 "The upload ended before its body was \
                                  complete"
                             else Ok (String.sub raw_body 0 n)
-                        | [] -> Ok raw_body
+                        | _ -> Ok raw_body
                     in
                     (match body_result with
                      | Error _ as error -> error
@@ -4030,13 +4061,22 @@ let read_request ?password fd =
      payload and auth/content-type pass; every other request is
      answered from the head alone and the connection closes. *)
   let expect_unread = ref false in
-  let version =
+  (* Request line exactly as parse_request sees it (par813):
+     only the line's CR comes off, no whitespace trimming,
+     so a padded request line cannot borrow a version or
+     method here that parse_request would reject. *)
+  let request_line =
     match String.split_on_char '\n' head with
-    | first :: _ -> (
-        match String.split_on_char ' ' (trim first) with
-        | [ _; _; version ] -> version
-        | _ -> "")
+    | first :: _ ->
+        let n = String.length first in
+        if n > 0 && first.[n - 1] = '\r' then String.sub first 0 (n - 1)
+        else first
     | [] -> ""
+  in
+  let version =
+    match String.split_on_char ' ' request_line with
+    | [ _; _; version ] -> version
+    | _ -> ""
   in
   let expect_values =
     List.filter_map
@@ -4066,11 +4106,8 @@ let read_request ?password fd =
             |> List.exists (fun part -> trim part = "close"))
         in
         let method_ =
-          match String.split_on_char '\n' head with
-          | first :: _ -> (
-              match String.split_on_char ' ' (trim first) with
-              | method_ :: _ -> method_
-              | [] -> "")
+          match String.split_on_char ' ' request_line with
+          | method_ :: _ -> method_
           | [] -> ""
         in
         raise (Expectation_failed (keep_alive, method_ = "HEAD"))
@@ -4133,9 +4170,18 @@ let read_request ?password fd =
     | None -> false
   in
   let content_length =
-    match field "content-length" with
-    | Some value -> Option.value (int_of_string_opt (trim value)) ~default:0
-    | None -> 0
+    (* Same merged-duplicate parsing as parse_request
+       (par813); an invalid value frames as 0 so
+       parse_request answers its bare 400 at once. *)
+    match
+      parse_content_lengths
+        (List.filter_map
+           (fun (name, value) ->
+             if name = "content-length" then Some value else None)
+           fields)
+    with
+    | Some (Some n) -> n
+    | _ -> 0
   in
   let chunked_end raw =
     let n = String.length raw in
