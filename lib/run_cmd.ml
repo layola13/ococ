@@ -641,9 +641,7 @@ let base64_encode bytes =
 
 (* run.ts prepareFile: FSUtil.mimeType(file) is an extension
    lookup with an octet-stream fallback. *)
-let mime_of_name name =
-  Option.value (Mime.extension_media_type name)
-    ~default:"application/octet-stream"
+let mime_of_name name = Mime.fs_mime_type name
 let is_binary_content bytes =
   let len = String.length bytes in
   if len = 0 then false

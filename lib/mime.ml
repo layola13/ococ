@@ -152,6 +152,171 @@ let extension_media_type path =
   in
   List.assoc_opt ext extensions
 
+(* util/src/fs-util.ts FSUtil.mimeType: mime-types lookup(p) ||
+   "application/octet-stream". This is a different table from the
+   ai EXTENSIONS above: serve file reads (fs.read, machine
+   fileRead), the artifact view and run prepareFile answer with
+   the full mime-db lookup, while attachments keep the narrow
+   media table. Entries below are the common mime-db mappings;
+   long-tail extensions still fall back to octet-stream where
+   the original would name a type. *)
+let fs_extensions =
+  [
+    ("html", "text/html");
+    ("htm", "text/html");
+    ("shtml", "text/html");
+    ("css", "text/css");
+    ("js", "text/javascript");
+    ("mjs", "text/javascript");
+    ("json", "application/json");
+    ("map", "application/json");
+    ("xml", "application/xml");
+    ("xhtml", "application/xhtml+xml");
+    ("rss", "application/rss+xml");
+    ("atom", "application/atom+xml");
+    ("webmanifest", "application/manifest+json");
+    ("txt", "text/plain");
+    ("text", "text/plain");
+    ("conf", "text/plain");
+    ("def", "text/plain");
+    ("list", "text/plain");
+    ("log", "text/plain");
+    ("in", "text/plain");
+    ("ini", "text/plain");
+    ("md", "text/markdown");
+    ("markdown", "text/markdown");
+    ("csv", "text/csv");
+    ("tsv", "text/tab-separated-values");
+    ("ics", "text/calendar");
+    ("vcf", "text/vcard");
+    ("vtt", "text/vtt");
+    ("srt", "application/x-subrip");
+    ("pdf", "application/pdf");
+    ("zip", "application/zip");
+    ("gz", "application/gzip");
+    ("tar", "application/x-tar");
+    ("bz2", "application/x-bzip2");
+    ("xz", "application/x-xz");
+    ("7z", "application/x-7z-compressed");
+    ("rar", "application/vnd.rar");
+    ("zst", "application/zstd");
+    ("wasm", "application/wasm");
+    ("jar", "application/java-archive");
+    ("class", "application/java-vm");
+    ("apk", "application/vnd.android.package-archive");
+    ("epub", "application/epub+zip");
+    ("rtf", "application/rtf");
+    ("doc", "application/msword");
+    ("xls", "application/vnd.ms-excel");
+    ("ppt", "application/vnd.ms-powerpoint");
+    ( "docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    ( "xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" );
+    ( "pptx",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    );
+    ("odt", "application/vnd.oasis.opendocument.text");
+    ("ods", "application/vnd.oasis.opendocument.spreadsheet");
+    ("odp", "application/vnd.oasis.opendocument.presentation");
+    ("sh", "application/x-sh");
+    ("swf", "application/x-shockwave-flash");
+    ("torrent", "application/x-bittorrent");
+    ("m3u8", "application/vnd.apple.mpegurl");
+    ("mpd", "application/dash+xml");
+    ("gltf", "model/gltf+json");
+    ("glb", "model/gltf-binary");
+    ("bin", "application/octet-stream");
+    ("exe", "application/octet-stream");
+    ("dll", "application/octet-stream");
+    ("dmg", "application/octet-stream");
+    ("iso", "application/octet-stream");
+    ("msi", "application/octet-stream");
+    ("png", "image/png");
+    ("jpg", "image/jpeg");
+    ("jpeg", "image/jpeg");
+    ("jpe", "image/jpeg");
+    ("gif", "image/gif");
+    ("webp", "image/webp");
+    ("avif", "image/avif");
+    ("heic", "image/heic");
+    ("heif", "image/heif");
+    ("svg", "image/svg+xml");
+    ("svgz", "image/svg+xml");
+    ("bmp", "image/bmp");
+    ("dib", "image/bmp");
+    ("tif", "image/tiff");
+    ("tiff", "image/tiff");
+    ("ico", "image/vnd.microsoft.icon");
+    ("apng", "image/apng");
+    ("jxl", "image/jxl");
+    ("psd", "image/vnd.adobe.photoshop");
+    ("mp3", "audio/mpeg");
+    ("m4a", "audio/mp4");
+    ("mp4a", "audio/mp4");
+    ("wav", "audio/wav");
+    ("oga", "audio/ogg");
+    ("ogg", "audio/ogg");
+    ("flac", "audio/flac");
+    ("aac", "audio/aac");
+    ("aif", "audio/aiff");
+    ("aiff", "audio/aiff");
+    ("aifc", "audio/aiff");
+    ("mid", "audio/midi");
+    ("midi", "audio/midi");
+    ("weba", "audio/webm");
+    ("mp4", "video/mp4");
+    ("mov", "video/quicktime");
+    ("qt", "video/quicktime");
+    ("webm", "video/webm");
+    ("mkv", "video/x-matroska");
+    ("avi", "video/x-msvideo");
+    ("mpeg", "video/mpeg");
+    ("mpg", "video/mpeg");
+    ("ogv", "video/ogg");
+    ("ts", "video/mp2t");
+    ("mts", "video/mp2t");
+    ("m2ts", "video/mp2t");
+    ("3gp", "video/3gpp");
+    ("flv", "video/x-flv");
+    ("wmv", "video/x-ms-wmv");
+    ("woff", "font/woff");
+    ("woff2", "font/woff2");
+    ("ttf", "font/ttf");
+    ("otf", "font/otf");
+    ("ttc", "font/collection");
+    ("eot", "application/vnd.ms-fontobject");
+  ]
+
+(* mime-types lookup: the extension is taken from the basename,
+   lowercased; a bare extension name ("json") also resolves, and
+   a trailing dot resolves to nothing. *)
+let lookup_mime path =
+  let base =
+    let rec go i =
+      if i < 0 then path
+      else if path.[i] = '/' || path.[i] = '\\' then
+        String.sub path (i + 1) (String.length path - i - 1)
+      else go (i - 1)
+    in
+    go (String.length path - 1)
+  in
+  let lower = String.lowercase_ascii base in
+  let ext =
+    let rec go i =
+      if i < 0 then lower
+      else if lower.[i] = '.' then
+        String.sub lower (i + 1) (String.length lower - i - 1)
+      else go (i - 1)
+    in
+    go (String.length lower - 1)
+  in
+  if ext = "" then None else List.assoc_opt ext fs_extensions
+
+let fs_mime_type path =
+  Option.value (lookup_mime path) ~default:"application/octet-stream"
+
 (* Media type of a file's contents: sniffed magic bytes, then the
    path's extension. *)
 let file_media_type bytes path =

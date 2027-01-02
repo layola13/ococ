@@ -4048,9 +4048,7 @@ let machine_file state request ~list =
                         | None -> 0.
                       in
                       serve_file_bytes request ~path:name
-                        ~mime:
-                          (Option.value (Mime.extension_media_type name)
-                             ~default:"application/octet-stream")
+                        ~mime:(Mime.fs_mime_type name)
                         ~mtime:
                           (if mtime_ms > 0. then Some (mtime_ms /. 1000.)
                            else None)
@@ -4171,9 +4169,7 @@ let fs_read state request params =
                   match read_file_bytes target with
                   | Some body ->
                       serve_file_bytes request ~path:display
-                        ~mime:
-                          (Option.value (Mime.extension_media_type target)
-                             ~default:"application/octet-stream")
+                        ~mime:(Mime.fs_mime_type target)
                         ~mtime:
                           (if stat.Unix.st_mtime > 0. then
                              Some stat.Unix.st_mtime
@@ -10097,19 +10093,21 @@ let artifact_handler state request operation params =
                     in
                     (match List.assoc_opt target files with
                     | Some (Json.String content) ->
-                        let mime =
-                          Option.value
-                            (Mime.extension_media_type requested)
-                            ~default:"application/octet-stream"
-                        in
+                        (* core/src/artifact.ts detectFileMime:
+                           mime-types lookup, charset on text/
+                           javascript/json, Mime.detect fallback
+                           only when lookup misses. *)
                         let content_type =
-                          if
-                            String.length mime >= 5
-                            && String.sub mime 0 5 = "text/"
-                            || mime = "application/javascript"
-                            || mime = "application/json"
-                          then mime ^ "; charset=utf-8"
-                          else mime
+                          match Mime.lookup_mime requested with
+                          | Some mime ->
+                              if
+                                (String.length mime >= 5
+                                && String.sub mime 0 5 = "text/")
+                                || mime = "application/javascript"
+                                || mime = "application/json"
+                              then mime ^ "; charset=utf-8"
+                              else mime
+                          | None -> Mime.detect content
                         in
                         Some
                           {
