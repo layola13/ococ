@@ -1566,7 +1566,6 @@ let payload_operations =
     "integration.oauth.connect";
     "integration.wellknown.add";
     "machine.add";
-    "machine.file.ticket";
     "machine.update";
     "mcp.add";
     "mcp.app.call";
@@ -1596,6 +1595,7 @@ let payload_operations =
     "session.generate";
     "session.import";
     "session.inbox.update";
+    "session.instructions.entry.put";
     "session.move";
     "session.permission.create";
     "session.permission.reply";
@@ -1606,7 +1606,6 @@ let payload_operations =
     "session.switchAgent";
     "session.switchModel";
     "session.synthetic";
-    "session.terminal";
     "session.update";
     "session.view";
     "shell.create";

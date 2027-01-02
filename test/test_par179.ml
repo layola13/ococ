@@ -107,7 +107,11 @@ let () =
       ("session.form.create", true);
       ("experimental.generate.text", true);
       ("experimental.integration.oauth.complete", true);
-      ("experimental.machine.file.ticket", true);
+      (* machine.file.ticket declares query only, no payload
+         (protocol/groups/machine.ts); instructions.entry.put
+         declares payload { value } (groups/session.ts). *)
+      ("experimental.machine.file.ticket", false);
+      ("experimental.session.instructions.entry.put", true);
       ("event.subscribe", false);
       ("location.reload", false);
       ("credential.activate", false);
