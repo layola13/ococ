@@ -110,7 +110,22 @@
 //     the plaintext work file then
 //     sealed_commit_work (journal frame + fsync).
 //     Startup/reload load_classified (journal replay
-//     inside S1); commit failure reloads to the
+//     inside S1) and stay lazy: segment rows are not
+//     materialized at reload (Server/Mount deferred),
+//     hello/ping/identify/commit_stats/attached/stats
+//     and kv_get/row_get point reads answer from the
+//     shell + S1 lazy state (persisted index probe
+//     when a frame exists, else that one table
+//     materializes), and the first other op
+//     materializes main + mounts before it applies
+//     (dispatch/apply_op/batch-raw/gc/stream gates,
+//     before any guard/savepoint capture). Segment
+//     checksum/decode errors therefore surface at
+//     first touch, not at daemon start; journal
+//     replay, ack and fsync order are unchanged.
+//     The load-time base digest still runs inside
+//     S1 load_classified (deferring it needs an S1
+//     API). Commit failure reloads to the
 //     acked state and answers the classified error.
 //     SEAM: S1 has no save_checkpoint_evict /
 //     save_all (intent-log cross-file txn) public
@@ -215,9 +230,8 @@
 // before write-ish frames apply. Bounds, stated:
 // apply still serializes on the server mutex (no
 // snapshot-generation reads, no parallel apply --
-// separate remaining item), reload-evict
-// materializes (residency eviction is the S1 lazy
-// seam), and a panic/OOM aborts the process where
+// separate remaining item), and a panic/OOM
+// aborts the process where
 // OCaml catches the exception and poisons (std
 // panic is abort, no unwind to catch).
 //
@@ -2639,6 +2653,12 @@ pub struct Mount {
     // Some when the mount file is sealed (DUCKDB8)
     // or was created under a sealed mode.
     pub sealed: Option<sealed::SealedSession>,
+    // True while [db] holds lazy table shells (rows
+    // still in pdb.lazy segments); see
+    // ensure_materialized. Never inferred from
+    // pdb.lazy alone: a snapshot save evicts pdb
+    // to lazy while the live db stays materialized.
+    pub deferred: bool,
 }
 
 #[derive(Drop)]
@@ -2691,6 +2711,8 @@ pub struct Server {
     // for the phase-302 intact check; None for
     // in-memory / embedded servers (no lock taken).
     pub serve_lock: Option<(Vec<u8>, u64, u64)>,
+    // Main counterpart of Mount.deferred.
+    pub deferred: bool,
 }
 
 impl Server {
@@ -2733,6 +2755,7 @@ impl Server {
             sealed_evict_mark: 0,
             poisoned: None,
             serve_lock: None,
+            deferred: false,
         }
     }
 }
@@ -2802,13 +2825,124 @@ fn materialize_all(
     Ok(())
 }
 
-fn load_materialized(
+// Lazy reload: S1 load already keeps segment rows
+// undecoded (directory + journal replay + base
+// digest only); serve used to materialize every
+// table before hello could answer. The loaded
+// pdb.db shells swap into the live db and
+// [deferred] records that pdb.lazy still owns the
+// rows until ensure_materialized / a per-table
+// point touch folds them in.
+fn load_lazy(
     path: &str,
 ) -> Result<db_persist::PersistDb, Classified> {
-    let mut pdb =
-        db_persist::load_classified(path).map_err(eng_err)?;
-    materialize_all(&mut pdb)?;
-    Ok(pdb)
+    db_persist::load_classified(path).map_err(eng_err)
+}
+
+fn pdb_deferred(pdb: &db_persist::PersistDb) -> bool {
+    !pdb.lazy.is_empty()
+}
+
+// Materialize main + mounts before an op that
+// needs resident rows. Runs before guard /
+// savepoint capture at every entry (dispatch,
+// apply_op direct callers, batch-raw, group
+// commit, stream list), so a rollback can never
+// restore a shell over folded rows. A decode
+// error leaves [deferred] set (tables folded so
+// far stay folded) and the op does not apply.
+pub fn ensure_materialized(
+    srv: &mut Server,
+) -> Result<(), Classified> {
+    if srv.deferred {
+        swap_main_db(srv);
+        let result = materialize_all(&mut srv.pdb);
+        swap_main_db(srv);
+        result?;
+        srv.deferred = false;
+    }
+    let mut i: usize = 0;
+    while i < srv.mounts.len() {
+        if srv.mounts[i].deferred {
+            let mount = &mut srv.mounts[i];
+            swap_mount_db(mount);
+            let result = materialize_all(&mut mount.pdb);
+            swap_mount_db(mount);
+            result?;
+            mount.deferred = false;
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+fn any_deferred(srv: &Server) -> bool {
+    srv.deferred
+        || srv.mounts.iter().any(|m| m.deferred)
+}
+
+// Fold one main table in (point-read touch);
+// other tables stay lazy.
+fn ensure_table_materialized(
+    srv: &mut Server,
+    table: &[u8],
+) -> Result<(), Classified> {
+    if !srv.deferred
+        || db_persist::find_lazy(&srv.pdb, table).is_none()
+    {
+        return Ok(());
+    }
+    swap_main_db(srv);
+    let result = db_persist::materialize_table_classified(
+        &mut srv.pdb,
+        table,
+    )
+    .map_err(eng_err);
+    let drained = srv.pdb.lazy.is_empty();
+    swap_main_db(srv);
+    result?;
+    if drained {
+        srv.deferred = false;
+    }
+    Ok(())
+}
+
+// A persisted index frame probe can answer a
+// point read without folding the table: the
+// table is unmutated lazy and S1 kept a frame
+// for (table, column). Otherwise p_lookup would
+// scan-fold the whole table without retaining
+// it, so the caller materializes that table
+// instead (same decode, repeats stay resident).
+fn lazy_index_probe(
+    pdb: &db_persist::PersistDb,
+    table: &[u8],
+    column: &[u8],
+) -> bool {
+    match db_persist::find_lazy(pdb, table) {
+        Some(li) => {
+            !pdb.lazy[li].overlay_nonempty()
+                && !pdb.lazy[li].snap_stale
+                && pdb.index_frames.iter().any(|f| {
+                    f.0 == table && f.1 == column
+                })
+        }
+        None => false,
+    }
+}
+
+// Ops answerable while deferred, exact shapes
+// only; anything else materializes first. Wrong
+// shapes fall through to the gate and then to
+// the historical shape errors.
+fn lazy_fast_op(op: &[u8], args: &[Vec<u8>]) -> bool {
+    match op {
+        b"ping" | b"commit_stats" | b"identify"
+        | b"attached" | b"stats" => args.is_empty(),
+        b"kv_get" => args.len() == 1,
+        b"row_get" => args.len() >= 2,
+        _ => false,
+    }
 }
 
 fn checkpoint_threshold_now() -> i64 {
@@ -2838,6 +2972,15 @@ fn checkpoint_threshold_now() -> i64 {
 pub struct FlushOutcome {
     pub checkpointed: bool,
     pub checkpoint_due: bool,
+    // Checkpoint adopted a lazy pdb: the live db
+    // becomes shells and the caller records
+    // deferred (next full op folds rows back in
+    // instead of the ack path re-decoding them).
+    // [adopted] distinguishes that from a sealed
+    // participant merely crossing its reseal
+    // threshold (checkpointed, nothing adopted).
+    pub adopted: bool,
+    pub deferred: bool,
 }
 
 fn flush_participant(
@@ -2856,13 +2999,15 @@ fn flush_participant(
         .map_err(eng_err);
     let mut checkpointed = false;
     let mut checkpoint_due = false;
+    let mut adopted = false;
+    let mut deferred = false;
     if saved.is_ok() && sealed_session.is_none() {
         let (_, tail_bytes) = db_persist::journal_stats(pdb);
         if tail_bytes as i64 >= checkpoint_threshold_now() {
             if defer_checkpoint {
                 checkpoint_due = true;
             } else if let Ok(mut loaded) =
-                load_materialized(&target)
+                load_lazy(&target)
             {
                 // Checkpoint snapshot via a fresh load:
                 // compacting the never-loaded pdb loses
@@ -2870,18 +3015,18 @@ fn flush_participant(
                 // carry (S1 seam, probed in self-test);
                 // the loaded pdb compacts the acked
                 // state exactly, and adopting it is the
-                // checkpoint reload/evict shape.
+                // checkpoint reload/evict shape. The
+                // compact settles tables lazy over the
+                // new segments; adopt that lazy state
+                // (deferred) instead of re-decoding
+                // every row on the ack path.
                 if db_persist::compact_classified(
                     &mut loaded, &target,
                 )
                 .is_ok()
-                    && materialize_all(&mut loaded).is_ok()
                 {
-                    // Snapshot settles tables lazy over
-                    // the new segments; the serve engine
-                    // is materialized, so adopt only
-                    // after materializing (else segment
-                    // rows vanish from the live engine).
+                    deferred = pdb_deferred(&loaded);
+                    adopted = true;
                     *pdb = loaded;
                     checkpointed = true;
                 }
@@ -2902,6 +3047,8 @@ fn flush_participant(
     Ok(FlushOutcome {
         checkpointed,
         checkpoint_due,
+        adopted,
+        deferred,
     })
 }
 
@@ -2960,13 +3107,16 @@ pub fn commit_gen(
         if !srv.mounts[i].read_only {
             let mount = &mut srv.mounts[i];
             let path = mount.path.clone();
-            flush_participant(
+            let outcome = flush_participant(
                 &mut mount.pdb,
                 &mut mount.db,
                 &mut mount.sealed,
                 &path,
                 false,
             )?;
+            if outcome.adopted {
+                mount.deferred = outcome.deferred;
+            }
         }
         i += 1;
     }
@@ -2991,6 +3141,9 @@ pub fn commit_gen(
     if outcome.checkpointed {
         srv.stat_checkpoints += 1;
     }
+    if outcome.adopted {
+        srv.deferred = outcome.deferred;
+    }
     srv.dirty = false;
     srv.stat_commits += 1;
     flush_fts_after_commit(srv);
@@ -3011,16 +3164,19 @@ pub fn checkpoint_snapshot_locked(srv: &mut Server) -> bool {
         return false;
     }
     let target = path_string(&srv.db_path);
-    let mut loaded = match load_materialized(&target) {
+    let mut loaded = match load_lazy(&target) {
         Ok(l) => l,
         Err(_) => return false,
     };
     if db_persist::compact_classified(&mut loaded, &target)
         .is_err()
-        || materialize_all(&mut loaded).is_err()
     {
         return false;
     }
+    // Adopt the compact's lazy settle: this is the
+    // eviction checkpoint, rows fold back in on
+    // the next full op, not here.
+    srv.deferred = pdb_deferred(&loaded);
     srv.pdb = loaded;
     swap_main_db(srv);
     srv.dirty = false;
@@ -3077,6 +3233,7 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
     let fresh_main = |srv: &mut Server| {
         srv.pdb = db_persist::open_persist_db();
         srv.db = db_engine::open_db();
+        srv.deferred = false;
         let _ = db_engine::kv_init(&mut srv.db);
     };
     match &mut srv.sealed {
@@ -3085,7 +3242,8 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
                 sealed::sealed_reload_work(session, &db_path)
                     .map_err(sealed_err)?;
                 let work = session.work_path.clone();
-                let pdb = load_materialized(&work)?;
+                let pdb = load_lazy(&work)?;
+                srv.deferred = pdb_deferred(&pdb);
                 srv.pdb = pdb;
                 swap_main_db(srv);
             } else if session.has_base {
@@ -3103,7 +3261,8 @@ pub fn reload(srv: &mut Server) -> Result<(), Classified> {
         }
         None => {
             if std::fs::metadata(&db_path).is_ok() {
-                let pdb = load_materialized(&db_path)?;
+                let pdb = load_lazy(&db_path)?;
+                srv.deferred = pdb_deferred(&pdb);
                 srv.pdb = pdb;
                 swap_main_db(srv);
             } else {
@@ -3141,16 +3300,19 @@ fn reload_mount(mount: &mut Mount) -> Result<(), Classified> {
                 .map_err(sealed_err)?;
             let work = session.work_path.clone();
             if std::fs::metadata(&work).is_ok() {
-                mount.pdb = load_materialized(&work)?;
+                mount.pdb = load_lazy(&work)?;
+                mount.deferred = pdb_deferred(&mount.pdb);
                 swap_mount_db(mount);
             } else {
                 mount.pdb = db_persist::open_persist_db();
                 mount.db = db_engine::open_db();
+                mount.deferred = false;
                 let _ = db_engine::kv_init(&mut mount.db);
             }
         }
         None => {
-            mount.pdb = load_materialized(&path)?;
+            mount.pdb = load_lazy(&path)?;
+            mount.deferred = pdb_deferred(&mount.pdb);
             swap_mount_db(mount);
         }
     }
@@ -3989,6 +4151,11 @@ fn fts_refresh_names(
     srv: &mut Server,
     names: &Vec<Vec<u8>>,
 ) -> Result<(), String> {
+    if any_deferred(srv) {
+        ensure_materialized(srv).map_err(|e| {
+            String::from_utf8_lossy(&e.message).into_owned()
+        })?;
+    }
     fts_mgr_prepare(srv);
     // free a resident full mirror before the
     // build stacks on it
@@ -5808,12 +5975,14 @@ fn attach_op(
         db: db_engine::open_db(),
         pdb: db_persist::open_persist_db(),
         sealed: session,
+        deferred: false,
     };
     match &mount.sealed {
         Some(session) => {
             let work = session.work_path.clone();
             if std::fs::metadata(&work).is_ok() {
-                mount.pdb = load_materialized(&work)?;
+                mount.pdb = load_lazy(&work)?;
+                mount.deferred = pdb_deferred(&mount.pdb);
                 swap_mount_db(&mut mount);
             } else {
                 let _ = db_engine::kv_init(&mut mount.db);
@@ -5821,7 +5990,8 @@ fn attach_op(
         }
         None => {
             if exists && srv.persist {
-                mount.pdb = load_materialized(&path_s)?;
+                mount.pdb = load_lazy(&path_s)?;
+                mount.deferred = pdb_deferred(&mount.pdb);
                 swap_mount_db(&mut mount);
             } else {
                 let _ = db_engine::kv_init(&mut mount.db);
@@ -5936,6 +6106,180 @@ fn qualified_write_target(
     Ok((mount, table))
 }
 
+// ---- lazy point reads (deferred reload) ----
+
+// stats while deferred: shell table order, S1
+// lazy row counts (materialized tables count
+// resident rows through the same helper).
+fn lazy_stats(srv: &mut Server) -> Payload {
+    let tables = db_engine::table_names(&srv.db);
+    let mut counts: Vec<usize> = Vec::new();
+    if srv.deferred {
+        swap_main_db(srv);
+        let mut i: usize = 0;
+        while i < tables.len() {
+            counts.push(db_persist::p_table_row_count(
+                &srv.pdb, &tables[i],
+            ));
+            i += 1;
+        }
+        swap_main_db(srv);
+    } else {
+        let mut i: usize = 0;
+        while i < tables.len() {
+            counts.push(db_engine::table_row_count(
+                &srv.db, &tables[i],
+            ));
+            i += 1;
+        }
+    }
+    let mut out =
+        vec![format!("{}", tables.len()).into_bytes()];
+    let mut i: usize = 0;
+    while i < tables.len() {
+        out.push(tables[i].clone());
+        out.push(format!("{}", counts[i]).into_bytes());
+        i += 1;
+    }
+    Ok(out)
+}
+
+// kv_get while deferred. Exact kv shape only:
+// a missing kv table reproduces the shell
+// select error, a reshaped kv table folds
+// everything and takes the normal path. With a
+// persisted (kv,key) index frame the probe
+// answers without folding; duplicate keys
+// (row_put can create them) fall back to the
+// materialized first-match scan. Otherwise the
+// kv table alone folds in.
+fn lazy_kv_get(srv: &mut Server, key: &[u8]) -> Payload {
+    let columns =
+        db_engine::table_columns(&srv.db, b"kv");
+    match &columns {
+        None => {
+            return match db_engine::kv_get_classified(
+                &srv.db, key,
+            ) {
+                Ok(Some(v)) => Ok(vec![b"1".to_vec(), v]),
+                Ok(None) => Ok(bool_payload(false)),
+                Err(e) => Err(eng_err(e)),
+            };
+        }
+        Some(cols)
+            if cols
+                != &vec![
+                    b"key".to_vec(),
+                    b"value".to_vec(),
+                    b"time_created".to_vec(),
+                    b"time_updated".to_vec(),
+                ] =>
+        {
+            ensure_materialized(srv)?;
+        }
+        _ => {}
+    }
+    if srv.deferred
+        && lazy_index_probe(&srv.pdb, b"kv", b"key")
+    {
+        swap_main_db(srv);
+        let rows = db_persist::p_lookup_by_classified(
+            &mut srv.pdb,
+            b"kv",
+            b"key",
+            &EngCell::Text(key.to_vec()),
+        )
+        .map_err(eng_err);
+        swap_main_db(srv);
+        let rows = rows?;
+        if rows.len() <= 1 {
+            if rows.len() == 1 && rows[0].len() == 4 {
+                if let EngCell::Text(v) = &rows[0][1] {
+                    return Ok(vec![
+                        b"1".to_vec(),
+                        v.clone(),
+                    ]);
+                }
+            }
+            return Ok(bool_payload(false));
+        }
+        // Duplicates: first-match order is the
+        // materialized scan's, fold and rescan.
+        ensure_table_materialized(srv, b"kv")?;
+    } else if srv.deferred {
+        ensure_table_materialized(srv, b"kv")?;
+    }
+    match db_engine::kv_get_classified(&srv.db, key)
+        .map_err(eng_err)?
+    {
+        Some(v) => Ok(vec![b"1".to_vec(), v]),
+        None => Ok(bool_payload(false)),
+    }
+}
+
+// row_get while deferred: shape and column
+// errors reproduce row_get_op exactly (shell
+// columns), then an index-frame probe on the
+// first key column or a per-table fold.
+fn lazy_row_get(
+    srv: &mut Server,
+    args: &[Vec<u8>],
+) -> Payload {
+    let table = &args[0];
+    let nkeys = match parse_ocaml_int(&args[1]) {
+        None => {
+            return Err(other(&concat2(
+                b"bad row_get nkeys: ",
+                &args[1],
+            )));
+        }
+        Some(n) => n,
+    };
+    if nkeys < 1 || (args.len() - 2) as i64 != 2 * nkeys {
+        return Err(other(
+            b"row_get needs nkeys col/cell pairs",
+        ));
+    }
+    let pairs = pairs_of(b"row_get", &args[2..])?;
+    let key_cols: Vec<Vec<u8>> =
+        pairs.iter().map(|p| p.0.clone()).collect();
+    let cells: Vec<EngCell> =
+        pairs.iter().map(|p| p.1.clone()).collect();
+    let (ncols, key_idx) =
+        keyed_columns(&srv.db, table, &key_cols)?;
+    if srv.deferred
+        && lazy_index_probe(&srv.pdb, table, &key_cols[0])
+    {
+        swap_main_db(srv);
+        let rows = db_persist::p_lookup_by_classified(
+            &mut srv.pdb,
+            table,
+            &key_cols[0],
+            &cells[0],
+        )
+        .map_err(eng_err);
+        swap_main_db(srv);
+        let rows = rows?;
+        let mut i: usize = 0;
+        while i < rows.len() {
+            if row_matches(&rows[i], &key_idx, &cells) {
+                let mut out = vec![
+                    b"1".to_vec(),
+                    format!("{}", ncols).into_bytes(),
+                ];
+                out.extend(row_fields(&rows[i]));
+                return Ok(out);
+            }
+            i += 1;
+        }
+        return Ok(bool_payload(false));
+    }
+    if srv.deferred {
+        ensure_table_materialized(srv, table)?;
+    }
+    row_get_op(&mut srv.db, table, &args[1], &args[2..])
+}
+
 // ---- apply_op_db dispatch (duck_serve.ml:2328) ----
 
 pub fn apply_op(
@@ -5966,6 +6310,27 @@ pub fn apply_op(
             if !srv.fts_built_inprocess.contains(&name) {
                 srv.fts_built_inprocess.push(name);
             }
+        }
+    }
+    // Lazy reload: fast ops answer from shells /
+    // S1 lazy state, everything else folds first.
+    // Direct callers (fts-serve apply, batch
+    // sub-ops) get the same gate as dispatch.
+    if any_deferred(srv) {
+        match op {
+            b"ping" | b"commit_stats" | b"identify"
+            | b"attached"
+                if args.is_empty() => {}
+            b"stats" if args.is_empty() => {
+                return lazy_stats(srv);
+            }
+            b"kv_get" if args.len() == 1 => {
+                return lazy_kv_get(srv, &args[0].clone());
+            }
+            b"row_get" if args.len() >= 2 => {
+                return lazy_row_get(srv, args);
+            }
+            _ => ensure_materialized(srv)?,
         }
     }
     match op {
@@ -7435,6 +7800,7 @@ pub fn apply_batch_raw(
             b"batch sub-op not allowed (lifecycle/batch)",
         ));
     }
+    ensure_materialized(srv)?;
     let (guard, pending_before, dirty_before) =
         batch_guard(srv);
     let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
@@ -7589,6 +7955,7 @@ fn apply_batch(
             b"batch sub-op not allowed (lifecycle/batch)",
         ));
     }
+    ensure_materialized(srv)?;
     let (guard, pending_before, dirty_before) =
         batch_guard(srv);
     let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
@@ -7787,6 +8154,14 @@ pub fn dispatch_frame(
         {
             return Err(e);
         }
+    }
+    // Lazy reload gate: everything but the point /
+    // no-row fast ops folds resident rows in
+    // before begin/savepoint/guard capture. In a
+    // transaction deferred is already false (begin
+    // passed this gate), so this is a no-op there.
+    if !lazy_fast_op(op, args) {
+        ensure_materialized(srv)?;
     }
     match op {
         b"begin" => {
@@ -8023,6 +8398,7 @@ pub fn stream_list_frames(
     name: &[u8],
 ) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
     fts_touch(srv);
+    ensure_materialized(srv)?;
     let rows = if qualified {
         let (mount, _, table) = resolve_qualified(srv, name)?;
         db_engine::select_all_classified(
@@ -8436,6 +8812,14 @@ fn gc_run_batch(
                 applied.push(Err(e.clone()));
                 i += 1;
             }
+        } else if let Err(e) = ensure_materialized(&mut srv) {
+            // Lazy fold failed (segment decode): no
+            // sub-op applies, every ack is the error.
+            let mut i: usize = 0;
+            while i < batch.len() {
+                applied.push(Err(e.clone()));
+                i += 1;
+            }
         } else {
             let mut i: usize = 0;
             while i < batch.len() {
@@ -8786,7 +9170,10 @@ fn background_snapshot(shared: &SharedServer) -> bool {
         gc.ckpt_counter += 1;
         (path_string(&srv.db_path), gc.ckpt_counter)
     };
-    let mut generation = match load_materialized(&db_path) {
+    // Lazy generation: save_snapshot folds lazy
+    // tables itself; materializing here first
+    // would decode every row twice.
+    let mut generation = match load_lazy(&db_path) {
         Ok(g) => g,
         Err(_) => return false,
     };
@@ -8891,9 +9278,9 @@ fn background_snapshot(shared: &SharedServer) -> bool {
                     // failure keeps serving retained
                     // state (OCaml shape) and the swap
                     // still counts as done.
-                    if let Ok(loaded) =
-                        load_materialized(&db_path)
+                    if let Ok(loaded) = load_lazy(&db_path)
                     {
+                        srv.deferred = pdb_deferred(&loaded);
                         srv.pdb = loaded;
                         swap_main_db(&mut srv);
                         srv.dirty = false;
@@ -11455,6 +11842,68 @@ fn selftest() -> usize {
                         &[b"ft"]),
                     Ok(p) if p[5] == b"1".to_vec()
                 ),
+            );
+        }
+        // Lazy reload (batch 5 S2): reopen stays
+        // deferred through ping/stats/point reads,
+        // counts are the lazy row counts, and the
+        // first full op (begin) folds before its
+        // savepoint capture so rollback is exact.
+        let lazy = open_server(dbp.as_bytes());
+        c.check("s2 lazy reopen deferred",
+            matches!(&lazy, Ok(srv) if srv.deferred));
+        if let Ok(mut srv) = lazy {
+            let mut sess3 = ConnSession::new(false);
+            let stats = run(
+                &mut srv, &mut sess3, b"stats", &[],
+            );
+            let docs_count = match &stats {
+                Ok(p) => {
+                    let mut found = b"0".to_vec();
+                    let mut i: usize = 1;
+                    while i + 1 < p.len() {
+                        if p[i] == b"docs".to_vec() {
+                            found = p[i + 1].clone();
+                        }
+                        i += 2;
+                    }
+                    found
+                }
+                Err(_) => b"err".to_vec(),
+            };
+            c.check(
+                "s2 ping/stats/kv_get stay lazy",
+                run(&mut srv, &mut sess3, b"ping", &[])
+                    == Ok(fields(&[b"pong"]))
+                    && docs_count != b"0".to_vec()
+                    && docs_count != b"err".to_vec()
+                    && run(&mut srv, &mut sess3, b"kv_get",
+                        &[b"k1"])
+                        == Ok(fields(&[b"1", b"v1"]))
+                    && run(&mut srv, &mut sess3, b"kv_get",
+                        &[b"nope"])
+                        == Ok(fields(&[b"0"])),
+            );
+            c.check(
+                "s2 row_get point + begin folds + rollback",
+                matches!(
+                    run(&mut srv, &mut sess3, b"row_get",
+                        &[b"docs", b"1", b"body",
+                          b"Tthe quick brown fox"]),
+                    Ok(p) if p[0] == b"1".to_vec()
+                ) && run(&mut srv, &mut sess3, b"begin", &[])
+                    .is_ok()
+                    && !srv.deferred
+                    && run(&mut srv, &mut sess3, b"kv_set",
+                        &[b"lazytx", b"1"]).is_ok()
+                    && run(&mut srv, &mut sess3, b"rollback",
+                        &[]).is_ok()
+                    && run(&mut srv, &mut sess3, b"kv_get",
+                        &[b"lazytx"])
+                        == Ok(fields(&[b"0"]))
+                    && run(&mut srv, &mut sess3, b"kv_get",
+                        &[b"k1"])
+                        == Ok(fields(&[b"1", b"v1"])),
             );
         }
         for suffix in [

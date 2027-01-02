@@ -495,3 +495,84 @@ claim. All 15 test scripts + e2e OCaml differential
 green (s2 on tmpfs; the packed-resident check fails
 on workspace-disk TMPDIR at HEAD too, pre-existing),
 diff_harness equal=121 gap=1.
+
+## Perf batch 5 (2027-01-02, 8 shards, beat-sqlite items)
+
+User ruling unchanged: multi-platform has a solution
+elsewhere; compile speed and performance must be fast.
+Same synthetic 20k corpus, `bench_perf.py` warmup 2 + 5
+median, tmpfs, coordinator A/B interleaved vs the
+batch4 binary (load ~0.5-1.6); ranges span runs,
+fluctuating numbers are not stable-superiority claims.
+
+| item | batch4 | batch5 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build 20k | 67.4-68.0 | **52.3-53.9** | 62.3 |
+| FTS phrase / bm25 | 2.63 / 1.19-1.28 | 2.59-2.71 / 1.15-1.18 | ~26 / ~22 |
+| reload hello (start+hello) | ~20.3 | **8.8-9.0** | 0.3 open+point |
+| update x200 ack (first after reload) | 10.8-14.2 | 19.6-22.0 (incl. one-time fold) | 2.5 in-proc |
+| update x200 ack (steady, 2nd 200) | 10.7-11.5 | 11.3 | 2.5 in-proc |
+| delete x200 + restore | 31.0-32.5 | 30.2-36.1 | 1.8 in-proc |
+| concurrent 8x50 kv ack (tmpfs) | 35.4-37.2 | 34.0-40.2 | 84 |
+| seal+unseal 3.65MB | 218-223 | **183-189** | n/a |
+| reader point, no declared index | ~7.4-8.2ms CPU/op scan | **p50 20-27us** | p95 12us in-proc |
+| compile full one-shot | 1.63s | 1.64s (crate grew) | n/a |
+| compile repeat identical (opt-in cache) | 0.11-0.13s | **0.040s** | n/a |
+| Pss fts/search/idle | 17.4-18.6/18.6-19.7/15.3-16.4MiB | 18.4/20.8/18.1MiB | n/a |
+
+What moved: FTS build hash-reuse chain + SWAR token
+scan + slimmer build groups + buffered encode
+(sidecar byte-identical); FTS build now measures
+under the sqlite 62.3 reference on this corpus in
+every coordinator rep (52-54), still not a
+stable-superiority claim beyond this shape. Reload:
+serve no longer materializes all tables before hello
+(deferred shell; hello/ping/stats/indexed point
+answer without folding, first full op folds), and
+load no longer hashes the whole base (pending
+manifest of per-frame lane64 trailers + gap lane128,
+materialized only when the stat fingerprint cannot
+prove the base unchanged; flip/rename/touch/torn
+differential green). The update200 bench number
+rises because the one-time ~11ms fold moved from
+daemon start (untimed) into the first timed writes;
+hello+first200 total improves (31.0-31.8 -> 29.2-29.9)
+and steady-state update is unchanged. Reader: hidden
+hash-offset index (16B/row, <=4MiB, LRU, idle evict)
+for >=2048-row tables without a declared index;
+point get drops from full scan to declared-index
+class. Client: idle-close probe gated, reply fast
+path, 3 -> 2 syscalls/op (production client path;
+bench_perf drives the daemon directly and does not
+see it). Seal: record-level batch parallelism
+(<=4 threads) + MD5 overlap + allocation cuts;
+wall -18% in shard A/B, total CPU +16%, PBKDF2 120k
+floor now ~72% of the pair; none mode +~1.3ms/dir.
+Compile: no new free flag (front-end+MIR ~1.46s CPU
++ codegen ~1.02s CPU is the one-shot floor); opt-in
+cache hit hashing slimmed.
+
+Real-disk conc (new `bench_perf.py --disk`, same
+directory, btrfs on virtual disk, fsync probe median
+30-67ms vs tmpfs 0.003ms): conc8x50 duck 2.7-4.6s vs
+sqlite WAL+FULL 17.6-20.0s (ratio 0.14-0.26, no rep
+reversed) -- group commit pays ~52-73 fsyncs vs
+sqlite 400 serial commits; the advantage is fsync
+count under concurrency on expensive-fsync media,
+not CPU. Single-writer update200 on disk: duck
+10.6-11.4s vs sqlite 7.9-9.6s, ratios overlap per rep,
+no verdict; both ~40-57ms/ack on this disk.
+
+Still behind, not softened: update/delete vs sqlite
+in-process (IPC + ack-fsync design cost); seal
+PBKDF2 floor; reload hello 8.8ms still pays process
+start + whole-file read + journal replay; one-shot
+full compile flat; deferred tables answer ping/stats
+after the file vanishes or a segment corrupts (lazy
+residency shape, first full op reports it); pending
+manifest proof strength is lane64 per frame (the
+format's own trailer strength), weaker than lane128
+against a crafted same-size collision; seal CPU
+total up. No full-superiority claim. All 15 test
+scripts + e2e OCaml differential green,
+diff_harness equal=121 gap=1.

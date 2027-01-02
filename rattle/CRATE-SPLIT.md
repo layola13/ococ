@@ -196,3 +196,66 @@ flag 实验（CPU 中位，相对同组 base）：
 建议：test harness 导出 `DUCK_RATTLE_CACHE=1` 后，15 脚本的
 重复构建由约 15 次全量降为 1 次全量 + 14 次 hit；验收轮
 显式 unset。是否默认开缓存属协调员裁定，本 shard 不擅自改默认。
+
+## S6 全量编译再压（2027-01-02，基线 5506d3d，快照 103,618 行）
+
+快照在 `/tmp/duck-s6-snap/`（src 逐文件 sha256 清单的 sha256 为
+`32f4a392…`；其他 7 线同期改 src，仓内 src 未碰，全部 A/B 在快照
+上交错轮转）。同期 load 3.5–9.8，wall 中位 3–5s 不可与 batch4
+load~1 的 1.63s 比；以子进程 CPU 中位为主指标。默认产物确定性
+复验：sha256 `577dc997bfb0…`，2,979,800B，下表未注明者均与之
+逐字一致。
+
+构成复剖（分步 CPU 中位，默认单线程）：empty crate（同 std 依赖）
+0.017s；interface 0.258s；bodies 1.460s（t4: 1.637s）；export
+0.056s；object 1.015s（t4: 1.399s）。集成全量 CPU 中位
+2.29–2.39s（各组），分步合计更高（中间序列化 12MB bodies +
+16MB object）。前端+MIR 与 codegen 仍约各半，启动+std 加载+
+链接约 1–2%。strace 全量仅 3,047 次调用：futex 等待占系统调用
+时间大头，其次 allocator 的 madvise/mmap；read/pread 合计
+~0.014s，输出一次 renameat2，无临时文件。IO 与输出方式不是
+瓶颈（下表 outdisk/srcdisk/stdtmp 均无收益）。
+
+flag/环境 A/B（CPU 中位，交错，3–7 轮）：
+
+| 变体 | CPU | 产物 | 结论 |
+|---|---:|---|---|
+| base（默认 threads=4） | 2.30–2.39 | 基准 | — |
+| --threads 2 | 2.108（同组 base 2.386，wall 3.31 vs 3.89，load 4–8） | 一致 | 共享机约 −12% CPU；空载默认 wall 仍胜，只作 `DUCK_RATTLE_THREADS=2` 建议，不改默认 |
+| --threads 3 / 5 / 6 / 8 | 2.167 / 2.424 / 2.511 / 2.644 | 一致 | 3 居中，≥5 CPU 只涨 |
+| --fuel 48 | 2.338（7 轮，base 2.298） | 一致 | 本快照饱和阈值恰为 48（44:+19,728B，40:+23,928B，32:+43,944B）；无收益且阈值随 src 漂移、越界静默变大，不进默认 |
+| 去 --library-crates | 2.285（7 轮，base 2.298） | 一致 | 无收益；保留声明语义（未来 src 用 intrinsics/lang item 时不 silently 变检查面） |
+| limits 组合压低（search/macro/implied/solver/screening/guarded） | 2.222（3 轮，base 2.228） | 一致 | 无收益且收窄合法程序面，不启用 |
+| --edition 2021 / 2024 | 2.37 / 2.40（单轮组） | 一致 | 无收益，不动语义档 |
+| --stack-size 1MiB / --table-space 16MiB | ~2.27 / ~2.16（单轮） | **字节变**（同大小） | 砍运行时余量换不到编译速度，拒绝 |
+| LANG=C / taskset / MALLOC_ARENA_MAX / MIMALLOC_* / MALLOC_CONF | 与 base 同量级 | 一致 | 无收益（静态 PIE，allocator 环境钮不生效或噪声内） |
+| src 在 btrfs / std 拷 tmpfs / OUT 在 btrfs / OUT=/dev/null | 与 base 同量级 | 一致（devnull 无产物） | 热页缓存下 IO 不是瓶颈，不做拷贝 staging |
+| --untracked | — | rc=1 | `build` 不接受此钮 |
+| duck 只给 std 依赖 | — | rc=1 | `a dependency was built against a core that this crate isn't given` |
+| -O3 / --baseline | — | rc=1 | 仍缺预编译 std 的 `core.rtb` / `core.rto`（同 S4，工具链侧） |
+| split5 粗拆原型（5 crate 一次 build，wrapper 别名+main 声明变换，/tmp 原型） | 2.218（base 2.286，wall 3.00 vs 3.30，load~6） | **字节变**，2,975,568B（−4,232B） | 收益噪声级；落地须 build.sh 每次生成 wrapper 树+变换 main，诊断路径指临时副本、resident 模式语义破裂，不值得。真拆仍按 S8 结论等跨进程缓存需求 |
+
+结论：one-shot 默认已在编译器 dev 档地板，S6 无新免费 flag，
+默认 argv 不变。本轮实际落地的是重复构建路径——cache hit
+fork 瘦身（`build.sh`，opt-in 不变）：旧 hit 路径逐文件 `cat`
+哈希在 load~6 时 ~184ms、占 hit 大头；改为每文件集一次
+`sha256sum`（输出行绑定路径+内容，`-print0|sort -z|xargs -0`
+抗空格文件名）、去 `cut` fork、编译器+std 合并一次备忘哈希、
+`cp --reflink=auto`。交错 A/B（11 轮，load 3.5–4.4）：hit wall
+中位 195ms → 103ms（min 41ms）；miss 的哈希开销同幅下降。
+key/memo 格式变更，旧条目只会 miss 一次并按 16 条上限淘汰，
+不会误 hit。顺带修一处旧洞：脚本以 basename 入 key，旧版
+`cat "$0"` 在仓根以 `rattle/build.sh` 调用时 cd 后解析不到、
+脚本内容实际未入 key。已验：hit 产物与默认逐字一致；注释改
+miss 且产物不变、还原 hit 原 key；存档损坏 sha 检出重编自愈；
+fuel=0 独立 key；编译失败 rc=1、无 OUT、不入缓存；异路径
+调用 hit 同 key。验收/发布仍不得开缓存（hit 不跑编译）。
+
+剩余差距（诚实列）：one-shot 地板 = 前端+MIR ~1.46s CPU +
+codegen ~1.02s CPU（单线程口径），wall 空载约 1.63s
+（batch4）；build.sh 层已无合法手段再压——再快只能靠编译器
+本身（前端/codegen 并行效率、-O3 需工具链补 `.rtb` 且大概率
+编译更慢、只换运行时）、src 体量、或绕开全量（resident
+增量叶子 ~30ms、cache hit ~0.1s@load~4）。dev-only 钮
+（fuel=0 −26% CPU/+121% 体积、resident 24MB 产物、cache hit
+不编译）均已明示、默认关，不冒充 release。

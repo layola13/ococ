@@ -290,7 +290,8 @@ pub fn sealed_build_header(
     {
         return None;
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> =
+        Vec::with_capacity(61 + verifier_ct.len());
     let magic = b"DUCKDB8\n";
     let mut i: usize = 0;
     while i < 8 {
@@ -637,7 +638,9 @@ pub fn sealed_build_base_record(
     let flags = (if compressed { 1 } else { 0 })
         | (if encrypted { 2 } else { 0 })
         | (if segment { 4 } else { 0 });
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(
+        9 + nonce.len() + tag.len() + stored.len(),
+    );
     out.push(flags);
     sealed_put_u32be(&mut out, orig_len);
     sealed_put_u32be(&mut out, stored.len() as u32);
@@ -661,7 +664,8 @@ pub fn sealed_journal_payload(
     if delta_digest.len() != 16 {
         return None;
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> =
+        Vec::with_capacity(28 + delta.len());
     out.extend_from_slice(delta_digest);
     sealed_put_u32be(&mut out, seq);
     sealed_put_u64(&mut out, base_len);
@@ -716,7 +720,9 @@ pub fn sealed_build_journal_frame(
     let flags = sealed_journal_flag()
         | (if compressed { 1 } else { 0 })
         | (if encrypted { 2 } else { 0 });
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(
+        21 + nonce.len() + tag.len() + stored.len(),
+    );
     out.push(flags);
     sealed_put_u32be(&mut out, orig_len);
     sealed_put_u32be(&mut out, stored.len() as u32);
@@ -740,7 +746,7 @@ pub fn sealed_build_terminator(
     if plain_digest.len() != 16 {
         return None;
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(35);
     out.extend_from_slice(sealed_terminator_magic().as_bytes());
     sealed_put_u64(&mut out, plain_len);
     out.extend_from_slice(plain_digest);
@@ -6452,7 +6458,7 @@ struct SealedBufWriter {
 
 impl SealedBufWriter {
     fn new() -> SealedBufWriter {
-        SealedBufWriter { buf: Vec::new() }
+        SealedBufWriter { buf: Vec::with_capacity(327680) }
     }
 
     fn write(
@@ -6585,6 +6591,27 @@ pub fn sealed_stat_stable(
         && after.ctime_nsec == before.ctime_nsec
 }
 
+// Worker count for the batched stream crypt below:
+// available parallelism capped at 4 (the bench box
+// shape; more workers only add spawn and batch
+// memory). 1 when the platform cannot say, which
+// keeps the sequential path.
+fn sealed_stream_threads() -> usize {
+    match std::thread::available_parallelism() {
+        Ok(n) => {
+            let v = n.get();
+            if v > 4 {
+                4
+            } else if v == 0 {
+                1
+            } else {
+                v
+            }
+        }
+        Err(_) => 1,
+    }
+}
+
 fn sealed_stream_record_plain(
     ctx: &Option<SealedGcmCtx>,
     encrypted: bool,
@@ -6617,6 +6644,20 @@ fn sealed_stream_record_plain(
     }
 }
 
+// One base record queued for decrypt: the stored
+// body plus its nonce||tag (28 bytes, empty when
+// unencrypted). Records are decrypted in batches
+// (see sealed_unseal_flush_jobs) but applied to the
+// state machine strictly in file order.
+#[derive(Drop)]
+struct SealedUnsealJob {
+    encrypted: bool,
+    compressed: bool,
+    orig_len: usize,
+    nonce_tag: Vec<u8>,
+    stored: Vec<u8>,
+}
+
 // unseal_stream state: pending_base holds back the
 // last base record until the terminator resolves
 // it (journal start or EOF), exactly as OCaml.
@@ -6632,18 +6673,38 @@ struct SealedUnsealState {
     resolved: bool,
     terminator: bool,
     md5: SealedMd5,
+    jobs: Vec<SealedUnsealJob>,
+    jobs_bytes: usize,
+    threads: usize,
+    // Written base units whose terminator-digest
+    // update is deferred to the next batch flush
+    // (main thread, overlapping worker decrypt);
+    // drained before the digest is finalized.
+    md5_pending: Vec<Vec<u8>>,
 }
 
 fn sealed_unseal_append_base(
     st: &mut SealedUnsealState,
     bw: &mut SealedBufWriter,
     out: &mut std::fs::File,
-    unit: &[u8],
+    unit: Vec<u8>,
 ) -> Result<(), SealedError> {
-    bw.write(out, unit)?;
-    sealed_md5_update(&mut st.md5, unit);
+    bw.write(out, &unit)?;
     st.plain_len += unit.len();
+    st.md5_pending.push(unit);
     Ok(())
+}
+
+// Feed deferred written units into the terminator
+// digest, in file order.
+fn sealed_unseal_drain_md5(st: &mut SealedUnsealState) {
+    if st.md5_pending.is_empty() {
+        return;
+    }
+    let pending = std::mem::replace(&mut st.md5_pending, Vec::new());
+    for unit in &pending {
+        sealed_md5_update(&mut st.md5, unit);
+    }
 }
 
 fn sealed_unseal_resolve_pending(
@@ -6664,6 +6725,7 @@ fn sealed_unseal_resolve_pending(
         }
         Some(unit) => {
             if st.terminator {
+                sealed_unseal_drain_md5(st);
                 let digest = sealed_md5_final(&mut st.md5);
                 if !sealed_check_terminator(
                     &unit,
@@ -6674,10 +6736,183 @@ fn sealed_unseal_resolve_pending(
                 }
                 Ok(())
             } else {
-                sealed_unseal_append_base(st, bw, out, &unit)
+                sealed_unseal_append_base(st, bw, out, unit)
             }
         }
     }
+}
+
+// Decrypt the queued base records and apply them
+// in file order through the same pending-base
+// state machine the sequential shape used: the
+// previous unit is appended only when its
+// successor decrypts, a failed unit sets err and
+// stops application (later units in the batch are
+// not written, the pending unit stays held), and
+// the terminator resolution is left to the
+// caller. Batching only changes when the crypt
+// runs: with at least 256KiB queued and more than
+// one worker, records decrypt on scoped threads
+// (strided, so mixed record sizes balance); the
+// plaintext, order, error classification and
+// partial bytes on refusal are the sequential
+// ones. The batch is capped by the caller at
+// 1MiB of stored bytes / 512 records, so peak
+// extra memory is the batch plus its plaintext.
+fn sealed_unseal_flush_jobs(
+    st: &mut SealedUnsealState,
+    bw: &mut SealedBufWriter,
+    out: &mut std::fs::File,
+    ctx: &Option<SealedGcmCtx>,
+) -> Result<(), SealedError> {
+    if st.jobs.is_empty() {
+        return Ok(());
+    }
+    let jobs = std::mem::replace(&mut st.jobs, Vec::new());
+    let jobs_bytes = st.jobs_bytes;
+    st.jobs_bytes = 0;
+    let mut results: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut i: usize = 0;
+    while i < jobs.len() {
+        results.push(None);
+        i += 1;
+    }
+    // Parallel only when there is crypt or inflate
+    // work to spread: none-mode uncompressed
+    // records are copies, and spawning workers for
+    // them measured slower than the sequential
+    // path.
+    let mut has_work = ctx.is_some();
+    if !has_work {
+        let mut k: usize = 0;
+        while k < jobs.len() {
+            if jobs[k].compressed {
+                has_work = true;
+                break;
+            }
+            k += 1;
+        }
+    }
+    if has_work
+        && st.threads > 1
+        && jobs_bytes >= 262144
+        && jobs.len() >= 4
+    {
+        let threads = if st.threads > jobs.len() {
+            jobs.len()
+        } else {
+            st.threads
+        };
+        let parts: Vec<Vec<(usize, Option<Vec<u8>>)>> =
+            std::thread::scope(|scope| {
+                let mut handles: Vec<_> = Vec::new();
+                let mut t: usize = 0;
+                while t < threads {
+                    let jobs_ref = &jobs;
+                    let ctx_ref = ctx;
+                    handles.push(scope.spawn(move || {
+                        let mut mine: Vec<(
+                            usize,
+                            Option<Vec<u8>>,
+                        )> = Vec::new();
+                        let mut i = t;
+                        while i < jobs_ref.len() {
+                            let job = &jobs_ref[i];
+                            let (nonce, tag) = if job.encrypted {
+                                (
+                                    &job.nonce_tag[0..12],
+                                    &job.nonce_tag[12..28],
+                                )
+                            } else {
+                                (&[][..], &[][..])
+                            };
+                            mine.push((
+                                i,
+                                sealed_stream_record_plain(
+                                    ctx_ref,
+                                    job.encrypted,
+                                    job.compressed,
+                                    job.orig_len,
+                                    nonce,
+                                    tag,
+                                    &job.stored,
+                                ),
+                            ));
+                            i += threads;
+                        }
+                        mine
+                    }));
+                    t += 1;
+                }
+                // Main thread feeds the terminator
+                // digest from the previous batch
+                // while the workers decrypt.
+                sealed_unseal_drain_md5(st);
+                let mut parts: Vec<Vec<(usize, Option<Vec<u8>>)>> =
+                    Vec::new();
+                for h in handles {
+                    parts.push(h.join());
+                }
+                parts
+            });
+        for part in parts {
+            for (i, unit) in part {
+                results[i] = unit;
+            }
+        }
+    } else {
+        sealed_unseal_drain_md5(st);
+        i = 0;
+        while i < jobs.len() {
+            let job = &jobs[i];
+            let (nonce, tag) = if job.encrypted {
+                (&job.nonce_tag[0..12], &job.nonce_tag[12..28])
+            } else {
+                (&[][..], &[][..])
+            };
+            results[i] = sealed_stream_record_plain(
+                ctx,
+                job.encrypted,
+                job.compressed,
+                job.orig_len,
+                nonce,
+                tag,
+                &job.stored,
+            );
+            i += 1;
+        }
+    }
+    // Apply in order; a pre-existing err (a bad
+    // record after these) does not stop application
+    // of already-queued units, matching the
+    // sequential partial bytes. A unit failure
+    // here stops application at that unit.
+    i = 0;
+    let mut stop = false;
+    while i < jobs.len() && !stop {
+        let orig_len = jobs[i].orig_len;
+        match results[i].take() {
+            Some(unit) if unit.len() == orig_len => {
+                match st.pending_base.take() {
+                    Some(prev) => {
+                        sealed_unseal_append_base(
+                            st, bw, out, prev,
+                        )?;
+                        st.pending_base = Some(unit);
+                    }
+                    None => {
+                        st.pending_base = Some(unit);
+                    }
+                }
+            }
+            _ => {
+                st.err = true;
+                stop = true;
+            }
+        }
+        i += 1;
+    }
+    Ok(())
 }
 
 // unseal_stream: unseal src_path into out (already
@@ -6781,6 +7016,10 @@ pub fn sealed_unseal_stream(
         resolved: false,
         terminator: hdr.terminator,
         md5: sealed_md5_init(),
+        jobs: Vec::new(),
+        jobs_bytes: 0,
+        threads: sealed_stream_threads(),
+        md5_pending: Vec::new(),
     };
     let mut pos = hdr.header_len;
     while !st.err && st.torn == 0 && pos < n {
@@ -6798,12 +7037,21 @@ pub fn sealed_unseal_stream(
         if flags & !15u8 != 0 || encrypted != key.is_some() {
             st.err = true;
         } else if flags & sealed_journal_flag() != 0 {
-            if st.journal_start.is_none()
+            // Queued base records decrypt and apply
+            // before the journal checks read
+            // plain_len / resolve the terminator.
+            sealed_unseal_flush_jobs(&mut st, &mut bw, out, &ctx)?;
+            if st.err {
+                // Refusal already classified; the
+                // loop condition ends the stream.
+            } else if st.journal_start.is_none()
                 && st.journal_frames == 0
             {
                 sealed_unseal_resolve_pending(&mut st, &mut bw, out)?;
             }
-            if flags & 4 != 0 {
+            if st.err {
+                // fall through to the loop exit
+            } else if flags & 4 != 0 {
                 st.err = true;
             } else if n - pos < sealed_journal_header_len() {
                 st.torn = n - pos;
@@ -6949,49 +7197,26 @@ pub fn sealed_unseal_stream(
                         )?;
                         match (nonce_tag, stored) {
                             (Some(nt), Some(stored)) => {
-                                let (nonce, tag) = if encrypted {
-                                    (
-                                        sealed_slice(&nt, 0, 12),
-                                        sealed_slice(&nt, 12, 16),
-                                    )
-                                } else {
-                                    (Vec::new(), Vec::new())
-                                };
-                                match sealed_stream_record_plain(
-                                    &ctx,
+                                // Queue for batched
+                                // decrypt; application
+                                // order and refusal
+                                // shape are unchanged
+                                // (see flush_jobs).
+                                st.jobs_bytes += stored.len();
+                                st.jobs.push(SealedUnsealJob {
                                     encrypted,
                                     compressed,
                                     orig_len,
-                                    &nonce,
-                                    &tag,
-                                    &stored,
-                                ) {
-                                    Some(unit)
-                                        if unit.len()
-                                            == orig_len =>
-                                    {
-                                        match st
-                                            .pending_base
-                                            .take()
-                                        {
-                                            Some(prev) => {
-                                                sealed_unseal_append_base(
-                                                    &mut st,
-                                                    &mut bw,
-                                                    out,
-                                                    &prev,
-                                                )?;
-                                                st.pending_base =
-                                                    Some(unit);
-                                            }
-                                            None => {
-                                                st.pending_base =
-                                                    Some(unit);
-                                            }
-                                        }
-                                        pos = start + stored_len;
-                                    }
-                                    _ => st.err = true,
+                                    nonce_tag: nt,
+                                    stored,
+                                });
+                                pos = start + stored_len;
+                                if st.jobs_bytes >= 1048576
+                                    || st.jobs.len() >= 512
+                                {
+                                    sealed_unseal_flush_jobs(
+                                        &mut st, &mut bw, out, &ctx,
+                                    )?;
                                 }
                             }
                             _ => st.err = true,
@@ -7001,6 +7226,11 @@ pub fn sealed_unseal_stream(
             }
         }
     }
+    // Apply any queued base records (also on the
+    // refusal path, so partial bytes match the
+    // sequential shape), then resolve the held
+    // terminator candidate as before.
+    sealed_unseal_flush_jobs(&mut st, &mut bw, out, &ctx)?;
     if !st.err && st.journal_frames == 0 {
         sealed_unseal_resolve_pending(&mut st, &mut bw, out)?;
     }
@@ -7063,6 +7293,43 @@ struct SealedEmitState {
     // set.
     nonce_pool: Vec<u8>,
     nonce_pos: usize,
+    // Queued record jobs for batched crypt (see
+    // sealed_stream_flush_jobs); capped at 1MiB of
+    // plaintext / 512 records by emit_chunk.
+    jobs: Vec<SealedEmitJob>,
+    jobs_bytes: usize,
+    threads: usize,
+}
+
+// One queued seal record: plaintext chunk plus the
+// nonce assigned at enqueue time (pool order is
+// file order, exactly as the sequential shape
+// drew them; has_nonce is false in none mode).
+#[derive(Drop)]
+struct SealedEmitJob {
+    segment: bool,
+    chunk: Vec<u8>,
+    nonce: [u8; 12],
+    has_nonce: bool,
+    // Plaintext chunks feed the terminator MD5;
+    // the terminator record itself does not. The
+    // digest is updated at flush time (on the main
+    // thread, overlapping the worker crypt) in
+    // file order, so the digest bytes are the
+    // sequential ones.
+    count_digest: bool,
+}
+
+// One finished seal record body: post-compression,
+// post-encryption bytes plus the tag (empty in
+// none mode). The header/nonce/tag/body are
+// written straight to the buffered writer, so no
+// whole-record Vec is built and copied again.
+#[derive(Drop)]
+struct SealedEmitDone {
+    compressed: bool,
+    body: Vec<u8>,
+    tag: Vec<u8>,
 }
 
 fn sealed_stream_emit_raw(
@@ -7088,64 +7355,266 @@ fn sealed_stream_emit_nonce(
     Some(nonce)
 }
 
-// emit_chunk: segment frames try the zlib candidate
-// (kept only when strictly smaller, compress-then-
-// encrypt); a nonce/encrypt failure sets failed and
-// later chunks emit nothing, exactly as OCaml --
-// the caller discards the temp on the final error.
-fn sealed_stream_emit_chunk(
+fn sealed_stream_emit_nonce_arr(
     st: &mut SealedEmitState,
-    out: &mut std::fs::File,
-    ctx: &Option<SealedGcmCtx>,
-    segment: bool,
-    chunk: &[u8],
-) -> Result<(), SealedError> {
-    if st.failed {
-        return Ok(());
+) -> Option<[u8; 12]> {
+    if st.nonce_pool.len() - st.nonce_pos < 12 {
+        st.nonce_pool = sealed_random_bytes(8192)?;
+        st.nonce_pos = 0;
     }
-    let candidate = if segment {
-        Some(sealed_zlib_compress(chunk))
+    let mut nonce: [u8; 12] = [0; 12];
+    nonce.copy_from_slice(
+        &st.nonce_pool[st.nonce_pos..st.nonce_pos + 12],
+    );
+    st.nonce_pos += 12;
+    Some(nonce)
+}
+
+// One job's crypt: segment frames try the zlib
+// candidate (kept only when strictly smaller,
+// compress-then-encrypt), then encrypt under the
+// assigned nonce. None is the shape failure the
+// sequential emit turned into the failed flag
+// (here: encrypted job without a nonce, which
+// enqueue already refuses, kept for parity).
+fn sealed_stream_emit_job(
+    ctx: &Option<SealedGcmCtx>,
+    job: &SealedEmitJob,
+) -> Option<SealedEmitDone> {
+    let candidate = if job.segment {
+        Some(sealed_zlib_compress(&job.chunk))
     } else {
         None
     };
     let (body, compressed): (&[u8], bool) = match &candidate {
-        Some(c) if c.len() < chunk.len() => (c, true),
-        _ => (chunk, false),
+        Some(c) if c.len() < job.chunk.len() => (c, true),
+        _ => (&job.chunk, false),
     };
-    let record = match ctx {
-        None => sealed_build_base_record(
+    match ctx {
+        None => Some(SealedEmitDone {
             compressed,
-            false,
-            segment,
-            chunk.len() as u32,
-            body,
-            &[],
-            &[],
-        ),
-        Some(c) => match sealed_stream_emit_nonce(st) {
-            None => None,
-            Some(nonce) => {
-                let (ct, tag) =
-                    sealed_gcm_encrypt_ctx(c, &nonce, body);
-                sealed_build_base_record(
-                    compressed,
-                    true,
-                    segment,
-                    chunk.len() as u32,
-                    &ct,
-                    &nonce,
-                    &tag,
-                )
+            body: body.to_vec(),
+            tag: Vec::new(),
+        }),
+        Some(c) => {
+            if !job.has_nonce {
+                return None;
             }
-        },
-    };
-    match record {
-        Some(rec) => sealed_stream_emit_raw(st, out, &rec),
-        None => {
-            st.failed = true;
-            Ok(())
+            let (ct, tag) =
+                sealed_gcm_encrypt_ctx(c, &job.nonce, body);
+            Some(SealedEmitDone {
+                compressed,
+                body: ct,
+                tag,
+            })
         }
     }
+}
+
+// Run the queued jobs and write their records in
+// file order. With at least 256KiB queued and
+// more than one worker the crypt runs on scoped
+// threads (strided); envelope bytes given the
+// same nonces, record order, the failed-flag
+// shape (first failure stops emission, later
+// records in the batch are not written) and
+// sealed_len accounting are the sequential ones.
+// Batching only changes when the crypt runs and
+// holds at most the capped batch plus its
+// ciphertext in memory.
+fn sealed_stream_flush_jobs(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    ctx: &Option<SealedGcmCtx>,
+    md5: &mut SealedMd5,
+) -> Result<(), SealedError> {
+    if st.jobs.is_empty() {
+        return Ok(());
+    }
+    let jobs = std::mem::replace(&mut st.jobs, Vec::new());
+    let jobs_bytes = st.jobs_bytes;
+    st.jobs_bytes = 0;
+    let mut results: Vec<Option<SealedEmitDone>> = Vec::new();
+    let mut i: usize = 0;
+    while i < jobs.len() {
+        results.push(None);
+        i += 1;
+    }
+    // Parallel only when there is crypt or deflate
+    // work to spread (see unseal flush).
+    let mut has_work = ctx.is_some();
+    if !has_work {
+        let mut k: usize = 0;
+        while k < jobs.len() {
+            if jobs[k].segment {
+                has_work = true;
+                break;
+            }
+            k += 1;
+        }
+    }
+    if has_work
+        && st.threads > 1
+        && jobs_bytes >= 262144
+        && jobs.len() >= 4
+    {
+        let threads = if st.threads > jobs.len() {
+            jobs.len()
+        } else {
+            st.threads
+        };
+        let parts: Vec<Vec<(usize, Option<SealedEmitDone>)>> =
+            std::thread::scope(|scope| {
+                let mut handles: Vec<_> = Vec::new();
+                let mut t: usize = 0;
+                while t < threads {
+                    let jobs_ref = &jobs;
+                    let ctx_ref = ctx;
+                    handles.push(scope.spawn(move || {
+                        let mut mine: Vec<(
+                            usize,
+                            Option<SealedEmitDone>,
+                        )> = Vec::new();
+                        let mut i = t;
+                        while i < jobs_ref.len() {
+                            mine.push((
+                                i,
+                                sealed_stream_emit_job(
+                                    ctx_ref,
+                                    &jobs_ref[i],
+                                ),
+                            ));
+                            i += threads;
+                        }
+                        mine
+                    }));
+                    t += 1;
+                }
+                // Main thread feeds the terminator
+                // digest while the workers crypt.
+                for job in &jobs {
+                    if job.count_digest {
+                        sealed_md5_update(md5, &job.chunk);
+                    }
+                }
+                let mut parts: Vec<
+                    Vec<(usize, Option<SealedEmitDone>)>,
+                > = Vec::new();
+                for h in handles {
+                    parts.push(h.join());
+                }
+                parts
+            });
+        for part in parts {
+            for (i, done) in part {
+                results[i] = done;
+            }
+        }
+    } else {
+        i = 0;
+        while i < jobs.len() {
+            if jobs[i].count_digest {
+                sealed_md5_update(md5, &jobs[i].chunk);
+            }
+            results[i] = sealed_stream_emit_job(ctx, &jobs[i]);
+            i += 1;
+        }
+    }
+    // Write in order; a pre-existing failed flag
+    // (a later chunk's nonce/read failure) does
+    // not stop emission of already-queued records,
+    // matching the sequential partial bytes. A
+    // job failure here stops emission at that job.
+    i = 0;
+    let mut stop = false;
+    while i < jobs.len() && !stop {
+        match results[i].take() {
+            None => {
+                st.failed = true;
+                stop = true;
+            }
+            Some(done) => {
+                let job = &jobs[i];
+                let encrypted = ctx.is_some();
+                let flags = (if done.compressed { 1 } else { 0 })
+                    | (if encrypted { 2 } else { 0 })
+                    | (if job.segment { 4 } else { 0 });
+                let mut hdr: [u8; 9] = [0; 9];
+                hdr[0] = flags;
+                let orig = job.chunk.len() as u32;
+                hdr[1] = (orig >> 24) as u8;
+                hdr[2] = (orig >> 16) as u8;
+                hdr[3] = (orig >> 8) as u8;
+                hdr[4] = orig as u8;
+                let stored = done.body.len() as u32;
+                hdr[5] = (stored >> 24) as u8;
+                hdr[6] = (stored >> 16) as u8;
+                hdr[7] = (stored >> 8) as u8;
+                hdr[8] = stored as u8;
+                sealed_stream_emit_raw(st, out, &hdr)?;
+                if encrypted {
+                    sealed_stream_emit_raw(st, out, &job.nonce)?;
+                    sealed_stream_emit_raw(st, out, &done.tag)?;
+                }
+                sealed_stream_emit_raw(st, out, &done.body)?;
+            }
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+// emit_chunk: queue one chunk for batched crypt
+// (segment zlib candidate and encrypt run in
+// sealed_stream_emit_job at flush time); a nonce
+// failure sets failed and later chunks emit
+// nothing, exactly as OCaml -- the caller
+// discards the temp on the final error.
+fn sealed_stream_emit_chunk(
+    st: &mut SealedEmitState,
+    out: &mut std::fs::File,
+    ctx: &Option<SealedGcmCtx>,
+    md5: &mut SealedMd5,
+    segment: bool,
+    count_digest: bool,
+    chunk: Vec<u8>,
+) -> Result<(), SealedError> {
+    if st.failed {
+        if count_digest {
+            sealed_md5_update(md5, &chunk);
+        }
+        return Ok(());
+    }
+    // The nonce is drawn at enqueue time so pool
+    // order stays file order; a draw failure sets
+    // failed and this and later chunks emit
+    // nothing, while already-queued records still
+    // flush, exactly as the sequential shape.
+    let (nonce, has_nonce) = match ctx {
+        None => ([0; 12], false),
+        Some(_) => match sealed_stream_emit_nonce_arr(st) {
+            None => {
+                if count_digest {
+                    sealed_md5_update(md5, &chunk);
+                }
+                st.failed = true;
+                return Ok(());
+            }
+            Some(nonce) => (nonce, true),
+        },
+    };
+    st.jobs_bytes += chunk.len();
+    st.jobs.push(SealedEmitJob {
+        segment,
+        chunk,
+        nonce,
+        has_nonce,
+        count_digest,
+    });
+    if st.jobs_bytes >= 1048576 || st.jobs.len() >= 512 {
+        sealed_stream_flush_jobs(st, out, ctx, md5)?;
+    }
+    Ok(())
 }
 
 // feed: digest + length + chunked records, segment
@@ -7159,12 +7628,20 @@ fn sealed_stream_feed(
     md5: &mut SealedMd5,
     plain_len: &mut usize,
     segment_first: bool,
-    data: &[u8],
+    data: Vec<u8>,
 ) -> Result<(), SealedError> {
-    sealed_md5_update(md5, data);
     *plain_len += data.len();
     let plan =
         sealed_chunk_plan_stream_feed(data.len(), segment_first);
+    if plan.len() == 1 {
+        // The common shape (magic, one torn-tail
+        // chunk): move the buffer into the job
+        // instead of copying it.
+        let (_, _, segment) = plan[0];
+        return sealed_stream_emit_chunk(
+            st, out, ctx, md5, segment, true, data,
+        );
+    }
     let mut i: usize = 0;
     while i < plan.len() {
         let (off, len, segment) = plan[i];
@@ -7172,8 +7649,10 @@ fn sealed_stream_feed(
             st,
             out,
             ctx,
+            md5,
             segment,
-            &data[off..off + len],
+            true,
+            data[off..off + len].to_vec(),
         )?;
         i += 1;
     }
@@ -7262,6 +7741,9 @@ pub fn sealed_seal_stream(
         bw: SealedBufWriter::new(),
         nonce_pool: Vec::new(),
         nonce_pos: 0,
+        jobs: Vec::new(),
+        jobs_bytes: 0,
+        threads: sealed_stream_threads(),
     };
     let header = match &ctx {
         None => sealed_build_header(
@@ -7305,6 +7787,11 @@ pub fn sealed_seal_stream(
     sealed_stream_emit_raw(&mut st, out, &header)?;
     let mut md5 = sealed_md5_init();
     let mut plain_len: usize = 0;
+    let trailer: usize = if &magic[..] == b"DUCKDB3\n" {
+        16
+    } else {
+        8
+    };
     sealed_stream_feed(
         &mut st,
         out,
@@ -7312,13 +7799,8 @@ pub fn sealed_seal_stream(
         &mut md5,
         &mut plain_len,
         false,
-        &magic,
+        magic,
     )?;
-    let trailer: usize = if &magic[..] == b"DUCKDB3\n" {
-        16
-    } else {
-        8
-    };
     let mut pos: usize = 8;
     let mut stop = false;
     while !stop && pos + 4 <= n {
@@ -7363,16 +7845,15 @@ pub fn sealed_seal_stream(
                                         s
                                     }
                                 };
-                                sealed_md5_update(
-                                    &mut md5, &chunk,
-                                );
                                 plain_len += take;
                                 sealed_stream_emit_chunk(
                                     &mut st,
                                     out,
                                     &ctx,
+                                    &mut md5,
                                     seg,
-                                    &chunk,
+                                    true,
+                                    chunk,
                                 )?;
                             }
                         }
@@ -7409,12 +7890,22 @@ pub fn sealed_seal_stream(
                         &mut md5,
                         &mut plain_len,
                         segment_first,
-                        &chunk,
+                        chunk,
                     )?;
                 }
             }
             first = false;
             off += take;
+        }
+    }
+    // Complete the digest: queued plaintext feeds
+    // it at flush time.
+    match sealed_stream_flush_jobs(&mut st, out, &ctx, &mut md5) {
+        Ok(()) => {}
+        Err(e) => {
+            if !st.failed {
+                return Err(e);
+            }
         }
     }
     let digest = sealed_md5_final(&mut md5);
@@ -7424,18 +7915,30 @@ pub fn sealed_seal_stream(
                 &mut st,
                 out,
                 &ctx,
+                &mut md5,
                 false,
-                &term,
+                false,
+                term,
             )?;
         }
         None => {
             st.failed = true;
         }
     }
-    // Flush buffered records even on the failed
-    // path (caller discards the temp either way);
+    // Emit any queued records (the terminator
+    // included), then flush buffered records even
+    // on the failed path (caller discards the temp
+    // either way);
     // a flush error only surfaces when encryption
     // itself did not already fail.
+    match sealed_stream_flush_jobs(&mut st, out, &ctx, &mut md5) {
+        Ok(()) => {}
+        Err(e) => {
+            if !st.failed {
+                return Err(e);
+            }
+        }
+    }
     match st.bw.flush(out) {
         Ok(()) => {}
         Err(e) => {

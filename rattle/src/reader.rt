@@ -242,6 +242,23 @@
 //   commands; reload keeps the old snapshot on failure,
 //   as serve reload does.
 //
+// Perf batch 5 (this slice):
+// - Hidden point-query index for columns with no
+//   declared index (lookup_by used to decode the whole
+//   table per point query): on-demand on the first eq
+//   lookup of a >= 2048-row table, 16 bytes/row
+//   (46-bit key hash + insertion sequence, row locator),
+//   binary-search candidates fetched and cell_eq-
+//   verified, at most 2 built / 262144 entries resident
+//   (4 MiB, LRU eviction), built indexes released after
+//   10s idle (lookup check, serve accept poll, serve
+//   frame-wait wakeup; reload drops them). Build
+//   validation is the scan's, streaming; semantics,
+//   insertion order and corrupt-error messages are
+//   unchanged. Segment-backed, overlay (base indexed,
+//   overlay scanned) and materialized tables covered;
+//   locator-overflow shapes decline once and scan.
+//
 // Gaps (later batches / other shards, recorded honestly,
 // never silently approximated):
 // - Migration persist tails: the OCaml windows-unsafe
@@ -265,13 +282,13 @@
 //   apply over the overlay/index without decoding every
 //   segment, so a corrupt segment in a B/E-touched table
 //   can fail load here where the OCaml answers counts.
-//   Likewise lookup after replay / migration scans
-//   instead of probing the persisted index with overlay
-//   reconciliation, so a corrupt index segment can
-//   surface in the OCaml where this reader answers
+//   Likewise lookup after replay / migration does not
+//   probe the persisted index with overlay
+//   reconciliation (batch 5 answers repeats from the
+//   hidden index instead), so a corrupt index segment
+//   can surface in the OCaml where this reader answers
 //   (rows identical on intact files; overlay lookup
-//   probes the directory index as of batch 4, so the
-//   remaining shape is materialized-table lookup).
+//   probes the directory index as of batch 4).
 // - serve: listen backlog is the std default, not OCaml
 //   16; OOM/stack-overflow error
 //   frames (phase 312) are not emulated. Cross-file
@@ -1143,6 +1160,57 @@ impl<'a> PCursor<'a> {
             Ok(Cell::Text(s))
         } else {
             Err("bad compact cell tag")
+        }
+    }
+    // get_cell / get_cell_compact validation without
+    // materializing the cell (hidden-index build skips
+    // non-key cells): same bounds, same error strings,
+    // same check order, no allocation.
+    fn skip_cell(&mut self, compact: bool) -> Result<(), &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if compact {
+            if tag == 0 {
+                Ok(())
+            } else if tag >= 1 && tag <= 8 {
+                let n = tag as usize;
+                self.need(n)?;
+                self.pos += n;
+                Ok(())
+            } else if tag == 9 {
+                let n = self.get_uvarint()?;
+                if n > MAX_CELL_BYTES as u64 {
+                    return Err("cell over bound");
+                }
+                let n = n as usize;
+                self.need(n)?;
+                self.pos += n;
+                Ok(())
+            } else if tag >= 16 {
+                let n = (tag - 16) as usize;
+                self.need(n)?;
+                self.pos += n;
+                Ok(())
+            } else {
+                Err("bad compact cell tag")
+            }
+        } else if tag == 0 {
+            Ok(())
+        } else if tag == 1 {
+            self.need(8)?;
+            self.pos += 8;
+            Ok(())
+        } else if tag == 2 {
+            let n = self.get_u32()? as usize;
+            self.need(n)?;
+            if n > MAX_CELL_BYTES {
+                return Err("cell over bound");
+            }
+            self.pos += n;
+            Ok(())
+        } else {
+            Err("bad cell tag")
         }
     }
 }
@@ -3023,6 +3091,11 @@ struct ProbeCache {
     // length verified at that start (a different length
     // at the same start re-verifies).
     chunks: HashMap<usize, usize>,
+    // Hidden point-query indexes for columns with no
+    // declared index (perf batch 5, see hidden_probe):
+    // shells track eq-lookup state, built entries
+    // are 16 bytes per row, capped and idle-evicted.
+    hidden: Vec<HiddenIndex>,
 }
 
 impl ProbeCache {
@@ -3030,8 +3103,123 @@ impl ProbeCache {
         ProbeCache {
             indexes: Vec::new(),
             chunks: HashMap::new(),
+            hidden: Vec::new(),
         }
     }
+
+    // Drop built hidden indexes unused for the idle
+    // bound (release); shells survive so the next
+    // lookup rebuilds at once instead of re-counting.
+    fn evict_hidden_idle(&mut self, now: Instant) {
+        let mut i: usize = 0;
+        while i < self.hidden.len() {
+            if self.hidden[i].built.is_some()
+                && now.duration_since(self.hidden[i].last_use)
+                    >= Duration::from_millis(
+                        HIDDEN_IDLE_EVICT_MS,
+                    )
+            {
+                self.hidden[i].built = None;
+            }
+            i += 1;
+        }
+    }
+
+    // Earliest idle-eviction deadline among built
+    // hidden indexes, for the serve frame wait.
+    fn hidden_evict_deadline(&self) -> Option<Instant> {
+        let mut out: Option<Instant> = None;
+        let mut i: usize = 0;
+        while i < self.hidden.len() {
+            if self.hidden[i].built.is_some() {
+                let d = self.hidden[i].last_use
+                    + Duration::from_millis(
+                        HIDDEN_IDLE_EVICT_MS,
+                    );
+                out = Some(match out {
+                    None => d,
+                    Some(prev) => {
+                        if d < prev { d } else { prev }
+                    }
+                });
+            }
+            i += 1;
+        }
+        out
+    }
+}
+
+// ---- hidden point-query index (no declared index) ----
+// lookup_by without a declared index used to decode the
+// whole table on every point query. The daemon has a
+// hidden eq index for deletes; the slim reader now has
+// the read-side twin, memory-priority bound:
+// - built on demand only, on the first eq lookup of
+//   a (table, column) with at least HIDDEN_MIN_ROWS
+//   rows: unlike the daemon (rows already materialized,
+//   3-scan precedent), the reader scan materializes
+//   the whole table, so waiting for repeats allocates
+//   far more than the 16-byte/row index (measured:
+//   two scans retained ~8.7 MiB Pss on the 20k corpus
+//   vs 320 KiB of entries); small tables keep scanning;
+// - entries are (key-hash, row locator) u64 pairs,
+//   16 bytes per row, no key or row copies: the hash
+//   is 46 bits packed over an 18-bit insertion
+//   sequence, so binary search finds the candidate
+//   range in insertion order and each candidate row is
+//   fetched and cell_eq-verified (a hash collision
+//   costs one extra fetch, never a wrong row);
+// - at most HIDDEN_MAX_BUILT built indexes and
+//   HIDDEN_MAX_ENTRIES entries resident (4 MiB),
+//   least-recently-used built index evicted to fit;
+// - built indexes idle for HIDDEN_IDLE_EVICT_MS are
+//   released (lookup-time check, serve accept poll,
+//   and a serve frame-wait wakeup); reload builds a
+//   fresh Snapshot, which drops them with it.
+// Building validates exactly what the scan validated
+// (frame checksums, row counts/lengths, every cell's
+// shape, trailing bytes) streaming one row at a time,
+// so a corrupt segment errors on the building lookup
+// with the scan's message and is never cached; the
+// snapshot bytes are immutable, so a built index
+// cannot go stale within this load. Shapes the packed
+// locator cannot hold (row offset >= 2^32, row length
+// >= 2^31, more than 262144 rows) decline once and
+// keep scanning, as before.
+const HIDDEN_MIN_ROWS: usize = 2048;
+const HIDDEN_BUILD_SCANS: u32 = 1;
+const HIDDEN_MAX_BUILT: usize = 2;
+const HIDDEN_MAX_ENTRIES: usize = 262144;
+const HIDDEN_MAX_SHELLS: usize = 8;
+const HIDDEN_IDLE_EVICT_MS: u64 = 10_000;
+const HIDDEN_SEQ_BITS: u32 = 18;
+
+#[derive(Drop, Clone, PartialEq)]
+enum HiddenSource {
+    // Rows live in directory segments; the locator is
+    // offset << 32 | len << 1 | compact.
+    Segment,
+    // Rows are materialized in MatTable; the locator
+    // is the row position.
+    Mat,
+}
+
+#[derive(Drop)]
+struct HiddenBuilt {
+    source: HiddenSource,
+    entries: Vec<(u64, u64)>,
+}
+
+#[derive(Drop)]
+struct HiddenIndex {
+    table: String,
+    column: usize,
+    scans: u32,
+    // Packed locator cannot hold this table: keep
+    // scanning, do not retry the build every lookup.
+    declined: bool,
+    built: Option<HiddenBuilt>,
+    last_use: Instant,
 }
 
 impl SortedIndex {
@@ -4132,11 +4320,586 @@ fn index_probe(
     Ok(out)
 }
 
+// Splitmix-style finalizer: spreads the key hash so
+// its top 46 bits (the packed entry prefix) are well
+// distributed even for short sequential keys.
+fn hidden_mix(mut x: u64) -> u64 {
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
+    x ^= x >> 33;
+    x
+}
+
+// Canonical key hash: equal cells hash equal (text is
+// the lossy-UTF8 string cell_eq compares), distinct
+// tags never share a pre-mix value.
+fn hidden_key_hash(cell: &Cell) -> u64 {
+    match cell {
+        Cell::Null => hidden_mix(0x243f6a8885a308d3),
+        Cell::Int(v) => {
+            hidden_mix((*v as u64) ^ 0x9e3779b97f4a7c15)
+        }
+        Cell::Text(s) => hidden_mix(
+            lane64_sub(s.as_bytes(), 0, s.len())
+                ^ 0xbf58476d1ce4e5b9,
+        ),
+    }
+}
+
+fn hidden_entry_key(hash: u64, seq: usize) -> u64 {
+    ((hash >> HIDDEN_SEQ_BITS) << HIDDEN_SEQ_BITS)
+        | (seq as u64)
+}
+
+// Candidate range for a key hash in sorted entries:
+// the 46-bit prefix range, insertion order inside it
+// (the sequence is the low bits of the sort key).
+fn hidden_candidates(
+    entries: &[(u64, u64)],
+    hash: u64,
+) -> Vec<u64> {
+    let lo_key = hidden_entry_key(hash, 0);
+    let hi_key = lo_key | ((1u64 << HIDDEN_SEQ_BITS) - 1);
+    let mut lo: usize = 0;
+    let mut hi: usize = entries.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if entries[mid].0 < lo_key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let first = lo;
+    let mut lo = first;
+    let mut hi = entries.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if entries[mid].0 <= hi_key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let mut out: Vec<u64> = Vec::new();
+    let mut i = first;
+    while i < lo {
+        out.push(entries[i].1);
+        i += 1;
+    }
+    out
+}
+
+// Build segment-source entries, validating the table
+// exactly as decode_table_rows would (decode_segment
+// checks and messages, one row at a time, non-key
+// cells skipped without allocation). Ok(None) = the
+// packed locator cannot hold this table; the caller
+// declines and keeps scanning (the scan re-validates
+// and surfaces any corruption itself).
+fn build_hidden_segment(
+    snap: &Snapshot,
+    table: &TableSnap,
+    col: usize,
+) -> Result<Option<Vec<(u64, u64)>>, ClassifiedError> {
+    if col >= table.columns.len() {
+        return Ok(None);
+    }
+    let mut total: usize = 0;
+    let mut si: usize = 0;
+    while si < table.segments.len() {
+        total += table.segments[si].rows as usize;
+        si += 1;
+    }
+    if total > HIDDEN_MAX_ENTRIES {
+        return Ok(None);
+    }
+    let mut entries: Vec<(u64, u64)> =
+        Vec::with_capacity(total);
+    let mut seq: usize = 0;
+    si = 0;
+    while si < table.segments.len() {
+        let seg = &table.segments[si];
+        let start = verify_frame_at(
+            snap.format,
+            &snap.data,
+            seg.offset as usize,
+            seg.payload_len as usize,
+        )?;
+        let payload =
+            &snap.data[start..start + seg.payload_len as usize];
+        if payload.is_empty()
+            || (payload[0] != b'T' && payload[0] != b'S')
+        {
+            return Err(corrupt("bad segment record type"));
+        }
+        let compact = payload[0] == b'S';
+        let mut cur = PCursor {
+            data: payload,
+            pos: 1,
+            limit: payload.len(),
+        };
+        let n = cur.get_u32().map_err(corrupt)?;
+        if n != seg.rows {
+            return Err(corrupt("segment row count mismatch"));
+        }
+        let n_cols = table.columns.len();
+        let mut ri: u32 = 0;
+        while ri < n {
+            let len = if compact {
+                let v = cur.get_uvarint().map_err(corrupt)?;
+                if v > MAX_RECORD_BYTES as u64 {
+                    return Err(corrupt(
+                        "segment row length out of range",
+                    ));
+                }
+                v as usize
+            } else {
+                cur.get_u32().map_err(corrupt)? as usize
+            };
+            let row_start = cur.pos;
+            cur.need(len).map_err(corrupt)?;
+            let abs_offset = start + row_start;
+            if abs_offset >= (1usize << 32)
+                || len >= (1usize << 31)
+            {
+                return Ok(None);
+            }
+            let mut key_hash: u64 = 0;
+            let mut ci: usize = 0;
+            while ci < n_cols {
+                if ci == col {
+                    let cell = if compact {
+                        cur.get_cell_compact().map_err(corrupt)?
+                    } else {
+                        cur.get_cell().map_err(corrupt)?
+                    };
+                    key_hash = hidden_key_hash(&cell);
+                } else {
+                    cur.skip_cell(compact).map_err(corrupt)?;
+                }
+                ci += 1;
+            }
+            if cur.pos != row_start + len {
+                return Err(corrupt("segment row length mismatch"));
+            }
+            let loc = ((abs_offset as u64) << 32)
+                | ((len as u64) << 1)
+                | (compact as u64);
+            entries.push((hidden_entry_key(key_hash, seq), loc));
+            seq += 1;
+            ri += 1;
+        }
+        if cur.pos != payload.len() {
+            return Err(corrupt("trailing bytes in segment"));
+        }
+        si += 1;
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(Some(entries))
+}
+
+// Build mat-source entries over materialized rows;
+// rows shorter than the column never match a scan and
+// get no entry. Ok(None) = over the entry cap.
+fn build_hidden_mat(
+    rows: &[Vec<Cell>],
+    col: usize,
+) -> Option<Vec<(u64, u64)>> {
+    if rows.len() > HIDDEN_MAX_ENTRIES {
+        return None;
+    }
+    let mut entries: Vec<(u64, u64)> =
+        Vec::with_capacity(rows.len());
+    let mut i: usize = 0;
+    while i < rows.len() {
+        if col < rows[i].len() {
+            let h = hidden_key_hash(&rows[i][col]);
+            entries.push((hidden_entry_key(h, i), i as u64));
+        }
+        i += 1;
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(entries)
+}
+
+// Fetch candidate rows and keep the cell_eq matches,
+// insertion order (candidate order). A hash collision
+// decodes to a non-matching key and is skipped, never
+// an error; a decode failure is the scan's corrupt
+// error (unreachable after a validating build on
+// immutable bytes, kept honest anyway).
+fn hidden_fetch(
+    snap: &Snapshot,
+    source: &HiddenSource,
+    table_name: &str,
+    col: usize,
+    key: &Cell,
+    candidates: &[u64],
+) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    let mut out: Vec<Vec<Cell>> = Vec::new();
+    let mut i: usize = 0;
+    match source {
+        HiddenSource::Segment => {
+            let table = match find_table(snap, table_name) {
+                Some(t) => t,
+                None => return Ok(out),
+            };
+            let n_cols = table.columns.len();
+            while i < candidates.len() {
+                let loc = candidates[i];
+                let offset = (loc >> 32) as usize;
+                let len = ((loc >> 1) & 0x7fff_ffff) as usize;
+                let compact = loc & 1 == 1;
+                if offset + len > snap.data.len() {
+                    return Err(corrupt("truncated"));
+                }
+                let mut cur = PCursor {
+                    data: &snap.data,
+                    pos: offset,
+                    limit: offset + len,
+                };
+                let mut row: Vec<Cell> =
+                    Vec::with_capacity(n_cols);
+                let mut ci: usize = 0;
+                while ci < n_cols {
+                    let cell = if compact {
+                        cur.get_cell_compact().map_err(corrupt)?
+                    } else {
+                        cur.get_cell().map_err(corrupt)?
+                    };
+                    row.push(cell);
+                    ci += 1;
+                }
+                if cur.pos != offset + len {
+                    return Err(corrupt(
+                        "segment row length mismatch",
+                    ));
+                }
+                if col < row.len() && cell_eq(&row[col], key) {
+                    out.push(row);
+                }
+                i += 1;
+            }
+        }
+        HiddenSource::Mat => {
+            let rows: &[Vec<Cell>] = match &snap.mat {
+                Some(mat) => {
+                    let mut found: &[Vec<Cell>] = &[];
+                    let mut mi: usize = 0;
+                    while mi < mat.len() {
+                        if mat[mi].name == table_name {
+                            if let Some(r) = &mat[mi].rows {
+                                found = r;
+                            }
+                        }
+                        mi += 1;
+                    }
+                    found
+                }
+                None => &[],
+            };
+            while i < candidates.len() {
+                let idx = candidates[i] as usize;
+                if idx < rows.len()
+                    && col < rows[idx].len()
+                    && cell_eq(&rows[idx][col], key)
+                {
+                    out.push(rows[idx].clone());
+                }
+                i += 1;
+            }
+        }
+    }
+    Ok(out)
+}
+
+// Hidden-index point lookup. Some(rows) = answered
+// from a built index (base rows only; the caller
+// appends journal-overlay matches as on the declared
+// path). None = scan as before (below threshold,
+// counting repeats, declined shape, small table).
+// Err = the building validation hit the corruption
+// the scan would have hit, same message.
+fn hidden_probe(
+    snap: &Snapshot,
+    table_name: &str,
+    col: usize,
+    key: &Cell,
+) -> Result<Option<Vec<Vec<Cell>>>, ClassifiedError> {
+    // Source and base row count for this table.
+    let (source, row_count) = match &snap.mat {
+        None => match find_table(snap, table_name) {
+            Some(t) => (HiddenSource::Segment, t.row_count as usize),
+            None => return Ok(None),
+        },
+        Some(mat) => {
+            let mut found: Option<(HiddenSource, usize)> = None;
+            let mut mi: usize = 0;
+            while mi < mat.len() {
+                if mat[mi].name == table_name {
+                    found = Some(match &mat[mi].rows {
+                        Some(rows) => (HiddenSource::Mat, rows.len()),
+                        None => match find_table(snap, table_name) {
+                            Some(t) => (
+                                HiddenSource::Segment,
+                                t.row_count as usize,
+                            ),
+                            None => return Ok(None),
+                        },
+                    });
+                }
+                mi += 1;
+            }
+            match found {
+                Some(f) => f,
+                None => return Ok(None),
+            }
+        }
+    };
+    let now = Instant::now();
+    let hash = hidden_key_hash(key);
+    // Fast path / repeat counting under the cache lock;
+    // the build itself runs unlocked below.
+    let mut build = false;
+    {
+        let mut cache = snap.probe_cache.borrow_mut();
+        cache.evict_hidden_idle(now);
+        let mut hi: usize = 0;
+        while hi < cache.hidden.len()
+            && !(cache.hidden[hi].table == table_name
+                && cache.hidden[hi].column == col)
+        {
+            hi += 1;
+        }
+        if hi == cache.hidden.len() {
+            if row_count < HIDDEN_MIN_ROWS {
+                return Ok(None);
+            }
+            // Cap shells: drop the least recently used
+            // unbuilt one (built ones are capped at 2,
+            // so an unbuilt shell exists at the cap).
+            if cache.hidden.len() >= HIDDEN_MAX_SHELLS {
+                let mut victim: Option<usize> = None;
+                let mut i: usize = 0;
+                while i < cache.hidden.len() {
+                    if cache.hidden[i].built.is_none() {
+                        victim = Some(match victim {
+                            None => i,
+                            Some(v) => {
+                                if cache.hidden[i].last_use
+                                    < cache.hidden[v].last_use
+                                {
+                                    i
+                                } else {
+                                    v
+                                }
+                            }
+                        });
+                    }
+                    i += 1;
+                }
+                if let Some(v) = victim {
+                    cache.hidden.remove(v);
+                }
+            }
+            cache.hidden.push(HiddenIndex {
+                table: table_name.to_string(),
+                column: col,
+                scans: 0,
+                declined: false,
+                built: None,
+                last_use: now,
+            });
+            hi = cache.hidden.len() - 1;
+        }
+        let shell = &mut cache.hidden[hi];
+        shell.last_use = now;
+        if shell.declined {
+            return Ok(None);
+        }
+        if let Some(built) = &shell.built {
+            if built.source == source {
+                let candidates =
+                    hidden_candidates(&built.entries, hash);
+                drop(cache);
+                return Ok(Some(hidden_fetch(
+                    snap,
+                    &source,
+                    table_name,
+                    col,
+                    key,
+                    &candidates,
+                )?));
+            }
+            // Source shape changed under one snapshot:
+            // cannot happen (immutable load), drop and
+            // rebuild rather than answer from it.
+            shell.built = None;
+            shell.scans = HIDDEN_BUILD_SCANS;
+        }
+        shell.scans += 1;
+        if shell.scans < HIDDEN_BUILD_SCANS {
+            return Ok(None);
+        }
+        build = true;
+    }
+    if !build {
+        return Ok(None);
+    }
+    // Build unlocked: segment validation streams the
+    // table; mat build hashes materialized keys.
+    let entries = match source {
+        HiddenSource::Segment => {
+            let table = match find_table(snap, table_name) {
+                Some(t) => t,
+                None => return Ok(None),
+            };
+            build_hidden_segment(snap, table, col)?
+        }
+        HiddenSource::Mat => {
+            let rows: &[Vec<Cell>] = match &snap.mat {
+                Some(mat) => {
+                    let mut found: &[Vec<Cell>] = &[];
+                    let mut mi: usize = 0;
+                    while mi < mat.len() {
+                        if mat[mi].name == table_name {
+                            if let Some(r) = &mat[mi].rows {
+                                found = r;
+                            }
+                        }
+                        mi += 1;
+                    }
+                    found
+                }
+                None => &[],
+            };
+            build_hidden_mat(rows, col)
+        }
+    };
+    let entries = match entries {
+        Some(e) => e,
+        None => {
+            // Decline once: scanning is the answer for
+            // this shape, do not re-attempt per lookup.
+            let mut cache = snap.probe_cache.borrow_mut();
+            let mut hi: usize = 0;
+            while hi < cache.hidden.len() {
+                if cache.hidden[hi].table == table_name
+                    && cache.hidden[hi].column == col
+                {
+                    cache.hidden[hi].declined = true;
+                }
+                hi += 1;
+            }
+            return Ok(None);
+        }
+    };
+    let candidates = hidden_candidates(&entries, hash);
+    // Install under the resident caps, evicting the
+    // least recently used other built index to fit.
+    {
+        let mut cache = snap.probe_cache.borrow_mut();
+        let mut hi: usize = 0;
+        while hi < cache.hidden.len()
+            && !(cache.hidden[hi].table == table_name
+                && cache.hidden[hi].column == col)
+        {
+            hi += 1;
+        }
+        if hi == cache.hidden.len() {
+            cache.hidden.push(HiddenIndex {
+                table: table_name.to_string(),
+                column: col,
+                scans: HIDDEN_BUILD_SCANS,
+                declined: false,
+                built: None,
+                last_use: now,
+            });
+        }
+        loop {
+            let mut built_count: usize = 0;
+            let mut total_entries: usize = entries.len();
+            let mut victim: Option<usize> = None;
+            let mut i: usize = 0;
+            while i < cache.hidden.len() {
+                if i != hi {
+                    if let Some(b) = &cache.hidden[i].built {
+                        built_count += 1;
+                        total_entries += b.entries.len();
+                        victim = Some(match victim {
+                            None => i,
+                            Some(v) => {
+                                if cache.hidden[i].last_use
+                                    < cache.hidden[v].last_use
+                                {
+                                    i
+                                } else {
+                                    v
+                                }
+                            }
+                        });
+                    }
+                }
+                i += 1;
+            }
+            if built_count < HIDDEN_MAX_BUILT
+                && total_entries <= HIDDEN_MAX_ENTRIES
+            {
+                break;
+            }
+            match victim {
+                Some(v) => {
+                    cache.hidden[v].built = None;
+                }
+                None => break,
+            }
+        }
+        cache.hidden[hi].built = Some(HiddenBuilt {
+            source: source.clone(),
+            entries,
+        });
+        cache.hidden[hi].last_use = Instant::now();
+    }
+    Ok(Some(hidden_fetch(
+        snap,
+        &source,
+        table_name,
+        col,
+        key,
+        &candidates,
+    )?))
+}
+
+// Idle release for the serve loops: drop built hidden
+// indexes past the idle bound even when no lookup is
+// arriving to notice.
+fn loaded_evict_hidden_idle(loaded: &Loaded) {
+    if let Loaded::Snap(snap) = loaded {
+        let mut cache = snap.probe_cache.borrow_mut();
+        if !cache.hidden.is_empty() {
+            cache.evict_hidden_idle(Instant::now());
+        }
+    }
+}
+
+fn loaded_hidden_deadline(loaded: &Loaded) -> Option<Instant> {
+    match loaded {
+        Loaded::Empty => None,
+        Loaded::Snap(snap) => {
+            snap.probe_cache.borrow().hidden_evict_deadline()
+        }
+    }
+}
+
 // lookup_by_classified shape: declared directory index
 // on a segment-backed table (clean snapshot or journal
 // overlay) probes the index segment and appends overlay
-// matches; otherwise (no index, or materialized state)
-// scans. Insertion order either way.
+// matches; otherwise the hidden index (batch 5) answers
+// repeated point lookups on large tables, and the scan
+// covers the rest. Insertion order either way.
 fn lookup_by(
     snap: &Snapshot,
     table_name: &str,
@@ -4210,6 +4973,26 @@ fn lookup_by(
             }
             ii += 1;
         }
+    }
+    // No declared index (or materialized state): the
+    // hidden index builds on the first point lookup of
+    // a large table and answers from then on; for
+    // small/declined shapes the scan below is the
+    // original path verbatim. Overlay matches append
+    // after base matches, as on the declared path.
+    if let Some(mut out) = hidden_probe(snap, table_name, col, key)? {
+        if let Some(overlay) = overlay {
+            let mut oi: usize = 0;
+            while oi < overlay.len() {
+                if col < overlay[oi].len()
+                    && cell_eq(&overlay[oi][col], key)
+                {
+                    out.push(overlay[oi].clone());
+                }
+                oi += 1;
+            }
+        }
+        return Ok(out);
     }
     let rows = scan_table(snap, table_name)?;
     let mut out: Vec<Vec<Cell>> = Vec::new();
@@ -5544,7 +6327,11 @@ fn serve_conn(
     let mut buf: Vec<u8> = vec![0u8; 8192];
     let mut start: usize = 0;
     let mut end: usize = 0;
-    let mut timeout_armed = false;
+    let mut timeout_armed: Option<Duration> = None;
+    // When the current empty-buffer frame wait began;
+    // the idle bound runs from here, across any
+    // hidden-index eviction wakeups inside the wait.
+    let mut wait_since: Option<Instant> = None;
     let mut out: Vec<u8> = Vec::new();
     loop {
         // Fill until a whole frame is buffered.
@@ -5581,29 +6368,86 @@ fn serve_conn(
                 let cap = buf.len() * 2;
                 buf.resize(cap, 0);
             }
-            // Arm the idle timeout only for the wait for
-            // a frame to start, and only on transitions.
-            let want_timeout = idle_ms.is_some() && end == start;
-            if want_timeout != timeout_armed {
-                let timeout = if want_timeout {
-                    idle_ms.map(Duration::from_millis)
+            // Arm a read timeout only for the wait for a
+            // frame to start: the earlier of the idle
+            // bound (expiry shuts the worker down) and
+            // the hidden-index idle-eviction deadline
+            // (wakeup releases the index, then the wait
+            // continues under the remaining idle bound).
+            // With no built hidden index this is exactly
+            // the old idle-only arming.
+            if end == start {
+                if wait_since.is_none() {
+                    wait_since = Some(Instant::now());
+                    loaded_evict_hidden_idle(&state.loaded);
+                }
+            } else {
+                wait_since = None;
+            }
+            let want_timeout: Option<Duration> =
+                if end == start {
+                    let since = wait_since.unwrap();
+                    let idle_left = idle_ms.map(|ms| {
+                        Duration::from_millis(ms)
+                            .saturating_sub(since.elapsed())
+                    });
+                    let evict_left =
+                        loaded_hidden_deadline(&state.loaded)
+                            .map(|d| {
+                                let now = Instant::now();
+                                if d > now {
+                                    d - now
+                                } else {
+                                    Duration::from_millis(0)
+                                }
+                            });
+                    let want = match (idle_left, evict_left) {
+                        (Some(a), Some(b)) => {
+                            Some(if a < b { a } else { b })
+                        }
+                        (Some(a), None) => Some(a),
+                        (None, Some(b)) => Some(b),
+                        (None, None) => None,
+                    };
+                    want.map(|d| {
+                        if d.is_zero() {
+                            Duration::from_millis(1)
+                        } else {
+                            d
+                        }
+                    })
                 } else {
                     None
                 };
-                let _ = stream.set_read_timeout(timeout);
+            if want_timeout != timeout_armed {
+                let _ = stream.set_read_timeout(want_timeout);
                 timeout_armed = want_timeout;
             }
             match stream.read(&mut buf[end..]) {
                 Ok(0) => return ConnOutcome::Next,
                 Ok(n) => end += n,
                 Err(e) => {
-                    if timeout_armed
+                    if timeout_armed.is_some()
                         && (e.kind()
                             == std::io::ErrorKind::WouldBlock
                             || e.kind()
                                 == std::io::ErrorKind::TimedOut)
                     {
-                        return ConnOutcome::Shutdown;
+                        // Idle expiry shuts down; an
+                        // eviction wakeup (or a spurious
+                        // early timeout) releases idle
+                        // hidden indexes and keeps waiting.
+                        if let (Some(ms), Some(since)) =
+                            (idle_ms, wait_since)
+                        {
+                            if since.elapsed()
+                                >= Duration::from_millis(ms)
+                            {
+                                return ConnOutcome::Shutdown;
+                            }
+                        }
+                        loaded_evict_hidden_idle(&state.loaded);
+                        continue;
                     }
                     return ConnOutcome::Next;
                 }
@@ -5616,6 +6460,9 @@ fn serve_conn(
                 _ => return ConnOutcome::Next,
             };
         start += frame_len;
+        // A frame landed: the next empty-buffer wait
+        // starts a fresh idle bound.
+        wait_since = None;
         if start == end {
             start = 0;
             end = 0;
@@ -5729,6 +6576,9 @@ fn serve(db_path: &str, socket_path: &str) -> i32 {
             }
             Err(e) => {
                 if e.kind() == std::io::ErrorKind::WouldBlock {
+                    // No connection: still release hidden
+                    // indexes past their idle bound.
+                    loaded_evict_hidden_idle(&state.loaded);
                     if let Some(idle) = plan.idle_ms {
                         if last_activity.elapsed()
                             >= Duration::from_millis(idle)

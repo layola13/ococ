@@ -3870,8 +3870,19 @@ fn save_append_inner(
     // Segment digests fully before the old base length
     // are reused; the prefix is not re-read. Fast path
     // resumes the partial chunk from framed in memory;
-    // any doubt falls back to the generic record.
-    if !record_base_digest_append(pdb, base_len, path, &framed, &cache.file)
+    // any doubt falls back to the generic record. A
+    // deferred (pending-manifest) digest instead just
+    // extends its manifest by this frame -- the ack
+    // still pays no whole-base hash, and the manifest
+    // keeps tiling the grown base exactly.
+    if !extend_pending_digest(pdb, base_len, &framed, &cache.file)
+        && !record_base_digest_append(
+            pdb,
+            base_len,
+            path,
+            &framed,
+            &cache.file,
+        )
     {
         record_base_digest(pdb, Some(base_len), path);
     }
@@ -4054,6 +4065,7 @@ fn deserialize_segmented(
     data: &[u8],
     format: u32,
     path: &str,
+    load_stat: Option<(u64, usize, f64, f64)>,
 ) -> Result<PersistDb, ClassifiedError> {
     let file_size = data.len();
     let (header, pos) =
@@ -4090,9 +4102,12 @@ fn deserialize_segmented(
     pdb.base_path = Some(path.to_string());
     pdb.base_format = format;
     pdb.snapshot_len = snapshot_end;
-    pdb.base_ino = match std::fs::metadata(path) {
-        Ok(m) => Some(m.ino()),
-        Err(_) => None,
+    pdb.base_ino = match load_stat {
+        Some(st) => Some(st.0),
+        None => match std::fs::metadata(path) {
+            Ok(m) => Some(m.ino()),
+            Err(_) => None,
+        },
     };
     let mut ti: usize = 0;
     while ti < directory.tables.len() {
@@ -4159,6 +4174,9 @@ fn deserialize_segmented(
     let tail = &data[snapshot_end..];
     let mut rel: usize = 0;
     let mut torn = false;
+    // Real journal frames (offset, payload length) for
+    // the deferred-digest manifest below.
+    let mut journal_frames: Vec<(usize, usize)> = Vec::new();
     while rel < tail.len() {
         if tail.len() - rel < 4 {
             torn = true;
@@ -4206,6 +4224,7 @@ fn deserialize_segmented(
             payload,
             snapshot_end + rel + 4,
         )?;
+        journal_frames.push((snapshot_end + rel, len));
         pdb.journal_base_frames += applied;
         pdb.journal_base_real_frames += 1;
         rel += 4 + len + trailer;
@@ -4217,7 +4236,53 @@ fn deserialize_segmented(
     pdb.db.journal = Vec::new();
     pdb.db.journal_bytes = 0;
     pdb.db.journal_overflow = false;
-    record_base_digest(&mut pdb, None, path);
+    // Deferred base digest (perf batch 5): hashing
+    // [0, base_len) at load only to retain a stale /
+    // rebind reference cost a whole re-read + lane128
+    // pass on every reload, yet the reference is only
+    // consulted when the stat fingerprint cannot prove
+    // the base unchanged (stale check, identical-rename
+    // rebind, checkpoint prefix proof). For lane64-
+    // trailer formats retain instead a manifest of the
+    // checksums already in the file -- every frame's
+    // trailer plus a lane128 of each non-frame gap --
+    // which tiles [0, base_len) exactly; the digest
+    // materializes from a manifest-verified prefix the
+    // first time a judgement actually needs it, and
+    // steady acks extend the manifest by the one frame
+    // they append. Any shape the manifest cannot tile
+    // (overlap, huge dead gaps, MD5-trailer format,
+    // FULL_DIGEST=off) keeps the eager digest, computed
+    // from the bytes already in memory instead of the
+    // old seek/read-per-chunk re-read of the same file.
+    let pending = if format >= 4 && !full_digest_off() {
+        pending_digest_manifest(
+            data,
+            pdb.base_len,
+            header.len(),
+            pos,
+            dir_payload.len(),
+            &directory,
+            &journal_frames,
+        )
+    } else {
+        None
+    };
+    match pending {
+        Some(sentinel) => {
+            pdb.base_digest = Some(sentinel);
+            pdb.base_digest_tail = None;
+            stamp_base_stat(&mut pdb, load_stat);
+        }
+        None => {
+            record_base_digest_from_bytes(
+                &mut pdb,
+                path,
+                data,
+                load_stat,
+            );
+        }
+    }
     Ok(pdb)
 }
 
@@ -4349,8 +4414,16 @@ fn replay_single_op(
 fn load_dispatch(
     path: &str,
 ) -> Result<(PersistDb, Vec<u8>), ClassifiedError> {
-    match file_kind_name(path) {
-        None => {
+    // One metadata call serves the regular-file guard
+    // and the before half of the load fingerprint; the
+    // after half brackets the read, so a fingerprint
+    // is only stamped when the stat tuple was stable
+    // across the exact bytes deserialize consumed
+    // (the deferred digest's trust basis; the eager
+    // path previously bracketed only its own re-read,
+    // after the logical state was already parsed).
+    let before = match std::fs::metadata(path) {
+        Err(_) => {
             return Err(classified(
                 ErrorKind::IoError,
                 // OCaml open_read_regular message: no
@@ -4358,15 +4431,17 @@ fn load_dispatch(
                 String::from("load: No such file or directory"),
             ))
         }
-        Some(kind) => {
+        Ok(m) => {
+            let kind = kind_of_metadata(&m);
             if kind != "regular file" {
                 return Err(classified(
                     ErrorKind::IoError,
                     format!("not a regular file: {} ({}); refusing", path, kind),
                 ));
             }
+            base_stat_tuple(&m)
         }
-    }
+    };
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) => {
@@ -4376,10 +4451,21 @@ fn load_dispatch(
             ))
         }
     };
+    let load_stat = match base_stat_of(path) {
+        Some(after) if after == before && after.1 == data.len() => {
+            Some(after)
+        }
+        _ => None,
+    };
     let pdb = if data.len() >= 8
         && format_of_magic(&data[0..8]) >= 3
     {
-        deserialize_segmented(&data, format_of_magic(&data[0..8]), path)?
+        deserialize_segmented(
+            &data,
+            format_of_magic(&data[0..8]),
+            path,
+            load_stat,
+        )?
     } else if data.len() >= 8 && &data[0..8] == crate::db_format::MAGIC {
         deserialize_v2(&data, path)?
     } else if data.len() >= 8 && &data[0..8] == MAGIC_V1 {
@@ -5937,12 +6023,31 @@ pub fn record_base_digest(
         }
         _ => None,
     };
-    match base_region_digest_gen(
+    let recorded = base_region_digest_gen(
         &reuse,
         &chunk_reuse,
         path,
         pdb.base_len,
-    ) {
+    );
+    install_recorded_digest(pdb, path, recorded);
+    let after = base_stat_of(path);
+    let stable = match (before, after) {
+        (Some(b), Some(a)) if b == a => Some(a),
+        _ => None,
+    };
+    stamp_base_stat(pdb, stable);
+}
+
+// Install a freshly computed (digest, tail shape)
+// pair, or clear both when the hashing read failed:
+// the tail cache always belongs to the retained
+// digest's era.
+fn install_recorded_digest(
+    pdb: &mut PersistDb,
+    path: &str,
+    recorded: Option<(String, Option<DigestTailShape>)>,
+) {
+    match recorded {
         Some((digest, tail)) => {
             pdb.base_digest = Some(digest);
             pdb.base_digest_tail = match tail {
@@ -5980,12 +6085,128 @@ pub fn record_base_digest(
             pdb.base_digest_tail = None;
         }
     }
-    let after = base_stat_of(path);
-    let stable = match (before, after) {
-        (Some(b), Some(a)) if b == a => Some(a),
-        _ => None,
-    };
-    stamp_base_stat(pdb, stable);
+}
+
+// Digest of [0, len) of bytes already in memory: the
+// slice form of base_region_digest_file_gen with no
+// reuse (segment/chunk framing and the W window form
+// byte-identical), so a load that already holds the
+// file bytes -- or a manifest-verified prefix --
+// never re-opens, seeks or re-reads per 64KiB chunk.
+fn base_region_digest_slice_gen(
+    data: &[u8],
+    len: usize,
+) -> Option<(String, Option<DigestTailShape>)> {
+    if len == 0 || len > data.len() {
+        return None;
+    }
+    if full_digest_off() {
+        let mut parts: Vec<u8> = Vec::new();
+        let offsets = [0usize, len.saturating_sub(BASE_DIGEST_WINDOW)];
+        let mut oi: usize = 0;
+        while oi < 2 {
+            let off = if offsets[oi] > len - 1 {
+                len - 1
+            } else {
+                offsets[oi]
+            };
+            let n = if BASE_DIGEST_WINDOW < len - off {
+                BASE_DIGEST_WINDOW
+            } else {
+                len - off
+            };
+            parts.extend_from_slice(&data[off..off + n]);
+            oi += 1;
+        }
+        return Some((format!("W{}:{}", len, hex_of(&md5(&parts))), None));
+    }
+    let nsegs = (len + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
+    let mut out = format!("S{}:", len);
+    let mut tail: Option<DigestTailShape> = None;
+    let mut seg: usize = 0;
+    while seg < nsegs {
+        let seg_start = seg * BASE_DIGEST_SEGMENT;
+        let seg_end = if len < seg_start + BASE_DIGEST_SEGMENT {
+            len
+        } else {
+            seg_start + BASE_DIGEST_SEGMENT
+        };
+        let mut acc: Vec<u8> = Vec::new();
+        let mut off = seg_start;
+        let mut chunk_state: Option<([u64; 4], [u64; 4], Vec<u8>)> =
+            None;
+        while off < seg_end {
+            let want = if BASE_DIGEST_CHUNK < seg_end - off {
+                BASE_DIGEST_CHUNK
+            } else {
+                seg_end - off
+            };
+            let buf = &data[off..off + want];
+            put_u32(&mut acc, (off - seg_start) as u32);
+            if seg + 1 == nsegs
+                && seg_end - seg_start < BASE_DIGEST_SEGMENT
+                && off + want == seg_end
+                && want < BASE_DIGEST_CHUNK
+            {
+                let mut h = LANE128_SEED_H;
+                let mut g = LANE128_SEED_G;
+                let absorbed =
+                    lane128_absorb_blocks(&mut h, &mut g, buf, 0, want);
+                let lane_tail = buf[absorbed..want].to_vec();
+                acc.extend_from_slice(&lane128_finish(
+                    h,
+                    g,
+                    &lane_tail,
+                    want,
+                ));
+                chunk_state = Some((h, g, lane_tail));
+            } else {
+                acc.extend_from_slice(&lane128_sub(buf, 0, want));
+            }
+            off += want;
+        }
+        out.push_str(&hex_of(&lane128_sub(&acc, 0, acc.len())));
+        if seg + 1 == nsegs && seg_end - seg_start < BASE_DIGEST_SEGMENT
+        {
+            let full_chunks =
+                (seg_end - seg_start) / BASE_DIGEST_CHUNK;
+            let covered_len =
+                seg_start + full_chunks * BASE_DIGEST_CHUNK;
+            let (lane_h, lane_g, lane_tail) = match chunk_state {
+                Some(state) => state,
+                None => (LANE128_SEED_H, LANE128_SEED_G, Vec::new()),
+            };
+            tail = Some(DigestTailShape {
+                seg_start,
+                covered_len,
+                acc: acc[..BASE_DIGEST_ENTRY * full_chunks].to_vec(),
+                chunk_len: seg_end - covered_len,
+                lane_h,
+                lane_g,
+                lane_tail,
+            });
+        }
+        seg += 1;
+    }
+    Some((out, tail))
+}
+
+// Eager record from load bytes (the manifest cannot
+// tile this base): same digest/tail/stat outcome as
+// record_base_digest(None, path) when the file is
+// quiescent, without re-reading it. The fingerprint
+// is the load-bracketed stat, kept only when it
+// names exactly these bytes.
+fn record_base_digest_from_bytes(
+    pdb: &mut PersistDb,
+    path: &str,
+    data: &[u8],
+    load_stat: Option<(u64, usize, f64, f64)>,
+) {
+    pdb.append_cache = None;
+    let recorded = base_region_digest_slice_gen(data, pdb.base_len);
+    install_recorded_digest(pdb, path, recorded);
+    stamp_base_stat(pdb, load_stat);
 }
 
 fn stamp_base_stat(
@@ -6286,6 +6507,482 @@ fn record_base_digest_append(
     true
 }
 
+// ---- deferred base digest: pending manifest ----
+//
+// A pending digest is retained in base_digest as
+// "S<base_len>:P<hex manifest>" (the S prefix keeps
+// the recorded-form shape; base_digest_reuse_range
+// rejects it by exact length, so no resume path can
+// mistake it for a computed digest, and the serve
+// background-checkpoint capture/restore of
+// base_digest carries it across the temp snapshot
+// with no extra field). Manifest entries tile
+// [0, base_len) in offset order:
+//   'F' uvarint offset, uvarint payload_len,
+//       8-byte lane64 trailer retained from the file
+//   'G' uvarint offset, uvarint len, 16-byte lane128
+//       of the gap bytes (magic, directory slack,
+//       dead ranges between frames)
+// Verification re-reads the prefix and proves every
+// byte: frame length fields against the retained
+// payload lengths, payloads against their retained
+// trailers, gaps against their retained lane128.
+// That is the same content proof the eager digest
+// gave the stale/rebind judgements, paid only when
+// the stat fingerprint cannot already prove the base
+// unchanged; materializing then computes the exact
+// S digest (and tail cache) from the verified bytes,
+// so every later judgement is the pre-deferral one.
+// Caps keep the retained string bounded: a base the
+// manifest cannot tile within them (overlapping
+// frames, >256KiB of dead gaps, >64KiB of manifest)
+// records the eager digest at load as before.
+const PENDING_GAP_CAP: usize = 256 * 1024;
+const PENDING_MANIFEST_CAP: usize = 64 * 1024;
+
+fn pending_manifest_entry(
+    out: &mut Vec<u8>,
+    tag: u8,
+    offset: usize,
+    len: usize,
+    proof: &[u8],
+) {
+    out.push(tag);
+    put_uvarint(out, offset as u64);
+    put_uvarint(out, len as u64);
+    out.extend_from_slice(proof);
+}
+
+// Build the pending sentinel for a segmented load, or
+// None when this base must record eagerly. Frames:
+// header at 8, directory at dir_offset, every
+// directory segment/index frame, every replayed
+// journal frame; all other bytes are gaps.
+fn pending_digest_manifest(
+    data: &[u8],
+    base_len: usize,
+    header_len: usize,
+    dir_offset: usize,
+    dir_len: usize,
+    directory: &Directory,
+    journal_frames: &[(usize, usize)],
+) -> Option<String> {
+    if base_len == 0 || base_len > data.len() {
+        return None;
+    }
+    let mut frames: Vec<(usize, usize)> = Vec::new();
+    frames.push((MAGIC_V7.len(), header_len));
+    frames.push((dir_offset, dir_len));
+    let mut ti: usize = 0;
+    while ti < directory.tables.len() {
+        let mut s: usize = 0;
+        while s < directory.tables[ti].segments.len() {
+            let seg = &directory.tables[ti].segments[s];
+            frames.push((
+                seg.offset as usize,
+                seg.payload_len as usize,
+            ));
+            s += 1;
+        }
+        ti += 1;
+    }
+    let mut ii: usize = 0;
+    while ii < directory.indexes.len() {
+        let ix = &directory.indexes[ii];
+        frames.push((ix.offset as usize, ix.len as usize));
+        ii += 1;
+    }
+    let mut ji: usize = 0;
+    while ji < journal_frames.len() {
+        frames.push(journal_frames[ji]);
+        ji += 1;
+    }
+    frames.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut manifest: Vec<u8> = Vec::new();
+    let mut cursor: usize = 0;
+    let mut gap_total: usize = 0;
+    let mut fi: usize = 0;
+    while fi <= frames.len() {
+        let frame_end = if fi < frames.len() {
+            let (offset, payload_len) = frames[fi];
+            if payload_len < 1
+                || payload_len > MAX_RECORD_BYTES
+                || offset < cursor
+                || offset + 4 + payload_len + 8 > base_len
+            {
+                // Overlap or out of the base region:
+                // cannot tile, record eagerly.
+                return None;
+            }
+            if offset > cursor {
+                gap_total += offset - cursor;
+                if gap_total > PENDING_GAP_CAP {
+                    return None;
+                }
+                pending_manifest_entry(
+                    &mut manifest,
+                    b'G',
+                    cursor,
+                    offset - cursor,
+                    &lane128_sub(data, cursor, offset - cursor),
+                );
+            }
+            pending_manifest_entry(
+                &mut manifest,
+                b'F',
+                offset,
+                payload_len,
+                &data[offset + 4 + payload_len
+                    ..offset + 4 + payload_len + 8],
+            );
+            offset + 4 + payload_len + 8
+        } else {
+            base_len
+        };
+        if fi == frames.len() && frame_end > cursor {
+            gap_total += frame_end - cursor;
+            if gap_total > PENDING_GAP_CAP {
+                return None;
+            }
+            pending_manifest_entry(
+                &mut manifest,
+                b'G',
+                cursor,
+                frame_end - cursor,
+                &lane128_sub(data, cursor, frame_end - cursor),
+            );
+        }
+        cursor = frame_end;
+        if manifest.len() * 2 > PENDING_MANIFEST_CAP {
+            return None;
+        }
+        fi += 1;
+    }
+    if cursor != base_len {
+        return None;
+    }
+    Some(format!(
+        "S{}:P{}",
+        base_len,
+        hex_of(&manifest)
+    ))
+}
+
+// Parse a pending sentinel into (base_len, manifest
+// bytes); a computed S/W digest or anything malformed
+// is None.
+fn pending_digest_parse(
+    digest: &Option<String>,
+) -> Option<(usize, Vec<u8>)> {
+    let digest = match digest {
+        Some(d) => d,
+        None => return None,
+    };
+    let bytes = digest.as_bytes();
+    if bytes.len() < 4 || bytes[0] != b'S' {
+        return None;
+    }
+    let mut value: usize = 0;
+    let mut i: usize = 1;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        value = value
+            .checked_mul(10)?
+            .checked_add((bytes[i] - b'0') as usize)?;
+        i += 1;
+    }
+    if i == 1
+        || (i > 2 && bytes[1] == b'0')
+        || i + 1 >= bytes.len()
+        || bytes[i] != b':'
+        || bytes[i + 1] != b'P'
+    {
+        return None;
+    }
+    let hex = &bytes[i + 2..];
+    if hex.len() % 2 != 0 || hex.len() > PENDING_MANIFEST_CAP {
+        return None;
+    }
+    let nibble = |c: u8| -> Option<u8> {
+        if c >= b'0' && c <= b'9' {
+            Some(c - b'0')
+        } else if c >= b'a' && c <= b'f' {
+            Some(c - b'a' + 10)
+        } else {
+            None
+        }
+    };
+    let mut manifest: Vec<u8> = Vec::new();
+    let mut h: usize = 0;
+    while h < hex.len() {
+        manifest.push((nibble(hex[h])? << 4) | nibble(hex[h + 1])?);
+        h += 2;
+    }
+    Some((value, manifest))
+}
+
+fn pending_digest_is_pending(pdb: &PersistDb) -> bool {
+    match pending_digest_parse(&pdb.base_digest) {
+        Some((len, _)) => len == pdb.base_len,
+        None => false,
+    }
+}
+
+// Prove a manifest against prefix bytes: entries
+// tile [0, base_len) in order, frame length fields
+// and payload lane64s match the retained trailers,
+// gap lane128s match. Any doubt is false.
+fn pending_manifest_verify(
+    manifest: &[u8],
+    data: &[u8],
+    base_len: usize,
+) -> bool {
+    if data.len() < base_len {
+        return false;
+    }
+    let mut cur = Cursor::with_limit(
+        manifest.to_vec(),
+        0,
+        manifest.len(),
+    );
+    let mut cursor: usize = 0;
+    while cur.pos < manifest.len() {
+        let tag = manifest[cur.pos];
+        cur.pos += 1;
+        let offset = match get_uvarint(&mut cur) {
+            Ok(v) if v <= usize::MAX as u64 => v as usize,
+            _ => return false,
+        };
+        let len = match get_uvarint(&mut cur) {
+            Ok(v) if v <= usize::MAX as u64 => v as usize,
+            _ => return false,
+        };
+        if offset != cursor || len < 1 {
+            return false;
+        }
+        if tag == b'F' {
+            if len > MAX_RECORD_BYTES
+                || cur.pos + 8 > manifest.len()
+                || offset + 4 + len + 8 > base_len
+            {
+                return false;
+            }
+            let stored_len = ((data[offset] as usize) << 24)
+                | ((data[offset + 1] as usize) << 16)
+                | ((data[offset + 2] as usize) << 8)
+                | (data[offset + 3] as usize);
+            if stored_len != len {
+                return false;
+            }
+            let mut trailer: u64 = 0;
+            let mut i: usize = 0;
+            while i < 8 {
+                trailer =
+                    (trailer << 8) | (manifest[cur.pos + i] as u64);
+                i += 1;
+            }
+            cur.pos += 8;
+            if lane64(&data[offset + 4..offset + 4 + len]) != trailer
+            {
+                return false;
+            }
+            // The trailer bytes in the file must be the
+            // retained ones too (a flip there alone is
+            // still a same-size change of the base).
+            if &data[offset + 4 + len..offset + 4 + len + 8]
+                != &manifest[cur.pos - 8..cur.pos]
+            {
+                return false;
+            }
+            cursor = offset + 4 + len + 8;
+        } else if tag == b'G' {
+            if cur.pos + 16 > manifest.len()
+                || offset + len > base_len
+            {
+                return false;
+            }
+            if lane128_sub(data, offset, len).as_slice()
+                != &manifest[cur.pos..cur.pos + 16]
+            {
+                return false;
+            }
+            cur.pos += 16;
+            cursor = offset + len;
+        } else {
+            return false;
+        }
+    }
+    cursor == base_len
+}
+
+// Read [0, base_len) of path and prove it against
+// the pending manifest. Returns the verified bytes
+// and the stat tuple stable across the read (None
+// when it moved), or None on any doubt -- short
+// file, unreadable, content mismatch. The file may
+// be longer than base_len (torn tail / checkpoint
+// prefix); only the base region is proven.
+fn pending_digest_verified_prefix(
+    pdb: &PersistDb,
+    path: &str,
+) -> Option<(
+    Vec<u8>,
+    (u64, usize, f64, f64),
+    Option<(u64, usize, f64, f64)>,
+)> {
+    let (len, manifest) = pending_digest_parse(&pdb.base_digest)?;
+    if len != pdb.base_len || len == 0 {
+        return None;
+    }
+    let before = base_stat_of(path)?;
+    if before.1 < len {
+        return None;
+    }
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut data = vec![0u8; len];
+    file.read_exact(&mut data).ok()?;
+    if !pending_manifest_verify(&manifest, &data, len) {
+        return None;
+    }
+    let after = base_stat_of(path);
+    let stable = match after {
+        Some(a) if a == before => Some(a),
+        _ => None,
+    };
+    Some((data, before, stable))
+}
+
+// Materialize a pending digest: verify the prefix,
+// then install the exact S digest + tail cache the
+// eager load would have recorded, rebind base_ino
+// to the proven file (identical-rename), and stamp
+// the stable fingerprint. False leaves pdb untouched
+// (still pending) for the caller to refuse as stale.
+fn materialize_pending_digest(
+    pdb: &mut PersistDb,
+    path: &str,
+) -> bool {
+    let (data, before, stable) =
+        match pending_digest_verified_prefix(pdb, path) {
+            Some(triple) => triple,
+            None => return false,
+        };
+    let recorded =
+        base_region_digest_slice_gen(&data, pdb.base_len);
+    if recorded.is_none() {
+        return false;
+    }
+    install_recorded_digest(pdb, path, recorded);
+    // The proven prefix lived in this inode even when
+    // its timestamps moved during the read (the
+    // fingerprint stamp still requires stability).
+    pdb.base_ino = Some(before.0);
+    stamp_base_stat(pdb, stable);
+    true
+}
+
+// Extend a pending manifest by the journal frame an
+// ack just wrote+fsynced at append_from: the frame
+// entry appends at the tiling cursor, the sentinel
+// length grows, and the fingerprint is re-stamped
+// from one fstat exactly as the digest-resume path
+// stamps it. False (not pending, malformed, shape
+// mismatch) leaves pdb untouched for the resume /
+// generic record fallbacks.
+fn extend_pending_digest(
+    pdb: &mut PersistDb,
+    append_from: usize,
+    framed: &[u8],
+    file: &std::fs::File,
+) -> bool {
+    if framed.len() < 12
+        || pdb.base_len != append_from + framed.len()
+    {
+        return false;
+    }
+    // Validate the sentinel shape and keep its hex
+    // manifest as-is: the new entry's hex appends
+    // directly, no decode/re-encode of the whole
+    // manifest per ack.
+    let old_hex = match &pdb.base_digest {
+        Some(digest) => {
+            let bytes = digest.as_bytes();
+            let mut value: usize = 0;
+            let mut i: usize = 1;
+            if bytes.is_empty() || bytes[0] != b'S' {
+                return false;
+            }
+            while i < bytes.len()
+                && bytes[i] >= b'0'
+                && bytes[i] <= b'9'
+            {
+                value = match value
+                    .checked_mul(10)
+                    .and_then(|v| {
+                        v.checked_add((bytes[i] - b'0') as usize)
+                    }) {
+                    Some(v) => v,
+                    None => return false,
+                };
+                i += 1;
+            }
+            if value != append_from
+                || i + 1 >= bytes.len()
+                || bytes[i] != b':'
+                || bytes[i + 1] != b'P'
+            {
+                return false;
+            }
+            digest[i + 2..].to_string()
+        }
+        None => return false,
+    };
+    let payload_len = framed.len() - 12;
+    let mut entry: Vec<u8> = Vec::new();
+    pending_manifest_entry(
+        &mut entry,
+        b'F',
+        append_from,
+        payload_len,
+        &framed[framed.len() - 8..],
+    );
+    if old_hex.len() + entry.len() * 2 > PENDING_MANIFEST_CAP {
+        // Manifest outgrew its bound (thousands of
+        // ack frames before compaction): drop to the
+        // generic record, which hashes the landed base
+        // once and installs the real digest instead of
+        // retaining an unbounded string.
+        return false;
+    }
+    pdb.base_digest = Some(format!(
+        "S{}:P{}{}",
+        pdb.base_len,
+        old_hex,
+        hex_of(&entry)
+    ));
+    pdb.base_digest_tail = None;
+    let stat = match file.metadata() {
+        Ok(m) => {
+            let ino_ok = match pdb.base_ino {
+                Some(ino) => m.ino() == ino,
+                None => true,
+            };
+            if ino_ok && m.len() as usize == pdb.base_len {
+                Some((
+                    m.ino(),
+                    m.len() as usize,
+                    m.mtime() as f64 + m.mtime_nsec() as f64 / 1e9,
+                    m.ctime() as f64 + m.ctime_nsec() as f64 / 1e9,
+                ))
+            } else {
+                None
+            }
+        }
+        Err(_) => None,
+    };
+    stamp_base_stat(pdb, stat);
+    true
+}
+
 static FP_TRUST_AGE: std::sync::OnceLock<Option<f64>> =
     std::sync::OnceLock::new();
 
@@ -6363,9 +7060,19 @@ pub fn base_digest_matches(
         }
         None => false,
     };
-    fingerprint_ok
-        || base_region_digest(&None, path, pdb.base_len).as_deref()
-            == pdb.base_digest.as_deref()
+    if fingerprint_ok {
+        return true;
+    }
+    // Deferred digest: the manifest proof over the
+    // prefix is the judgement the computed digest
+    // comparison made (read-only here; the &mut stale
+    // path materializes instead so later acks resume
+    // from the real digest).
+    if pending_digest_is_pending(pdb) {
+        return pending_digest_verified_prefix(pdb, path).is_some();
+    }
+    base_region_digest(&None, path, pdb.base_len).as_deref()
+        == pdb.base_digest.as_deref()
 }
 
 // Identical-copy rename over a lazy-loaded base:
@@ -6395,6 +7102,13 @@ pub fn rebind_identical_base(
         || full_digest_off()
     {
         return false;
+    }
+    // Deferred digest: materializing proves the
+    // renamed file byte-identical to the load era and
+    // rebinds base_ino itself.
+    if pending_digest_is_pending(pdb) {
+        return materialize_pending_digest(pdb, path)
+            && pdb.base_ino == Some(st.0);
     }
     let mut file = match std::fs::File::open(path) {
         Ok(f) => f,
@@ -6539,6 +7253,22 @@ fn stale_base_meta(
         && fingerprint_trusted(pdb, st.2, st.3)
     {
         return (false, Some(meta));
+    }
+    // Deferred digest, fingerprint cannot prove the
+    // base unchanged (touch, rename, flip, young
+    // timestamps, torn tail): materialize now. The
+    // manifest proof decides exactly as the retained
+    // digest comparison did -- identical content
+    // (rebinding the inode) passes, any same-size
+    // change refuses -- and later acks resume from
+    // the real digest. A size the base cannot have
+    // refuses without the proof read.
+    if pending_digest_is_pending(pdb) {
+        let size_ok = st.1 == pdb.base_len
+            || (pdb.base_torn && st.1 > pdb.base_len);
+        let stale = !size_ok
+            || !materialize_pending_digest(pdb, path);
+        return (stale, Some(meta));
     }
     rebind_identical_base(pdb, path, &st);
     let stale = !((st.1 == pdb.base_len

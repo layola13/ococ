@@ -26,7 +26,10 @@
 #     should not treat `failed` as "stderr done".
 # Parallelism needs no flag: `build` already uses up to one thread per
 # processor by default (--threads 1 measured ~2x slower). Set
-# DUCK_RATTLE_THREADS=N only to cap it on a shared box.
+# DUCK_RATTLE_THREADS=N only to cap it on a shared box: S6 (load 4-8,
+# 8 lines building) measured --threads 2 at ~12% less compile CPU and
+# a lower wall median than the 4-thread default, byte-identical; on an
+# idle box the default still wins wall, so the cap stays opt-in.
 #
 # One-shot full-build composition (S4, 2027-01-02, 101k lines, snapshot
 # sha in CRATE-SPLIT.md): ~2.16s CPU / 1.54s wall at load ~1. Frontend+
@@ -48,7 +51,11 @@
 #     sha256, copies it to OUT and says so on stderr -- it does NOT
 #     compile, so never use it for acceptance/release evidence.
 #     Cache dir: ${DUCK_RATTLE_CACHE_DIR:-~/.cache/duck-rattle},
-#     newest 16 entries kept. Resident modes bypass it.
+#     newest 16 entries kept. Resident modes bypass it. S6 made the
+#     hit path fork-lean (one sha256sum per file set, reflink copy):
+#     hit wall median ~284ms -> see CRATE-SPLIT.md S6 at load ~6;
+#     the same hashing is the miss overhead, so misses got cheaper
+#     too. Plain (cache-off) builds never hash anything.
 #   * DUCK_RATTLE_FUEL=0: dev-only. Skips specialization/inlining:
 #     ~26% less compile CPU but a ~2.2x bigger binary of unmeasured
 #     runtime speed -- never ship or accept it, like the resident
@@ -101,17 +108,27 @@ if [ -z "$CACHE_DIR" ]; then
 fi
 
 mkdir -p "$CACHE_DIR"
+# S6: the hit path is fork-bound on a loaded box, not hash-bound --
+# the old per-file `cat` loop cost ~184ms median at load ~6 vs ~20ms
+# for one sha256sum over the same bytes. So: one sha256sum process
+# per file set (its output lines bind path+content), no `cut` forks
+# (bash strips the filename), compiler+std in a single memoized
+# toolchain hash, and reflink copies where the filesystem allows.
+# Key/memo formats changed vs S4: old cache entries simply miss once
+# and age out under the 16-entry cap; nothing stale can hit.
 # Content hash of a file set, memoized in the cache dir under a stat
 # fingerprint (path/size/mtime/inode) so the 107MB compiler binary is
 # hashed once, not per build. A fingerprint collision would need an
 # in-place swap preserving all four; the cache is opt-in dev/test only.
 memo_hash() {
   local fp memo tmp
-  fp="$(stat -c '%n %s %y %i' "$@" | sha256sum | cut -d' ' -f1)"
-  memo="$CACHE_DIR/toolchain-$fp"
+  fp="$(stat -c '%n %s %y %i' "$@" | sha256sum)"; fp="${fp%% *}"
+  memo="$CACHE_DIR/toolchain2-$fp"
   if [ -f "$memo" ]; then cat "$memo"; return; fi
   tmp="$memo.tmp.$$"
-  cat "$@" | sha256sum | cut -d' ' -f1 > "$tmp"
+  sha256sum "$@" | sha256sum > "$tmp"
+  # Store only the digest, not sha256sum's "hash  -" line.
+  read -r fp _ < "$tmp"; printf '%s\n' "$fp" > "$tmp"
   mv -f "$tmp" "$memo"
   cat "$memo"
 }
@@ -119,29 +136,36 @@ STD_FILES=()
 for n in core os global access alloc heap std; do
   for e in rti rtc rtg rts; do STD_FILES+=("$P/$n.$e"); done
 done
-SRC_HASH="$({ find src -name '*.rt' -type f | sort | while read -r f; do
-                echo "$f"; cat "$f"; done; cat "$0"; } | sha256sum | cut -d' ' -f1)"
-KEY="$(printf '%s\n%s\n%s\nthreads=%s fuel=%s\n' "$SRC_HASH" \
-        "$(memo_hash "$RATTLE")" "$(memo_hash "${STD_FILES[@]}")" \
+# Hash this script by basename: we already cd'ed to its directory,
+# and "$0" as given may not resolve from here (rattle/build.sh run
+# from the repo root), which used to drop the script from the key.
+SRC_HASH="$(find src -name '*.rt' -type f -print0 | sort -z \
+            | xargs -0 sha256sum -- "$(basename "$0")" | sha256sum)"
+SRC_HASH="${SRC_HASH%% *}"
+KEY="$(printf '%s\n%s\nthreads=%s fuel=%s\n' "$SRC_HASH" \
+        "$(memo_hash "$RATTLE" "${STD_FILES[@]}")" \
         "${DUCK_RATTLE_THREADS:-default}" "${DUCK_RATTLE_FUEL:-default}" \
-        | sha256sum | cut -d' ' -f1)"
+        | sha256sum)"
+KEY="${KEY%% *}"
 BIN="$CACHE_DIR/$KEY.bin"
 SUM="$CACHE_DIR/$KEY.sha"
-if [ -f "$BIN" ] && [ -f "$SUM" ] \
-   && [ "$(sha256sum "$BIN" | cut -d' ' -f1)" = "$(cat "$SUM")" ]; then
-  TMP_OUT="$OUT.cachetmp.$$"
-  cp "$BIN" "$TMP_OUT"
-  chmod +x "$TMP_OUT"
-  mv -f "$TMP_OUT" "$OUT"
-  echo "build.sh: cache hit $KEY (no compile ran; DUCK_RATTLE_CACHE=1)" >&2
-  exit 0
+if [ -f "$BIN" ] && [ -f "$SUM" ]; then
+  STORED="$(sha256sum "$BIN")"; STORED="${STORED%% *}"
+  if [ "$STORED" = "$(cat "$SUM")" ]; then
+    TMP_OUT="$OUT.cachetmp.$$"
+    cp --reflink=auto "$BIN" "$TMP_OUT"
+    chmod +x "$TMP_OUT"
+    mv -f "$TMP_OUT" "$OUT"
+    echo "build.sh: cache hit $KEY (no compile ran; DUCK_RATTLE_CACHE=1)" >&2
+    exit 0
+  fi
 fi
 "$RATTLE" "${ARGS[@]}"
 # Store atomically; concurrent identical builds store identical bytes
 # (output is deterministic, verified S4), last rename wins.
 TMP_BIN="$BIN.tmp.$$"
-cp "$OUT" "$TMP_BIN"
-sha256sum "$TMP_BIN" | cut -d' ' -f1 > "$SUM.tmp.$$"
+cp --reflink=auto "$OUT" "$TMP_BIN"
+STORED="$(sha256sum "$TMP_BIN")"; printf '%s\n' "${STORED%% *}" > "$SUM.tmp.$$"
 mv -f "$TMP_BIN" "$BIN"
 mv -f "$SUM.tmp.$$" "$SUM"
 # Keep the newest 16 entries; races here only drop a cache entry.

@@ -136,7 +136,29 @@ pub enum Cell {
 pub fn cell_to_field(cell: &Cell) -> String {
     match cell {
         Cell::Null => "N".to_string(),
-        Cell::Int(i) => format!("I{}", i),
+        Cell::Int(i) => {
+            // Manual decimal (perf S4): format! machinery
+            // per int cell on the put/delete construct
+            // path. Byte-identical to format!("I{}", i),
+            // i64::MIN included via unsigned magnitude.
+            let mag = if *i < 0 {
+                (*i as i128).unsigned_abs() as u64
+            } else {
+                *i as u64
+            };
+            let mut buf = [0u8; 20];
+            let w = decimal_into(&mut buf, mag);
+            let mut out =
+                String::with_capacity(w + if *i < 0 { 2 } else { 1 });
+            out.push('I');
+            if *i < 0 {
+                out.push('-');
+            }
+            out.push_str(
+                std::str::from_utf8(&buf[..w]).unwrap_or("0"),
+            );
+            out
+        }
         Cell::Text(s) => {
             let mut out = String::with_capacity(s.len() + 1);
             out.push('T');
@@ -420,7 +442,8 @@ fn request(op: &str, args: Vec<String>) -> Request {
 }
 
 pub fn create_table_request(table: &str, columns: &[String]) -> Request {
-    let mut args = vec![table.to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(1 + columns.len());
+    args.push(table.to_string());
     args.extend(columns.iter().cloned());
     request("create_table", args)
 }
@@ -430,7 +453,9 @@ pub fn row_list_request(table: &str) -> Request {
 }
 
 pub fn row_get_request(table: &str, pairs: &[(String, Cell)]) -> Request {
-    let mut args = vec![table.to_string(), pairs.len().to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(2 + 2 * pairs.len());
+    args.push(table.to_string());
+    args.push(pairs.len().to_string());
     for (col, cell) in pairs.iter() {
         args.push(col.clone());
         args.push(cell_to_field(cell));
@@ -443,7 +468,10 @@ pub fn row_get_many_request(
     key_cols: &[String],
     tuples: &[Vec<Cell>],
 ) -> Request {
-    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    let mut args: Vec<String> =
+        Vec::with_capacity(3 + key_cols.len() + tuples.len() * key_cols.len());
+    args.push(table.to_string());
+    args.push(key_cols.len().to_string());
     args.extend(key_cols.iter().cloned());
     args.push(tuples.len().to_string());
     for tuple in tuples.iter() {
@@ -456,7 +484,10 @@ pub fn row_get_many_request(
 
 // (op, args) pairs for batch application.
 pub fn replace_op(table: &str, key_cols: &[String], cells: &[Cell]) -> Request {
-    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    let mut args: Vec<String> =
+        Vec::with_capacity(2 + key_cols.len() + cells.len());
+    args.push(table.to_string());
+    args.push(key_cols.len().to_string());
     args.extend(key_cols.iter().cloned());
     for cell in cells.iter() {
         args.push(cell_to_field(cell));
@@ -465,7 +496,8 @@ pub fn replace_op(table: &str, key_cols: &[String], cells: &[Cell]) -> Request {
 }
 
 pub fn put_op(table: &str, cells: &[Cell]) -> Request {
-    let mut args = vec![table.to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(1 + cells.len());
+    args.push(table.to_string());
     for cell in cells.iter() {
         args.push(cell_to_field(cell));
     }
@@ -473,7 +505,9 @@ pub fn put_op(table: &str, cells: &[Cell]) -> Request {
 }
 
 pub fn delete_keys_op(table: &str, pairs: &[(String, Cell)]) -> Request {
-    let mut args = vec![table.to_string(), pairs.len().to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(2 + 2 * pairs.len());
+    args.push(table.to_string());
+    args.push(pairs.len().to_string());
     for (col, cell) in pairs.iter() {
         args.push(col.clone());
         args.push(cell_to_field(cell));
@@ -483,7 +517,15 @@ pub fn delete_keys_op(table: &str, pairs: &[(String, Cell)]) -> Request {
 
 // batch_fields: [nops; (op; nargs; args...)...]
 pub fn batch_fields(ops: &[Request]) -> Vec<String> {
-    let mut out = vec![ops.len().to_string()];
+    // Exact capacity (perf): the apply path clones
+    // every field into this Vec; regrowing it per op
+    // was pure allocator churn. Wire bytes unchanged.
+    let mut cap = 1usize;
+    for op in ops.iter() {
+        cap += 2 + op.args.len();
+    }
+    let mut out: Vec<String> = Vec::with_capacity(cap);
+    out.push(ops.len().to_string());
     for op in ops.iter() {
         out.push(op.op.clone());
         out.push(op.args.len().to_string());
@@ -514,7 +556,10 @@ pub fn lookup_args(
     key_cols: &[String],
     tuples: &[Vec<Cell>],
 ) -> Vec<String> {
-    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    let mut args: Vec<String> =
+        Vec::with_capacity(3 + key_cols.len() + tuples.len() * key_cols.len());
+    args.push(table.to_string());
+    args.push(key_cols.len().to_string());
     args.extend(key_cols.iter().cloned());
     args.push(tuples.len().to_string());
     for tuple in tuples.iter() {
@@ -547,7 +592,9 @@ pub fn list_key_hashes_request(
     offset: i64,
     limit: i64,
 ) -> Request {
-    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(4 + key_cols.len());
+    args.push(table.to_string());
+    args.push(key_cols.len().to_string());
     args.extend(key_cols.iter().cloned());
     args.push(offset.to_string());
     args.push(limit.to_string());
@@ -2444,7 +2491,8 @@ pub fn create_table_qualified_request(
     qualified: &str,
     columns: &[String],
 ) -> Request {
-    let mut args = vec![qualified.to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(1 + columns.len());
+    args.push(qualified.to_string());
     args.extend(columns.iter().cloned());
     request("create_table_qualified", args)
 }
@@ -2453,7 +2501,8 @@ pub fn put_qualified_op(
     qualified: &str,
     cells: &[Cell],
 ) -> Request {
-    let mut args = vec![qualified.to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(1 + cells.len());
+    args.push(qualified.to_string());
     for cell in cells.iter() {
         args.push(cell_to_field(cell));
     }
@@ -2471,8 +2520,9 @@ pub fn get_row_qualified_request(
     qualified: &str,
     pairs: &[(String, Cell)],
 ) -> Request {
-    let mut args =
-        vec![qualified.to_string(), pairs.len().to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(2 + 2 * pairs.len());
+    args.push(qualified.to_string());
+    args.push(pairs.len().to_string());
     for (col, cell) in pairs.iter() {
         args.push(col.clone());
         args.push(cell_to_field(cell));
@@ -2485,8 +2535,10 @@ pub fn replace_qualified_op(
     key_cols: &[String],
     cells: &[Cell],
 ) -> Request {
-    let mut args =
-        vec![qualified.to_string(), key_cols.len().to_string()];
+    let mut args: Vec<String> =
+        Vec::with_capacity(2 + key_cols.len() + cells.len());
+    args.push(qualified.to_string());
+    args.push(key_cols.len().to_string());
     args.extend(key_cols.iter().cloned());
     for cell in cells.iter() {
         args.push(cell_to_field(cell));
@@ -2498,8 +2550,9 @@ pub fn delete_keys_qualified_op(
     qualified: &str,
     pairs: &[(String, Cell)],
 ) -> Request {
-    let mut args =
-        vec![qualified.to_string(), pairs.len().to_string()];
+    let mut args: Vec<String> = Vec::with_capacity(2 + 2 * pairs.len());
+    args.push(qualified.to_string());
+    args.push(pairs.len().to_string());
     for (col, cell) in pairs.iter() {
         args.push(col.clone());
         args.push(cell_to_field(cell));
@@ -2848,6 +2901,42 @@ fn u32_at(payload: &[u8], i: usize) -> usize {
         | (payload[i + 3] as usize)
 }
 
+// Decimal rendering into a stack buffer (perf S4):
+// the wire path allocated a String for the request
+// id on every op, and batch encode allocated one per
+// op count / arg count, only to copy the digits into
+// the frame. Returns the digit count; digits are
+// buf[..n]. Ids are positive (next_id starts at 1);
+// counts are usize. Bytes identical to to_string().
+fn decimal_into(buf: &mut [u8; 20], mut n: u64) -> usize {
+    let mut tmp = [0u8; 20];
+    let mut i = 0usize;
+    loop {
+        tmp[i] = b'0' + (n % 10) as u8;
+        i += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let mut j = 0usize;
+    while j < i {
+        buf[j] = tmp[i - 1 - j];
+        j += 1;
+    }
+    i
+}
+
+fn decimal_len(n: u64) -> usize {
+    let mut len = 1usize;
+    let mut n = n;
+    while n >= 10 {
+        n /= 10;
+        len += 1;
+    }
+    len
+}
+
 // [payload_len u32be][field_len u32be field]...
 pub fn encode_frame(fields: &[String]) -> Vec<u8> {
     let payload_len: usize =
@@ -2868,7 +2957,7 @@ pub fn encode_frame(fields: &[String]) -> Vec<u8> {
 // retained write buffer instead of a fresh Vec.
 fn encode_frame_parts_into(
     out: &mut Vec<u8>,
-    id: &str,
+    id: &[u8],
     op: &str,
     args: &[String],
 ) {
@@ -2880,7 +2969,7 @@ fn encode_frame_parts_into(
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
     put_u32(out, id.len());
-    out.extend_from_slice(id.as_bytes());
+    out.extend_from_slice(id);
     put_u32(out, op.len());
     out.extend_from_slice(op.as_bytes());
     for f in args.iter() {
@@ -2893,11 +2982,12 @@ fn encode_frame_parts_into(
 // (perf): batch_fields cloned every op/arg String
 // into an intermediate Vec<String> that the encoder
 // then copied again; the wire bytes are identical.
-fn encode_batch_into(out: &mut Vec<u8>, id: &str, ops: &[Request]) {
-    let nops = ops.len().to_string();
-    let mut payload_len = 8 + id.len() + 5 + 4 + nops.len();
+fn encode_batch_into(out: &mut Vec<u8>, id: &[u8], ops: &[Request]) {
+    let mut payload_len =
+        8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
     for op in ops.iter() {
-        payload_len += 4 + op.op.len() + 4 + op.args.len().to_string().len();
+        payload_len +=
+            4 + op.op.len() + 4 + decimal_len(op.args.len() as u64);
         for a in op.args.iter() {
             payload_len += 4 + a.len();
         }
@@ -2906,17 +2996,19 @@ fn encode_batch_into(out: &mut Vec<u8>, id: &str, ops: &[Request]) {
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
     put_u32(out, id.len());
-    out.extend_from_slice(id.as_bytes());
+    out.extend_from_slice(id);
     put_u32(out, 5);
     out.extend_from_slice(b"batch");
-    put_u32(out, nops.len());
-    out.extend_from_slice(nops.as_bytes());
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, ops.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
     for op in ops.iter() {
         put_u32(out, op.op.len());
         out.extend_from_slice(op.op.as_bytes());
-        let nargs = op.args.len().to_string();
-        put_u32(out, nargs.len());
-        out.extend_from_slice(nargs.as_bytes());
+        let nlen = decimal_into(&mut num, op.args.len() as u64);
+        put_u32(out, nlen);
+        out.extend_from_slice(&num[..nlen]);
         for a in op.args.iter() {
             put_u32(out, a.len());
             out.extend_from_slice(a.as_bytes());
@@ -3081,6 +3173,10 @@ pub struct WireClient {
     pub rstart: usize,
     pub rend: usize,
     pub wbuf: Vec<u8>,
+    // Start of the last wire call on this connection
+    // (perf S4): gates the pending idle-close poll,
+    // see probe_idle_close.
+    pub last_activity: Instant,
 }
 
 pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
@@ -3092,6 +3188,7 @@ pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
             rstart: 0,
             rend: 0,
             wbuf: Vec::new(),
+            last_activity: Instant::now(),
         }),
         Err(e) => Err(format!("{}", e)),
     }
@@ -3105,9 +3202,19 @@ pub fn wire_connect(sock: &str) -> Result<WireClient, String> {
 // EOF at a frame boundary is Ok(None), a partial
 // header is "truncated frame header", a partial
 // payload is "truncated frame payload".
-fn read_frame_client(
+// Locate the next complete frame payload in rbuf
+// without consuming it: Ok(Some((start, end))) is
+// the payload range, Ok(None) clean EOF at a frame
+// boundary. The caller parses the range in place
+// (perf S4: read_reply validates id/ok on slices and
+// allocates only payload fields) and then calls
+// consume_frame. EOF/error shapes are read_frame's
+// verbatim: partial header is "truncated frame
+// header", partial payload "truncated frame
+// payload", over-bound consumes the header only.
+fn next_frame_payload(
     client: &mut WireClient,
-) -> Result<Option<Vec<String>>, TransportError> {
+) -> Result<Option<(usize, usize)>, TransportError> {
     loop {
         let avail = client.rend - client.rstart;
         if avail >= 4 {
@@ -3119,22 +3226,8 @@ fn read_frame_client(
                 )));
             }
             if avail >= 4 + len {
-                let start = client.rstart;
-                let decoded = decode_payload(
-                    &client.rbuf[start + 4..start + 4 + len],
-                );
-                client.rstart += 4 + len;
-                if client.rstart == client.rend {
-                    client.rstart = 0;
-                    client.rend = 0;
-                    if client.rbuf.len() > 262144 {
-                        client.rbuf = vec![0u8; 8192];
-                    }
-                }
-                return match decoded {
-                    Ok(fields) => Ok(Some(fields)),
-                    Err(e) => Err(TransportError::Classified(e)),
-                };
+                let start = client.rstart + 4;
+                return Ok(Some((start, start + len)));
             }
             if client.rstart > 0 {
                 client
@@ -3182,6 +3275,34 @@ fn read_frame_client(
     }
 }
 
+fn consume_frame(client: &mut WireClient, payload_end: usize) {
+    client.rstart = payload_end;
+    if client.rstart == client.rend {
+        client.rstart = 0;
+        client.rend = 0;
+        if client.rbuf.len() > 262144 {
+            client.rbuf = vec![0u8; 8192];
+        }
+    }
+}
+
+fn read_frame_client(
+    client: &mut WireClient,
+) -> Result<Option<Vec<String>>, TransportError> {
+    match next_frame_payload(client) {
+        Ok(Some((start, end))) => {
+            let decoded = decode_payload(&client.rbuf[start..end]);
+            consume_frame(client, end);
+            match decoded {
+                Ok(fields) => Ok(Some(fields)),
+                Err(e) => Err(TransportError::Classified(e)),
+            }
+        }
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn close_client(client: WireClient) {
     // Unix.close; errors swallowed at drop sites.
     let _ = client.stream.shutdown(std::net::Shutdown::Both);
@@ -3220,6 +3341,39 @@ pub fn pending_idle_close(client: &mut WireClient) -> bool {
     }
 }
 
+// Idle-close probe gate (perf S4): the pre-call poll
+// was one of exactly three syscalls per op
+// (poll+sendto+read, strace-counted), ~23% of client
+// syscall time. An idle-close can only be pending
+// after the daemon's idle/conn timeout (default
+// 60s, env-configured), so when the previous call on
+// this connection started <10ms ago and no bytes are
+// buffered, the poll is skipped. Buffered bytes
+// always probe (no syscall). A sub-10ms configured
+// timeout is still handled: the idle-close frame is
+// first in the stream, so read_reply maps it to the
+// same retryable error, and the write-error branch
+// probes unconditionally; the retry stays safe
+// because the daemon never reads the request on an
+// idle-closed connection (the pre-poll never
+// eliminated that race either -- the guarantee is
+// server-side). pending_idle_close itself is
+// unchanged for direct callers.
+fn probe_idle_close(client: &mut WireClient) -> bool {
+    if client.rend != client.rstart {
+        return pending_idle_close(client);
+    }
+    let now = Instant::now();
+    let due = now.duration_since(client.last_activity)
+        >= Duration::from_millis(10);
+    client.last_activity = now;
+    if due {
+        pending_idle_close(client)
+    } else {
+        false
+    }
+}
+
 fn idle_close_error() -> ClassifiedError {
     io_classified(IDLE_CLOSE_MESSAGE.to_string())
 }
@@ -3228,32 +3382,104 @@ fn daemon_lost_error(os_message: &str) -> ClassifiedError {
     io_classified(format!("daemon connection lost: {}", os_message))
 }
 
-// Reply-frame validation shared by the plain and batch
-// call shapes (identical id/ok/err/idle-close rules).
-fn read_reply(client: &mut WireClient, id: &str) -> CallResult {
-    match read_frame_client(client) {
-        Err(TransportError::Classified(e)) => Err(e),
-        Err(TransportError::Unix(m)) => Err(daemon_lost_error(&m)),
-        Ok(None) => Err(io_classified(
-            "daemon closed connection".to_string(),
-        )),
-        Ok(Some(f)) => {
-            if f.len() >= 2 && f[0] == "0" && f[1] == "idle-close" {
-                Err(idle_close_error())
-            } else if f.len() >= 2 && f[0] == id && f[1] == "ok" {
-                // Move payload fields out (perf), no clone.
-                Ok(f.into_iter().skip(2).collect())
-            } else if f.len() >= 4 && f[0] == id && f[1] == "err" {
-                let kind = kind_of_string(&f[2]);
-                Err(classified(
-                    kind,
-                    f.into_iter().nth(3).unwrap_or_default(),
-                ))
-            } else {
-                Err(other_error("malformed response frame"))
-            }
+// Reply-frame validation shared by the plain and
+// batch call shapes (identical id/ok/err/idle-close
+// rules). Perf S4: validate on rbuf slices and
+// allocate only the payload fields -- the old form
+// allocated id + "ok" Strings plus a second Vec to
+// move the payload out, per ack. Byte compares are
+// equivalent to the lossy-decoded String compares
+// for the ASCII id/ok/err/idle-close shapes (lossy
+// replacement cannot produce those bytes). A
+// structurally invalid payload falls back to
+// decode_payload for its verbatim error.
+fn read_reply(client: &mut WireClient, id: &[u8]) -> CallResult {
+    let (start, end) = match next_frame_payload(client) {
+        Err(TransportError::Classified(e)) => return Err(e),
+        Err(TransportError::Unix(m)) => {
+            return Err(daemon_lost_error(&m))
         }
+        Ok(None) => {
+            return Err(io_classified(
+                "daemon closed connection".to_string(),
+            ))
+        }
+        Ok(Some(range)) => range,
+    };
+    // Scan field ranges; keep the first four.
+    let mut head = [(0usize, 0usize); 4];
+    let mut count = 0usize;
+    let mut pos = start;
+    let mut valid = true;
+    while pos < end {
+        if pos + 4 > end {
+            valid = false;
+            break;
+        }
+        let len = u32_at(&client.rbuf, pos);
+        if len > MAX_FIELD_BYTES || pos + 4 + len > end {
+            valid = false;
+            break;
+        }
+        if count < 4 {
+            head[count] = (pos + 4, pos + 4 + len);
+        }
+        count += 1;
+        pos += 4 + len;
     }
+    if !valid {
+        let decoded = decode_payload(&client.rbuf[start..end]);
+        consume_frame(client, end);
+        return match decoded {
+            Err(e) => Err(e),
+            Ok(_) => Err(other_error("malformed response frame")),
+        };
+    }
+    let field = |i: usize| &client.rbuf[head[i].0..head[i].1];
+    let result = if count >= 2
+        && field(0) == b"0"
+        && field(1) == b"idle-close"
+    {
+        Err(idle_close_error())
+    } else if count >= 2 && field(0) == id && field(1) == b"ok" {
+        let mut out: Vec<String> = Vec::with_capacity(count - 2);
+        let mut pos = if count > 2 { head[2].0 - 4 } else { end };
+        while pos < end {
+            let len = u32_at(&client.rbuf, pos);
+            out.push(
+                String::from_utf8_lossy(
+                    &client.rbuf[pos + 4..pos + 4 + len],
+                )
+                .into_owned(),
+            );
+            pos += 4 + len;
+        }
+        Ok(out)
+    } else if count >= 4 && field(0) == id && field(1) == b"err" {
+        let kind = if field(2) == b"corrupt" {
+            ErrorKind::CorruptFile
+        } else if field(2) == b"incomplete-tail" {
+            ErrorKind::IncompleteTail
+        } else if field(2) == b"lock-timeout" {
+            ErrorKind::LockTimeout
+        } else if field(2) == b"io" {
+            ErrorKind::IoError
+        } else if field(2) == b"unsupported" {
+            ErrorKind::UnsupportedFile
+        } else if field(2) == b"out-of-memory" {
+            ErrorKind::OutOfMemoryError
+        } else {
+            ErrorKind::OtherError
+        };
+        Err(classified(
+            kind,
+            String::from_utf8_lossy(field(3)).into_owned(),
+        ))
+    } else {
+        Err(other_error("malformed response frame"))
+    };
+    consume_frame(client, end);
+    result
 }
 
 // call_plain_body + call_plain's Unix_error mapping.
@@ -3263,12 +3489,18 @@ pub fn wire_call_plain(
     op: &str,
     args: &[String],
 ) -> CallResult {
-    let id = client.next_id.to_string();
+    let mut id_buf = [0u8; 20];
+    let id_len = decimal_into(&mut id_buf, client.next_id as u64);
     client.next_id += 1;
-    if pending_idle_close(client) {
+    if probe_idle_close(client) {
         return Err(idle_close_error());
     }
-    encode_frame_parts_into(&mut client.wbuf, &id, op, args);
+    encode_frame_parts_into(
+        &mut client.wbuf,
+        &id_buf[..id_len],
+        op,
+        args,
+    );
     if let Err(e) = client.stream.write_all(&client.wbuf) {
         let m = format!("{}", e);
         if pending_idle_close(client) {
@@ -3279,7 +3511,7 @@ pub fn wire_call_plain(
     if client.wbuf.capacity() > 262144 {
         client.wbuf = Vec::new();
     }
-    read_reply(client, &id)
+    read_reply(client, &id_buf[..id_len])
 }
 
 // Batch call: same exchange as wire_call_plain with
@@ -3288,12 +3520,13 @@ pub fn wire_call_batch(
     client: &mut WireClient,
     ops: &[Request],
 ) -> CallResult {
-    let id = client.next_id.to_string();
+    let mut id_buf = [0u8; 20];
+    let id_len = decimal_into(&mut id_buf, client.next_id as u64);
     client.next_id += 1;
-    if pending_idle_close(client) {
+    if probe_idle_close(client) {
         return Err(idle_close_error());
     }
-    encode_batch_into(&mut client.wbuf, &id, ops);
+    encode_batch_into(&mut client.wbuf, &id_buf[..id_len], ops);
     if let Err(e) = client.stream.write_all(&client.wbuf) {
         let m = format!("{}", e);
         if pending_idle_close(client) {
@@ -3304,7 +3537,7 @@ pub fn wire_call_batch(
     if client.wbuf.capacity() > 262144 {
         client.wbuf = Vec::new();
     }
-    read_reply(client, &id)
+    read_reply(client, &id_buf[..id_len])
 }
 
 // call_stream_body: chunk frames folded row by row;
@@ -3320,10 +3553,15 @@ pub fn wire_call_stream<A: Drop, F: FnMut(A, Vec<Cell>) -> A + Drop>(
 ) -> Result<A, ClassifiedError> {
     let id = client.next_id.to_string();
     client.next_id += 1;
-    if pending_idle_close(client) {
+    if probe_idle_close(client) {
         return Err(idle_close_error());
     }
-    encode_frame_parts_into(&mut client.wbuf, &id, op, args);
+    encode_frame_parts_into(
+        &mut client.wbuf,
+        id.as_bytes(),
+        op,
+        args,
+    );
     if let Err(e) = client.stream.write_all(&client.wbuf) {
         let m = format!("{}", e);
         if pending_idle_close(client) {
