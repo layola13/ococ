@@ -1511,7 +1511,7 @@ let is_opencode_origin origin =
 
 let is_allowed_cors_origin ?(cors = []) origin =
   match origin with
-  | None -> true
+  | None | Some "" -> true
   | Some origin ->
       starts_with "http://localhost:" origin
       || starts_with "http://127.0.0.1:" origin
@@ -1524,24 +1524,14 @@ let is_allowed_cors_origin ?(cors = []) origin =
 
 let is_allowed_request_origin ?cors origin host =
   match origin with
-  | None -> true
+  | None | Some "" -> true
   | Some origin ->
+      (* cors.ts sameHost: WHATWG URL host vs raw Host (par797) *)
       let same_host =
         match host with
-        | Some host ->
-            let authority =
-              match String.index_opt origin ':' with
-              | Some i when starts_with "://" (String.sub origin i (min 3 (String.length origin - i))) ->
-                  let rest =
-                    String.sub origin (i + 3) (String.length origin - i - 3)
-                  in
-                  (match String.index_opt rest '/' with
-                   | Some j -> String.sub rest 0 j
-                   | None -> rest)
-              | _ -> ""
-            in
-            authority = host
-        | None -> false
+        | Some host when host <> "" ->
+            Http_server.same_host_origin ~origin ~host
+        | _ -> false
       in
       same_host || is_allowed_cors_origin ?cors (Some origin)
 

@@ -197,29 +197,19 @@ let terminate conn =
 
 (* --- connect handlers --- *)
 
+(* cors.ts isAllowedRequestOrigin (pty/persistent-pty/mcp/
+   browser-tunnel connect checks): absent or empty Origin
+   passes, then sameHost (WHATWG URL host vs raw Host header,
+   par797), then the CORS allowlist. *)
 let origin_allowed request =
   match Http_server.header request "origin" with
-  | None -> true
+  | None | Some "" -> true
   | Some origin when Http_server.cors_origin_allowed origin -> true
   | Some origin -> (
       match Http_server.header request "host" with
-      | None -> false
-      | Some host ->
-          let strip_scheme value =
-            match String.index_opt value '/' with
-            | Some i
-              when i + 2 < String.length value
-                   && String.sub value (i + 1) 2 = "//" ->
-                String.sub value (i + 3) (String.length value - i - 3)
-            | _ -> value
-          in
-          let authority = strip_scheme origin in
-          let authority =
-            match String.index_opt authority '/' with
-            | Some i -> String.sub authority 0 i
-            | None -> authority
-          in
-          authority = host)
+      | Some host when host <> "" ->
+          Http_server.same_host_origin ~origin ~host
+      | _ -> false)
 
 
 (* middleware/authorization.ts singleSearchParam: a repeated query
