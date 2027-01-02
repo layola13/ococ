@@ -258,3 +258,83 @@ multi-platform gate still further than OCaml.
 No full-superiority claim. All 15 test scripts +
 e2e OCaml differential green, diff_harness
 equal=121 gap=1.
+
+## OCaml reference never-swap: severity classification
+
+Bookkeeping only (lion ruling): the OCaml branch is
+user-paused as the differential oracle, so the defect
+is recorded, not back-fixed -- changing the reference
+mid-pause would move the differential baseline. If the
+OCaml branch is ever revived or selected for the
+inclusion gate, fix and verify against this spec.
+
+Trigger: daemon background checkpoint at the 16x tail
+bound (plain main, unsealed, no attachments,
+OPENCODE_DUCK_BG_CHECKPOINT not off).
+`background_snapshot` (lib/duck_serve.ml) loads a clean
+generation `gen` of db_path, captures (ino, base_len),
+serializes `save_snapshot gen tmp` to
+`<db>.ckpt.<pid>.<n>`, then under the write lock checks
+inode, size >= base_len, and
+`D.base_prefix_matches gen srv.db_path` before copying
+the journal tail onto the temp and renaming it over
+the db file.
+
+Root cause / introduction point: phase286 added
+`base_prefix_matches` (lib/duck_db.ml), whose first
+conjunct is `db.base_path = Some path`. But
+`save_snapshot` settle unconditionally rebinds the
+generation identity to its target:
+`db.base_path <- Some path` with path = the .ckpt
+temp (plus base_len/base_ino/digest of the temp).
+So at guard time gen.base_path is the temp, never
+db_path, the guard is false by construction, and the
+swap has never happened since phase286. Expected
+behaviour (the Rattle fix): restore the captured base
+identity (path/ino/len/digest of db_path) after the
+temp serialize and before the guard; eligible
+checkpoints then copy tail, fsync, rename ckpt->db,
+fsync directory, reload; any doubt still falls back
+to the locked snapshot.
+
+Classification: performance/space bookkeeping, NOT a
+data-loss class. Evidence from the code path:
+
+- Acked data never lives only in the .ckpt temp.
+  Writers ack only after the journal frame is appended
+  and fsynced on db_path itself (or a full snapshot
+  rename lands); `gen` is a separate clean load of the
+  already-acked prefix, and `save_snapshot gen tmp`
+  writes only to its own temp + rename over tmp
+  (hole-punching, reuse reads etc. touch the temp fd
+  and read the base; db_path is never written).
+- On guard failure the only cleanup is
+  `Unix.unlink tmp` -- the discarded temp is a
+  redundant serialization of state already durable in
+  db_path (snapshot prefix + journal tail). Deleting
+  it deletes no acked frame.
+- `act` then runs the locked fallback under the write
+  lock: `checkpoint_evict_classified srv.db db_path`
+  -> `compact_classified` -> `save_snapshot` on the
+  live db, i.e. the full snapshot including journal,
+  temp + fsync + rename + hard directory fsync.
+  Acked data is folded completely; if the tail metric
+  is under threshold that round, the journal simply
+  stays on db_path and replays on load.
+- Crash windows: before/during the temp serialize or
+  before cleanup, db_path is untouched and an orphan
+  .ckpt file may remain (nothing reads .ckpt on load;
+  space litter only). During the locked fallback it
+  is the standard save_snapshot atomicity: crash
+  before rename keeps the old file with its journal,
+  after rename the new snapshot was fsynced before
+  the rename. No window where an acked write exists
+  only in the temp or is removed by its cleanup.
+
+Cost actually paid since phase286: every 16x-bound
+checkpoint pays a wasted full background serialization
+plus the locked snapshot rewrite under the write lock
+(the 156-291ms-on-20k stall phase255 meant to remove),
+and orphan .ckpt litter on crash. Journal does get
+folded by the locked path, so the file does not grow
+unbounded from this defect alone.
