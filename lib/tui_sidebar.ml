@@ -1586,12 +1586,17 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
     (* sidebar.tsx scrollbox: vertical bar absolute right 0 over
        the content's reserved right padding; only while content
        overflows. The track is a thin muted line down the whole
-       body with the thumb block over it (user 2026-12-31: with
-       more content below, a visible scrollbar must show; the
-       old thumb-only bar in scrollbar.base read as no bar at
-       all on the dark raised background). Thumb position and
-       length reflect the visible fraction, matching
-       scrollbar_geometry for drag/track press. *)
+       body with the thumb over it (user 2026-12-31: with more
+       content below, a visible scrollbar must show; the old
+       thumb-only bar in scrollbar.base read as no bar at all
+       on the dark raised background). Thumb is the right half
+       block, not the full block, and both colors are the theme
+       scrollbar token tinted toward the sidebar background
+       (user 2027-01-02: the full-width bright thumb was ugly;
+       legacy themes map scrollbar to a saturated borderActive,
+       so the raw token must not paint at full strength).
+       Thumb position and length reflect the visible fraction,
+       matching scrollbar_geometry for drag/track press. *)
     let body =
       if total <= body_height || body_height <= 0 || width < 2 then body
       else
@@ -1603,6 +1608,14 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
           else
             offset * (body_height - thumb_h) / (total - body_height)
         in
+        let thumb_fg =
+          Tui_theme.tint s.theme.background_raised_base
+            s.theme.scrollbar_base 0.58
+        in
+        let track_fg =
+          Tui_theme.tint s.theme.background_raised_base
+            s.theme.scrollbar_base 0.25
+        in
         List.mapi
           (fun i line ->
             (* replace the last cell with track or thumb *)
@@ -1610,10 +1623,11 @@ let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
             ^ styled ?color s
                 ~fg:
                   (if i >= thumb_y && i < thumb_y + thumb_h then
-                     s.theme.scrollbar_base
-                   else s.theme.text_faint)
+                     thumb_fg
+                   else track_fg)
                 ~bg:s.theme.background_raised_base
-                (if i >= thumb_y && i < thumb_y + thumb_h then "█"
+                (if i >= thumb_y && i < thumb_y + thumb_h then
+                   "\u{2590}"
                  else "│"))
           body
     in

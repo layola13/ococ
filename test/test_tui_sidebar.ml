@@ -479,8 +479,10 @@ let () =
   assert (contains rate_text green_sgr);
   (* scrollbar (user 2026-12-31): visible track + thumb in
      the last column only while content overflows, thumb
-     moves with the wheel offset *)
+     moves with the wheel offset; thumb is the thin right
+     half block, never the full block (user 2027-01-02) *)
   assert (not (contains context_text "│"));
+  assert (not (contains context_text "\u{2590}"));
   assert (not (contains context_text "█"));
   let tall_sidebar =
     Tui_sidebar.create_sidebar
@@ -500,12 +502,34 @@ let () =
     tall_lines;
   let tall_text = join tall_lines in
   assert (contains tall_text "│");
-  assert (contains tall_text "█");
+  assert (contains tall_text "\u{2590}");
+  assert (not (contains tall_text "█"));
+  (* thumb/track paint the theme scrollbar token tinted
+     toward the sidebar background, not at full strength *)
+  let bar_text =
+    join
+      (Tui_sidebar.render_sidebar ~width:30 ~height:20
+         { tall_sidebar with color_enabled = true })
+  in
+  let sgr_of c =
+    Printf.sprintf "38;2;%d;%d;%d" c.Tui_theme.r c.Tui_theme.g
+      c.Tui_theme.b
+  in
+  assert (
+    contains bar_text
+      (sgr_of
+         (Tui_theme.tint theme.background_raised_base
+            theme.scrollbar_base 0.58)));
+  assert (
+    contains bar_text
+      (sgr_of
+         (Tui_theme.tint theme.background_raised_base
+            theme.scrollbar_base 0.25)));
   let first_thumb lines =
     let rec go i = function
       | [] -> -1
       | line :: rest ->
-          if contains line "█" then i else go (i + 1) rest
+          if contains line "\u{2590}" then i else go (i + 1) rest
     in
     go 0 lines
   in
