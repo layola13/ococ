@@ -118,8 +118,10 @@ let () =
   negotiate "BR upper" "BR" (Some "br");
   negotiate "br low q beats gzip q1" "br;q=0.5, gzip;q=1" (Some "br");
   negotiate "br q0 falls to gzip" "br;q=0, gzip" (Some "gzip");
-  negotiate "br bad q falls to gzip" "br;q=abc, gzip" (Some "gzip");
-  negotiate "br extra param falls to gzip" "br;x=1, gzip" (Some "gzip");
+  (* par804: a malformed member rejects the whole header,
+     so these stay identity instead of falling to gzip *)
+  negotiate "br bad q poisons header" "br;q=abc, gzip" None;
+  negotiate "br extra param poisons header" "br;x=1, gzip" None;
   negotiate "gzip still" "gzip" (Some "gzip");
   negotiate "deflate still" "deflate" (Some "deflate");
   negotiate "zstd only identity" "zstd" None;

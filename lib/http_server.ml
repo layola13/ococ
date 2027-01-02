@@ -2859,15 +2859,29 @@ let gzip_body body =
          | _ -> None)
       with _ -> None)
 
-let accepts_encoding request name =
-  (* Strict qvalue: only "name" or "name;q=<qvalue>" with qvalue
-     0[.ddd] / 1[.000] and q > 0 counts; anything else (unknown
-     parameters, q=abc, q=2, extra parameters) is not accepted
-     (dual-serve v2.5.1, par168). *)
-  let valid_qvalue q =
+(* Effect internal/compression.ts parseAcceptEncoding +
+   negotiate (par804, strict member shape first seen in
+   dual-serve v2.5.1 par168): split on commas, trim and
+   lowercase each member, spaces/tabs around ";" are
+   normalized away, empty members are skipped, and every
+   remaining member must be "token" or "token;q=<qvalue>"
+   with token chars a-z0-9!#$%&'*+.^_`|~- and qvalue
+   0[.[0-9]{0,3}] / 1[.0{0,3}] (trailing dot legal). Any
+   malformed member makes the whole header absent. Members
+   land in a map, so a duplicate coding's last member wins.
+   A coding's quality is its explicit member if present,
+   else the "*" wildcard member; negotiation walks the
+   server preference br, gzip, deflate and takes the first
+   positive quality. Only positivity is kept per coding. *)
+let parse_accept_encoding request =
+  let token_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= '0' && c <= '9')
+    || String.contains "!#$%&'*+.^_`|~-" c
+  in
+  let qvalue_positive q =
     let digits str =
-      str <> ""
-      && String.length str <= 3
+      String.length str <= 3
       && String.for_all (fun c -> c >= '0' && c <= '9') str
     in
     match String.split_on_char '.' q with
@@ -2880,24 +2894,51 @@ let accepts_encoding request name =
     | _ -> None
   in
   match header request "accept-encoding" with
-  | None -> false
+  | None -> None
   | Some value ->
-      String.split_on_char ',' value
-      |> List.exists (fun part ->
-             match
-               String.split_on_char ';' (String.lowercase_ascii part)
-               |> List.map trim
-             with
-             | [ token ] -> token = name
-             | [ token; param ] when token = name ->
-                 String.length param > 2
-                 && String.sub param 0 2 = "q="
-                 && valid_qvalue
-                      (String.sub param 2 (String.length param - 2))
-                    = Some true
-             | _ -> false)
+      let accepted = ref [] in
+      let malformed = ref false in
+      List.iter
+        (fun part ->
+          let member = trim (String.lowercase_ascii part) in
+          if member <> "" then
+            let record token positive =
+              accepted :=
+                (token, positive) :: List.remove_assoc token !accepted
+            in
+            match String.split_on_char ';' member |> List.map trim with
+            | [ token ]
+              when token <> "" && String.for_all token_char token ->
+                record token true
+            | [ token; param ]
+              when token <> "" && String.for_all token_char token
+                   && String.length param > 2
+                   && String.sub param 0 2 = "q=" -> (
+                match
+                  qvalue_positive
+                    (String.sub param 2 (String.length param - 2))
+                with
+                | Some positive -> record token positive
+                | None -> malformed := true)
+            | _ -> malformed := true)
+        (String.split_on_char ',' value);
+      if !malformed then None else Some !accepted
+
+let accepts_encoding request name =
+  match parse_accept_encoding request with
+  | None -> false
+  | Some accepted -> (
+      match List.assoc_opt name accepted with
+      | Some positive -> positive
+      | None -> (
+          match List.assoc_opt "*" accepted with
+          | Some positive -> positive
+          | None -> false))
 
 let accepts_gzip request = accepts_encoding request "gzip"
+
+let negotiate_encoding request =
+  List.find_opt (accepts_encoding request) [ "br"; "gzip"; "deflate" ]
 
 (* Brotli (par803): pure-OCaml stored-meta-block stream
    (RFC 7932): WBITS=16, then uncompressed meta-blocks of at
@@ -3417,20 +3458,19 @@ let compress_response request response =
     || not (response_compressible response)
     || List.mem_assoc "content-encoding" response.headers
     || has_no_transform response.headers
-    || not
-         (accepts_encoding request "br" || accepts_gzip request
-         || accepts_encoding request "deflate")
+    || negotiate_encoding request = None
   then response
   else
     (* Server preference order br > gzip > deflate (par803):
        the first algorithm the client accepts with a positive
        q-value wins, whatever the q magnitudes or client
-       order. The strict qvalue parser is par168's. *)
+       order; wildcard, malformed-member and duplicate-member
+       rules are par804's parse. *)
     let encoding, compressed =
-      if accepts_encoding request "br" then
-        ("br", Some (brotli_body response.body))
-      else if accepts_gzip request then ("gzip", gzip_body response.body)
-      else ("deflate", deflate_body response.body)
+      match negotiate_encoding request with
+      | Some "br" -> ("br", Some (brotli_body response.body))
+      | Some "gzip" -> ("gzip", gzip_body response.body)
+      | _ -> ("deflate", deflate_body response.body)
     in
     match compressed with
     | None -> response
