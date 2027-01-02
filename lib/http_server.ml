@@ -1633,13 +1633,141 @@ let route_has_payload operation =
   in
   List.mem bare payload_operations
 
+(* request-site.ts requestPathname(url): a leading-slash url is
+   kept as-is (so //api/... folds to /api/... below, it is not
+   an authority); any other url loses a leading scheme://host
+   only when the // comes before the first single slash
+   (the anchored regex in the original). The pathname ends
+   at the first ? ; or #.
+   decodeURI then decodes percent escapes except the reserved
+   set ; / ? : @ & = + $ , # (so %2F stays encoded and never
+   folds into a segment boundary); a malformed escape or
+   invalid UTF-8 makes decodeURI throw and the raw text is
+   used undecoded. Finally duplicate slashes collapse to one,
+   including a trailing run (which stays a single slash). *)
+let request_pathname url =
+  let n = String.length url in
+  let without_origin =
+    if n > 0 && url.[0] = '/' then url
+    else
+      let rec scan i =
+        if i < n && url.[i] <> '/' then scan (i + 1) else i
+      in
+      let i = scan 0 in
+      if i + 1 < n && url.[i] = '/' && url.[i + 1] = '/' then
+        let rec authority_end j =
+          if j < n && url.[j] <> '/' then authority_end (j + 1) else j
+        in
+        let j = authority_end (i + 2) in
+        String.sub url j (n - j)
+      else url
+  in
+  let raw =
+    let cut =
+      List.fold_left
+        (fun acc c ->
+          match String.index_opt without_origin c with
+          | Some i -> min acc i
+          | None -> acc)
+        (String.length without_origin) [ '?'; ';'; '#' ]
+    in
+    String.sub without_origin 0 cut
+  in
+  let hex c =
+    match c with
+    | '0' .. '9' -> Char.code c - Char.code '0'
+    | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+    | _ -> -1
+  in
+  (* The byte of the %XX escape at [i], or -1. *)
+  let escape_byte i =
+    if i + 2 < String.length raw && raw.[i] = '%' then
+      let hi = hex raw.[i + 1] and lo = hex raw.[i + 2] in
+      if hi >= 0 && lo >= 0 then (hi * 16) + lo else -1
+    else -1
+  in
+  let decode_uri () =
+    let buf = Buffer.create (String.length raw) in
+    let rec go i =
+      if i >= String.length raw then Some (Buffer.contents buf)
+      else if raw.[i] <> '%' then begin
+        Buffer.add_char buf raw.[i];
+        go (i + 1)
+      end
+      else
+        let byte = escape_byte i in
+        if byte < 0 then None
+        else if byte < 0x80 then begin
+          if String.contains ";/?:@&=+$,#" (Char.chr byte) then
+            Buffer.add_substring buf raw i 3
+          else Buffer.add_char buf (Char.chr byte);
+          go (i + 3)
+        end
+        else
+          (* A multi-byte UTF-8 sequence of escapes, strictly
+             valid (no overlong forms, surrogates, or values
+             past U+10FFFF), as decodeURI requires. *)
+          let length =
+            if byte >= 0xc2 && byte <= 0xdf then 2
+            else if byte >= 0xe0 && byte <= 0xef then 3
+            else if byte >= 0xf0 && byte <= 0xf4 then 4
+            else 0
+          in
+          if length = 0 then None
+          else
+            let bytes =
+              List.init length (fun k -> escape_byte (i + (3 * k)))
+            in
+            let second = List.nth bytes 1 in
+            let valid =
+              List.for_all (fun b -> b >= 0x80 && b <= 0xbf)
+                (List.tl bytes)
+              && (byte <> 0xe0 || second >= 0xa0)
+              && (byte <> 0xed || second <= 0x9f)
+              && (byte <> 0xf0 || second >= 0x90)
+              && (byte <> 0xf4 || second <= 0x8f)
+            in
+            if not valid then None
+            else begin
+              List.iter
+                (fun b -> Buffer.add_char buf (Char.chr b))
+                bytes;
+              go (i + (3 * length))
+            end
+    in
+    go 0
+  in
+  let decoded = Option.value (decode_uri ()) ~default:raw in
+  let buf = Buffer.create (String.length decoded) in
+  let prev_slash = ref false in
+  String.iter
+    (fun c ->
+      if c = '/' then begin
+        if not !prev_slash then Buffer.add_char buf c;
+        prev_slash := true
+      end
+      else begin
+        Buffer.add_char buf c;
+        prev_slash := false
+      end)
+    decoded;
+  Buffer.contents buf
+
 (* request-site.ts: cross-site/same-site browser requests to /api
    are rejected (navigate, or a non-allowed Origin), except the
-   artifact view surface. Runs before authorization. *)
+   artifact view surface. Runs before authorization. The check
+   reads the raw request target, not the router's decoded path:
+   //api/... and /%61pi/... are API paths here. *)
 let request_site_rejected request =
   match header request "sec-fetch-site" with
   | Some ("cross-site" | "same-site") ->
-      let pathname = String.lowercase_ascii request.path in
+      let pathname =
+        String.lowercase_ascii
+          (request_pathname
+             (Option.value (header request "x-raw-path")
+                ~default:request.path))
+      in
       let starts prefix =
         String.length pathname >= String.length prefix
         && String.sub pathname 0 (String.length prefix) = prefix

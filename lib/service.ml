@@ -1611,75 +1611,9 @@ let connection_urls value ?requested_hostname ~interfaces () =
 
 (* --- request-site.ts --- *)
 
-let request_pathname url =
-  let without_origin =
-    if starts_with "/" url then url
-    else
-      (* strip scheme://authority *)
-      let rec find i =
-        if i + 1 < String.length url && url.[i] = '/' && url.[i + 1] = '/' then
-          match String.index_from_opt url (i + 2) '/' with
-          | Some j -> String.sub url j (String.length url - j)
-          | None -> ""
-        else if i < String.length url then find (i + 1)
-        else url
-      in
-      find 0
-  in
-  let raw =
-    let cut =
-      List.fold_left
-        (fun acc c ->
-          match String.index_opt without_origin c with
-          | Some i -> min acc i
-          | None -> acc)
-        (String.length without_origin) [ '?'; ';'; '#' ]
-    in
-    String.sub without_origin 0 cut
-  in
-  let decoded =
-    (* decodeURI: percent-decode, leaving malformed sequences raw *)
-    let buf = Buffer.create (String.length raw) in
-    let hex c =
-      match c with
-      | '0' .. '9' -> Char.code c - Char.code '0'
-      | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
-      | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
-      | _ -> -1
-    in
-    let rec go i =
-      if i < String.length raw then
-        if
-          raw.[i] = '%' && i + 2 < String.length raw
-          && hex raw.[i + 1] >= 0 && hex raw.[i + 2] >= 0
-        then begin
-          Buffer.add_char buf
-            (Char.chr ((hex raw.[i + 1] * 16) + hex raw.[i + 2]));
-          go (i + 3)
-        end
-        else begin
-          Buffer.add_char buf raw.[i];
-          go (i + 1)
-        end
-    in
-    go 0;
-    Buffer.contents buf
-  in
-  (* collapse duplicate slashes *)
-  let buf = Buffer.create (String.length decoded) in
-  let prev_slash = ref false in
-  String.iter
-    (fun c ->
-      if c = '/' then begin
-        if not !prev_slash then Buffer.add_char buf c;
-        prev_slash := true
-      end
-      else begin
-        Buffer.add_char buf c;
-        prev_slash := false
-      end)
-    decoded;
-  Buffer.contents buf
+(* request-site.ts requestPathname: one implementation, in
+   Http_server, shared with the live serve check. *)
+let request_pathname = Http_server.request_pathname
 
 let request_site_rejected ?cors ~url ~headers () =
   let header name = List.assoc_opt name headers in
