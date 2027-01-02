@@ -1,0 +1,202 @@
+// Port of OCaml lib/instruction_builtins.ml (cat-sla,
+// frozen oracle): built-in instructions core/date and
+// core/environment. IO injection: date_string takes the
+// host Unix.localtime breakdown of the timestamp (the
+// oracle formats weekdays.(tm_wday) months.(tm_mon)
+// tm_mday tm_year+1900 with %02d/%04d); the host supplies
+// the breakdown so TZ handling stays the host's, exactly
+// as Unix.localtime does for the oracle. Entry.changed is
+// the oracle's string -> string closure, type-erased as
+// Rc<dyn Fn>.
+
+use std::rc::Rc;
+
+#[derive(Clone, Drop)]
+pub struct Cwd {
+    pub path: Vec<u8>,
+    pub machine: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Local {
+    pub directory: Vec<u8>,
+    pub project_directory: Vec<u8>,
+    pub git: bool,
+    pub platform: Vec<u8>,
+    pub temporary: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Entry {
+    pub key: Vec<u8>,
+    pub value: Vec<u8>,
+    pub initial: Vec<u8>,
+    pub changed: Rc<dyn Fn(&[u8]) -> Vec<u8> + Drop + 'static>,
+}
+
+// Host Unix.localtime breakdown (tm_wday 0=Sunday,
+// tm_mon 0=January, tm_year years since 1900).
+#[derive(Clone, Copy, Drop)]
+pub struct Tm {
+    pub wday: i64,
+    pub mon: i64,
+    pub mday: i64,
+    pub year: i64,
+}
+
+fn join_lines(lines: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(line);
+    }
+    out
+}
+
+pub fn box_lines(lines: &[Vec<u8>]) -> Vec<u8> {
+    let mut all = vec![Vec::from(&b"<env>"[..])];
+    all.extend(lines.iter().cloned());
+    all.push(Vec::from(&b"</env>"[..]));
+    join_lines(&all)
+}
+
+fn cat(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn prefer_temporary(path: &[u8]) -> Vec<u8> {
+    cat(&[
+        b"  Prefer ",
+        path,
+        b" over generic system temporary directories such as /tmp; it is pre-created and approved for external access.",
+    ])
+}
+
+pub fn local_box(local: &Local) -> Vec<u8> {
+    box_lines(&[
+        cat(&[b"  Working directory: ", &local.directory]),
+        cat(&[b"  Workspace root folder: ", &local.project_directory]),
+        cat(&[
+            b"  Is directory a git repo: ",
+            if local.git { b"yes" } else { b"no" },
+        ]),
+        cat(&[b"  Platform: ", &local.platform]),
+        prefer_temporary(&local.temporary),
+    ])
+}
+
+// A cwd on a paired machine is a different computer, so
+// this server's workspace, repository and platform are
+// left out rather than claimed for it. A same-directory
+// local cwd renders the full local box (probed); a
+// machine cwd renders the machine box even when its path
+// equals the local directory (probed).
+pub fn environment(cwd: Option<&Cwd>, local: &Local) -> Vec<u8> {
+    match cwd {
+        None => local_box(local),
+        Some(cwd) if cwd.machine.is_none() && cwd.path == local.directory => {
+            local_box(local)
+        }
+        Some(cwd) => match &cwd.machine {
+            Some(machine) => box_lines(&[
+                cat(&[b"  Working directory: ", &cwd.path]),
+                cat(&[b"  Machine: ", machine]),
+                cat(&[
+                    b"  Commands and relative paths run on ",
+                    machine,
+                    b", not on this server.",
+                ]),
+            ]),
+            None => box_lines(&[
+                cat(&[b"  Working directory: ", &cwd.path]),
+                cat(&[b"  Platform: ", &local.platform]),
+                prefer_temporary(&local.temporary),
+            ]),
+        },
+    }
+}
+
+pub const WEEKDAYS: [&[u8]; 7] = [
+    b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat",
+];
+
+pub const MONTHS: [&[u8]; 12] = [
+    b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep",
+    b"Oct", b"Nov", b"Dec",
+];
+
+// JS Date.toDateString: "Wed Jun 03 2026". %02d pads the
+// day to two, %04d pads the year to four (a negative or
+// wider year prints as-is beyond the pad, as Printf does).
+pub fn date_string(tm: &Tm) -> Vec<u8> {
+    Vec::from(
+        format!(
+            "{} {} {:02} {:04}",
+            String::from_utf8_lossy(WEEKDAYS[tm.wday as usize]),
+            String::from_utf8_lossy(MONTHS[tm.mon as usize]),
+            tm.mday,
+            tm.year + 1900
+        )
+        .as_bytes(),
+    )
+}
+
+pub fn load(cwd: Option<&Cwd>, now: &Tm, local: &Local) -> Vec<Entry> {
+    let date = date_string(now);
+    let env = environment(cwd, local);
+    vec![
+        Entry {
+            key: Vec::from(&b"core/date"[..]),
+            value: date.clone(),
+            initial: cat(&[b"Today's date: ", &date]),
+            changed: Rc::new(|date: &[u8]| cat(&[b"Today's date is now: ", date])),
+        },
+        Entry {
+            key: Vec::from(&b"core/environment"[..]),
+            value: env.clone(),
+            initial: cat(&[
+                b"Here is some useful information about the environment you are running in:\n",
+                &env,
+            ]),
+            changed: Rc::new(|env: &[u8]| {
+                cat(&[b"The environment you are running in is now:\n", env])
+            }),
+        },
+    ]
+}
+
+pub fn render_initial(entries: &[Entry]) -> Vec<u8> {
+    let initials: Vec<Vec<u8>> = entries.iter().map(|e| e.initial.clone()).collect();
+    join_blank(&initials)
+}
+
+fn join_blank(parts: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(b"\n\n");
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+// Only entries whose value changed against the previous
+// load (first previous entry with the key wins, probed),
+// rendered with their changed form.
+pub fn render_update(previous: &[Entry], entries: &[Entry]) -> (bool, Vec<u8>) {
+    let mut changed = Vec::new();
+    for entry in entries {
+        match previous.iter().find(|old| old.key == entry.key) {
+            Some(old) if old.value == entry.value => {}
+            _ => changed.push((entry.changed)(&entry.value)),
+        }
+    }
+    (!changed.is_empty(), join_blank(&changed))
+}

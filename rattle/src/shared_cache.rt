@@ -1,0 +1,293 @@
+// Port of OCaml lib/shared_cache.ml (cat-sla, frozen
+// oracle, 198 lines): one load per key joined by
+// concurrent callers, fresh for the caller's interval
+// (10 minutes default), transient failures retry 3
+// times with 1s/2s/4s backoff, a kept failure preserves
+// the last good value, entries unread for 24 hours (or
+// two of their intervals, if longer) are dropped on the
+// next get_async, never while loading. Interrupt and
+// Die are delivered but never stored (a previous good
+// value stays, with its original delivery time).
+// The oracle runs loads on threads against an injected
+// clock; here the clock is a caller-held VirtualClock
+// and loads are a step machine: get_async registers a
+// job, step runs one due attempt, advance moves virtual
+// time (the host then steps until quiescent, mirroring
+// the oracle's wakeups). Handles are ids; poll/join_step
+// read a handle's result. real_clock is not ported: the
+// host supplies time through VirtualClock::advance (or
+// seeds it from the wall clock). get is get_async +
+// run_due + poll, returning None while a retry is
+// waiting on the clock (oracle get blocks). Defaults
+// match the oracle: keep = always, transient = never
+// (callers pass the transient classifier explicitly).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::sha256;
+
+pub const INTERVAL_MS: i64 = 10 * 60 * 1000;
+pub const UNREAD_MS: i64 = 24 * 60 * 60 * 1000;
+
+pub fn fingerprint(secret: &[u8]) -> Vec<u8> {
+    sha256::sha256_hex(secret)[..16].to_vec()
+}
+
+#[derive(Clone, Drop)]
+pub enum Failure {
+    Transport,
+    Timeout,
+    Status(i64),
+    InvalidUrl,
+    Message(Vec<u8>),
+    Number(i64),
+}
+
+pub fn transient(failure: &Failure) -> bool {
+    match failure {
+        Failure::Transport | Failure::Timeout => true,
+        Failure::Status(code) => {
+            [408, 429, 500, 502, 503, 504].contains(code)
+        }
+        Failure::InvalidUrl | Failure::Message(_) | Failure::Number(_) => false,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub enum Exit<A, E> {
+    Success(A),
+    Failure(E),
+    Die(Vec<u8>),
+    Interrupt,
+}
+
+#[derive(Clone, Drop)]
+pub struct VirtualClock {
+    now: Rc<RefCell<i64>>,
+}
+
+pub fn virtual_clock_make() -> VirtualClock {
+    VirtualClock { now: Rc::new(RefCell::new(0)) }
+}
+
+pub fn virtual_clock_now_ms(clock: &VirtualClock) -> i64 {
+    *clock.now.borrow()
+}
+
+pub fn virtual_clock_advance(clock: &VirtualClock, ms: i64) {
+    *clock.now.borrow_mut() += ms;
+}
+
+#[derive(Clone, Drop)]
+struct Entry<A, E> {
+    last: Option<(Exit<A, E>, i64)>,
+    loading: Option<i64>,
+    read: i64,
+    unread: i64,
+}
+
+#[derive(Drop)]
+struct Job<A, E> {
+    handle: i64,
+    key: Vec<u8>,
+    load: Box<dyn FnMut() -> Exit<A, E> + Drop>,
+    keep: Rc<dyn Fn(&E) -> bool + Drop + 'static>,
+    transient: Rc<dyn Fn(&E) -> bool + Drop + 'static>,
+    retries: i64,
+    wake_at: i64,
+}
+
+#[derive(Drop)]
+pub struct Cache<A, E> {
+    clock: VirtualClock,
+    entries: Vec<(Vec<u8>, Entry<A, E>)>,
+    handles: Vec<(i64, Option<Exit<A, E>>)>,
+    jobs: Vec<Job<A, E>>,
+    next_handle: i64,
+}
+
+pub fn make<A, E>(clock: VirtualClock) -> Cache<A, E> {
+    Cache {
+        clock,
+        entries: Vec::new(),
+        handles: Vec::new(),
+        jobs: Vec::new(),
+        next_handle: 0,
+    }
+}
+
+fn new_handle<A: Clone + Drop, E: Clone + Drop>(
+    cache: &mut Cache<A, E>,
+    result: Option<Exit<A, E>>,
+) -> i64 {
+    cache.next_handle += 1;
+    let id = cache.next_handle;
+    cache.handles.push((id, result));
+    id
+}
+
+pub fn poll<A: Clone + Drop, E: Clone + Drop>(
+    cache: &Cache<A, E>,
+    handle: i64,
+) -> Option<Exit<A, E>> {
+    cache
+        .handles
+        .iter()
+        .find(|(id, _)| *id == handle)
+        .and_then(|(_, result)| result.clone())
+}
+
+// One wait-loop iteration of join.
+pub fn join_step<A: Clone + Drop, E: Clone + Drop>(
+    cache: &Cache<A, E>,
+    handle: i64,
+) -> Option<Exit<A, E>> {
+    poll(cache, handle)
+}
+
+pub fn get_async<A: Clone + Drop, E: Clone + Drop>(
+    cache: &mut Cache<A, E>,
+    key: &[u8],
+    interval_ms: Option<i64>,
+    force: bool,
+    keep: Option<Rc<dyn Fn(&E) -> bool + Drop + 'static>>,
+    transient: Option<Rc<dyn Fn(&E) -> bool + Drop + 'static>>,
+    load: Box<dyn FnMut() -> Exit<A, E> + Drop>,
+) -> i64 {
+    let interval_ms = interval_ms.unwrap_or(INTERVAL_MS);
+    let now = virtual_clock_now_ms(&cache.clock);
+    // Drop entries nobody asked for within their unread
+    // window, never one still loading.
+    cache.entries.retain(|(_, entry)| {
+        entry.loading.is_some() || now - entry.read <= entry.unread
+    });
+    if !cache.entries.iter().any(|(k, _)| k.as_slice() == key) {
+        cache.entries.push((
+            Vec::from(key),
+            Entry { last: None, loading: None, read: now, unread: UNREAD_MS },
+        ));
+    }
+    let entry = &mut cache
+        .entries
+        .iter_mut()
+        .find(|(k, _)| k.as_slice() == key)
+        .unwrap()
+        .1;
+    entry.read = now;
+    if 2 * interval_ms > entry.unread {
+        entry.unread = 2 * interval_ms;
+    }
+    if !force {
+        if let Some((exit, time)) = &entry.last {
+            if now - *time < interval_ms {
+                let exit = exit.clone();
+                return new_handle(cache, Some(exit));
+            }
+        }
+    }
+    if let Some(handle) = entry.loading {
+        return handle;
+    }
+    let handle = new_handle(cache, None);
+    let entry = &mut cache
+        .entries
+        .iter_mut()
+        .find(|(k, _)| k.as_slice() == key)
+        .unwrap()
+        .1;
+    entry.loading = Some(handle);
+    cache.jobs.push(Job {
+        handle,
+        key: Vec::from(key),
+        load,
+        keep: keep.unwrap_or_else(|| Rc::new(|_| true)),
+        transient: transient.unwrap_or_else(|| Rc::new(|_| false)),
+        retries: 0,
+        wake_at: now,
+    });
+    handle
+}
+
+// Run one due load attempt (earliest registered first).
+// Returns false when no job is due at the current
+// virtual time.
+pub fn step<A: Clone + Drop, E: Clone + Drop>(cache: &mut Cache<A, E>) -> bool {
+    let now = virtual_clock_now_ms(&cache.clock);
+    let Some(index) = cache.jobs.iter().position(|job| job.wake_at <= now)
+    else {
+        return false;
+    };
+    let exit = (cache.jobs[index].load)();
+    let retry = match &exit {
+        Exit::Failure(error)
+            if (cache.jobs[index].transient)(error)
+                && cache.jobs[index].retries < 3 =>
+        {
+            Some(1000i64 << cache.jobs[index].retries)
+        }
+        _ => None,
+    };
+    if let Some(backoff) = retry {
+        let job = &mut cache.jobs[index];
+        job.retries += 1;
+        job.wake_at = now + backoff;
+        return true;
+    }
+    let job = cache.jobs.remove(index);
+    let time = virtual_clock_now_ms(&cache.clock);
+    let delivered = {
+        let entry = &mut cache
+            .entries
+            .iter_mut()
+            .find(|(k, _)| k.as_slice() == job.key.as_slice())
+            .unwrap()
+            .1;
+        entry.read = time;
+        entry.loading = None;
+        match exit {
+            Exit::Interrupt | Exit::Die(_) => exit,
+            Exit::Success(_) => {
+                entry.last = Some((exit.clone(), time));
+                exit
+            }
+            Exit::Failure(ref error) => {
+                let kept = match &entry.last {
+                    Some((previous @ Exit::Success(_), _))
+                        if (job.keep)(error) =>
+                    {
+                        Some(previous.clone())
+                    }
+                    _ => None,
+                };
+                let stored = kept.unwrap_or_else(|| exit.clone());
+                entry.last = Some((stored.clone(), time));
+                stored
+            }
+        }
+    };
+    for (id, result) in cache.handles.iter_mut() {
+        if *id == job.handle {
+            *result = Some(delivered.clone());
+        }
+    }
+    true
+}
+
+pub fn run_due<A: Clone + Drop, E: Clone + Drop>(cache: &mut Cache<A, E>) {
+    while step(cache) {}
+}
+
+pub fn get<A: Clone + Drop, E: Clone + Drop>(
+    cache: &mut Cache<A, E>,
+    key: &[u8],
+    interval_ms: Option<i64>,
+    force: bool,
+    keep: Option<Rc<dyn Fn(&E) -> bool + Drop + 'static>>,
+    transient: Option<Rc<dyn Fn(&E) -> bool + Drop + 'static>>,
+    load: Box<dyn FnMut() -> Exit<A, E> + Drop>,
+) -> Option<Exit<A, E>> {
+    let handle = get_async(cache, key, interval_ms, force, keep, transient, load);
+    run_due(cache);
+    poll(cache, handle)
+}

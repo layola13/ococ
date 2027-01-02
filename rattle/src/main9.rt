@@ -1,0 +1,665 @@
+// Differential driver, slice 9: app / pty_info /
+// session_view / tool_wire / which_util / logging / kv /
+// model_preference (+ filename_util). Generated body from
+// diff9/gen_drivers.py case table; helpers + scripted
+// scenarios here. IO fakes mirror the oracle stubs.
+pub mod app;
+pub mod filename_util;
+pub mod json;
+pub mod kv;
+pub mod logging;
+pub mod message_value;
+pub mod model_preference;
+pub mod pty_info;
+pub mod session_view;
+pub mod tool_wire;
+pub mod which_util;
+
+use json::Json;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for b in s {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn show_opt(s: &Option<Vec<u8>>) -> String {
+    match s {
+        None => "-".to_string(),
+        Some(s) => hex(s),
+    }
+}
+
+fn show_json_opt(j: &Option<Json>) -> String {
+    match j {
+        None => "-".to_string(),
+        Some(j) => hex(&json::to_string(j)),
+    }
+}
+
+fn show_pty(i: usize, text: &[u8]) {
+    match json::parse(text) {
+        Err(_) => println!("pty {} parseerr", i),
+        Ok(j) => match pty_info::decode(&j) {
+            Ok(info) => println!(
+                "pty {} ok {} {} {} {} {} {} {} {}",
+                i,
+                hex(&info.id),
+                hex(&info.title),
+                hex(&info.command),
+                info.args.iter().map(|a| hex(a)).collect::<Vec<_>>().join(","),
+                hex(&info.cwd),
+                hex(&info.status),
+                info.pid,
+                match info.exit_code {
+                    Some(n) => n.to_string(),
+                    None => "-".to_string(),
+                }
+            ),
+            Err(e) => println!("pty {} err {}", i, hex(&e)),
+        },
+    }
+}
+
+fn show_att(i: usize, a: &session_view::Attention) {
+    println!(
+        "att {} {} {} {} {} {}",
+        i,
+        match a.idle { Some(n) => n.to_string(), None => "-".to_string() },
+        match a.viewed { Some(n) => n.to_string(), None => "-".to_string() },
+        show_opt(&a.outcome),
+        a.updated,
+        session_view::unread(a)
+    );
+}
+
+fn show_sess(i: usize, s: &session_view::SessionFields) {
+    println!(
+        "sess {} {} {} {} {}",
+        i,
+        match s.time_idle { Some(n) => n.to_string(), None => "-".to_string() },
+        match s.time_viewed { Some(n) => n.to_string(), None => "-".to_string() },
+        show_opt(&s.outcome),
+        s.time_updated
+    );
+}
+
+// which fakes: executable set mirrors run_diff9.sh FS setup;
+// sys env mirrors exported PATH/Path.
+fn is_executable_fake(p: &[u8]) -> bool {
+    matches!(
+        p,
+        b"which_root/a/tool"
+            | b"which_root/b/tool"
+            | b"which_root/bin/tool"
+            | b"which_root/a/link"
+            | b"./tool"
+            | b"which_root/a//tool"
+            | b"which_root//a/tool"
+    )
+}
+
+fn sys_getenv_fake(name: &[u8]) -> Option<Vec<u8>> {
+    match name {
+        b"PATH" => Some(Vec::from(&b"which_root/b"[..])),
+        b"Path" => Some(Vec::from(&b"which_root/bin"[..])),
+        _ => None,
+    }
+}
+
+// kv fake store: queued responses + log, mirroring
+// diff9/sqlite_store.ml (sql_text CAST(x'hex' AS TEXT),
+// now_ms fixed 424242).
+thread_local! {
+    static KV_LOG: RefCell<Vec<Vec<u8>>> = RefCell::new(Vec::new());
+}
+
+fn sql_text_fake(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"CAST(x'"[..]);
+    out.extend_from_slice(hex(s).as_bytes());
+    out.extend_from_slice(b"' AS TEXT)");
+    out
+}
+
+fn make_store(
+    exec_responses: Vec<Result<Vec<Vec<u8>>, Vec<u8>>>,
+    query_responses: Vec<Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>>>,
+) -> kv::Store<
+    impl FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    impl FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    impl FnMut() -> i64 + Drop,
+    impl FnMut(&[u8]) -> Vec<u8> + Drop,
+> {
+    KV_LOG.with(|log| log.borrow_mut().clear());
+    let exec_q = Rc::new(RefCell::new(exec_responses));
+    let query_q = Rc::new(RefCell::new(query_responses));
+    kv::Store {
+        exec: move |script: &[u8]| {
+            let mut line = Vec::from(&b"exec:"[..]);
+            line.extend_from_slice(script);
+            KV_LOG.with(|log| log.borrow_mut().push(line));
+            let mut q = exec_q.borrow_mut();
+            if q.is_empty() { Ok(Vec::new()) } else { q.remove(0) }
+        },
+        query: move |columns: &[Vec<u8>], rest: &[u8]| {
+            let mut line = Vec::from(&b"query:"[..]);
+            line.extend_from_slice(
+                &columns.iter().map(|c| String::from_utf8_lossy(c).into_owned())
+                    .collect::<Vec<_>>().join(",").into_bytes(),
+            );
+            line.push(b':');
+            line.extend_from_slice(rest);
+            KV_LOG.with(|log| log.borrow_mut().push(line));
+            let mut q = query_q.borrow_mut();
+            if q.is_empty() { Ok(Vec::new()) } else { q.remove(0) }
+        },
+        now_ms: || 424242,
+        sql_text: |s: &[u8]| sql_text_fake(s),
+    }
+}
+
+fn show_log() {
+    KV_LOG.with(|log| {
+        for line in log.borrow().iter() {
+            println!("log {}", hex(line));
+        }
+    });
+}
+
+fn show_entries(entries: &[kv::Entry]) -> String {
+    entries
+        .iter()
+        .map(|e| format!("{}={}", hex(&e.key), hex(&json::to_string(&e.value))))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn show_scan(i: usize, r: &kv::ScanResult) {
+    println!("scan {} {} next={}", i, show_entries(&r.entries), show_opt(&r.next));
+}
+
+fn show_models(ms: &[model_preference::Model]) -> String {
+    ms.iter().map(|m| hex(&model_preference::key(m))).collect::<Vec<_>>().join(",")
+}
+
+fn show_pref(i: usize, p: &model_preference::Preference) {
+    println!(
+        "pref {} recent={} favorite={} variant={} encode={} pretty={}",
+        i,
+        show_models(&p.recent),
+        show_models(&p.favorite),
+        p.variant.iter().map(|(k, v)| format!("{}={}", hex(k), hex(v)))
+            .collect::<Vec<_>>().join(","),
+        hex(&json::to_string(&model_preference::encode(p))),
+        hex(&json::to_string_pretty(&model_preference::encode(p)))
+    );
+}
+
+fn main() {
+    { let a = app::make(None, None, None);
+      println!("app 0 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(Some(Vec::from(&b"x"[..])), None, None);
+      println!("app 1 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(None, Some(Vec::from(&b"2.5"[..])), None);
+      println!("app 2 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(None, None, Some(Vec::from(&b"stable"[..])));
+      println!("app 3 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(Some(Vec::from(&b""[..])), Some(Vec::from(&b""[..])), Some(Vec::from(&b""[..])));
+      println!("app 4 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(Some(Vec::from(&b"a/b"[..])), Some(Vec::from(&b"1/2"[..])), Some(Vec::from(&b"x y"[..])));
+      println!("app 5 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(Some(Vec::from(&b"\xff\x00n"[..])), Some(Vec::from(&b"\xc3\xa9"[..])), Some(Vec::from(&b"%s%d"[..])));
+      println!("app 6 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    { let a = app::make(Some(Vec::from(&b"opencode"[..])), Some(Vec::from(&b"unknown"[..])), Some(Vec::from(&b"unknown"[..])));
+      println!("app 7 {} {} {} {}", hex(&a.name), hex(&a.version), hex(&a.channel), hex(&app::useragent(&a))); }
+    println!("concat 0 {}", hex(&filename_util::concat(b"a", b"b")));
+    println!("concat 1 {}", hex(&filename_util::concat(b"a/", b"b")));
+    println!("concat 2 {}", hex(&filename_util::concat(b"a", b"/b")));
+    println!("concat 3 {}", hex(&filename_util::concat(b"", b"b")));
+    println!("concat 4 {}", hex(&filename_util::concat(b"a", b"")));
+    println!("concat 5 {}", hex(&filename_util::concat(b".", b"b")));
+    println!("concat 6 {}", hex(&filename_util::concat(b"/", b"b")));
+    println!("concat 7 {}", hex(&filename_util::concat(b"a//", b"b")));
+    println!("concat 8 {}", hex(&filename_util::concat(b"a", b"./b")));
+    println!("concat 9 {}", hex(&filename_util::concat(b"a", b"../b")));
+    println!("concat 10 {}", hex(&filename_util::concat(b"", b"")));
+    println!("concat 11 {}", hex(&filename_util::concat(b"/", b"")));
+    println!("concat 12 {}", hex(&filename_util::concat(b"a/b", b"c/d")));
+    println!("dirname 0 {}", hex(&filename_util::dirname(b"a/b")));
+    println!("dirname 1 {}", hex(&filename_util::dirname(b"b")));
+    println!("dirname 2 {}", hex(&filename_util::dirname(b"/b")));
+    println!("dirname 3 {}", hex(&filename_util::dirname(b"a/b/c")));
+    println!("dirname 4 {}", hex(&filename_util::dirname(b"a/b/")));
+    println!("dirname 5 {}", hex(&filename_util::dirname(b"/")));
+    println!("dirname 6 {}", hex(&filename_util::dirname(b"")));
+    println!("dirname 7 {}", hex(&filename_util::dirname(b"a//b")));
+    println!("dirname 8 {}", hex(&filename_util::dirname(b"./b")));
+    println!("dirname 9 {}", hex(&filename_util::dirname(b"../b")));
+    println!("dirname 10 {}", hex(&filename_util::dirname(b"a/./b")));
+    println!("dirname 11 {}", hex(&filename_util::dirname(b"//a//b//")));
+    println!("dirname 12 {}", hex(&filename_util::dirname(b".")));
+    show_pty(0, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(1, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22exited\x22, \x22pid\x22: 42, \x22exitCode\x22: 0}");
+    show_pty(2, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 0}");
+    show_pty(3, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 3.0}");
+    show_pty(4, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 100.0}");
+    show_pty(5, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: -0.0}");
+    show_pty(6, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: -1}");
+    show_pty(7, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 1.5}");
+    show_pty(8, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: \x2242\x22}");
+    show_pty(9, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: null}");
+    show_pty(10, b"{\x22id\x22: \x22pty\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(11, b"{\x22id\x22: \x22ptyx\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(12, b"{\x22id\x22: \x22pt\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(13, b"{\x22id\x22: \x22PTY1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(14, b"{\x22id\x22: \x22\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(15, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22Running\x22, \x22pid\x22: 42}");
+    show_pty(16, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22\x22, \x22pid\x22: 42}");
+    show_pty(17, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(18, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, 1], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(19, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: \x22a\x22, \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(20, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [null], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(21, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22exitCode\x22: null}");
+    show_pty(22, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22exitCode\x22: -2}");
+    show_pty(23, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22exitCode\x22: 1.5}");
+    show_pty(24, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22exitCode\x22: \x220\x22}");
+    show_pty(25, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(26, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: 1, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(27, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22extra\x22: {\x22x\x22: 1}}");
+    show_pty(28, b"{\x22id\x22:\x22pty1\x22}");
+    show_pty(29, b"[]");
+    show_pty(30, b"null");
+    show_pty(31, b"\x22pty1\x22");
+    show_pty(32, b"42");
+    show_pty(33, b"{\x22id\x22:\x22bad\x22,\x22id\x22:\x22pty9\x22,\x22title\x22:\x22t\x22,\x22command\x22:\x22c\x22,\x22args\x22:[],\x22cwd\x22:\x22/\x22,\x22status\x22:\x22exited\x22,\x22pid\x22:1,\x22exitCode\x22:7}");
+    show_pty(34, b"{\x22id\x22:\x22pty9\x22,\x22id\x22:\x22bad\x22,\x22title\x22:\x22t\x22,\x22command\x22:\x22c\x22,\x22args\x22:[],\x22cwd\x22:\x22/\x22,\x22status\x22:\x22exited\x22,\x22pid\x22:1}");
+    show_pty(35, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 9007199254740991}");
+    show_pty(36, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 9007199254740992}");
+    show_pty(37, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(38, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(39, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22\x22, \x22x y\x22, \x22\x5cu00e9\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42}");
+    show_pty(40, b"{\x22id\x22: \x22pty1\x22, \x22title\x22: \x22t\x22, \x22command\x22: \x22c\x22, \x22args\x22: [\x22a\x22, \x22b\x22], \x22cwd\x22: \x22/w\x22, \x22status\x22: \x22running\x22, \x22pid\x22: 42, \x22exitCode\x22: 9007199254740991}");
+    show_att(0, &(session_view::Attention { idle: None, viewed: None, outcome: None, updated: 5 }));
+    show_att(1, &(session_view::view(&(session_view::Attention { idle: Some(10), viewed: None, outcome: None, updated: 5 }), 10)));
+    show_att(2, &(session_view::view(&(session_view::Attention { idle: Some(10), viewed: Some(3), outcome: None, updated: 5 }), 8)));
+    show_att(3, &(session_view::view(&(session_view::Attention { idle: Some(10), viewed: Some(8), outcome: None, updated: 5 }), 5)));
+    show_att(4, &(session_view::view(&(session_view::Attention { idle: Some(10), viewed: Some(10), outcome: None, updated: 5 }), 10)));
+    show_att(5, &(session_view::view(&(session_view::Attention { idle: Some(10), viewed: Some(3), outcome: None, updated: 5 }), 11)));
+    show_att(6, &(session_view::view(&(session_view::Attention { idle: None, viewed: Some(3), outcome: None, updated: 5 }), 3)));
+    show_att(7, &(session_view::execution_succeeded(&(session_view::Attention { idle: Some(10), viewed: None, outcome: Some(Vec::from(&b"failed"[..])), updated: 5 }), 9)));
+    show_att(8, &(session_view::execution_failed(&(session_view::Attention { idle: Some(10), viewed: Some(10), outcome: None, updated: 5 }), 10)));
+    show_att(9, &(session_view::execution_interrupted(&(session_view::Attention { idle: Some(10), viewed: None, outcome: None, updated: 5 }), 20, b"shutdown")));
+    show_att(10, &(session_view::execution_interrupted(&(session_view::Attention { idle: Some(10), viewed: None, outcome: None, updated: 5 }), 20, b"user")));
+    show_att(11, &(session_view::execution_interrupted(&(session_view::Attention { idle: Some(10), viewed: None, outcome: Some(Vec::from(&b"succeeded"[..])), updated: 5 }), 20, b"")));
+    show_att(12, &(session_view::view(&(session_view::Attention { idle: Some(-5), viewed: Some(-10), outcome: None, updated: 0 }), -7)));
+    show_att(13, &(session_view::Attention { idle: Some(0), viewed: Some(0), outcome: None, updated: 0 }));
+    show_att(14, &(session_view::Attention { idle: Some(0), viewed: None, outcome: None, updated: 0 }));
+    show_att(15, &(session_view::Attention { idle: None, viewed: Some(0), outcome: None, updated: 0 }));
+    show_att(100, &session_view::empty(7));
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: None };
+      session_view::apply_execution(&mut s, 10, b"succeeded", b""); show_sess(0, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: None };
+      session_view::apply_execution(&mut s, 11, b"succeeded", b""); show_sess(1, &s); }
+    { let mut s = session_view::SessionFields { outcome: Some(Vec::from(&b"failed"[..])), time_updated: 7, time_idle: Some(10), time_viewed: None };
+      session_view::apply_execution(&mut s, 5, b"interrupted", b"shutdown"); show_sess(2, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: None };
+      session_view::apply_execution(&mut s, 5, b"interrupted", b"user"); show_sess(3, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(9223372036854775807), time_viewed: None };
+      session_view::apply_execution(&mut s, 5, b"failed", b""); show_sess(4, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: None, time_viewed: None };
+      session_view::apply_execution(&mut s, 5, b"weird", b"x"); show_sess(5, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: None, time_viewed: None };
+      session_view::apply_execution(&mut s, 5, b"interrupted", b"shutdown"); show_sess(6, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: Some(3) };
+      session_view::apply_view(&mut s, 8); show_sess(7, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: Some(3) };
+      session_view::apply_view(&mut s, 11); show_sess(8, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: None, time_viewed: Some(3) };
+      session_view::apply_view(&mut s, 3); show_sess(9, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(10), time_viewed: None };
+      session_view::apply_execution(&mut s, 10, b"interrupted", b"shutdown"); show_sess(10, &s); }
+    { let mut s = session_view::SessionFields { outcome: None, time_updated: 7, time_idle: Some(-1), time_viewed: None };
+      session_view::apply_execution(&mut s, -1, b"failed", b""); show_sess(11, &s); }
+    for (i, (name, desc, schema)) in tool_wire::overrides(2027).iter().enumerate() {
+        println!("tool {} {} {} {}", i, hex(name), hex(desc), hex(&message_value::json_to_string(schema)));
+    }
+    println!("tool-year 1999 {}", hex(&tool_wire::overrides(1999)[8].1));
+    println!("tool-year 2030 {}", hex(&tool_wire::overrides(2030)[8].1));
+    println!("tool-year 0 {}", hex(&tool_wire::overrides(0)[8].1));
+    println!("tool-year -5 {}", hex(&tool_wire::overrides(-5)[8].1));
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 0 {}", show_opt(&which_util::which(&mut ex, &mut sg, None, None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 1 {}", show_opt(&which_util::which(&mut ex, &mut sg, None, None, b"plain"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 2 {}", show_opt(&which_util::which(&mut ex, &mut sg, None, None, b"missing"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 3 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 4 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"plain"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 5 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"dirtool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 6 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"link"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 7 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"dangle"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 8 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"Path"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 9 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b""[..])), (Vec::from(&b"Path"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 10 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 11 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a:which_root/b"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 12 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/b:which_root/a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 13 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b":which_root/a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 14 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a:"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 15 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b""[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 16 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), Some(&b"which_root/bin"[..]), b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 17 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/zz"[..]))]), Some(&b"which_root/bin"[..]), b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 18 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b""[..]))]), Some(&b"which_root/bin"[..]), b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 19 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), Some(&b""[..]), b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 20 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/zz"[..]))]), Some(&b""[..]), b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 21 {}", show_opt(&which_util::which(&mut ex, &mut sg, None, Some(&b"which_root/bin"[..]), b"missing"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 22 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"which_root/a/tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 23 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"which_root/a/plain"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 24 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"/nonexistent/tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 25 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a/"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 26 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root//a"[..]))]), None, b"tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 27 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b""))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 28 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"PATH"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"./tool"))); }
+    { let mut ex = |p: &[u8]| is_executable_fake(p); let mut sg = |n: &[u8]| sys_getenv_fake(n);
+      println!("which 29 {}", show_opt(&which_util::which(&mut ex, &mut sg, Some(&vec![(Vec::from(&b"path"[..]), Vec::from(&b"which_root/a"[..]))]), None, b"tool"))); }
+    println!("alias {} {}", which_util::is_app_execution_alias(b"x"), which_util::is_app_execution_alias(b""));
+    println!("logfile 0 {}", hex(&logging::file(b"/fake/log", true, b"local")));
+    println!("logfile 1 {}", hex(&logging::file(b"/fake/log", false, b"local")));
+    println!("logfile 2 {}", hex(&logging::file(b"/fake/log", true, b"")));
+    println!("logfile 3 {}", hex(&logging::file(b"/fake/log", true, b"a/b c.d_e-f")));
+    println!("logfile 4 {}", hex(&logging::file(b"/fake/log", false, b"x")));
+    println!("logfile 5 {}", hex(&logging::file(b"/fake/log", true, b"UPPER_lower-1.2")));
+    println!("logfile 6 {}", hex(&logging::file(b"/fake/log", true, b"\xff\x80")));
+    println!("logfile 7 {}", hex(&logging::file(b"/fake/log", true, b"a:b;c")));
+    println!("trimdue 0 {}", logging::trim_due(0.0, 3599.9));
+    println!("trimdue 1 {}", logging::trim_due(0.0, 3600.0));
+    println!("trimdue 2 {}", logging::trim_due(100.0, 50.0));
+    println!("trimdue 3 {}", logging::trim_due(0.0, f64::INFINITY));
+    println!("trimdue 4 {}", logging::trim_due(f64::NAN, 1.0));
+    println!("trimdue 5 {}", logging::trim_due(1.0, f64::NAN));
+    println!("trimdue 6 {}", logging::trim_due(-3600.0, 0.0));
+    println!("logconst {} {} {} {} {} {} {} {}", logging::capacity(), logging::log_max_bytes(),
+        logging::log_keep_bytes(), logging::log_trim_interval_seconds() as i64,
+        String::from_utf8_lossy(&logging::level_name(logging::Level::Debug)),
+        String::from_utf8_lossy(&logging::level_name(logging::Level::Info)),
+        String::from_utf8_lossy(&logging::level_name(logging::Level::Warn)),
+        String::from_utf8_lossy(&logging::level_name(logging::Level::Error)));
+    {
+        let mut logger = logging::Logger::new();
+        let mut stderr = |line: &[u8]| println!("{}", String::from_utf8_lossy(line));
+        logger.set_sink(Some(Box::new(|l: &[u8]| println!("sink[{}]", hex(l)))));
+        logger.log(&mut stderr, logging::Level::Info, b"a\n\nb\n");
+        logger.warn(&mut stderr, b"");
+        logger.error(&mut stderr, b"x\ry");
+        logger.debug(&mut stderr, b"\n\n");
+        println!("recent1 {}", logger.recent().iter().map(|l| hex(l)).collect::<Vec<_>>().join("|"));
+        for i in 1..=205 {
+            logger.debug(&mut stderr, format!("m{}", i).as_bytes());
+        }
+        let r = logger.recent();
+        println!("ring len={} first={} last={}", r.len(), hex(&r[0]), hex(&r[199]));
+        logger.set_sink(None);
+        println!("before-stderr");
+        logger.info(&mut stderr, b"to-stderr\nsecond");
+        println!("after-stderr recent-last={}", hex(&logger.recent()[199]));
+        logger.set_sink(Some(Box::new(|l: &[u8]| println!("sink2[{}]", hex(l)))));
+        logger.info(&mut stderr, b"again");
+        println!("recent-final len={} last={}", logger.recent().len(), hex(&logger.recent()[199]));
+    }
+    println!("prefix 0 {}", show_opt(&kv::prefix_end(b"")));
+    println!("prefix 1 {}", show_opt(&kv::prefix_end(b"a")));
+    println!("prefix 2 {}", show_opt(&kv::prefix_end(b"ab")));
+    println!("prefix 3 {}", show_opt(&kv::prefix_end(b"\xc0\x80")));
+    println!("prefix 4 {}", show_opt(&kv::prefix_end(b"\xff\x80\x80\x80")));
+    println!("prefix 5 {}", show_opt(&kv::prefix_end(b"\xe0\x80\x80")));
+    println!("prefix 6 {}", show_opt(&kv::prefix_end(b"\xc3\xa9")));
+    println!("prefix 7 {}", show_opt(&kv::prefix_end(b"\xf4\x8f\xbf\xbf")));
+    println!("prefix 8 {}", show_opt(&kv::prefix_end(b"a\xf4\x8f\xbf\xbf")));
+    println!("prefix 9 {}", show_opt(&kv::prefix_end(b"\xed\x9f\xbf")));
+    println!("prefix 10 {}", show_opt(&kv::prefix_end(b"\xee\x80\x80")));
+    println!("prefix 11 {}", show_opt(&kv::prefix_end(b"\xc2\x80")));
+    println!("prefix 12 {}", show_opt(&kv::prefix_end(b"z\xc2\x9f")));
+    println!("prefix 13 {}", show_opt(&kv::prefix_end(b"a/b")));
+    println!("prefix 14 {}", show_opt(&kv::prefix_end(b"\x00")));
+    println!("prefix 15 {}", show_opt(&kv::prefix_end(b"a\x00")));
+    println!("prefix 16 {}", show_opt(&kv::prefix_end(b"\xf0\x9f\x98\x80")));
+    println!("prefix 17 {}", show_opt(&kv::prefix_end(b"\xdf\xbf")));
+    println!("prefix 18 {}", show_opt(&kv::prefix_end(b"\xef\xbf\xbf")));
+    println!("prefix 19 {}", show_opt(&kv::prefix_end(b"aa\xf4\x8f\xbf\xbf\xf4\x8f\xbf\xbf")));
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"{\x22a\x22:1}"[..]))]])]);
+      println!("kvget 0 {}", show_json_opt(&kv::get(&mut store, None, b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"not json"[..]))]])]);
+      println!("kvget 1 {}", show_json_opt(&kv::get(&mut store, None, b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"not json"[..]))]])]);
+      println!("kvget 2 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fallback\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![]])]);
+      println!("kvget 3 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fallback\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Err(Vec::from(&b"x"[..]))]);
+      println!("kvget 4 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fallback\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![None]])]);
+      println!("kvget 5 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fallback\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"1"[..])), Some(Vec::from(&b"2"[..]))]])]);
+      println!("kvget 6 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fallback\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"\x22s\x22"[..]))], vec![Some(Vec::from(&b"2"[..]))]])]);
+      println!("kvget 7 {}", show_json_opt(&kv::get(&mut store, None, b"\xffkey"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"  [1, 2]  "[..]))]])]);
+      println!("kvget 8 {}", show_json_opt(&kv::get(&mut store, None, b""))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"null"[..]))]])]);
+      println!("kvget 9 {}", show_json_opt(&kv::get(&mut store, json::parse(b"\x22fb\x22").ok(), b"k"))); show_log(); }
+    { let mut store = make_store(vec![], vec![]);
+      kv::set(&mut store, b"k", &json::parse(b"{\x22a\x22:[1,2.5,\x22x\x22]}").unwrap()); show_log(); }
+    { let mut store = make_store(vec![], vec![]);
+      kv::set(&mut store, b"", &json::parse(b"null").unwrap()); show_log(); }
+    { let mut store = make_store(vec![], vec![]);
+      kv::set(&mut store, b"\x00\xff", &json::parse(b"\x22\xc3\xa9\x22").unwrap()); show_log(); }
+    { let mut store = make_store(vec![], vec![]);
+      kv::set(&mut store, b"k", &json::parse(b"123").unwrap()); show_log(); }
+    { let mut store = make_store(vec![], vec![]); kv::remove(&mut store, b"k"); show_log(); }
+    { let mut store = make_store(vec![], vec![]); kv::remove(&mut store, b""); show_log(); }
+    { let mut store = make_store(vec![], vec![]); kv::remove(&mut store, b"\xff"); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"b"[..])), Some(Vec::from(&b"2"[..]))]])]);
+      show_scan(0, &kv::scan(&mut store, b"p", None, None)); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"pa"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"pb"[..])), Some(Vec::from(&b"bad"[..]))], vec![Some(Vec::from(&b"pc"[..])), Some(Vec::from(&b"3"[..]))]])]);
+      show_scan(1, &kv::scan(&mut store, b"p", None, Some(2.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"pa"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"pb"[..])), Some(Vec::from(&b"2"[..]))]])]);
+      show_scan(2, &kv::scan(&mut store, b"p", Some(&b"pa"[..]), Some(1.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Err(Vec::from(&b"x"[..]))]);
+      show_scan(3, &kv::scan(&mut store, b"p", None, None)); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![None, Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"pb"[..])), None], vec![Some(Vec::from(&b"pc"[..])), Some(Vec::from(&b"3"[..])), Some(Vec::from(&b"x"[..]))], vec![Some(Vec::from(&b"pd"[..])), Some(Vec::from(&b"4"[..]))]])]);
+      show_scan(4, &kv::scan(&mut store, b"", None, Some(10.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(5, &kv::scan(&mut store, b"", None, Some(0.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"b"[..])), Some(Vec::from(&b"2"[..]))]])]);
+      show_scan(6, &kv::scan(&mut store, b"", None, Some(0.5))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(7, &kv::scan(&mut store, b"", None, Some(f64::NAN))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(8, &kv::scan(&mut store, b"", None, Some(f64::INFINITY))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(9, &kv::scan(&mut store, b"", None, Some(1e+30))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(10, &kv::scan(&mut store, b"", None, Some(4.611686018427388e+18))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(11, &kv::scan(&mut store, b"", None, Some(999.9))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))]])]);
+      show_scan(12, &kv::scan(&mut store, b"", None, Some(-5.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"b"[..])), Some(Vec::from(&b"2"[..]))], vec![Some(Vec::from(&b"c"[..])), Some(Vec::from(&b"3"[..]))]])]);
+      show_scan(13, &kv::scan(&mut store, b"\xc3\xa9", Some(&b"\xc3\xa9x"[..]), Some(2.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))], vec![None, Some(Vec::from(&b"2"[..]))]])]);
+      show_scan(14, &kv::scan(&mut store, b"", None, Some(1.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"a"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"b"[..]))]])]);
+      show_scan(15, &kv::scan(&mut store, b"", None, Some(1.0))); show_log(); }
+    { let mut store = make_store(vec![], vec![Ok(vec![vec![Some(Vec::from(&b"pa"[..])), Some(Vec::from(&b"1"[..]))], vec![Some(Vec::from(&b"pb"[..])), Some(Vec::from(&b"2"[..]))]]), Ok(vec![vec![Some(Vec::from(&b"pc"[..])), Some(Vec::from(&b"3"[..]))]])]);
+      println!("kvall {}", show_entries(&kv::scan_all(&mut store, Some(1.0), b"p"))); show_log(); }
+    { let mut store = make_store(vec![], vec![Err(Vec::from(&b"x"[..]))]);
+      println!("kvall-err {}", show_entries(&kv::scan_all(&mut store, None, b"p"))); show_log(); }
+    { let mut store = make_store(vec![Ok(vec![Vec::from(&b"k"[..])])], vec![]);
+      let lease = kv::lease_make(Vec::from(&b"lease"[..]), Vec::from(&b"owner1"[..]), 5000);
+      println!("lease 0 {}", kv::lease_claim(&mut store, &lease, 1000));
+      kv::lease_release(&mut store, &lease); show_log(); }
+    { let mut store = make_store(vec![Ok(vec![])], vec![]);
+      let lease = kv::lease_make(Vec::from(&b"lease"[..]), Vec::from(&b"owner1"[..]), 5000);
+      println!("lease 1 {}", kv::lease_claim(&mut store, &lease, 1000));
+      kv::lease_release(&mut store, &lease); show_log(); }
+    { let mut store = make_store(vec![Err(Vec::from(&b"x"[..]))], vec![]);
+      let lease = kv::lease_make(Vec::from(&b"lease"[..]), Vec::from(&b"o"[..]), 1);
+      println!("lease 2 {}", kv::lease_claim(&mut store, &lease, 2));
+      kv::lease_release(&mut store, &lease); show_log(); }
+    { let mut store = make_store(vec![Ok(vec![Vec::from(&b"k"[..]), Vec::from(&b"k2"[..])])], vec![]);
+      let lease = kv::lease_make(Vec::from(&b"\xff"[..]), Vec::from(&b"\x00o"[..]), -5);
+      println!("lease 3 {}", kv::lease_claim(&mut store, &lease, 100));
+      kv::lease_release(&mut store, &lease); show_log(); }
+    { let mut store = make_store(vec![Ok(vec![])], vec![]);
+      let lease = kv::lease_make(Vec::from(&b"lease"[..]), Vec::from(&b"o"[..]), 10);
+      println!("lease 4 {}", kv::lease_claim(&mut store, &lease, 4611686018427387903));
+      kv::lease_release(&mut store, &lease); show_log(); }
+    show_pref(0, &model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22}],\x22favorite\x22:[],\x22variant\x22:{\x22p/m\x22:\x22high\x22}}").unwrap()));
+    show_pref(1, &model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22\x22,\x22modelID\x22:\x22m\x22},{\x22providerID\x22:\x22p\x22},{\x22modelID\x22:\x22m\x22},\x22x\x22,null,{\x22providerID\x22:\x22a\x22,\x22modelID\x22:\x22b\x22,\x22extra\x22:1}],\x22favorite\x22:\x22no\x22,\x22variant\x22:{\x22\x22:\x22v\x22,\x22a/b\x22:\x22\x22,\x22c/d\x22:1,\x22e/f\x22:\x22default\x22}}").unwrap()));
+    show_pref(2, &model_preference::decode(&json::parse(b"{}").unwrap()));
+    show_pref(3, &model_preference::decode(&json::parse(b"[]").unwrap()));
+    show_pref(4, &model_preference::decode(&json::parse(b"null").unwrap()));
+    show_pref(5, &model_preference::decode(&json::parse(b"{\x22recent\x22:null,\x22variant\x22:[]}").unwrap()));
+    show_pref(6, &model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22},{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22}],\x22variant\x22:{\x22p/m\x22:\x22default\x22,\x22p/m\x22:\x22high\x22}}").unwrap()));
+    show_pref(7, &model_preference::decode(&json::parse(b"{\x22favorite\x22:[{\x22providerID\x22:\x22\xc3\xa9\x22,\x22modelID\x22:\x22\xc3\xbc\x22}]}").unwrap()));
+    { let pref = model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22}],\x22favorite\x22:[],\x22variant\x22:{\x22p/m\x22:\x22high\x22}}").unwrap());
+      let model = model_preference::Model { provider_id: Vec::from(&b"p"[..]), model_id: Vec::from(&b"m"[..]) };
+      println!("resolve 0 {} {}", show_opt(&model_preference::resolve_variant(&pref, &model)), hex(&model_preference::key(&model))); }
+    { let pref = model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22}],\x22favorite\x22:[],\x22variant\x22:{\x22p/m\x22:\x22high\x22}}").unwrap());
+      let model = model_preference::Model { provider_id: Vec::from(&b"a"[..]), model_id: Vec::from(&b"b"[..]) };
+      println!("resolve 1 {} {}", show_opt(&model_preference::resolve_variant(&pref, &model)), hex(&model_preference::key(&model))); }
+    { let pref = model_preference::decode(&json::parse(b"{\x22recent\x22:[{\x22providerID\x22:\x22p\x22,\x22modelID\x22:\x22m\x22}],\x22favorite\x22:[],\x22variant\x22:{\x22p/m\x22:\x22high\x22}}").unwrap());
+      let model = model_preference::Model { provider_id: Vec::from(&b"x"[..]), model_id: Vec::from(&b"y"[..]) };
+      println!("resolve 2 {} {}", show_opt(&model_preference::resolve_variant(&pref, &model)), hex(&model_preference::key(&model))); }
+    println!("norm {} {} {}", show_opt(&model_preference::normalize_variant(None)),
+        show_opt(&model_preference::normalize_variant(Some(Vec::from(&b"default"[..])))),
+        show_opt(&model_preference::normalize_variant(Some(Vec::new()))));
+    {
+        let model = |p: &[u8], m: &[u8]| model_preference::Model {
+            provider_id: Vec::from(p), model_id: Vec::from(m) };
+        let many: Vec<_> = (0..12).map(|i| model(b"p", i.to_string().as_bytes())).collect();
+        println!("recent-models {}", show_models(&model_preference::recent_models(&model(b"p", b"3"), &many)));
+        println!("recent-models2 {}", show_models(&model_preference::recent_models(&model(b"p", b"new"), &[])));
+        println!("recent-models3 {}", show_models(&model_preference::recent_models(&model(b"a", b"b"),
+            &[model(b"a", b"b"), model(b"a", b"b"), model(b"c", b"d")])));
+        println!("fav1 {}", show_models(&model_preference::favorite_models(&model(b"p", b"m"),
+            &[model(b"p", b"m"), model(b"a", b"b")], true)));
+        println!("fav2 {}", show_models(&model_preference::favorite_models(&model(b"p", b"m"),
+            &[model(b"p", b"m"), model(b"a", b"b")], false)));
+        println!("fav3 {}", show_models(&model_preference::favorite_models(&model(b"x", b"y"), &[], true)));
+        println!("empty-encode {}", hex(&json::to_string(&model_preference::encode(&model_preference::empty()))));
+    }
+    println!("filepath {}", hex(&model_preference::file_path(b"/env/state")));
+    {
+        // In-memory FS mirroring the oracle temp files: dirs
+        // start as {pref_root}; write creates one missing
+        // parent level (oracle mkdir), deeper paths fail
+        // silently; read of a directory/missing file is None.
+        let files: Rc<RefCell<Vec<(Vec<u8>, Vec<u8>)>>> = Rc::new(RefCell::new(Vec::new()));
+        let dirs: Rc<RefCell<Vec<Vec<u8>>>> =
+            Rc::new(RefCell::new(vec![Vec::from(&b"pref_root"[..])]));
+        let files_r = files.clone();
+        let mut read_file = move |path: &[u8]| -> Option<Vec<u8>> {
+            files_r.borrow().iter().find(|(p, _)| p.as_slice() == path)
+                .map(|(_, v)| v.clone())
+        };
+        let files_w = files.clone();
+        let dirs_w = dirs.clone();
+        let mut write_file = move |path: &[u8], bytes: &[u8]| {
+            let dir = filename_util::dirname(path);
+            let mut dirs = dirs_w.borrow_mut();
+            if !dirs.contains(&dir) {
+                let parent = filename_util::dirname(&dir);
+                if dirs.contains(&parent) {
+                    dirs.push(dir.clone());
+                } else {
+                    return;
+                }
+            }
+            drop(dirs);
+            let mut files = files_w.borrow_mut();
+            if let Some(slot) = files.iter_mut().find(|(p, _)| p.as_slice() == path) {
+                slot.1 = Vec::from(bytes);
+            } else {
+                files.push((Vec::from(path), Vec::from(bytes)));
+            }
+        };
+        let read_all = |files: &Rc<RefCell<Vec<(Vec<u8>, Vec<u8>)>>>, path: &[u8]| -> String {
+            match files.borrow().iter().find(|(p, _)| p.as_slice() == path) {
+                Some((_, v)) => hex(v),
+                None => "-".to_string(),
+            }
+        };
+        let model = |p: &[u8], m: &[u8]| model_preference::Model {
+            provider_id: Vec::from(p), model_id: Vec::from(m) };
+        let path: &[u8] = b"pref_root/model.json";
+        show_pref(200, &model_preference::load(&mut read_file, path));
+        model_preference::save(&mut write_file, path, &model_preference::decode(
+            &json::parse(b"{\"recent\":[{\"providerID\":\"p\",\"modelID\":\"m\"}],\"favorite\":[],\"variant\":{\"p/m\":\"high\"}}").unwrap()));
+        println!("file1 {}", read_all(&files, path));
+        show_pref(201, &model_preference::load(&mut read_file, path));
+        model_preference::save_variant(&mut read_file, &mut write_file, path,
+            &model(b"p", b"m"), Some(Vec::from(&b"low"[..])));
+        println!("file2 {} resolve={}", read_all(&files, path),
+            show_opt(&model_preference::resolve_variant(
+                &model_preference::load(&mut read_file, path), &model(b"p", b"m"))));
+        model_preference::save_variant(&mut read_file, &mut write_file, path,
+            &model(b"p", b"m"), None);
+        println!("file3 {} resolve={}", read_all(&files, path),
+            show_opt(&model_preference::resolve_variant(
+                &model_preference::load(&mut read_file, path), &model(b"p", b"m"))));
+        model_preference::save_variant(&mut read_file, &mut write_file, path,
+            &model(b"a", b"b"), Some(Vec::new()));
+        println!("file4 {}", read_all(&files, path));
+        model_preference::add_recent(&mut read_file, &mut write_file, path, &model(b"p", b"new"));
+        model_preference::add_recent(&mut read_file, &mut write_file, path, &model(b"p", b"new"));
+        println!("file5 {}", read_all(&files, path));
+        model_preference::set_favorite(&mut read_file, &mut write_file, path, &model(b"p", b"m"), true);
+        println!("toggle1 {} file6 {}",
+            model_preference::toggle_favorite(&mut read_file, &mut write_file, path, &model(b"p", b"m")),
+            read_all(&files, path));
+        println!("toggle2 {}",
+            model_preference::toggle_favorite(&mut read_file, &mut write_file, path, &model(b"p", b"m")));
+        write_file(path, b"not json");
+        show_pref(202, &model_preference::load(&mut read_file, path));
+        show_pref(203, &model_preference::load(&mut read_file, b"pref_root"));
+        show_pref(204, &model_preference::load(&mut read_file, b"pref_root/missing.json"));
+        model_preference::save(&mut write_file, b"pref_root/no/dir/model.json",
+            &model_preference::empty());
+        println!("save-nested exists={}",
+            files.borrow().iter().any(|(p, _)| p.as_slice() == b"pref_root/no/dir/model.json"));
+        model_preference::save(&mut write_file, b"pref_root/sub/model.json",
+            &model_preference::empty());
+        println!("save-sub exists={} file={}",
+            files.borrow().iter().any(|(p, _)| p.as_slice() == b"pref_root/sub/model.json"),
+            read_all(&files, b"pref_root/sub/model.json"));
+    }
+}

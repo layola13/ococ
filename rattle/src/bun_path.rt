@@ -1,0 +1,103 @@
+// Port of OCaml lib/bun_path.ml (cat-sla, frozen oracle):
+// locating a system bun: PATH first, then well-known
+// install locations. IO injection: access is the host
+// Unix.access candidate [X_OK] test (true when it does
+// not raise -- a directory with X_OK qualifies, probed;
+// any Unix_error is false); getenv/sys_path are the host
+// Sys.getenv_opt (the oracle's ?getenv defaults to Sys,
+// and an omitted ?path reads Sys PATH; an explicit empty
+// path searches only the common dirs).
+
+use crate::filename_util;
+
+pub fn executable<A>(access: &mut A, candidate: &[u8]) -> Option<Vec<u8>>
+where
+    A: FnMut(&[u8]) -> bool + Drop,
+{
+    if access(candidate) {
+        Some(Vec::from(candidate))
+    } else {
+        None
+    }
+}
+
+pub fn in_dirs<A>(access: &mut A, dirs: &[Vec<u8>], name: &[u8]) -> Option<Vec<u8>>
+where
+    A: FnMut(&[u8]) -> bool + Drop,
+{
+    for dir in dirs {
+        let dir: &[u8] = if dir.is_empty() { b"." } else { dir };
+        if let Some(found) = executable(access, &filename_util::concat(dir, name)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+pub fn path_dirs(path: Option<&[u8]>) -> Vec<Vec<u8>> {
+    match path {
+        None => Vec::new(),
+        Some(path) => path.split(|&c| c == b':').map(Vec::from).collect(),
+    }
+}
+
+// BUN_INSTALL, ~/.bun/bin, ~/.local/bin, /usr/local/bin,
+// Homebrew, ~/.opencode/bin, in order. Empty HOME or
+// BUN_INSTALL contributes nothing.
+pub fn common_dirs<G>(getenv: &mut G) -> Vec<Vec<u8>>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let home = getenv(b"HOME");
+    let under = |suffix: &[u8]| -> Vec<Vec<u8>> {
+        match &home {
+            Some(home) if !home.is_empty() => vec![filename_util::concat(home, suffix)],
+            _ => Vec::new(),
+        }
+    };
+    let mut dirs = match getenv(b"BUN_INSTALL") {
+        Some(dir) if !dir.is_empty() => vec![filename_util::concat(&dir, b"bin")],
+        _ => Vec::new(),
+    };
+    dirs.extend(under(b".bun/bin"));
+    dirs.extend(under(b".local/bin"));
+    dirs.push(Vec::from(&b"/usr/local/bin"[..]));
+    dirs.push(Vec::from(&b"/opt/homebrew/bin"[..]));
+    dirs.extend(under(b".opencode/bin"));
+    dirs
+}
+
+pub fn find<A, G, S>(
+    access: &mut A,
+    getenv: &mut G,
+    sys_path: &mut S,
+    path: Option<&[u8]>,
+) -> Option<Vec<u8>>
+where
+    A: FnMut(&[u8]) -> bool + Drop,
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    S: FnMut() -> Option<Vec<u8>> + Drop,
+{
+    let path = match path {
+        Some(path) => Some(Vec::from(path)),
+        None => sys_path(),
+    };
+    match in_dirs(access, &path_dirs(path.as_deref()), b"bun") {
+        Some(found) => Some(found),
+        None => in_dirs(access, &common_dirs(getenv), b"bun"),
+    }
+}
+
+pub fn present<A, G, S>(
+    access: &mut A,
+    getenv: &mut G,
+    sys_path: &mut S,
+    path: Option<&[u8]>,
+) -> bool
+where
+    A: FnMut(&[u8]) -> bool + Drop,
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    S: FnMut() -> Option<Vec<u8>> + Drop,
+{
+    find(access, getenv, sys_path, path).is_some()
+}

@@ -1,0 +1,148 @@
+// Port of OCaml lib/tool_updates.ml (cat-sla, frozen oracle):
+// tool entries, fold_tools, flatten_tools, withdrawn_tools.
+// Byte strings throughout; Json is the ported json module.
+
+use crate::json::Json;
+
+#[derive(Clone, Drop)]
+pub struct Definition {
+    pub name: Vec<u8>,
+    pub description: Vec<u8>,
+    pub input_schema: Json,
+    pub output_schema: Option<Json>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Entry {
+    Definition(Definition),
+    Namespace { name: Vec<u8>, tools: Vec<Entry> },
+}
+
+pub fn define(
+    name: Vec<u8>,
+    description: Vec<u8>,
+    input_schema: Json,
+    output_schema: Option<Json>,
+) -> Entry {
+    Entry::Definition(Definition {
+        name,
+        description,
+        input_schema,
+        output_schema,
+    })
+}
+
+pub fn namespace(name: Vec<u8>, tools: Vec<Entry>) -> Entry {
+    Entry::Namespace { name, tools }
+}
+
+pub fn entry_name(entry: &Entry) -> Vec<u8> {
+    match entry {
+        Entry::Definition(definition) => definition.name.clone(),
+        Entry::Namespace { name, .. } => name.clone(),
+    }
+}
+
+// Apply one change: removals first, then additions replace a
+// same-named tool in place or append. Later additions of one
+// name win (and take the later addition's position among the
+// additions, as List.remove_assoc + rev in the oracle).
+pub fn fold_tools(tools: Vec<Entry>, add: Vec<Entry>, remove: &[Vec<u8>]) -> Vec<Entry> {
+    let mut added: Vec<(Vec<u8>, Entry)> = Vec::new();
+    for tool in add {
+        let name = entry_name(&tool);
+        added.retain(|(n, _)| n != &name);
+        added.insert(0, (name, tool));
+    }
+    added.reverse();
+    let mut kept: Vec<Entry> = Vec::new();
+    for tool in tools {
+        let name = entry_name(&tool);
+        if remove.iter().any(|r| r == &name) {
+            continue;
+        }
+        match added.iter().find(|(n, _)| n == &name) {
+            Some((_, replacement)) => kept.push(replacement.clone()),
+            None => kept.push(tool),
+        }
+    }
+    let names: Vec<Vec<u8>> = kept.iter().map(entry_name).collect();
+    for (name, tool) in added {
+        if !names.iter().any(|n| n == &name) {
+            kept.push(tool);
+        }
+    }
+    kept
+}
+
+fn flatten_go(path: &[Vec<u8>], tools: &[Entry], out: &mut Vec<Definition>) {
+    for entry in tools {
+        match entry {
+            Entry::Namespace { name, tools } => {
+                let mut path = Vec::from(path);
+                path.push(name.clone());
+                flatten_go(&path, tools, out);
+            }
+            Entry::Definition(definition) => {
+                if path.is_empty() {
+                    out.push(definition.clone());
+                } else {
+                    let mut joined = Vec::new();
+                    for (i, part) in path.iter().enumerate() {
+                        if i > 0 {
+                            joined.push(b'_');
+                        }
+                        joined.extend_from_slice(part);
+                    }
+                    joined.push(b'_');
+                    joined.extend_from_slice(&definition.name);
+                    let mut renamed = definition.clone();
+                    renamed.name = joined;
+                    out.push(renamed);
+                }
+            }
+        }
+    }
+}
+
+// Lower namespaces to flat definitions; leaf names join their
+// namespace path with `_`. Later duplicates win, keeping the
+// first position (Map semantics).
+pub fn flatten_tools(tools: &[Entry]) -> Vec<Definition> {
+    let mut flat = Vec::new();
+    flatten_go(&[], tools, &mut flat);
+    let mut order: Vec<Vec<u8>> = Vec::new();
+    for d in &flat {
+        if !order.iter().any(|n| n == &d.name) {
+            order.push(d.name.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for name in &order {
+        // Last occurrence wins.
+        let mut winner: Option<Definition> = None;
+        for d in &flat {
+            if &d.name == name {
+                winner = Some(d.clone());
+            }
+        }
+        if let Some(d) = winner {
+            out.push(d);
+        }
+    }
+    out
+}
+
+pub fn tool_names(tools: &[Entry]) -> Vec<Vec<u8>> {
+    flatten_tools(tools).iter().map(|d| d.name.clone()).collect()
+}
+
+// Flattened names in [before] that [after] no longer has,
+// including tools a redefined namespace drops.
+pub fn withdrawn_tools(before: &[Entry], after: &[Entry]) -> Vec<Vec<u8>> {
+    let kept = tool_names(after);
+    tool_names(before)
+        .into_iter()
+        .filter(|name| !kept.iter().any(|n| n == name))
+        .collect()
+}

@@ -1,0 +1,849 @@
+// Differential driver, slice 10: global_paths /
+// handoff_signal / bun_path / fs_util / npm_config /
+// command_service / provider_gateway (+ provider_plugins
+// gateway_url and shared_cache fingerprint subsets) /
+// location_watcher_policy (+ plugin_transform_state
+// subset). Generated body from diff10/gen_drivers.py case
+// table; helpers + scripted scenarios here. IO fakes
+// mirror the oracle fixtures (cwd /tmp, passwd home,
+// bun/npm/ensure filesystem shapes).
+pub mod bun_path;
+pub mod command_service;
+pub mod filename_util;
+pub mod fs_util;
+pub mod global_paths;
+pub mod handoff_signal;
+pub mod json;
+pub mod location_watcher_policy;
+pub mod npm_config;
+pub mod plugin_transform_state;
+pub mod provider_gateway;
+pub mod provider_plugins;
+pub mod sha256;
+pub mod shared_cache;
+
+use json::Json;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for b in s {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn show_opt(s: &Option<Vec<u8>>) -> String {
+    match s {
+        None => "-".to_string(),
+        Some(s) => hex(s),
+    }
+}
+
+fn env_of(pairs: &[(Vec<u8>, Vec<u8>)]) -> impl FnMut(&[u8]) -> Option<Vec<u8>> + Drop {
+    let pairs = pairs.to_vec();
+    move |name: &[u8]| {
+        pairs
+            .iter()
+            .find(|(key, _)| key.as_slice() == name)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+fn show_paths(label: &str, paths: &global_paths::Paths) {
+    for (key, value) in global_paths::entries(paths) {
+        println!("{} {} {}", label, String::from_utf8_lossy(&key), hex(&value));
+    }
+}
+
+fn fail(tag: &[u8], code: Option<&[u8]>, method: &[u8]) -> fs_util::Failure {
+    fs_util::Failure {
+        tag: Vec::from(tag),
+        code: code.map(Vec::from),
+        method: Vec::from(method),
+        path: Vec::from(&b"/x"[..]),
+    }
+}
+
+fn show_entries(label: &str, entries: &[(Vec<u8>, Json)]) {
+    println!(
+        "{} {}",
+        label,
+        hex(&json::to_string(&Json::Object(entries.to_vec())))
+    );
+}
+
+fn handoff_scenario() {
+    println!(
+        "ttl {} refused {}",
+        handoff_signal::TTL_MS,
+        hex(&handoff_signal::refused())
+    );
+    let clock = Rc::new(Cell::new(1000i64));
+    let clock_now = clock.clone();
+    let mut h = handoff_signal::make(
+        Some(500),
+        Box::new(move || clock_now.get()),
+    );
+    println!("h0 {}", handoff_signal::active(&mut h));
+    handoff_signal::begin_(&mut h);
+    for t in [1000i64, 1499, 1500, 2000] {
+        clock.set(t);
+        println!("h {} {}", t, handoff_signal::active(&mut h));
+    }
+    handoff_signal::clear(&mut h);
+    clock.set(0);
+    println!("hclear {}", handoff_signal::active(&mut h));
+    let mut h2 = handoff_signal::make(Some(-5), Box::new(|| 100));
+    handoff_signal::begin_(&mut h2);
+    println!("hneg {}", handoff_signal::active(&mut h2));
+    // OCaml max_int is 2^62-1.
+    let mut h3 = handoff_signal::make(Some(10), Box::new(|| (1i64 << 62) - 1));
+    handoff_signal::begin_(&mut h3);
+    println!("hwrap {}", handoff_signal::active(&mut h3));
+    let mut h4 = handoff_signal::make(None, Box::new(|| 7));
+    handoff_signal::begin_(&mut h4);
+    println!("hdefault {}", handoff_signal::active(&mut h4));
+}
+
+fn ensure_scenario() {
+    // Fake FS mirroring run_diff10.sh fixture: root10 and
+    // the file root10/blocker exist; mkdir creates a dir
+    // when the parent exists as a dir, EEXIST when present,
+    // Other otherwise (missing parent / file parent).
+    let dirs: Rc<RefCell<Vec<Vec<u8>>>> =
+        Rc::new(RefCell::new(vec![Vec::from(&b"root10"[..])]));
+    let files: Vec<Vec<u8>> = vec![Vec::from(&b"root10/blocker"[..])];
+    let exists_dirs = dirs.clone();
+    let exists_files = files.clone();
+    let mut exists = move |path: &[u8]| -> bool {
+        exists_dirs.borrow().iter().any(|d| d.as_slice() == path)
+            || exists_files.iter().any(|f| f.as_slice() == path)
+    };
+    let mkdir_dirs = dirs.clone();
+    let mkdir_files = files.clone();
+    let mut mkdir = move |path: &[u8]| -> Result<(), global_paths::MkdirError> {
+        if mkdir_dirs.borrow().iter().any(|d| d.as_slice() == path)
+            || mkdir_files.iter().any(|f| f.as_slice() == path)
+        {
+            return Err(global_paths::MkdirError::Eexist);
+        }
+        let parent = filename_util::dirname(path);
+        if mkdir_dirs.borrow().iter().any(|d| d.as_slice() == parent.as_slice())
+            || parent.as_slice() == b"."
+        {
+            mkdir_dirs.borrow_mut().push(Vec::from(path));
+            Ok(())
+        } else {
+            Err(global_paths::MkdirError::Other)
+        }
+    };
+    let paths = global_paths::Paths {
+        home: Vec::from(&b"root10/home"[..]),
+        data: Vec::from(&b"root10/a/data"[..]),
+        cache: Vec::from(&b"root10/a/cache"[..]),
+        config: Vec::from(&b"root10/blocker/config"[..]),
+        state: Vec::from(&b"root10/a/state"[..]),
+        tmp: Vec::from(&b"root10/tmp"[..]),
+        bin: Vec::from(&b"root10/a/cache/bin"[..]),
+        log: Vec::from(&b"root10/a/data/log"[..]),
+        repos: Vec::from(&b"root10/a/data/repos"[..]),
+        db: Vec::from(&b"root10/a/data/opencode.db"[..]),
+    };
+    let check = |label: &str,
+                 exists: &mut dyn FnMut(&[u8]) -> bool| {
+        for dir in [
+            &paths.data, &paths.config, &paths.state, &paths.log, &paths.bin,
+            &paths.repos, &paths.tmp,
+        ] {
+            println!("{} {} {}", label, hex(dir), exists(dir));
+        }
+        println!("{} {} {}", label, hex(b"root10/blocker"), exists(b"root10/blocker"));
+    };
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &paths);
+    check("ensure1", &mut exists);
+    global_paths::ensure_dirs(&mut exists, &mut mkdir, &paths);
+    check("ensure2", &mut exists);
+    // mkdir_p direct cases ride ensure on a one-dir Paths.
+    let one = |dir: &[u8]| global_paths::Paths {
+        home: Vec::new(),
+        data: Vec::from(dir),
+        cache: Vec::new(),
+        config: Vec::new(),
+        state: Vec::new(),
+        tmp: Vec::new(),
+        bin: Vec::new(),
+        log: Vec::new(),
+        repos: Vec::new(),
+        db: Vec::new(),
+    };
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &one(b"root10/blocker"));
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &one(b"root10/deep/x/y"));
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &one(b"/"));
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &one(b"."));
+    global_paths::ensure_directories(&mut exists, &mut mkdir, &one(b""));
+    println!(
+        "mkdirp {} {}",
+        exists(b"root10/deep/x/y"),
+        exists(b"root10/blocker")
+    );
+}
+
+fn command_scenario() {
+    let svc = command_service::create();
+    let editor_ref: Rc<RefCell<Option<command_service::Editor>>> =
+        Rc::new(RefCell::new(None));
+    let inv = command_service::Invocation {
+        session_id: Vec::from(&b"s1"[..]),
+        prompt_text: Vec::from(&b"hi"[..]),
+        prompt_files: vec![Vec::from(&b"f1"[..]), Vec::from(&b"f2"[..])],
+        delivery: Vec::from(&b"now"[..]),
+    };
+    let show_list = |label: &str, svc: &command_service::Service| {
+        println!(
+            "{} {}",
+            label,
+            command_service::list(svc)
+                .iter()
+                .map(|i| format!("{}={}", hex(&i.name), show_opt(&i.description)))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+    };
+    let show_exec = |label: &str,
+                     svc: &command_service::Service,
+                     name: &[u8],
+                     inv: &command_service::Invocation| {
+        match command_service::execute(svc, name, inv) {
+            Ok(()) => println!("{} ok", label),
+            Err(e) => println!(
+                "{} err {} {}",
+                label,
+                hex(&command_service::error_tag(&e)),
+                hex(&command_service::error_message(&e))
+            ),
+        }
+    };
+    let editor_slot = editor_ref.clone();
+    command_service::transform(&svc, &mut move |editor| {
+        *editor_slot.borrow_mut() = Some(editor.clone());
+        editor.add(command_service::Definition {
+            name: Vec::from(&b"a"[..]),
+            description: Some(Vec::from(&b"first"[..])),
+            execute: Box::new(|inv| {
+                println!(
+                    "run-a {} {} {}",
+                    hex(&inv.session_id),
+                    hex(&inv.prompt_text),
+                    inv.prompt_files
+                        .iter()
+                        .map(|f| hex(f))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                Ok(())
+            }),
+        });
+        editor.add(command_service::Definition {
+            name: Vec::from(&b"b"[..]),
+            description: None,
+            execute: Box::new(|_| Err(Vec::from(&b"bad:b"[..]))),
+        });
+        editor.add(command_service::Definition {
+            name: Vec::from(&b"a"[..]),
+            description: Some(Vec::from(&b"second"[..])),
+            execute: Box::new(|_| Err(Vec::from(&b"a2"[..]))),
+        });
+    });
+    show_list("cmd-list1", &svc);
+    show_exec("cmd-exec-a", &svc, b"a", &inv);
+    show_exec("cmd-exec-b", &svc, b"b", &inv);
+    show_exec("cmd-exec-zz", &svc, b"zz", &inv);
+    println!(
+        "cmd-get-a {}",
+        match command_service::get(&svc, b"a") {
+            Some(i) => format!("{}={}", hex(&i.name), show_opt(&i.description)),
+            None => "-".to_string(),
+        }
+    );
+    println!(
+        "cmd-get-zz {}",
+        match command_service::get(&svc, b"zz") {
+            Some(_) => "some",
+            None => "-",
+        }
+    );
+    if let Some(editor) = editor_ref.borrow().clone() {
+        editor.add(command_service::Definition {
+            name: Vec::from(&b"c"[..]),
+            description: Some(Vec::new()),
+            execute: Box::new(|_| Ok(())),
+        });
+    }
+    show_list("cmd-list2", &svc);
+    let svc_reentrant = svc.clone();
+    let inv_reentrant = inv.clone();
+    command_service::transform(&svc, &mut move |editor| {
+        let svc_inner = svc_reentrant.clone();
+        let inv_inner = inv_reentrant.clone();
+        editor.add(command_service::Definition {
+            name: Vec::from(&b"r"[..]),
+            description: None,
+            execute: Box::new(move |_| {
+                println!(
+                    "reentrant-list {}",
+                    command_service::list(&svc_inner).len()
+                );
+                match command_service::execute(&svc_inner, b"c", &inv_inner) {
+                    Ok(()) => println!("reentrant-exec-c ok"),
+                    Err(e) => println!(
+                        "reentrant-exec-c err {}",
+                        hex(&command_service::error_message(&e))
+                    ),
+                }
+                Ok(())
+            }),
+        });
+    });
+    show_exec("cmd-exec-r", &svc, b"r", &inv);
+    show_exec("cmd-exec-r2", &svc, b"r", &inv);
+}
+
+fn must<T>(result: Result<T, Vec<u8>>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(message) => panic!("unexpected err {}", String::from_utf8_lossy(&message)),
+    }
+}
+
+fn join_patterns(patterns: &[Vec<u8>]) -> String {
+    patterns
+        .iter()
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn show_log(label: &str, log: &Rc<RefCell<Vec<String>>>) {
+    println!(
+        "{} [{}]",
+        label,
+        log.borrow()
+            .iter()
+            .map(|e| format!("<{}>", e))
+            .collect::<Vec<_>>()
+            .join(";")
+    );
+}
+
+fn listener(
+    log: &Rc<RefCell<Vec<String>>>,
+    tag: &'static str,
+) -> Rc<dyn Fn(&[Vec<u8>]) -> Result<(), Vec<u8>> + Drop + 'static> {
+    let log = log.clone();
+    Rc::new(move |patterns: &[Vec<u8>]| {
+        log.borrow_mut()
+            .push(format!("{}:{}", tag, join_patterns(patterns)));
+        Ok(())
+    })
+}
+
+fn add_patterns(
+    patterns: Vec<&'static [u8]>,
+) -> Rc<dyn Fn(&location_watcher_policy::Editor) -> Result<(), Vec<u8>> + Drop + 'static> {
+    Rc::new(move |editor: &location_watcher_policy::Editor| {
+        editor.add(
+            &patterns
+                .iter()
+                .map(|p| Vec::from(*p))
+                .collect::<Vec<_>>(),
+        );
+        Ok(())
+    })
+}
+
+fn location_scenario() {
+    let pol = location_watcher_policy::create();
+    let log: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let mut dispose1 = location_watcher_policy::observe(&pol, 1, listener(&log, "L1"));
+    let _dispose2 = location_watcher_policy::observe(&pol, 2, listener(&log, "L2"));
+    let mut undo = must(location_watcher_policy::transform(
+        &pol,
+        Rc::new(|editor: &location_watcher_policy::Editor| {
+            println!("editor-list0 [{}]", join_patterns(&editor.list()));
+            editor.add(&[Vec::from(&b"a"[..]), Vec::from(&b"b"[..])]);
+            println!("editor-list1 [{}]", join_patterns(&editor.list()));
+            Ok(())
+        }),
+    ));
+    show_log("loc1", &log);
+    println!(
+        "loc-cur1 [{}]",
+        join_patterns(&must(location_watcher_policy::current(&pol)))
+    );
+    must(location_watcher_policy::reload(&pol));
+    show_log("loc2", &log);
+    must(undo());
+    must(undo());
+    show_log("loc3", &log);
+    dispose1();
+    dispose1();
+    let _ = must(location_watcher_policy::transform(&pol, add_patterns(vec![b"c"])));
+    show_log("loc4", &log);
+    // same closure twice (same token)
+    let pol2 = location_watcher_policy::create();
+    let hits = Rc::new(Cell::new(0i64));
+    let hits_listener = hits.clone();
+    let same: Rc<dyn Fn(&[Vec<u8>]) -> Result<(), Vec<u8>> + Drop + 'static> =
+        Rc::new(move |_| {
+            hits_listener.set(hits_listener.get() + 1);
+            Ok(())
+        });
+    let mut d_a = location_watcher_policy::observe(&pol2, 7, same.clone());
+    let _d_b = location_watcher_policy::observe(&pol2, 7, same);
+    let _ = must(location_watcher_policy::transform(&pol2, add_patterns(vec![b"x"])));
+    println!("loc-same1 {}", hits.get());
+    d_a();
+    let _ = must(location_watcher_policy::transform(&pol2, add_patterns(vec![b"y"])));
+    println!(
+        "loc-same2 {} cur [{}]",
+        hits.get(),
+        join_patterns(&must(location_watcher_policy::current(&pol2)))
+    );
+    // reentrant transform in first listener
+    let pol3 = location_watcher_policy::create();
+    let log3: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let fired = Rc::new(Cell::new(false));
+    let log3_first = log3.clone();
+    let fired_first = fired.clone();
+    let pol3_first = pol3.clone();
+    let _ = location_watcher_policy::observe(
+        &pol3,
+        1,
+        Rc::new(move |patterns: &[Vec<u8>]| {
+            log3_first
+                .borrow_mut()
+                .push(format!("first:{}", join_patterns(patterns)));
+            if !fired_first.get() {
+                fired_first.set(true);
+                let _ = must(location_watcher_policy::transform(
+                    &pol3_first,
+                    add_patterns(vec![b"inner"]),
+                ));
+            }
+            Ok(())
+        }),
+    );
+    let _ = location_watcher_policy::observe(&pol3, 2, listener(&log3, "second"));
+    let _ = must(location_watcher_policy::transform(&pol3, add_patterns(vec![b"outer"])));
+    show_log("loc-reentrant", &log3);
+    // observe + dispose during notify: snapshot semantics
+    let pol5 = location_watcher_policy::create();
+    let log5: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let dispose_b: Rc<RefCell<Option<Box<dyn FnMut() + Drop>>>> =
+        Rc::new(RefCell::new(None));
+    let armed = Rc::new(Cell::new(true));
+    let log5_a = log5.clone();
+    let armed_a = armed.clone();
+    let dispose_b_a = dispose_b.clone();
+    let pol5_a = pol5.clone();
+    let _ = location_watcher_policy::observe(
+        &pol5,
+        1,
+        Rc::new(move |patterns: &[Vec<u8>]| {
+            log5_a
+                .borrow_mut()
+                .push(format!("A:{}", join_patterns(patterns)));
+            if armed_a.get() {
+                armed_a.set(false);
+                if let Some(dispose) = dispose_b_a.borrow_mut().as_mut() {
+                    dispose();
+                }
+                let _ = location_watcher_policy::observe(
+                    &pol5_a,
+                    3,
+                    listener(&log5_a, "C"),
+                );
+            }
+            Ok(())
+        }),
+    );
+    *dispose_b.borrow_mut() = Some(location_watcher_policy::observe(
+        &pol5,
+        2,
+        listener(&log5, "B"),
+    ));
+    let _ = must(location_watcher_policy::transform(&pol5, add_patterns(vec![b"1"])));
+    show_log("loc-snapshot1", &log5);
+    let _ = must(location_watcher_policy::transform(&pol5, add_patterns(vec![b"2"])));
+    show_log("loc-snapshot2", &log5);
+    // batch coalesce + dispose in batch + nested batch
+    let pol4 = location_watcher_policy::create();
+    let log4: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let _ = location_watcher_policy::observe(&pol4, 1, listener(&log4, "L"));
+    let pol4_batch = pol4.clone();
+    let log4_batch = log4.clone();
+    must(plugin_transform_state::batch(move || {
+        let _ = must(location_watcher_policy::transform(
+            &pol4_batch,
+            add_patterns(vec![b"1"]),
+        ));
+        let pol4_nested = pol4_batch.clone();
+        must(plugin_transform_state::batch(move || {
+            let _ = must(location_watcher_policy::transform(
+                &pol4_nested,
+                add_patterns(vec![b"2"]),
+            ));
+            Ok(())
+        }));
+        show_log("loc-batch-inside", &log4_batch);
+        println!(
+            "loc-batch-cur [{}]",
+            join_patterns(&must(location_watcher_policy::current(&pol4_batch)))
+        );
+        Ok(())
+    }));
+    show_log("loc-batch-after", &log4);
+    let undo4: Rc<RefCell<Option<Box<dyn FnMut() -> Result<(), Vec<u8>> + Drop>>>> = Rc::new(RefCell::new(None));
+    let pol4_dispose = pol4.clone();
+    let undo4_batch = undo4.clone();
+    must(plugin_transform_state::batch(move || {
+        *undo4_batch.borrow_mut() = Some(must(location_watcher_policy::transform(
+            &pol4_dispose,
+            add_patterns(vec![b"3"]),
+        )));
+        if let Some(undo) = undo4_batch.borrow_mut().as_mut() {
+            must(undo());
+        }
+        Ok(())
+    }));
+    show_log("loc-batch-dispose", &log4);
+    println!(
+        "loc-batch-dispose-cur [{}]",
+        join_patterns(&must(location_watcher_policy::current(&pol4)))
+    );
+    // raising transform stays dirty
+    match location_watcher_policy::transform(
+        &pol4,
+        Rc::new(|_: &location_watcher_policy::Editor| {
+            Err(Vec::from(&b"boom"[..]))
+        }),
+    ) {
+        Ok(_) => println!("loc-raise ok"),
+        Err(message) => println!("loc-raise {}", hex(&message)),
+    }
+    show_log("loc-raise-log", &log4);
+    match location_watcher_policy::current(&pol4) {
+        Ok(patterns) => println!("loc-raise-cur [{}]", join_patterns(&patterns)),
+        Err(message) => println!("loc-raise-cur exn {}", hex(&message)),
+    }
+    // shutdown closes
+    let pol6 = location_watcher_policy::create();
+    let log6: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let _ = location_watcher_policy::observe(&pol6, 1, listener(&log6, "L"));
+    let _ = must(location_watcher_policy::transform(&pol6, add_patterns(vec![b"1"])));
+    let pol6_shutdown = pol6.clone();
+    must(plugin_transform_state::shutdown(move || {
+        let _ = must(location_watcher_policy::transform(
+            &pol6_shutdown,
+            add_patterns(vec![b"2"]),
+        ));
+        Ok(())
+    }));
+    show_log("loc-shutdown", &log6);
+    println!(
+        "loc-shutdown-cur [{}]",
+        join_patterns(&must(location_watcher_policy::current(&pol6)))
+    );
+    let _ = must(location_watcher_policy::transform(&pol6, add_patterns(vec![b"3"])));
+    must(location_watcher_policy::reload(&pol6));
+    show_log("loc-after-shutdown", &log6);
+    println!(
+        "loc-after-shutdown-cur [{}]",
+        join_patterns(&must(location_watcher_policy::current(&pol6)))
+    );
+}
+
+fn state_scenario() {
+    let seen: Rc<RefCell<Vec<i64>>> = Rc::new(RefCell::new(Vec::new()));
+    let seen_notify = seen.clone();
+    let notify = plugin_transform_state::changes(
+        |n: &Rc<Cell<i64>>| Json::Number((n.get() % 2).to_string().into_bytes()),
+        move |n: &Rc<Cell<i64>>| seen_notify.borrow_mut().push(n.get()),
+    );
+    for n in [1i64, 3, 2, 4, 5] {
+        notify(&Rc::new(Cell::new(n)));
+    }
+    println!(
+        "changes [{}]",
+        seen.borrow()
+            .iter()
+            .map(|n| n.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let pol = location_watcher_policy::create();
+    let log: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let _ = location_watcher_policy::observe(&pol, 1, listener(&log, ""));
+    // listener tag "" prints ":x"; oracle prints bare.
+    let pol_batch = pol.clone();
+    match plugin_transform_state::batch(move || {
+        let _ = must(location_watcher_policy::transform(
+            &pol_batch,
+            add_patterns(vec![b"x"]),
+        ));
+        Err(Vec::from(&b"body-boom"[..]))
+    }) {
+        Ok(()) => println!("batch-body-err ok"),
+        Err(message) => println!("batch-body-err {}", hex(&message)),
+    }
+    println!(
+        "batch-body-log [{}]",
+        log.borrow()
+            .iter()
+            .map(|e| format!("<{}>", e.trim_start_matches(':')))
+            .collect::<Vec<_>>()
+            .join(";")
+    );
+    let pol2 = location_watcher_policy::create();
+    let _ = location_watcher_policy::observe(
+        &pol2,
+        1,
+        Rc::new(|_: &[Vec<u8>]| Err(Vec::from(&b"notify-boom"[..]))),
+    );
+    let pol2_batch = pol2.clone();
+    match plugin_transform_state::batch(move || {
+        let _ = must(location_watcher_policy::transform(
+            &pol2_batch,
+            add_patterns(vec![b"y"]),
+        ));
+        Ok(())
+    }) {
+        Ok(()) => println!("batch-notify-err ok"),
+        Err(message) => println!("batch-notify-err {}", hex(&message)),
+    }
+    let st = plugin_transform_state::create(
+        b"rev",
+        Rc::new(|| Rc::new(Cell::new(0i64))),
+        Rc::new(|r: &Rc<Cell<i64>>| -> Rc<dyn std::any::Any + Drop> {
+            Rc::new(r.clone())
+        }),
+        None,
+    );
+    println!("rev0 {}", plugin_transform_state::revision(&st));
+    let mut undo = must(plugin_transform_state::transform(
+        &st,
+        Rc::new(|editor: &Rc<dyn std::any::Any + Drop>| {
+            editor.downcast_ref::<Rc<Cell<i64>>>().unwrap().set(1);
+            Ok(())
+        }),
+    ));
+    println!(
+        "rev1 {} val {}",
+        plugin_transform_state::revision(&st),
+        must(plugin_transform_state::get(&st)).get()
+    );
+    must(undo());
+    println!(
+        "rev2 {} val {}",
+        plugin_transform_state::revision(&st),
+        must(plugin_transform_state::get(&st)).get()
+    );
+}
+
+fn main() {
+    let cwd: &[u8] = b"/tmp";
+    println!("join 0 {}", hex(&global_paths::join(b"", b"x")));
+    println!("join 1 {}", hex(&global_paths::join(b"a/", b"/x")));
+    println!("join 2 {}", hex(&global_paths::join(b"a", b"")));
+    println!("join 3 {}", hex(&global_paths::join(b"a", b"b")));
+    println!("join 4 {}", hex(&global_paths::join(b"/", b"x")));
+    println!("join 5 {}", hex(&global_paths::join(b"a//", b"b")));
+    println!("join 6 {}", hex(&global_paths::join(b"", b"")));
+    println!("join 7 {}", hex(&global_paths::join(b".", b"x")));
+    println!("join 8 {}", hex(&global_paths::join(b"a", b".")));
+    println!("joinall 0 {}", hex(&global_paths::join_all(b"/h", &[b".local", b"share"])));
+    println!("joinall 1 {}", hex(&global_paths::join_all(b"", &[b"a", b"b"])));
+    println!("joinall 2 {}", hex(&global_paths::join_all(b"a/", &[b"/b", b"c"])));
+    println!("joinall 3 {}", hex(&global_paths::join_all(b"/h", &[])));
+    println!("joinall 4 {}", hex(&global_paths::join_all(b"a", &[b"", b"b"])));
+    println!("resolve 0 {}", hex(&global_paths::resolve_path(cwd, b"/a/b", b"../c/./d//e")));
+    println!("resolve 1 {}", hex(&global_paths::resolve_path(cwd, b"/a", b"")));
+    println!("resolve 2 {}", hex(&global_paths::resolve_path(cwd, b"", b"x")));
+    println!("resolve 3 {}", hex(&global_paths::resolve_path(cwd, b"rel", b"/abs/../y")));
+    println!("resolve 4 {}", hex(&global_paths::resolve_path(cwd, b"/", b"..")));
+    println!("resolve 5 {}", hex(&global_paths::resolve_path(cwd, b"/a", b"../../..")));
+    println!("resolve 6 {}", hex(&global_paths::resolve_path(cwd, b"a/b", b"c")));
+    println!("resolve 7 {}", hex(&global_paths::resolve_path(cwd, b"/a/", b"/")));
+    println!("resolve 8 {}", hex(&global_paths::resolve_path(cwd, b"", b"")));
+    println!("resolve 9 {}", hex(&global_paths::resolve_path(cwd, b".", b"x")));
+    println!("resolve 10 {}", hex(&global_paths::resolve_path(cwd, b"..", b"x")));
+    println!("resolve 11 {}", hex(&global_paths::resolve_path(cwd, b"/a/b", b"c/../../d")));
+    println!("db 0 {}", hex(&global_paths::database_path(&mut env_of(&[(Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b""[..]))]), cwd, b"/data")));
+    println!("db 1 {}", hex(&global_paths::database_path(&mut env_of(&[(Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b":memory:"[..]))]), cwd, b"/data")));
+    println!("db 2 {}", hex(&global_paths::database_path(&mut env_of(&[]), cwd, b"rel/data")));
+    println!("db 3 {}", hex(&global_paths::database_path(&mut env_of(&[(Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b"/abs/x.db"[..]))]), cwd, b"/data")));
+    println!("db 4 {}", hex(&global_paths::database_path(&mut env_of(&[(Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b"../x.db"[..]))]), cwd, b"/a/b")));
+    println!("db 5 {}", hex(&global_paths::database_path(&mut env_of(&[(Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b":MEMORY:"[..]))]), cwd, b"/data")));
+    show_paths("ofenv0", &global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/home/u"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]), cwd));
+    show_paths("ofenv1", &global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/home/u"[..])), (Vec::from(&b"OPENCODE_TEST_HOME"[..]), Vec::from(&b""[..])), (Vec::from(&b"XDG_DATA_HOME"[..]), Vec::from(&b""[..])), (Vec::from(&b"OPENCODE_CONFIG_DIR"[..]), Vec::from(&b""[..])), (Vec::from(&b"TMPDIR"[..]), Vec::from(&b""[..])), (Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b"sub/x.db"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]), cwd));
+    show_paths("ofenv2", &global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/home/u"[..])), (Vec::from(&b"OPENCODE_TEST_HOME"[..]), Vec::from(&b"/test/home"[..])), (Vec::from(&b"XDG_DATA_HOME"[..]), Vec::from(&b"/xdg/data"[..])), (Vec::from(&b"XDG_CACHE_HOME"[..]), Vec::from(&b"relcache"[..])), (Vec::from(&b"XDG_CONFIG_HOME"[..]), Vec::from(&b"/xdg/cfg"[..])), (Vec::from(&b"XDG_STATE_HOME"[..]), Vec::from(&b"/xdg/state"[..])), (Vec::from(&b"OPENCODE_CONFIG_DIR"[..]), Vec::from(&b"/cfg"[..])), (Vec::from(&b"TMPDIR"[..]), Vec::from(&b"/var/tmp"[..])), (Vec::from(&b"OPENCODE_DB"[..]), Vec::from(&b":memory:"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]), cwd));
+    show_paths("ofenv3", &global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]), cwd));
+    show_paths("ofenv4", &global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"relhome"[..])), (Vec::from(&b"TMPDIR"[..]), Vec::from(&b"reltmp"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]), cwd));
+    println!("names {}", global_paths::names().iter().map(|n| String::from_utf8_lossy(n).into_owned()).collect::<Vec<_>>().join(","));
+    println!("get 0 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"db")));
+    println!("get 1 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"home")));
+    println!("get 2 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"repos")));
+    println!("get 3 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"DB")));
+    println!("get 4 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"")));
+    println!("get 5 {}", show_opt(&global_paths::get(&global_paths::of_env(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..]))]), &mut || Vec::new(), cwd), b"data ")));
+    println!("oshome-passwd {}", global_paths::os_home(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::new())]), &mut || Vec::from(&b"/passwd/home"[..])) == b"/passwd/home");
+    println!("oshome-home {}", hex(&global_paths::os_home(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/hh"[..]))]), &mut || Vec::from(&b"/passwd/home"[..]))));
+    println!("buncommon 0 {}", bun_path::common_dirs(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/h"[..])), (Vec::from(&b"BUN_INSTALL"[..]), Vec::from(&b"/bi"[..]))])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("buncommon 1 {}", bun_path::common_dirs(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b""[..])), (Vec::from(&b"BUN_INSTALL"[..]), Vec::from(&b""[..]))])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("buncommon 2 {}", bun_path::common_dirs(&mut env_of(&[])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("buncommon 3 {}", bun_path::common_dirs(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"/"[..]))])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("buncommon 4 {}", bun_path::common_dirs(&mut env_of(&[(Vec::from(&b"BUN_INSTALL"[..]), Vec::from(&b"relbi"[..]))])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("buncommon 5 {}", bun_path::common_dirs(&mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"relhome"[..]))])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunpathdirs 0 {}", bun_path::path_dirs(None).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunpathdirs 1 {}", bun_path::path_dirs(Some(&b""[..])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunpathdirs 2 {}", bun_path::path_dirs(Some(&b"a::b:"[..])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunpathdirs 3 {}", bun_path::path_dirs(Some(&b":"[..])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunpathdirs 4 {}", bun_path::path_dirs(Some(&b"/a:/b"[..])).iter().map(|d| hex(d)).collect::<Vec<_>>().join(","));
+    println!("bunfind 0 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/home"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b:bun_root/a"[..]))));
+    println!("bunpresent 0 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/home"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b:bun_root/a"[..])));
+    println!("bunfind 1 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/home"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..]))));
+    println!("bunpresent 1 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/home"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..])));
+    println!("bunfind 2 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/nohome"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b""[..]))));
+    println!("bunpresent 2 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/nohome"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b""[..])));
+    println!("bunfind 3 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/c"[..]))));
+    println!("bunpresent 3 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/c"[..])));
+    println!("bunfind 4 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b":bun_root/a"[..]))));
+    println!("bunpresent 4 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b":bun_root/a"[..])));
+    println!("bunfind 5 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), None)));
+    println!("bunpresent 5 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[]), &mut || Some(Vec::from(&b"bun_root/a"[..])), None));
+    println!("bunfind 6 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/nohome"[..])), (Vec::from(&b"BUN_INSTALL"[..]), Vec::from(&b"bun_root/bi"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..]))));
+    println!("bunpresent 6 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b"bun_root/nohome"[..])), (Vec::from(&b"BUN_INSTALL"[..]), Vec::from(&b"bun_root/bi"[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..])));
+    println!("bunfind 7 {}", show_opt(&bun_path::find(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b""[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..]))));
+    println!("bunpresent 7 {}", bun_path::present(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), &mut env_of(&[(Vec::from(&b"HOME"[..]), Vec::from(&b""[..]))]), &mut || Some(Vec::from(&b"bun_root/a"[..])), Some(&b"bun_root/b"[..])));
+    println!("bunexec 0 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/a/bun")));
+    println!("bunexec 1 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/c/bun")));
+    println!("bunexec 2 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/home/.bun/bin/bun")));
+    println!("bunexec 3 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/bi/bin/bun")));
+    println!("bunexec 4 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"./bun")));
+    println!("bunexec 5 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/b/bun")));
+    println!("bunexec 6 {}", show_opt(&bun_path::executable(&mut |candidate: &[u8]| matches!(candidate, b"bun_root/a/bun" | b"bun_root/c/bun" | b"bun_root/home/.bun/bin/bun" | b"bun_root/bi/bin/bun" | b"./bun"), b"bun_root/nope")));
+    { let f = fail(b"NotFound", None, b"m"); println!("fsrec 0 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"PermissionDenied", None, b"m"); println!("fsrec 1 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"Unknown", Some(&b"EPERM"[..]), b"m"); println!("fsrec 2 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"Unknown", Some(&b"EACCES"[..]), b"m"); println!("fsrec 3 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"Unknown", None, b"m"); println!("fsrec 4 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"AlreadyExists", Some(&b"EPERM"[..]), b"m"); println!("fsrec 5 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"notfound", None, b"m"); println!("fsrec 6 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    { let f = fail(b"PermissionDenied", Some(&b"EIO"[..]), b"m"); println!("fsrec 7 {} {}", fs_util::is_access_denied(&f), fs_util::recoverable(&f)); }
+    println!("fsresolve 0 {}", hex(&fs_util::path_resolve(cwd, b"/a/../b/./c//")));
+    println!("fsresolve 1 {}", hex(&fs_util::path_resolve(cwd, b"/")));
+    println!("fsresolve 2 {}", hex(&fs_util::path_resolve(cwd, b"")));
+    println!("fsresolve 3 {}", hex(&fs_util::path_resolve(cwd, b"rel/path")));
+    println!("fsresolve 4 {}", hex(&fs_util::path_resolve(cwd, b"../up")));
+    println!("fsresolve 5 {}", hex(&fs_util::path_resolve(cwd, b"a/../../b")));
+    println!("fsresolve 6 {}", hex(&fs_util::path_resolve(cwd, b".")));
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"/real/b"[..])), cwd, b"linux", b"/a/b") { Ok(v) => println!("fsres 0 ok {}", hex(&v)), Err(m) => println!("fsres 0 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"/A/B"[..])), cwd, b"win32", b"/a/b") { Ok(v) => println!("fsres 1 ok {}", hex(&v)), Err(m) => println!("fsres 1 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"/a/c"[..])), cwd, b"win32", b"/a/b") { Ok(v) => println!("fsres 2 ok {}", hex(&v)), Err(m) => println!("fsres 2 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"/A/b"[..])), cwd, b"win32", b"/a/B") { Ok(v) => println!("fsres 3 ok {}", hex(&v)), Err(m) => println!("fsres 3 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Failed(fail(b"NotFound", None, b"realpath")), cwd, b"linux", b"/a/b") { Ok(v) => println!("fsres 4 ok {}", hex(&v)), Err(m) => println!("fsres 4 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Failed(fail(b"PermissionDenied", None, b"realpath")), cwd, b"linux", b"/a/b") { Ok(v) => println!("fsres 5 ok {}", hex(&v)), Err(m) => println!("fsres 5 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Failed(fail(b"Unknown", Some(&b"EPERM"[..]), b"realpath")), cwd, b"linux", b"/a/b") { Ok(v) => println!("fsres 6 ok {}", hex(&v)), Err(m) => println!("fsres 6 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Failed(fail(b"Unknown", Some(&b"EIO"[..]), b"realpath")), cwd, b"linux", b"/a/b") { Ok(v) => println!("fsres 7 ok {}", hex(&v)), Err(m) => println!("fsres 7 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Failed(fail(b"Unknown", None, b"realpath")), cwd, b"linux", b"rel") { Ok(v) => println!("fsres 8 ok {}", hex(&v)), Err(m) => println!("fsres 8 err {}", hex(&m)) }
+    match fs_util::resolve(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"/A/B"[..])), cwd, b"darwin", b"/a/b") { Ok(v) => println!("fsres 9 ok {}", hex(&v)), Err(m) => println!("fsres 9 err {}", hex(&m)) }
+    match fs_util::read_file_string_safe(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"hello"[..])), b"/a") { Ok(v) => println!("fsread 0 {}", show_opt(&v)), Err(m) => println!("fsread 0 err {}", hex(&m)) }
+    match fs_util::read_file_string_safe(&mut |_| fs_util::Outcome::Failed(fail(b"NotFound", None, b"readFile")), b"/a") { Ok(v) => println!("fsread 1 {}", show_opt(&v)), Err(m) => println!("fsread 1 err {}", hex(&m)) }
+    match fs_util::read_file_string_safe(&mut |_| fs_util::Outcome::Failed(fail(b"Unknown", Some(&b"EPERM"[..]), b"readFile")), b"/a") { Ok(v) => println!("fsread 2 {}", show_opt(&v)), Err(m) => println!("fsread 2 err {}", hex(&m)) }
+    match fs_util::read_file_string_safe(&mut |_| fs_util::Outcome::Failed(fail(b"Unknown", Some(&b"EIO"[..]), b"readFile")), b"/a") { Ok(v) => println!("fsread 3 {}", show_opt(&v)), Err(m) => println!("fsread 3 err {}", hex(&m)) }
+    match fs_util::read_file_string_safe(&mut |_| fs_util::Outcome::Failed(fail(b"PermissionDenied", None, b"readFile")), b"/a") { Ok(v) => println!("fsread 4 {}", show_opt(&v)), Err(m) => println!("fsread 4 err {}", hex(&m)) }
+    println!("fsexists 0 {}", fs_util::exists_safe(&mut |_| fs_util::Outcome::Ok(true), b"/a"));
+    println!("fsexists 1 {}", fs_util::exists_safe(&mut |_| fs_util::Outcome::Ok(false), b"/a"));
+    println!("fsexists 2 {}", fs_util::exists_safe(&mut |_| fs_util::Outcome::Failed(fail(b"NotFound", None, b"exists")), b"/a"));
+    println!("fsstat 0 {} {}", fs_util::is_dir(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"Directory"[..])), b"/a"), fs_util::is_file(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"Directory"[..])), b"/a"));
+    println!("fsstat 1 {} {}", fs_util::is_dir(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"File"[..])), b"/a"), fs_util::is_file(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"File"[..])), b"/a"));
+    println!("fsstat 2 {} {}", fs_util::is_dir(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"Symlink"[..])), b"/a"), fs_util::is_file(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"Symlink"[..])), b"/a"));
+    println!("fsstat 3 {} {}", fs_util::is_dir(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"directory"[..])), b"/a"), fs_util::is_file(&mut |_| fs_util::Outcome::Ok(Vec::from(&b"directory"[..])), b"/a"));
+    println!("fsstat 4 {} {}", fs_util::is_dir(&mut |_| fs_util::Outcome::Failed(fail(b"NotFound", None, b"stat")), b"/a"), fs_util::is_file(&mut |_| fs_util::Outcome::Failed(fail(b"NotFound", None, b"stat")), b"/a"));
+    println!("camel 0 {}", hex(&npm_config::camel(b"foo-bar-baz")));
+    println!("camel 1 {}", hex(&npm_config::camel(b"-foo--bar-")));
+    println!("camel 2 {}", hex(&npm_config::camel(b"foo-1bar")));
+    println!("camel 3 {}", hex(&npm_config::camel(b"FOO-bar")));
+    println!("camel 4 {}", hex(&npm_config::camel(b"")));
+    println!("camel 5 {}", hex(&npm_config::camel(b"a-b_c-d")));
+    println!("camel 6 {}", hex(&npm_config::camel(b"-")));
+    println!("camel 7 {}", hex(&npm_config::camel(b"--")));
+    println!("camel 8 {}", hex(&npm_config::camel(b"a-")));
+    println!("camel 9 {}", hex(&npm_config::camel(b"-a")));
+    println!("camel 10 {}", hex(&npm_config::camel(b"alreadyCamel")));
+    println!("pv 0 {}", hex(&json::to_string(&npm_config::parse_value(b" true "))));
+    println!("pv 1 {}", hex(&json::to_string(&npm_config::parse_value(b"false"))));
+    println!("pv 2 {}", hex(&json::to_string(&npm_config::parse_value(b"null"))));
+    println!("pv 3 {}", hex(&json::to_string(&npm_config::parse_value(b"True"))));
+    println!("pv 4 {}", hex(&json::to_string(&npm_config::parse_value(b""))));
+    println!("pv 5 {}", hex(&json::to_string(&npm_config::parse_value(b"  x y "))));
+    println!("pv 6 {}", hex(&json::to_string(&npm_config::parse_value(b"\x0ctrue\x0c"))));
+    println!("pv 7 {}", hex(&json::to_string(&npm_config::parse_value(b"0"))));
+    println!("pv 8 {}", hex(&json::to_string(&npm_config::parse_value(b"[]"))));
+    println!("pv 9 {}", hex(&json::to_string(&npm_config::parse_value(b" truex"))));
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/full") { Ok(entries) => show_entries("npmload 0", &entries), Err(m) => println!("npmload 0 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/full") { Ok(v) => println!("npmreg 0 {}", hex(&v)), Err(m) => println!("npmreg 0 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/empty") { Ok(entries) => show_entries("npmload 1", &entries), Err(m) => println!("npmload 1 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/empty") { Ok(v) => println!("npmreg 1 {}", hex(&v)), Err(m) => println!("npmreg 1 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regslash") { Ok(entries) => show_entries("npmload 2", &entries), Err(m) => println!("npmload 2 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regslash") { Ok(v) => println!("npmreg 2 {}", hex(&v)), Err(m) => println!("npmreg 2 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regempty") { Ok(entries) => show_entries("npmload 3", &entries), Err(m) => println!("npmload 3 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regempty") { Ok(v) => println!("npmreg 3 {}", hex(&v)), Err(m) => println!("npmreg 3 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regroot") { Ok(entries) => show_entries("npmload 4", &entries), Err(m) => println!("npmload 4 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regroot") { Ok(v) => println!("npmreg 4 {}", hex(&v)), Err(m) => println!("npmreg 4 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regbool") { Ok(entries) => show_entries("npmload 5", &entries), Err(m) => println!("npmload 5 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/regbool") { Ok(v) => println!("npmreg 5 {}", hex(&v)), Err(m) => println!("npmreg 5 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/dup") { Ok(entries) => show_entries("npmload 6", &entries), Err(m) => println!("npmload 6 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/dup") { Ok(v) => println!("npmreg 6 {}", hex(&v)), Err(m) => println!("npmreg 6 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/crlf") { Ok(entries) => show_entries("npmload 7", &entries), Err(m) => println!("npmload 7 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/crlf") { Ok(v) => println!("npmreg 7 {}", hex(&v)), Err(m) => println!("npmreg 7 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/blank") { Ok(entries) => show_entries("npmload 8", &entries), Err(m) => println!("npmload 8 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/blank") { Ok(v) => println!("npmreg 8 {}", hex(&v)), Err(m) => println!("npmreg 8 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/weird") { Ok(entries) => show_entries("npmload 9", &entries), Err(m) => println!("npmload 9 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/weird") { Ok(v) => println!("npmreg 9 {}", hex(&v)), Err(m) => println!("npmreg 9 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/dirrc") { Ok(entries) => show_entries("npmload 10", &entries), Err(m) => println!("npmload 10 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/dirrc") { Ok(v) => println!("npmreg 10 {}", hex(&v)), Err(m) => println!("npmreg 10 exn {}", hex(&m)) }
+    match npm_config::load(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/missing") { Ok(entries) => show_entries("npmload 11", &entries), Err(m) => println!("npmload 11 exn {}", hex(&m)) }
+    match npm_config::registry(&mut |path: &[u8]| -> Result<Option<Vec<u8>>, Vec<u8>> { match path { b"npm_root/full/.npmrc" => Ok(Some(Vec::from(&b"# comment\x0a; semi\x0aregistry=https://r.example/\x0afoo-bar=1\x0afoo-bar=2\x0akey[]=a\x0akey[]=true\x0a@acme:registry=https://a.example\x0aflag\x0aempty=\x0aspaced = x y \x0a[]=z\x0aa[]=1\x0a"[..]))), b"npm_root/regslash/.npmrc" => Ok(Some(Vec::from(&b"registry=https://r.example//\x0a"[..]))), b"npm_root/regempty/.npmrc" => Ok(Some(Vec::from(&b"registry=\x0a"[..]))), b"npm_root/regroot/.npmrc" => Ok(Some(Vec::from(&b"registry=/\x0a"[..]))), b"npm_root/regbool/.npmrc" => Ok(Some(Vec::from(&b"registry=true\x0a"[..]))), b"npm_root/dup/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0ab=2\x0aa=3\x0ac[]=x\x0ab=4\x0ac[]=y\x0a"[..]))), b"npm_root/crlf/.npmrc" => Ok(Some(Vec::from(&b"a=1\x0d\x0ab=2"[..]))), b"npm_root/blank/.npmrc" => Ok(Some(Vec::from(&b"\x0a\x0a  \x0a# only\x0a"[..]))), b"npm_root/weird/.npmrc" => Ok(Some(Vec::from(&b"no-equals-here\x0a=orphan\x0akey = =v\x0a@scope:key[]=a\x0ax[] = spaced\x0a"[..]))), b"npm_root/dirrc/.npmrc" => Err(Vec::from(&b"Sys_error(\"Is a directory\")"[..])), _ => Ok(None) } }, b"npm_root/missing") { Ok(v) => println!("npmreg 11 {}", hex(&v)), Err(m) => println!("npmreg 11 exn {}", hex(&m)) }
+    println!("gw 0 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b" https://h.example/v1/ "[..]))), b"/v1")));
+    println!("gw 1 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h.example/v1/v1"[..]))), b"/v1")));
+    println!("gw 2 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://"[..]))), b"")));
+    println!("gw 3 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https:///path"[..]))), b"")));
+    println!("gw 4 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"HTTP://h"[..]))), b"")));
+    println!("gw 5 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"http://h?x=1#f"[..]))), b"")));
+    println!("gw 6 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"http://h/a?b"[..]))), b"/a")));
+    println!("gw 7 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h.example"[..]))), b"h.example")));
+    println!("gw 8 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h.example/"[..]))), b"/")));
+    println!("gw 9 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"ftp://h"[..]))), b"")));
+    println!("gw 10 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b""[..]))), b"")));
+    println!("gw 11 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b" http://h "[..]))), b"")));
+    println!("gw 12 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"http://h"[..]))), b"http://h")));
+    println!("gw 13 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h/v1"[..]))), b"v1")));
+    println!("gw 14 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h/v1/"[..]))), b"/v1")));
+    println!("gw 15 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"\x0chttps://h\x0c"[..]))), b"")));
+    println!("gw 16 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"https://h#"[..]))), b"")));
+    println!("gw 17 {}", show_opt(&provider_gateway::gateway_url(Some(&Json::String(Vec::from(&b"http://"[..]))), b"")));
+    println!("gw-nonstring {} {} {}", show_opt(&provider_gateway::gateway_url(Some(&Json::Number(Vec::from(&b"1"[..]))), b"")), show_opt(&provider_gateway::gateway_url(Some(&Json::Null), b"")), show_opt(&provider_gateway::gateway_url(None, b"")));
+    println!("fp 0 {}", hex(&provider_gateway::fingerprint(None)));
+    println!("fp 1 {}", hex(&provider_gateway::fingerprint(Some(&b""[..]))));
+    println!("fp 2 {}", hex(&provider_gateway::fingerprint(Some(&b"abc"[..]))));
+    println!("fp 3 {}", hex(&provider_gateway::fingerprint(Some(&b"s3cr3t-value"[..]))));
+    println!("fp 4 {}", hex(&provider_gateway::fingerprint(Some(&b"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"[..]))));
+    handoff_scenario();
+    ensure_scenario();
+    command_scenario();
+    location_scenario();
+    state_scenario();
+}

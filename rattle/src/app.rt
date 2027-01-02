@@ -1,0 +1,32 @@
+// Port of OCaml lib/app.ml (cat-sla, frozen oracle): App
+// metadata Info record, defaults, user-agent formatting.
+// Callers pass the Info value explicitly (no Service wiring).
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub name: Vec<u8>,
+    pub version: Vec<u8>,
+    pub channel: Vec<u8>,
+}
+
+pub fn make(
+    name: Option<Vec<u8>>,
+    version: Option<Vec<u8>>,
+    channel: Option<Vec<u8>>,
+) -> Info {
+    Info {
+        name: name.unwrap_or_else(|| Vec::from(&b"opencode"[..])),
+        version: version.unwrap_or_else(|| Vec::from(&b"unknown"[..])),
+        channel: channel.unwrap_or_else(|| Vec::from(&b"unknown"[..])),
+    }
+}
+
+pub fn useragent(app: &Info) -> Vec<u8> {
+    let mut out = Vec::from(&b"opencode/"[..]);
+    out.extend_from_slice(&app.channel);
+    out.push(b'/');
+    out.extend_from_slice(&app.version);
+    out.push(b'/');
+    out.extend_from_slice(&app.name);
+    out
+}

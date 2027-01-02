@@ -1,0 +1,58 @@
+// Subset of OCaml lib/provider_plugins.ml (cat-sla,
+// frozen oracle): the shared helpers and gateway_url
+// (gateway.ts gatewayURL: http(s) only, query/hash
+// dropped, trailing slashes dropped, client suffix
+// removed once). The plugin descriptors and per-provider
+// sections are not ported yet. Trim is OCaml String.trim
+// (space, \012, \n, \r, \t), probed via gateway_url.
+
+fn trim(text: &[u8]) -> &[u8] {
+    let is_space = |c: u8| matches!(c, b' ' | 0x0c | b'\n' | b'\r' | b'\t');
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end && is_space(text[start]) {
+        start += 1;
+    }
+    while end > start && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+fn strip_trailing_slashes(text: &[u8]) -> &[u8] {
+    let mut end = text.len();
+    while end > 0 && text[end - 1] == b'/' {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+fn starts_with(prefix: &[u8], text: &[u8]) -> bool {
+    text.len() >= prefix.len() && &text[..prefix.len()] == prefix
+}
+
+fn ends_with(suffix: &[u8], text: &[u8]) -> bool {
+    text.len() >= suffix.len() && &text[text.len() - suffix.len()..] == suffix
+}
+
+pub fn gateway_url(input: &[u8], suffix: &[u8]) -> Option<Vec<u8>> {
+    let input = trim(input);
+    if !starts_with(b"http://", input) && !starts_with(b"https://", input) {
+        return None;
+    }
+    let cut = input
+        .iter()
+        .position(|&c| c == b'?' || c == b'#')
+        .unwrap_or(input.len());
+    let path = strip_trailing_slashes(&input[..cut]);
+    // A bare origin with no host is not a URL (but
+    // "https:///path" passes: length exceeds scheme_end).
+    let scheme_end = if starts_with(b"https://", path) { 8 } else { 7 };
+    if path.len() <= scheme_end {
+        None
+    } else if !suffix.is_empty() && ends_with(suffix, path) {
+        Some(Vec::from(&path[..path.len() - suffix.len()]))
+    } else {
+        Some(Vec::from(path))
+    }
+}

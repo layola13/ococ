@@ -1,0 +1,174 @@
+// Port of OCaml lib/ai_request_transport.ml (cat-sla,
+// frozen oracle): per-request transport fields. Header
+// merge is case-insensitive (ASCII), later wins with its
+// spelling kept, and duplicate overlay keys all survive
+// (probed); query merge is case-SENSITIVE (List.mem_assoc)
+// unlike headers. api_with: an absent field keeps the old
+// value (explicit undefined ignored); the base_url thunk
+// is read only at resolve_api time (probed call count).
+// embedding_chunks: no cap / non-positive cap / picker
+// returning None all yield one chunk holding everything
+// (even empty input yields [[]]); a positive cap chunks
+// greedily and empty input yields [] (probed).
+
+use crate::ai_core;
+use std::rc::Rc;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum FetchChoice {
+    CallFetch,
+    ClientFetch,
+}
+
+pub fn choose_fetch(call_fetch: bool) -> FetchChoice {
+    if call_fetch {
+        FetchChoice::CallFetch
+    } else {
+        FetchChoice::ClientFetch
+    }
+}
+
+fn lower(value: &[u8]) -> Vec<u8> {
+    value.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+pub fn merge_headers(
+    base: &[(Vec<u8>, Vec<u8>)],
+    overlay: &[(Vec<u8>, Vec<u8>)],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut out: Vec<(Vec<u8>, Vec<u8>)> = base
+        .iter()
+        .filter(|(key, _)| {
+            !overlay
+                .iter()
+                .any(|(k, _)| lower(k) == lower(key))
+        })
+        .cloned()
+        .collect();
+    out.extend(overlay.iter().cloned());
+    out
+}
+
+pub fn header(headers: &[(Vec<u8>, Vec<u8>)], name: &[u8]) -> Option<Vec<u8>> {
+    headers
+        .iter()
+        .find(|(key, _)| lower(key) == lower(name))
+        .map(|(_, value)| value.clone())
+}
+
+pub fn render_url(
+    base_url: &[u8],
+    path: &[u8],
+    query: &[(Vec<u8>, Vec<Vec<u8>>)],
+) -> Result<Vec<u8>, Vec<u8>> {
+    ai_core::endpoint_render(Some(base_url), path, query)
+}
+
+pub fn render_url_opt(
+    base_url: Option<&[u8]>,
+    path: &[u8],
+    query: &[(Vec<u8>, Vec<Vec<u8>>)],
+) -> Result<Vec<u8>, Vec<u8>> {
+    ai_core::endpoint_render(base_url, path, query)
+}
+
+#[derive(Clone, Drop)]
+pub struct ApiConfig {
+    pub base_url: Option<Rc<dyn Fn() -> Vec<u8> + Drop + 'static>>,
+    pub query: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+    pub headers: Vec<(Vec<u8>, Vec<u8>)>,
+    pub max_values: Option<Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static>>,
+}
+
+pub fn empty_api() -> ApiConfig {
+    ApiConfig {
+        base_url: None,
+        query: Vec::new(),
+        headers: Vec::new(),
+        max_values: None,
+    }
+}
+
+pub fn merge_query(
+    base: &[(Vec<u8>, Vec<Vec<u8>>)],
+    overlay: &[(Vec<u8>, Vec<Vec<u8>>)],
+) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+    let mut out: Vec<(Vec<u8>, Vec<Vec<u8>>)> = base
+        .iter()
+        .filter(|(key, _)| !overlay.iter().any(|(k, _)| k == key))
+        .cloned()
+        .collect();
+    out.extend(overlay.iter().cloned());
+    out
+}
+
+pub fn api_with(
+    api: &ApiConfig,
+    base_url: Option<Rc<dyn Fn() -> Vec<u8> + Drop + 'static>>,
+    query: Option<Vec<(Vec<u8>, Vec<Vec<u8>>)>>,
+    headers: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+    max_values: Option<Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static>>,
+) -> ApiConfig {
+    ApiConfig {
+        base_url: match base_url {
+            Some(value) => Some(value),
+            None => api.base_url.clone(),
+        },
+        query: match query {
+            Some(query) => merge_query(&api.query, &query),
+            None => api.query.clone(),
+        },
+        headers: match headers {
+            Some(headers) => merge_headers(&api.headers, &headers),
+            None => api.headers.clone(),
+        },
+        max_values: match max_values {
+            Some(value) => Some(value),
+            None => api.max_values.clone(),
+        },
+    }
+}
+
+// Resolve at send time: base URL thunk read now, API
+// query under call query, API headers under call headers.
+pub fn resolve_api(
+    api: &ApiConfig,
+    path: &[u8],
+    query: &[(Vec<u8>, Vec<Vec<u8>>)],
+    headers: &[(Vec<u8>, Vec<u8>)],
+) -> (Result<Vec<u8>, Vec<u8>>, Vec<(Vec<u8>, Vec<u8>)>) {
+    let base_url = api.base_url.as_ref().map(|thunk| thunk());
+    (
+        render_url_opt(
+            base_url.as_deref(),
+            path,
+            &merge_query(&api.query, query),
+        ),
+        merge_headers(&api.headers, headers),
+    )
+}
+
+pub fn embedding_chunks<T: Clone + Drop>(
+    max_values: Option<&Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static>>,
+    model_id: &[u8],
+    values: &[T],
+) -> Vec<Vec<T>> {
+    let cap = match max_values {
+        Some(pick) => pick(model_id),
+        None => None,
+    };
+    match cap {
+        Some(cap) if cap > 0 => {
+            let cap = cap as usize;
+            let mut out = Vec::new();
+            let mut rest = values;
+            while !rest.is_empty() {
+                let take = cap.min(rest.len());
+                out.push(rest[..take].to_vec());
+                rest = &rest[take..];
+            }
+            out
+        }
+        _ => vec![values.to_vec()],
+    }
+}

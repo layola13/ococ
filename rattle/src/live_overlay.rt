@@ -1,0 +1,248 @@
+// Port of OCaml lib/live_overlay.ml (cat-sla, frozen
+// oracle): Live_text + Live_tool_metadata overlays for
+// locally running assistant messages. The oracle keeps
+// process-global Hashtbls; here the caller holds the
+// state values (same pattern as session_environment).
+// Probed: append without set is a no-op, overlay replaces
+// the LAST Text part only, no Text part or a non-assistant
+// message passes through unchanged; metadata merge keeps
+// first-seen key order with the overlay's last value per
+// key (duplicate base keys all take the overlay value,
+// duplicate overlay keys contribute only their first
+// occurrence position with assoc first-match value), and
+// only Running tool parts are overlaid. Clearing one call
+// drops the message entry when its call table empties.
+
+use crate::message::{AssistantContent, Fields, Message, ToolState};
+
+#[derive(Clone, Drop)]
+pub struct LiveText {
+    entries: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+pub fn live_text_new() -> LiveText {
+    LiveText { entries: Vec::new() }
+}
+
+pub fn live_text_set(state: &mut LiveText, message_id: &[u8], text: &[u8]) {
+    match state.entries.iter_mut().find(|(id, _)| id.as_slice() == message_id) {
+        Some((_, value)) => *value = Vec::from(text),
+        None => state
+            .entries
+            .push((Vec::from(message_id), Vec::from(text))),
+    }
+}
+
+pub fn live_text_append(state: &mut LiveText, message_id: &[u8], delta: &[u8]) {
+    if let Some((_, value)) = state
+        .entries
+        .iter_mut()
+        .find(|(id, _)| id.as_slice() == message_id)
+    {
+        value.extend_from_slice(delta);
+    }
+}
+
+pub fn live_text_clear(state: &mut LiveText, message_id: &[u8]) {
+    state.entries.retain(|(id, _)| id.as_slice() != message_id);
+}
+
+pub fn live_text_overlay(state: &LiveText, message: Message) -> Message {
+    match message {
+        Message::Assistant {
+            base,
+            agent,
+            model,
+            credential_id,
+            mut content,
+            snapshot,
+            finish,
+            raw_finish,
+            native,
+            cost,
+            tokens,
+            error,
+            retry,
+            time_first_token,
+            time_streamed,
+            time_completed,
+        } => {
+            if let Some((_, text)) = state
+                .entries
+                .iter()
+                .find(|(id, _)| id.as_slice() == base.id.as_slice())
+            {
+                let index = content
+                    .iter()
+                    .rposition(|part| matches!(part, AssistantContent::Text { .. }));
+                if let Some(index) = index {
+                    if let AssistantContent::Text { text: slot, .. } =
+                        &mut content[index]
+                    {
+                        *slot = text.clone();
+                    }
+                }
+            }
+            Message::Assistant {
+                base,
+                agent,
+                model,
+                credential_id,
+                content,
+                snapshot,
+                finish,
+                raw_finish,
+                native,
+                cost,
+                tokens,
+                error,
+                retry,
+                time_first_token,
+                time_streamed,
+                time_completed,
+            }
+        }
+        other => other,
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct LiveToolMetadata {
+    entries: Vec<(Vec<u8>, Vec<(Vec<u8>, Fields)>)>,
+}
+
+pub fn live_tool_metadata_new() -> LiveToolMetadata {
+    LiveToolMetadata { entries: Vec::new() }
+}
+
+pub fn live_tool_metadata_set(
+    state: &mut LiveToolMetadata,
+    message_id: &[u8],
+    call_id: &[u8],
+    metadata: Fields,
+) {
+    let calls = match state
+        .entries
+        .iter_mut()
+        .find(|(id, _)| id.as_slice() == message_id)
+    {
+        Some((_, calls)) => calls,
+        None => {
+            state.entries.push((Vec::from(message_id), Vec::new()));
+            &mut state.entries.last_mut().unwrap().1
+        }
+    };
+    match calls.iter_mut().find(|(id, _)| id.as_slice() == call_id) {
+        Some((_, value)) => *value = metadata,
+        None => calls.push((Vec::from(call_id), metadata)),
+    }
+}
+
+pub fn live_tool_metadata_clear(
+    state: &mut LiveToolMetadata,
+    call_id: Option<&[u8]>,
+    message_id: &[u8],
+) {
+    match call_id {
+        None => state
+            .entries
+            .retain(|(id, _)| id.as_slice() != message_id),
+        Some(call_id) => {
+            if let Some((_, calls)) = state
+                .entries
+                .iter_mut()
+                .find(|(id, _)| id.as_slice() == message_id)
+            {
+                calls.retain(|(id, _)| id.as_slice() != call_id);
+            }
+            state
+                .entries
+                .retain(|(id, calls)| id.as_slice() != message_id || !calls.is_empty());
+        }
+    }
+}
+
+// { ...base, ...overlay }: first-seen key order, overlay
+// value wins (assoc first match in overlay).
+pub fn merge(base: &Fields, overlay: &Fields) -> Fields {
+    let mut merged: Fields = base
+        .iter()
+        .map(|(key, value)| {
+            let value = overlay
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| value.clone());
+            (key.clone(), value)
+        })
+        .collect();
+    for (key, value) in overlay {
+        if !base.iter().any(|(k, _)| k == key) {
+            merged.push((key.clone(), value.clone()));
+        }
+    }
+    merged
+}
+
+pub fn live_tool_metadata_overlay(
+    state: &LiveToolMetadata,
+    message: Message,
+) -> Message {
+    match message {
+        Message::Assistant {
+            base,
+            agent,
+            model,
+            credential_id,
+            mut content,
+            snapshot,
+            finish,
+            raw_finish,
+            native,
+            cost,
+            tokens,
+            error,
+            retry,
+            time_first_token,
+            time_streamed,
+            time_completed,
+        } => {
+            if let Some((_, calls)) = state
+                .entries
+                .iter()
+                .find(|(id, _)| id.as_slice() == base.id.as_slice())
+            {
+                for part in content.iter_mut() {
+                    if let AssistantContent::Tool { id, state: tool_state, .. } = part {
+                        if let ToolState::Running { metadata, .. } = tool_state {
+                            if let Some((_, overlay)) =
+                                calls.iter().find(|(call, _)| call == id)
+                            {
+                                *metadata = merge(metadata, overlay);
+                            }
+                        }
+                    }
+                }
+            }
+            Message::Assistant {
+                base,
+                agent,
+                model,
+                credential_id,
+                content,
+                snapshot,
+                finish,
+                raw_finish,
+                native,
+                cost,
+                tokens,
+                error,
+                retry,
+                time_first_token,
+                time_streamed,
+                time_completed,
+            }
+        }
+        other => other,
+    }
+}

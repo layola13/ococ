@@ -1,0 +1,197 @@
+// Port of OCaml lib/git_executable.ml (cat-sla, frozen
+// oracle): resolving the git executable per platform.
+// IO injection: cwd is the host Sys.getcwd (host_resolve
+// joins relative candidates against it); getenv is
+// Sys.getenv_opt for DEVELOPER_DIR; read_link is the
+// oracle's read_xcode_select_link contract (None when the
+// link does not exist or Unix.realpath raises Unix_error,
+// else the realpath); exists is Sys.file_exists.
+// Probed quirks: an explicit developer_dir is NOT trimmed
+// (only the env value is, with OCaml String.trim's set
+// space/tab/LF/CR/FF); explicit Some("") falls through to
+// the link/default dirs like a blank env value; the
+// candidate equal to the darwin shim is skipped without
+// consulting exists; exists short-circuits at first hit;
+// only win32/darwin consult the which lookup.
+
+pub const DARWIN_SHIM: &[u8] = b"/usr/bin/git";
+pub const XCODE_SELECT_LINK: &[u8] = b"/var/db/xcode_select_link";
+
+pub fn default_developer_dirs() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"/Applications/Xcode.app/Contents/Developer"[..]),
+        Vec::from(&b"/Library/Developer/CommandLineTools"[..]),
+    ]
+}
+
+// path.posix.normalize for the shapes used: "." and empty
+// segments drop, ".." pops (staying at the root / empty),
+// a relative path that collapses to nothing is ".".
+pub fn posix_normalize(path: &[u8]) -> Vec<u8> {
+    let absolute = !path.is_empty() && path[0] == b'/';
+    let mut acc: Vec<&[u8]> = Vec::new();
+    for segment in path.split(|&c| c == b'/') {
+        match segment {
+            b"" | b"." => {}
+            b".." => {
+                acc.pop();
+            }
+            segment => acc.push(segment),
+        }
+    }
+    let mut joined = Vec::new();
+    for (i, segment) in acc.iter().enumerate() {
+        if i > 0 {
+            joined.push(b'/');
+        }
+        joined.extend_from_slice(segment);
+    }
+    if absolute {
+        let mut out = vec![b'/'];
+        out.extend_from_slice(&joined);
+        out
+    } else if joined.is_empty() {
+        Vec::from(&b"."[..])
+    } else {
+        joined
+    }
+}
+
+pub fn posix_is_absolute(path: &[u8]) -> bool {
+    !path.is_empty() && path[0] == b'/'
+}
+
+pub fn posix_join(dir: &[u8], file: &[u8]) -> Vec<u8> {
+    let mut joined = Vec::from(dir);
+    joined.push(b'/');
+    joined.extend_from_slice(file);
+    posix_normalize(&joined)
+}
+
+pub fn host_resolve(cwd: &[u8], path: &[u8]) -> Vec<u8> {
+    if posix_is_absolute(path) {
+        posix_normalize(path)
+    } else {
+        let mut joined = Vec::from(cwd);
+        joined.push(b'/');
+        joined.extend_from_slice(path);
+        posix_normalize(&joined)
+    }
+}
+
+fn trim(value: &[u8]) -> Vec<u8> {
+    let is_blank = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c);
+    let mut start = 0;
+    let mut end = value.len();
+    while start < end && is_blank(value[start]) {
+        start += 1;
+    }
+    while end > start && is_blank(value[end - 1]) {
+        end -= 1;
+    }
+    Vec::from(&value[start..end])
+}
+
+// DEVELOPER_DIR (trimmed when read from env) wins outright;
+// otherwise the xcode-select link's target comes first,
+// then the default directories. An explicit developer_dir
+// is used verbatim (probed: surrounding spaces kept, and
+// then filtered out later as non-absolute).
+pub fn darwin_developer_dirs<G, R>(
+    developer_dir: Option<&[u8]>,
+    getenv: &mut G,
+    read_link: &mut R,
+) -> Vec<Vec<u8>>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let developer_dir = match developer_dir {
+        Some(dir) => Some(Vec::from(dir)),
+        None => getenv(b"DEVELOPER_DIR").map(|value| trim(&value)),
+    };
+    match developer_dir {
+        Some(dir) if !dir.is_empty() => vec![dir],
+        _ => match read_link(XCODE_SELECT_LINK) {
+            Some(selected) => {
+                let mut dirs = vec![selected];
+                dirs.extend(default_developer_dirs());
+                dirs
+            }
+            None => default_developer_dirs(),
+        },
+    }
+}
+
+pub fn resolve_git_executable<E>(
+    cwd: &[u8],
+    developer_dirs: Option<&[Vec<u8>]>,
+    default_dirs: &dyn Fn() -> Vec<Vec<u8>>,
+    exists: &mut E,
+    platform: &[u8],
+    resolved: Option<&[u8]>,
+) -> Vec<u8>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    match platform {
+        b"win32" => match resolved {
+            Some(resolved) => host_resolve(cwd, resolved),
+            None => Vec::from(&b"git"[..]),
+        },
+        b"darwin" => match resolved {
+            None => Vec::from(&b"git"[..]),
+            Some(resolved) => {
+                let full = host_resolve(cwd, resolved);
+                if full.as_slice() != DARWIN_SHIM {
+                    return full;
+                }
+                let dirs = match developer_dirs {
+                    Some(dirs) => dirs.to_vec(),
+                    None => default_dirs(),
+                };
+                for dir in &dirs {
+                    if dir.is_empty() || !posix_is_absolute(dir) {
+                        continue;
+                    }
+                    let candidate = posix_join(dir, b"usr/bin/git");
+                    if candidate.as_slice() != DARWIN_SHIM && exists(&candidate) {
+                        return candidate;
+                    }
+                }
+                Vec::from(&b"git"[..])
+            }
+        },
+        _ => Vec::from(&b"git"[..]),
+    }
+}
+
+// The lazy process-wide resolution: only win32/darwin
+// consult the PATH lookup result. default_dirs is only
+// invoked on the darwin-shim path, mirroring the oracle's
+// lazy darwin_developer_dirs () call.
+pub fn git_executable<E, W>(
+    cwd: &[u8],
+    default_dirs: &dyn Fn() -> Vec<Vec<u8>>,
+    exists: &mut E,
+    platform: &[u8],
+    which_git: &mut W,
+) -> Vec<u8>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+    W: FnMut() -> Option<Vec<u8>> + Drop,
+{
+    let resolved = if platform == b"win32" || platform == b"darwin" {
+        which_git()
+    } else {
+        None
+    };
+    resolve_git_executable(
+        cwd,
+        None,
+        default_dirs,
+        exists,
+        platform,
+        resolved.as_deref(),
+    )
+}

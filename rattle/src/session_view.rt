@@ -1,0 +1,124 @@
+// Port of OCaml lib/session_view.ml (cat-sla, frozen
+// oracle): Session.view watermark semantics. Viewing copies
+// the observed idle time into viewed without touching
+// updated/recency; a stale watermark never regresses viewed;
+// a watermark newer than idle is ignored; execution
+// succeeded/failed/interrupted(user) set idle+outcome,
+// interrupted(shutdown) leaves both unchanged.
+// SessionFields is the Session.t field subset apply_view /
+// apply_execution touch (outcome/time_updated/time_idle/
+// time_viewed); the host maps it onto its session record.
+
+#[derive(Clone, Drop)]
+pub struct Attention {
+    pub idle: Option<i64>,
+    pub viewed: Option<i64>,
+    pub outcome: Option<Vec<u8>>,
+    pub updated: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct SessionFields {
+    pub outcome: Option<Vec<u8>>,
+    pub time_updated: i64,
+    pub time_idle: Option<i64>,
+    pub time_viewed: Option<i64>,
+}
+
+pub fn empty(updated: i64) -> Attention {
+    Attention { idle: None, viewed: None, outcome: None, updated }
+}
+
+pub fn view(attention: &Attention, idle: i64) -> Attention {
+    let mut next = attention.clone();
+    if let Some(current) = attention.idle {
+        if idle <= current {
+            next.viewed = match attention.viewed {
+                Some(v) if v >= idle => Some(v),
+                _ => Some(idle),
+            };
+        }
+    }
+    next
+}
+
+pub fn execution_succeeded(attention: &Attention, now: i64) -> Attention {
+    let mut next = attention.clone();
+    next.idle = Some(now);
+    next.outcome = Some(Vec::from(&b"succeeded"[..]));
+    next
+}
+
+pub fn execution_failed(attention: &Attention, now: i64) -> Attention {
+    let mut next = attention.clone();
+    next.idle = Some(now);
+    next.outcome = Some(Vec::from(&b"failed"[..]));
+    next
+}
+
+pub fn execution_interrupted(
+    attention: &Attention,
+    now: i64,
+    reason: &[u8],
+) -> Attention {
+    if reason == b"shutdown" {
+        return attention.clone();
+    }
+    let mut next = attention.clone();
+    next.idle = Some(now);
+    next.outcome = Some(Vec::from(&b"interrupted"[..]));
+    next
+}
+
+pub fn unread(attention: &Attention) -> bool {
+    match (attention.idle, attention.viewed) {
+        (Some(idle), Some(viewed)) => idle > viewed,
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
+fn attention_of(session: &SessionFields) -> Attention {
+    Attention {
+        idle: session.time_idle,
+        viewed: session.time_viewed,
+        outcome: session.outcome.clone(),
+        updated: session.time_updated,
+    }
+}
+
+pub fn apply_view(session: &mut SessionFields, idle: i64) {
+    let attention = view(&attention_of(session), idle);
+    session.time_viewed = attention.viewed;
+}
+
+// A new terminal must advance time_idle even within one
+// millisecond (unread is strict): max(now, time_idle + 1),
+// with i64 wrapping exactly like OCaml Int64.add (previous
+// = i64::MAX wraps to i64::MIN, pinned in diff9).
+// Interrupted(shutdown) leaves idle/outcome unchanged.
+pub fn apply_execution(
+    session: &mut SessionFields,
+    now: i64,
+    outcome: &[u8],
+    reason: &[u8],
+) {
+    let attention = attention_of(session);
+    let next = if outcome == b"succeeded" {
+        execution_succeeded(&attention, now)
+    } else if outcome == b"failed" {
+        execution_failed(&attention, now)
+    } else {
+        execution_interrupted(&attention, now, reason)
+    };
+    match (next.idle, session.time_idle) {
+        (Some(idle), Some(previous))
+            if idle <= previous
+                && !(outcome == b"interrupted" && reason == b"shutdown") =>
+        {
+            session.time_idle = Some(previous.wrapping_add(1));
+        }
+        _ => session.time_idle = next.idle,
+    }
+    session.outcome = next.outcome;
+}

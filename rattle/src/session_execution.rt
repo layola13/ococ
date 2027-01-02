@@ -1,0 +1,172 @@
+// Port of OCaml lib/session_execution.ml (cat-sla,
+// frozen oracle, 120 lines): which sessions have a turn
+// draining right now. The oracle is process-global with
+// a mutex/condition; here the state is a caller-held
+// value, thread identity is an explicit tid, and
+// await_idle is a step (Waiting until the drain
+// finishes, then Idle) for a host scheduler / virtual
+// threads, as with the slice 12 locks. Hook errors are
+// swallowed (oracle try/with around each hook), hooks
+// run in registration order. active() returns insertion
+// order; the oracle's Hashtbl fold order is unspecified.
+// Probed: claim after begin_drain is Adopted (the
+// claimed flag, not the owner thread, decides), claim
+// again Reentry, another thread Busy; begin_drain and
+// an Owned claim clear the interrupted flag, Adopted /
+// Reentry / Busy do not; finish_drain clears both.
+
+use std::rc::Rc;
+
+pub type Error = Vec<u8>;
+pub type Hook = Rc<dyn Fn(&[u8]) -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct Execution {
+    // session id -> (owner tid, claimed)
+    running: Vec<(Vec<u8>, (i64, bool))>,
+    interrupted: Vec<Vec<u8>>,
+    deleted_hooks: Vec<Hook>,
+    settle_hooks: Vec<Hook>,
+}
+
+pub fn make() -> Execution {
+    Execution {
+        running: Vec::new(),
+        interrupted: Vec::new(),
+        deleted_hooks: Vec::new(),
+        settle_hooks: Vec::new(),
+    }
+}
+
+pub fn on_deleted(execution: &mut Execution, hook: Hook) {
+    execution.deleted_hooks.push(hook);
+}
+
+pub fn notify_deleted(execution: &Execution, session_id: &[u8]) {
+    for hook in execution.deleted_hooks.clone() {
+        let _ = hook(session_id);
+    }
+}
+
+pub fn on_settle_asks(execution: &mut Execution, hook: Hook) {
+    execution.settle_hooks.push(hook);
+}
+
+pub fn settle_asks(execution: &Execution, session_id: &[u8]) {
+    for hook in execution.settle_hooks.clone() {
+        let _ = hook(session_id);
+    }
+}
+
+fn find<'a>(
+    execution: &'a Execution,
+    session_id: &[u8],
+) -> Option<&'a (i64, bool)> {
+    execution
+        .running
+        .iter()
+        .find(|(id, _)| id.as_slice() == session_id)
+        .map(|(_, state)| state)
+}
+
+// Mark a session's drain as started; false when one is
+// already running.
+pub fn begin_drain(execution: &mut Execution, tid: i64, session_id: &[u8]) -> bool {
+    if find(execution, session_id).is_some() {
+        return false;
+    }
+    execution.interrupted.retain(|id| id.as_slice() != session_id);
+    execution
+        .running
+        .push((Vec::from(session_id), (tid, false)));
+    true
+}
+
+pub fn finish_drain(execution: &mut Execution, session_id: &[u8]) {
+    execution.running.retain(|(id, _)| id.as_slice() != session_id);
+    execution.interrupted.retain(|id| id.as_slice() != session_id);
+}
+
+pub fn is_active(execution: &Execution, session_id: &[u8]) -> bool {
+    find(execution, session_id).is_some()
+}
+
+pub fn active(execution: &Execution) -> Vec<Vec<u8>> {
+    execution.running.iter().map(|(id, _)| id.clone()).collect()
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum AwaitStep {
+    Idle,
+    Waiting,
+}
+
+// One wait-loop iteration of execution.awaitIdle: Idle
+// once no drain runs for the session.
+pub fn await_idle_step(execution: &Execution, session_id: &[u8]) -> AwaitStep {
+    if is_active(execution, session_id) {
+        AwaitStep::Waiting
+    } else {
+        AwaitStep::Idle
+    }
+}
+
+// Mark the active drain interrupted; idle sessions are a
+// no-op returning false.
+pub fn interrupt(execution: &mut Execution, session_id: &[u8]) -> bool {
+    if !is_active(execution, session_id) {
+        return false;
+    }
+    if !execution
+        .interrupted
+        .iter()
+        .any(|id| id.as_slice() == session_id)
+    {
+        execution.interrupted.push(Vec::from(session_id));
+    }
+    true
+}
+
+pub fn is_interrupted(execution: &Execution, session_id: &[u8]) -> bool {
+    execution
+        .interrupted
+        .iter()
+        .any(|id| id.as_slice() == session_id)
+}
+
+pub fn is_owner(execution: &Execution, tid: i64, session_id: &[u8]) -> bool {
+    match find(execution, session_id) {
+        Some((owner, _)) => *owner == tid,
+        None => false,
+    }
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Claim {
+    Owned,
+    Adopted,
+    Reentry,
+    Busy,
+}
+
+pub fn claim_drain(execution: &mut Execution, tid: i64, session_id: &[u8]) -> Claim {
+    match find(execution, session_id).copied() {
+        None => {
+            execution.interrupted.retain(|id| id.as_slice() != session_id);
+            execution
+                .running
+                .push((Vec::from(session_id), (tid, true)));
+            Claim::Owned
+        }
+        Some((_, false)) => {
+            for (id, state) in execution.running.iter_mut() {
+                if id.as_slice() == session_id {
+                    *state = (tid, true);
+                }
+            }
+            Claim::Adopted
+        }
+        Some((owner, true)) if owner == tid => Claim::Reentry,
+        Some(_) => Claim::Busy,
+    }
+}

@@ -1,0 +1,175 @@
+// Port of OCaml lib/config_watch.ml (cat-sla, frozen
+// oracle): config watch plan + inputs predicate. Pure;
+// cwd injected (oracle Config_discovery.normalize joins
+// relative paths against Sys.getcwd). Probed: a directory
+// watch does not cover the directory path itself (its
+// parent entry is still watched), repeated parents keep
+// first-seen order with names sorted and deduplicated,
+// identical targets collapse at first position, inputs
+// is case-insensitive over normalized paths and covers
+// each root plus root/names for system/global/project.
+
+use crate::config_discovery::{self, Sources};
+use crate::filename_util;
+use crate::global_paths;
+
+#[derive(Clone, Drop, PartialEq)]
+pub enum Target {
+    Directory { path: Vec<u8>, ignore: Vec<Vec<u8>> },
+    Entries { path: Vec<u8>, names: Vec<Vec<u8>> },
+}
+
+pub fn ignored_directories() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"node_modules"[..]),
+        Vec::from(&b".git"[..]),
+        Vec::from(&b".venv"[..]),
+        Vec::from(&b"venv"[..]),
+        Vec::from(&b"__pycache__"[..]),
+    ]
+}
+
+pub fn ignore_globs() -> Vec<Vec<u8>> {
+    let mut globs = ignored_directories();
+    let mut joined = Vec::from(&b"**/{"[..]);
+    for (i, dir) in ignored_directories().iter().enumerate() {
+        if i > 0 {
+            joined.push(b',');
+        }
+        joined.extend_from_slice(dir);
+    }
+    joined.extend_from_slice(b"}/**");
+    globs.push(joined);
+    globs
+}
+
+// FSUtil.contains: child is parent itself or under it.
+pub fn contains(cwd: &[u8], parent: &[u8], child: &[u8]) -> bool {
+    let parent = config_discovery::normalize(cwd, parent);
+    let child = config_discovery::normalize(cwd, child);
+    child == parent
+        || (child.len() > parent.len()
+            && &child[..parent.len()] == parent.as_slice()
+            && (parent.as_slice() == b"/" || child[parent.len()] == b'/'))
+}
+
+pub fn plan(cwd: &[u8], sources: &Sources) -> Vec<Target> {
+    let mut directories: Vec<Vec<u8>> = Vec::new();
+    if let Some((path, true)) = &sources.system {
+        directories.push(path.clone());
+    }
+    if let Some(path) = &sources.global {
+        directories.push(path.clone());
+    }
+    for (path, present) in &sources.project {
+        if *present {
+            directories.push(path.clone());
+        }
+    }
+    let mut files: Vec<Vec<u8>> = Vec::new();
+    if let Some((path, _)) = &sources.system {
+        files.push(path.clone());
+    }
+    files.extend(sources.direct.iter().cloned());
+    files.extend(sources.project.iter().map(|(path, _)| path.clone()));
+    files.extend(sources.claude.iter().cloned());
+    files.extend(sources.agents.iter().cloned());
+    if let Some(path) = &sources.explicit {
+        files.push(path.clone());
+    }
+    let uncovered: Vec<Vec<u8>> = files
+        .into_iter()
+        .filter(|file| {
+            !directories
+                .iter()
+                .any(|dir| file != dir && contains(cwd, dir, file))
+        })
+        .collect();
+    // Parents in first-seen order; names deduplicated in
+    // arrival order, sorted at target construction.
+    let mut parents: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
+    for file in &uncovered {
+        let parent = filename_util::dirname(file);
+        let name = filename_util::basename(file);
+        match parents.iter_mut().find(|(p, _)| *p == parent) {
+            Some((_, names)) => {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            None => parents.push((parent, vec![name])),
+        }
+    }
+    let mut targets: Vec<Target> = directories
+        .into_iter()
+        .map(|path| Target::Directory {
+            path,
+            ignore: ignore_globs(),
+        })
+        .collect();
+    for (path, mut names) in parents {
+        names.sort();
+        targets.push(Target::Entries { path, names });
+    }
+    let mut seen: Vec<Target> = Vec::new();
+    targets
+        .into_iter()
+        .filter(|target| {
+            if seen.contains(target) {
+                false
+            } else {
+                seen.push(target.clone());
+                true
+            }
+        })
+        .collect()
+}
+
+fn key(cwd: &[u8], file: &[u8]) -> Vec<u8> {
+    config_discovery::normalize(cwd, file)
+        .iter()
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+// ConfigWatch.inputs: real_path resolves reference files
+// (identity when resolution fails, host contract).
+pub fn inputs<R>(
+    cwd: &[u8],
+    real_path: &mut R,
+    sources: &Sources,
+    references: &[Vec<u8>],
+) -> Vec<Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let mut roots: Vec<Vec<u8>> = Vec::new();
+    if let Some((path, _)) = &sources.system {
+        roots.push(path.clone());
+    }
+    if let Some(path) = &sources.global {
+        roots.push(path.clone());
+    }
+    roots.extend(sources.project.iter().map(|(path, _)| path.clone()));
+    let mut paths: Vec<Vec<u8>> = roots.clone();
+    for root in &roots {
+        for name in config_discovery::names() {
+            paths.push(global_paths::join(root, &name));
+        }
+    }
+    paths.extend(sources.direct.iter().cloned());
+    paths.extend(sources.claude.iter().cloned());
+    paths.extend(sources.agents.iter().cloned());
+    if let Some(path) = &sources.explicit {
+        paths.push(path.clone());
+    }
+    paths.extend(references.iter().cloned());
+    for reference in references {
+        paths.push(real_path(reference));
+    }
+    paths.iter().map(|path| key(cwd, path)).collect()
+}
+
+pub fn is_input(cwd: &[u8], inputs: &[Vec<u8>], file: &[u8]) -> bool {
+    inputs.contains(&key(cwd, file))
+}

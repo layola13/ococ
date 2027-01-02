@@ -1,0 +1,162 @@
+// Port of OCaml lib/fs_util.ml (cat-sla, frozen oracle):
+// FSUtil safe-read / resolve fallbacks. Failures are the
+// Effect PlatformError shape reduced to tag/code/method/
+// path. IO injection: cwd is Sys.getcwd; real_path,
+// read_file, exists, stat are the host operations
+// returning Outcome (stat yields the kind tag string,
+// "Directory"/"File"/...). The oracle's fatal paths raise
+// Failure with the messages built here; this port returns
+// them as Err with the identical bytes (resolve's
+// "Filesystem operation failed: <method>[: <code>]",
+// read_file_string_safe's bare tag).
+
+#[derive(Clone, Drop)]
+pub struct Failure {
+    pub tag: Vec<u8>,
+    pub code: Option<Vec<u8>>,
+    pub method: Vec<u8>,
+    pub path: Vec<u8>,
+}
+
+pub fn is_access_denied(failure: &Failure) -> bool {
+    failure.tag.as_slice() == b"PermissionDenied"
+        || (failure.tag.as_slice() == b"Unknown"
+            && failure.code.as_deref() == Some(&b"EPERM"[..]))
+}
+
+pub fn recoverable(failure: &Failure) -> bool {
+    failure.tag.as_slice() == b"NotFound" || is_access_denied(failure)
+}
+
+// path.resolve for the host (posix) platform.
+pub fn path_resolve(cwd: &[u8], path: &[u8]) -> Vec<u8> {
+    let absolute = !path.is_empty() && path[0] == b'/';
+    let full = if absolute {
+        Vec::from(path)
+    } else {
+        let mut full = Vec::from(cwd);
+        full.push(b'/');
+        full.extend_from_slice(path);
+        full
+    };
+    let mut acc: Vec<&[u8]> = Vec::new();
+    for segment in full.split(|&c| c == b'/') {
+        match segment {
+            b"" | b"." => {}
+            b".." => {
+                acc.pop();
+            }
+            _ => acc.push(segment),
+        }
+    }
+    let mut out = vec![b'/'];
+    for (i, segment) in acc.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(segment);
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+pub enum Outcome<T> {
+    Ok(T),
+    Failed(Failure),
+}
+
+fn lowercase_ascii(text: &[u8]) -> Vec<u8> {
+    text.iter().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+// resolve: canonicalize what we can see; NotFound /
+// access-denied falls back to the resolved path, anything
+// else is fatal. On win32 a real path differing only in
+// case keeps the resolved spelling.
+pub fn resolve<R>(
+    real_path: &mut R,
+    cwd: &[u8],
+    platform: &[u8],
+    input: &[u8],
+) -> Result<Vec<u8>, Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Outcome<Vec<u8>> + Drop,
+{
+    let resolved = path_resolve(cwd, input);
+    match real_path(&resolved) {
+        Outcome::Ok(real) => {
+            if platform == b"win32"
+                && lowercase_ascii(&real) == lowercase_ascii(&resolved)
+            {
+                Ok(resolved)
+            } else {
+                Ok(real)
+            }
+        }
+        Outcome::Failed(failure) => {
+            if recoverable(&failure) {
+                Ok(resolved)
+            } else {
+                let mut message = Vec::from(&b"Filesystem operation failed: "[..]);
+                message.extend_from_slice(&failure.method);
+                if let Some(code) = &failure.code {
+                    message.extend_from_slice(b": ");
+                    message.extend_from_slice(code);
+                }
+                Err(message)
+            }
+        }
+    }
+}
+
+// readFileStringSafe: NotFound / access-denied reads as
+// undefined; other failures propagate (Err = oracle's
+// Failure tag).
+pub fn read_file_string_safe<R>(
+    read_file: &mut R,
+    path: &[u8],
+) -> Result<Option<Vec<u8>>, Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Outcome<Vec<u8>> + Drop,
+{
+    match read_file(path) {
+        Outcome::Ok(text) => Ok(Some(text)),
+        Outcome::Failed(failure) => {
+            if recoverable(&failure) {
+                Ok(None)
+            } else {
+                Err(failure.tag)
+            }
+        }
+    }
+}
+
+pub fn exists_safe<E>(exists: &mut E, path: &[u8]) -> bool
+where
+    E: FnMut(&[u8]) -> Outcome<bool> + Drop,
+{
+    match exists(path) {
+        Outcome::Ok(value) => value,
+        Outcome::Failed(_) => false,
+    }
+}
+
+pub fn is_dir<S>(stat: &mut S, path: &[u8]) -> bool
+where
+    S: FnMut(&[u8]) -> Outcome<Vec<u8>> + Drop,
+{
+    match stat(path) {
+        Outcome::Ok(kind) => kind.as_slice() == b"Directory",
+        Outcome::Failed(_) => false,
+    }
+}
+
+pub fn is_file<S>(stat: &mut S, path: &[u8]) -> bool
+where
+    S: FnMut(&[u8]) -> Outcome<Vec<u8>> + Drop,
+{
+    match stat(path) {
+        Outcome::Ok(kind) => kind.as_slice() == b"File",
+        Outcome::Failed(_) => false,
+    }
+}

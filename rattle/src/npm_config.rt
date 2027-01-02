@@ -1,0 +1,130 @@
+// Port of OCaml lib/npm_config.ml (cat-sla, frozen
+// oracle): flattened npm config for a directory (.npmrc):
+// hyphenated keys camelCase, boolean/null values, key[]
+// lists, scoped registry keys verbatim. IO injection:
+// read_file is the host open+read of dir/.npmrc --
+// Ok(None) when open fails (oracle load failure is {}),
+// Ok(Some(bytes)) with the file bytes, Err(message) when
+// reading raises (oracle: open_in on a directory succeeds
+// and input_line raises Sys_error, uncaught, probed).
+// Lines split as OCaml input_line: on '\n', a trailing
+// partial line counts, '\r' stays for String.trim.
+
+use crate::filename_util;
+use crate::json::Json;
+
+pub fn camel(key: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut upper = false;
+    for &c in key {
+        if c == b'-' {
+            upper = true;
+        } else if upper {
+            out.push(c.to_ascii_uppercase());
+            upper = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+// OCaml String.trim whitespace: space, \012, \n, \r, \t.
+fn trim(text: &[u8]) -> &[u8] {
+    let is_space = |c: u8| matches!(c, b' ' | 0x0c | b'\n' | b'\r' | b'\t');
+    let mut start = 0;
+    let mut end = text.len();
+    while start < end && is_space(text[start]) {
+        start += 1;
+    }
+    while end > start && is_space(text[end - 1]) {
+        end -= 1;
+    }
+    &text[start..end]
+}
+
+pub fn parse_value(raw: &[u8]) -> Json {
+    match trim(raw) {
+        b"true" => Json::Bool(true),
+        b"false" => Json::Bool(false),
+        b"null" => Json::Null,
+        value => Json::String(Vec::from(value)),
+    }
+}
+
+fn set(entries: &mut Vec<(Vec<u8>, Json)>, key: Vec<u8>, value: Json) {
+    entries.retain(|(existing, _)| existing.as_slice() != key.as_slice());
+    entries.insert(0, (key, value));
+}
+
+pub fn load<R>(
+    read_file: &mut R,
+    dir: &[u8],
+) -> Result<Vec<(Vec<u8>, Json)>, Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Result<Option<Vec<u8>>, Vec<u8>> + Drop,
+{
+    let path = filename_util::concat(dir, b".npmrc");
+    let content = match read_file(&path)? {
+        None => return Ok(Vec::new()),
+        Some(content) => content,
+    };
+    let mut entries: Vec<(Vec<u8>, Json)> = Vec::new();
+    // input_line iteration: split on '\n'; the piece after
+    // a final '\n' is not a line, an empty file has none.
+    let mut lines: Vec<&[u8]> = content.split(|&c| c == b'\n').collect();
+    if content.last() == Some(&b'\n') || content.is_empty() {
+        lines.pop();
+    }
+    for raw_line in lines {
+        let line = trim(raw_line);
+        if line.is_empty() || line[0] == b'#' || line[0] == b';' {
+            continue;
+        }
+        match line.iter().position(|&c| c == b'=') {
+            None => set(&mut entries, camel(line), Json::Bool(true)),
+            Some(index) => {
+                let key = trim(&line[..index]);
+                let raw = &line[index + 1..];
+                if key.len() > 2 && &key[key.len() - 2..] == b"[]" {
+                    let key = camel(&key[..key.len() - 2]);
+                    let mut items = match entries
+                        .iter()
+                        .find(|(existing, _)| existing.as_slice() == key.as_slice())
+                    {
+                        Some((_, Json::Array(items))) => items.clone(),
+                        _ => Vec::new(),
+                    };
+                    items.push(parse_value(raw));
+                    set(&mut entries, key, Json::Array(items));
+                } else if key.contains(&b':') {
+                    // scoped keys like @acme:registry verbatim
+                    set(&mut entries, Vec::from(key), parse_value(raw));
+                } else {
+                    set(&mut entries, camel(key), parse_value(raw));
+                }
+            }
+        }
+    }
+    entries.reverse();
+    Ok(entries)
+}
+
+pub fn registry<R>(read_file: &mut R, dir: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+where
+    R: FnMut(&[u8]) -> Result<Option<Vec<u8>>, Vec<u8>> + Drop,
+{
+    let config = load(read_file, dir)?;
+    let registry = match config
+        .iter()
+        .find(|(key, _)| key.as_slice() == b"registry")
+    {
+        Some((_, Json::String(value))) => value.clone(),
+        _ => Vec::from(&b"https://registry.npmjs.org"[..]),
+    };
+    if registry.last() == Some(&b'/') {
+        Ok(registry[..registry.len() - 1].to_vec())
+    } else {
+        Ok(registry)
+    }
+}

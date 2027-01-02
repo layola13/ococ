@@ -1,0 +1,115 @@
+// Port of OCaml lib/location_watcher_policy.ml (cat-sla,
+// frozen oracle): LocationWatcherPolicy over
+// Plugin_transform.State (subset ported in
+// plugin_transform_state.rt). Transforms add ignore
+// patterns; observers are notified with the current
+// policy read per listener, so a reentrant transform
+// inside an earlier listener reaches later ones with the
+// latest value (probed). Oracle exceptions from
+// transforms/listeners are the Err channel (message
+// bytes). observe returns its dispose; listener identity
+// is a host token like event_logger: disposing one of
+// two registrations of the same closure (same token)
+// removes both (probed == semantics).
+
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use crate::plugin_transform_state::{self, EditorValue, Error, State};
+
+#[derive(Clone, Drop)]
+pub struct Editor {
+    ignore: Rc<RefCell<Vec<Vec<u8>>>>,
+}
+
+impl Editor {
+    pub fn add(&self, patterns: &[Vec<u8>]) {
+        self.ignore.borrow_mut().extend(patterns.iter().cloned());
+    }
+
+    pub fn list(&self) -> Vec<Vec<u8>> {
+        self.ignore.borrow().clone()
+    }
+}
+
+type Patterns = Rc<RefCell<Vec<Vec<u8>>>>;
+type Listener = Rc<dyn Fn(&[Vec<u8>]) -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct Policy {
+    state: State<Patterns>,
+    listeners: Rc<RefCell<Vec<(i64, Listener)>>>,
+}
+
+pub fn current(policy: &Policy) -> Result<Vec<Vec<u8>>, Error> {
+    Ok(plugin_transform_state::get(&policy.state)?
+        .borrow()
+        .clone())
+}
+
+pub fn create() -> Policy {
+    let listeners: Rc<RefCell<Vec<(i64, Listener)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let self_ref: Rc<RefCell<Option<Policy>>> = Rc::new(RefCell::new(None));
+    let notify_listeners = listeners.clone();
+    let notify_self = self_ref.clone();
+    let state = plugin_transform_state::create(
+        b"location-watcher-policy",
+        Rc::new(|| Rc::new(RefCell::new(Vec::new()))),
+        Rc::new(|ignore: &Patterns| -> EditorValue {
+            Rc::new(Editor { ignore: ignore.clone() })
+        }),
+        Some(Rc::new(move |_: &Patterns| -> Result<(), Error> {
+            // Read per listener, as the original notify does;
+            // the listener list itself is the snapshot at
+            // notify start (oracle List.iter over !listeners).
+            if let Some(policy) = notify_self.borrow().clone() {
+                let snapshot = notify_listeners.borrow().clone();
+                for (_, listener) in &snapshot {
+                    listener(&current(&policy)?)?;
+                }
+            }
+            Ok(())
+        })),
+    );
+    let policy = Policy { state, listeners };
+    *self_ref.borrow_mut() = Some(policy.clone());
+    policy
+}
+
+pub fn transform(
+    policy: &Policy,
+    update: Rc<dyn Fn(&Editor) -> Result<(), Error> + Drop + 'static>,
+) -> Result<Box<dyn FnMut() -> Result<(), Error> + Drop>, Error> {
+    plugin_transform_state::transform(
+        &policy.state,
+        Rc::new(move |editor: &EditorValue| {
+            update(editor.downcast_ref::<Editor>().unwrap())
+        }),
+    )
+}
+
+pub fn reload(policy: &Policy) -> Result<(), Error> {
+    plugin_transform_state::reload(&policy.state)
+}
+
+// observe returns its dispose, the Scope finalizer of
+// the original. The token identifies the closure object.
+pub fn observe(
+    policy: &Policy,
+    token: i64,
+    listener: Listener,
+) -> Box<dyn FnMut() + Drop> {
+    let active = Rc::new(Cell::new(true));
+    policy.listeners.borrow_mut().push((token, listener));
+    let listeners = policy.listeners.clone();
+    Box::new(move || {
+        if active.get() {
+            active.set(false);
+            listeners
+                .borrow_mut()
+                .retain(|(existing, _)| *existing != token);
+        }
+    })
+}

@@ -1,0 +1,79 @@
+// Port of OCaml lib/pty_info.ml (cat-sla, frozen oracle):
+// Pty.Info schema decode. id starts with "pty", status is
+// running|exited, pid/exitCode are NonNegativeInt (pid 0
+// accepted: Windows ConPTY assigns it asynchronously).
+// Info mirrors lib/pty.ml's info record (title/status/
+// exit_code mutable there, plain fields here).
+
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub id: Vec<u8>,
+    pub title: Vec<u8>,
+    pub command: Vec<u8>,
+    pub args: Vec<Vec<u8>>,
+    pub cwd: Vec<u8>,
+    pub status: Vec<u8>,
+    pub pid: i64,
+    pub exit_code: Option<i64>,
+}
+
+fn string_field(key: &[u8], value: &Json) -> Option<Vec<u8>> {
+    match json::find(key, value) {
+        Some(Json::String(s)) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+fn non_negative_int(value: Option<&Json>) -> Option<i64> {
+    match value {
+        Some(json) => match json::as_int(json) {
+            Some(n) if n >= 0 => Some(n),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn decode(value: &Json) -> Result<Info, Vec<u8>> {
+    let id = string_field(b"id", value);
+    let title = string_field(b"title", value);
+    let command = string_field(b"command", value);
+    let args_field = json::find(b"args", value);
+    let cwd = string_field(b"cwd", value);
+    let status = string_field(b"status", value);
+    let pid = non_negative_int(json::find(b"pid", value));
+    if let (Some(id), Some(title), Some(command), Some(Json::Array(raw_args)),
+            Some(cwd), Some(status), Some(pid)) =
+        (id, title, command, args_field, cwd, status, pid)
+    {
+        if id.len() >= 3
+            && &id[..3] == b"pty"
+            && (status.as_slice() == b"running" || status.as_slice() == b"exited")
+        {
+            // Oracle folds right: any non-string arg fails all.
+            let mut args: Option<Vec<Vec<u8>>> = Some(Vec::new());
+            for arg in raw_args.iter().rev() {
+                args = match (arg, args) {
+                    (Json::String(s), Some(mut rest)) => {
+                        rest.insert(0, s.clone());
+                        Some(rest)
+                    }
+                    _ => None,
+                };
+            }
+            let exit_code: Option<Option<i64>> = match json::find(b"exitCode", value) {
+                None => Some(None),
+                some => non_negative_int(some).map(Some),
+            };
+            if let (Some(args), Some(exit_code)) = (args, exit_code) {
+                return Ok(Info {
+                    id, title, command, args, cwd, status, pid, exit_code,
+                });
+            }
+            return Err(Vec::from(&b"Pty.Info: invalid args or exitCode"[..]));
+        }
+    }
+    Err(Vec::from(&b"Pty.Info: invalid info"[..]))
+}

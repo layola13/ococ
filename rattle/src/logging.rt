@@ -1,0 +1,160 @@
+// Port of OCaml lib/logging.ml (cat-sla, frozen oracle),
+// formatting / ring-buffer subset: file path selection,
+// level names, the 200-entry ring buffer with sink, and
+// trim constants/due check. IO injection: the log directory
+// is a parameter (Global_paths.current().log in the oracle);
+// the sink is a host closure, and with no sink lines go to
+// an injected stderr closure (oracle: Printf.eprintf "%s\n").
+// The oracle's process-global entries/sink/mutex become a
+// Logger value the host owns (single-threaded here; the
+// host serializes like the oracle mutex). trim's file
+// compaction (mkdir lock, stat, in-place copy) is not
+// ported; trim_due and the byte constants are.
+
+use crate::filename_util;
+
+pub fn file(log_dir: &[u8], local: bool, channel: &[u8]) -> Vec<u8> {
+    if !local {
+        return filename_util::concat(log_dir, b"opencode.log");
+    }
+    let sanitized: Vec<u8> = channel
+        .iter()
+        .map(|&c| {
+            if c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c == b'-' {
+                c
+            } else {
+                b'-'
+            }
+        })
+        .collect();
+    let mut name = Vec::from(&b"opencode-"[..]);
+    name.extend_from_slice(&sanitized);
+    name.extend_from_slice(b".log");
+    filename_util::concat(log_dir, &name)
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum Level {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+pub fn level_name(level: Level) -> Vec<u8> {
+    Vec::from(match level {
+        Level::Debug => &b"DEBUG"[..],
+        Level::Info => &b"INFO"[..],
+        Level::Warn => &b"WARN"[..],
+        Level::Error => &b"ERROR"[..],
+    })
+}
+
+pub fn capacity() -> usize {
+    200
+}
+
+pub fn log_max_bytes() -> i64 {
+    50 * 1024 * 1024
+}
+
+pub fn log_keep_bytes() -> i64 {
+    25 * 1024 * 1024
+}
+
+pub fn log_trim_interval_seconds() -> f64 {
+    3600.0
+}
+
+pub fn trim_due(last: f64, now: f64) -> bool {
+    now - last >= log_trim_interval_seconds()
+}
+
+// Split on '\n', drop empty lines, prefix "LEVEL ".
+pub fn format_lines(level: Level, message: &[u8]) -> Vec<Vec<u8>> {
+    let prefix = level_name(level);
+    message
+        .split(|&c| c == b'\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let mut out = prefix.clone();
+            out.push(b' ');
+            out.extend_from_slice(line);
+            out
+        })
+        .collect()
+}
+
+#[derive(Drop)]
+pub struct Logger {
+    entries: Vec<Vec<u8>>,
+    sink: Option<Box<dyn FnMut(&[u8]) + Drop>>,
+}
+
+impl Logger {
+    pub fn new() -> Logger {
+        Logger { entries: Vec::new(), sink: None }
+    }
+
+    pub fn set_sink(&mut self, sink: Option<Box<dyn FnMut(&[u8]) + Drop>>) {
+        self.sink = sink;
+    }
+
+    pub fn recent(&self) -> Vec<Vec<u8>> {
+        self.entries.clone()
+    }
+
+    // Ring-buffer the formatted lines (oldest dropped past
+    // capacity), then feed the sink, or stderr when unset.
+    pub fn log<S>(&mut self, stderr: &mut S, level: Level, message: &[u8])
+    where
+        S: FnMut(&[u8]) + Drop,
+    {
+        let lines = format_lines(level, message);
+        self.entries.extend(lines.iter().cloned());
+        let excess = self.entries.len() as i64 - capacity() as i64;
+        if excess > 0 {
+            self.entries.drain(..excess as usize);
+        }
+        match &mut self.sink {
+            Some(feed) => {
+                for line in &lines {
+                    feed(line);
+                }
+            }
+            None => {
+                for line in &lines {
+                    stderr(line);
+                }
+            }
+        }
+    }
+
+    pub fn debug<S>(&mut self, stderr: &mut S, message: &[u8])
+    where
+        S: FnMut(&[u8]) + Drop,
+    {
+        self.log(stderr, Level::Debug, message)
+    }
+
+    pub fn info<S>(&mut self, stderr: &mut S, message: &[u8])
+    where
+        S: FnMut(&[u8]) + Drop,
+    {
+        self.log(stderr, Level::Info, message)
+    }
+
+    pub fn warn<S>(&mut self, stderr: &mut S, message: &[u8])
+    where
+        S: FnMut(&[u8]) + Drop,
+    {
+        self.log(stderr, Level::Warn, message)
+    }
+
+    pub fn error<S>(&mut self, stderr: &mut S, message: &[u8])
+    where
+        S: FnMut(&[u8]) + Drop,
+    {
+        self.log(stderr, Level::Error, message)
+    }
+}

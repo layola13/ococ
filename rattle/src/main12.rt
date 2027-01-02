@@ -1,0 +1,816 @@
+// Differential driver, slice 12: private_executable /
+// file_mutation / keyed_mutex / live_overlay /
+// config_watch. Mirrors diff12/oracle_main12.ml scenario
+// for scenario (cwd /tmp both sides); locks run on
+// virtual thread ids, private_executable on a fake FS
+// mirroring the oracle's /tmp fixtures.
+pub mod config_discovery;
+pub mod config_watch;
+pub mod file_mutation;
+pub mod filename_util;
+pub mod global_paths;
+pub mod keyed_mutex;
+pub mod live_overlay;
+pub mod message;
+pub mod message_value;
+pub mod private_executable;
+pub mod sha256;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use config_discovery::Sources;
+use message::{AssistantContent, Base, Message, ModelRef, ToolState};
+use message_value::MessageJson;
+
+fn s(text: &str) -> Vec<u8> {
+    Vec::from(text.as_bytes())
+}
+
+fn show(label: &str, value: &[u8]) {
+    println!("{}={}", label, String::from_utf8_lossy(value));
+}
+
+fn showb(label: &str, value: bool) {
+    println!("{}={}", label, value);
+}
+
+fn showi(label: &str, value: i64) {
+    println!("{}={}", label, value);
+}
+
+fn join(parts: &[Vec<u8>], sep: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(sep);
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+fn sources() -> Sources {
+    Sources {
+        system: Some((s("/etc/opencode"), false)),
+        global: Some(s("/home/u/.config/opencode")),
+        explicit: Some(s("/x/my.json")),
+        direct: vec![s("/proj/opencode.json"), s("/proj/sub/opencode.jsonc")],
+        project: vec![(s("/proj/.opencode"), true), (s("/proj/sub/.opencode"), false)],
+        claude: vec![s("/home/u/.claude"), s("/proj/.claude")],
+        agents: vec![s("/proj/.agents")],
+    }
+}
+
+fn show_target(label: &str, target: &config_watch::Target) {
+    match target {
+        config_watch::Target::Directory { path, ignore } => {
+            let mut out = s("dir:");
+            out.extend_from_slice(path);
+            out.push(b':');
+            out.extend_from_slice(&join(ignore, b","));
+            show(label, &out);
+        }
+        config_watch::Target::Entries { path, names } => {
+            let mut out = s("ent:");
+            out.extend_from_slice(path);
+            out.push(b':');
+            out.extend_from_slice(&join(names, b","));
+            show(label, &out);
+        }
+    }
+}
+
+fn assistant(id: &str, content: Vec<AssistantContent>) -> Message {
+    Message::Assistant {
+        base: Base { id: s(id), metadata: None, time_created: 1 },
+        agent: s("a"),
+        model: ModelRef { id: s("m"), provider_id: s("p"), variant: None },
+        credential_id: None,
+        content,
+        snapshot: None,
+        finish: None,
+        raw_finish: None,
+        native: None,
+        cost: None,
+        tokens: None,
+        error: None,
+        retry: None,
+        time_first_token: None,
+        time_streamed: None,
+        time_completed: None,
+    }
+}
+
+fn texts(message: &Message) -> Vec<u8> {
+    match message {
+        Message::Assistant { content, .. } => {
+            let parts: Vec<Vec<u8>> = content
+                .iter()
+                .map(|part| match part {
+                    AssistantContent::Text { text, .. } => {
+                        let mut out = s("T:");
+                        out.extend_from_slice(text);
+                        out
+                    }
+                    AssistantContent::Reasoning { text, .. } => {
+                        let mut out = s("R:");
+                        out.extend_from_slice(text);
+                        out
+                    }
+                    AssistantContent::Tool { id, .. } => {
+                        let mut out = s("tool:");
+                        out.extend_from_slice(id);
+                        out
+                    }
+                    AssistantContent::Compaction { .. } => s("C"),
+                })
+                .collect();
+            join(&parts, b"|")
+        }
+        _ => s("other"),
+    }
+}
+
+fn show_fields(fields: &message::Fields) -> Vec<u8> {
+    let parts: Vec<Vec<u8>> = fields
+        .iter()
+        .map(|(key, value)| {
+            let mut out = key.clone();
+            out.push(b'=');
+            match value {
+                MessageJson::Int(i) => out.extend_from_slice(i.to_string().as_bytes()),
+                _ => out.push(b'?'),
+            }
+            out
+        })
+        .collect();
+    join(&parts, b",")
+}
+
+fn metas(message: &Message) -> Vec<u8> {
+    match message {
+        Message::Assistant { content, .. } => {
+            let parts: Vec<Vec<u8>> = content
+                .iter()
+                .map(|part| match part {
+                    AssistantContent::Tool { id, state, .. } => {
+                        let mut out = id.clone();
+                        match state {
+                            ToolState::Running { metadata, .. } => {
+                                out.extend_from_slice(b":run:");
+                                out.extend_from_slice(&show_fields(metadata));
+                            }
+                            ToolState::Streaming { .. } => {
+                                out.extend_from_slice(b":stream")
+                            }
+                            ToolState::Completed { .. } => {
+                                out.extend_from_slice(b":done")
+                            }
+                            ToolState::Error { .. } => out.extend_from_slice(b":err"),
+                        }
+                        out
+                    }
+                    _ => s("?"),
+                })
+                .collect();
+            join(&parts, b"|")
+        }
+        _ => s("other"),
+    }
+}
+
+// ---- fake FS for private_executable ----
+#[derive(Clone, Drop)]
+enum Node {
+    Dir { perm: u32, uid: i64 },
+    File { bytes: Vec<u8>, perm: u32, uid: i64 },
+    Symlink { target: Vec<u8> },
+}
+
+#[derive(Clone, Drop)]
+struct FakeFs {
+    entries: Vec<(Vec<u8>, Node)>,
+}
+
+impl FakeFs {
+    fn get(&self, path: &[u8]) -> Option<&Node> {
+        self.entries
+            .iter()
+            .find(|(p, _)| p.as_slice() == path)
+            .map(|(_, node)| node)
+    }
+    fn get_mut(&mut self, path: &[u8]) -> Option<&mut Node> {
+        self.entries
+            .iter_mut()
+            .find(|(p, _)| p.as_slice() == path)
+            .map(|(_, node)| node)
+    }
+    fn resolve(&self, path: &[u8]) -> Option<Node> {
+        match self.get(path) {
+            Some(Node::Symlink { target }) => self.resolve(target),
+            other => other.cloned(),
+        }
+    }
+    fn parent_ok(&self, path: &[u8]) -> bool {
+        let parent = filename_util::dirname(path);
+        parent.as_slice() == b"/"
+            || matches!(self.resolve(&parent), Some(Node::Dir { .. }))
+    }
+}
+
+fn unix_error(code: &str, message: &str, function: &str, arg: &[u8]) -> private_executable::Error {
+    private_executable::Error::Unix {
+        code: s(code),
+        message: s(message),
+        function: s(function),
+        argument: Vec::from(arg),
+    }
+}
+
+fn fake_host(fs: Rc<RefCell<FakeFs>>) -> private_executable::Host {
+    let f = fs.clone();
+    let exists = Box::new(move |path: &[u8]| f.borrow().resolve(path).is_some());
+    let f = fs.clone();
+    let mkdir = Box::new(move |path: &[u8], mode: u32| {
+        let mut fs = f.borrow_mut();
+        if fs.get(path).is_some() {
+            return Err(unix_error("EEXIST", "File exists", "mkdir", path));
+        }
+        if !fs.parent_ok(path) {
+            return Err(unix_error("ENOENT", "No such file or directory", "mkdir", path));
+        }
+        fs.entries.push((Vec::from(path), Node::Dir { perm: mode, uid: 1000 }));
+        Ok(())
+    });
+    let f = fs.clone();
+    let lstat = Box::new(move |path: &[u8]| {
+        let fs = f.borrow();
+        match fs.get(path) {
+            None => Err(unix_error("ENOENT", "No such file or directory", "lstat", path)),
+            Some(Node::Dir { uid, .. }) => Ok(private_executable::Stat {
+                kind: private_executable::Kind::Dir,
+                uid: *uid,
+            }),
+            Some(Node::File { uid, .. }) => Ok(private_executable::Stat {
+                kind: private_executable::Kind::Reg,
+                uid: *uid,
+            }),
+            Some(Node::Symlink { .. }) => Ok(private_executable::Stat {
+                kind: private_executable::Kind::Other,
+                uid: 1000,
+            }),
+        }
+    });
+    let f = fs.clone();
+    let chmod = Box::new(move |path: &[u8], mode: u32| {
+        let mut fs = f.borrow_mut();
+        // Unix.chmod follows symlinks.
+        let target = match fs.get(path) {
+            Some(Node::Symlink { target }) => target.clone(),
+            _ => Vec::from(path),
+        };
+        match fs.get_mut(&target) {
+            Some(Node::Dir { perm, .. }) => {
+                *perm = mode;
+                Ok(())
+            }
+            Some(Node::File { perm, .. }) => {
+                *perm = mode;
+                Ok(())
+            }
+            _ => Err(unix_error("ENOENT", "No such file or directory", "chmod", path)),
+        }
+    });
+    let f = fs.clone();
+    let read_file = Box::new(move |path: &[u8]| {
+        let fs = f.borrow();
+        match fs.resolve(path) {
+            Some(Node::File { bytes, .. }) => Ok(bytes),
+            Some(Node::Dir { .. }) => {
+                let mut message = Vec::from(path);
+                message.extend_from_slice(b": Is a directory");
+                Err(private_executable::Error::Sys(message))
+            }
+            _ => {
+                let mut message = Vec::from(path);
+                message.extend_from_slice(b": No such file or directory");
+                Err(private_executable::Error::Sys(message))
+            }
+        }
+    });
+    let f = fs.clone();
+    let write_temp = Box::new(move |path: &[u8], bytes: &[u8]| {
+        let mut fs = f.borrow_mut();
+        if fs.get(path).is_some() {
+            return Err(unix_error("EEXIST", "File exists", "open", path));
+        }
+        if !fs.parent_ok(path) {
+            return Err(unix_error("ENOENT", "No such file or directory", "open", path));
+        }
+        fs.entries.push((
+            Vec::from(path),
+            Node::File { bytes: Vec::from(bytes), perm: 0o700, uid: 1000 },
+        ));
+        Ok(())
+    });
+    let f = fs.clone();
+    let rename = Box::new(move |from: &[u8], to: &[u8]| {
+        let mut fs = f.borrow_mut();
+        let node = match fs.get(from) {
+            Some(node) => node.clone(),
+            None => {
+                return Err(unix_error("ENOENT", "No such file or directory", "rename", from))
+            }
+        };
+        if matches!(fs.get(to), Some(Node::Dir { .. }))
+            && !matches!(node, Node::Dir { .. })
+        {
+            return Err(unix_error("EISDIR", "Is a directory", "rename", to));
+        }
+        if !fs.parent_ok(to) {
+            return Err(unix_error("ENOENT", "No such file or directory", "rename", to));
+        }
+        fs.entries.retain(|(p, _)| p.as_slice() != from && p.as_slice() != to);
+        fs.entries.push((Vec::from(to), node));
+        Ok(())
+    });
+    let f = fs.clone();
+    let remove = Box::new(move |path: &[u8]| {
+        let mut fs = f.borrow_mut();
+        match fs.get(path) {
+            Some(Node::Dir { .. }) => {
+                let mut message = Vec::from(path);
+                message.extend_from_slice(b": Is a directory");
+                Err(private_executable::Error::Sys(message))
+            }
+            Some(_) => {
+                fs.entries.retain(|(p, _)| p.as_slice() != path);
+                Ok(())
+            }
+            None => {
+                let mut message = Vec::from(path);
+                message.extend_from_slice(b": No such file or directory");
+                Err(private_executable::Error::Sys(message))
+            }
+        }
+    });
+    private_executable::Host {
+        exists,
+        mkdir,
+        lstat,
+        getuid: Box::new(|| 1000),
+        chmod,
+        read_file,
+        write_temp,
+        rename,
+        remove,
+        pid: Box::new(|| 4242),
+        now_micros: Box::new(|| 0x1234567),
+    }
+}
+
+fn show_install(label: &str, result: Result<Vec<u8>, private_executable::Error>) {
+    match result {
+        Ok(path) => {
+            let mut out = s("ok:");
+            out.extend_from_slice(&path);
+            show(label, &out);
+        }
+        Err(private_executable::Error::Failure(message)) => {
+            let mut out = s("failure:");
+            out.extend_from_slice(&message);
+            show(label, &out);
+        }
+        Err(private_executable::Error::Unix { message, function, argument, .. }) => {
+            let mut out = s("unix:");
+            out.extend_from_slice(&message);
+            out.push(b':');
+            out.extend_from_slice(&function);
+            out.push(b':');
+            out.extend_from_slice(&argument);
+            show(label, &out);
+        }
+        Err(private_executable::Error::Sys(message)) => {
+            let mut out = s("sys:");
+            out.extend_from_slice(&message);
+            show(label, &out);
+        }
+    }
+}
+
+fn main() {
+    let cwd = s("/tmp");
+    // config_watch
+    show("globs", &join(&config_watch::ignore_globs(), b","));
+    for (a, b) in [
+        ("/a", "/a"), ("/a", "/a/b"), ("/a", "/ab"), ("/", "/x"),
+        ("/", "/"), ("/a/", "/a/b"), ("/a//", "/a"), ("a", "a/b"),
+        ("/a/b", "/a"), ("/a/./b", "/a/b/c"), ("/a/../b", "/b/c"),
+        ("", "/tmp"), ("/A", "/a/b"),
+    ] {
+        showb(
+            &format!("contains {:?} {:?}", a, b),
+            config_watch::contains(&cwd, a.as_bytes(), b.as_bytes()),
+        );
+    }
+    let src = sources();
+    for target in config_watch::plan(&cwd, &src) {
+        show_target("plan", &target);
+    }
+    let mut src2 = sources();
+    src2.system = None;
+    src2.global = Some(s("/g"));
+    src2.explicit = None;
+    src2.direct = vec![
+        s("/g/a.json"), s("/h/b.json"), s("/g/c.json"), s("/h/a.json"),
+        s("/g/a.json"),
+    ];
+    src2.project = vec![(s("/g"), true), (s("/g"), true)];
+    src2.claude = Vec::new();
+    src2.agents = Vec::new();
+    for target in config_watch::plan(&cwd, &src2) {
+        show_target("plan2", &target);
+    }
+    let empty = Sources {
+        system: None,
+        global: None,
+        explicit: None,
+        direct: Vec::new(),
+        project: Vec::new(),
+        claude: Vec::new(),
+        agents: Vec::new(),
+    };
+    showi("plan_empty", config_watch::plan(&cwd, &empty).len() as i64);
+    let mut identity = |path: &[u8]| Vec::from(path);
+    let inputs = config_watch::inputs(
+        &cwd,
+        &mut identity,
+        &src,
+        &[s("/ref/AGENTS.md"), s("rel.md")],
+    );
+    for file in [
+        "/etc/opencode", "/ETC/OPENCODE/opencode.json",
+        "/home/u/.config/opencode/opencode.jsonc", "/proj/.opencode",
+        "/proj/.opencode/opencode.json", "/proj/sub/.opencode/opencode.json",
+        "/proj/opencode.json", "/x/my.json", "/ref/agents.md", "REL.md",
+        "/proj/.claude", "/nope.json", "/proj/.opencode/other.json",
+    ] {
+        showb(
+            &format!("inputs {}", file),
+            config_watch::is_input(&cwd, &inputs, file.as_bytes()),
+        );
+    }
+    let mut real_path = |path: &[u8]| {
+        let mut out = s("/real");
+        out.extend_from_slice(path);
+        out
+    };
+    let inputs2 =
+        config_watch::inputs(&cwd, &mut real_path, &src, &[s("/ref/a.md")]);
+    showb("inputs_real", config_watch::is_input(&cwd, &inputs2, b"/REAL/ref/a.md"));
+    showb("inputs_ref", config_watch::is_input(&cwd, &inputs2, b"/ref/a.md"));
+
+    // file_mutation
+    for path in [
+        "/a/b", "/a/./b", "/a/../b", "/../a", "/a/../../b", "/",
+        "/a//b///c/", "rel/path", "./x", "../x", "", ".", "..",
+        "/a/b/..", "/a/b/../..",
+    ] {
+        show(
+            &format!("key {}", path),
+            &file_mutation::key_of(&cwd, path.as_bytes()),
+        );
+    }
+    let mut locks = file_mutation::locks_new();
+    let mut order: Vec<Vec<u8>> = Vec::new();
+    // reentry: tid 1 takes fm1, then [fm1, ./fm1, fm2]
+    let mut acq = file_mutation::acquire_new(&cwd, &[s("/tmp/fm1")]);
+    assert!(file_mutation::acquire_step(&mut locks, 1, &mut acq));
+    let mut acq2 = file_mutation::acquire_new(
+        &cwd,
+        &[s("/tmp/fm1"), s("/tmp/./fm1"), s("/tmp/fm2")],
+    );
+    assert!(file_mutation::acquire_step(&mut locks, 1, &mut acq2));
+    show("fm_reentry", b"inner");
+    file_mutation::release(&mut locks, &acq2.keys);
+    file_mutation::release(&mut locks, &acq.keys);
+    // exception path: acquire, fail, release in finally
+    let mut acq = file_mutation::acquire_new(&cwd, &[s("/tmp/fm1")]);
+    assert!(file_mutation::acquire_step(&mut locks, 1, &mut acq));
+    show("fm_exn", b"failure:boom");
+    file_mutation::release(&mut locks, &acq.keys);
+    let mut acq = file_mutation::acquire_new(&cwd, &[s("/tmp/fm1")]);
+    assert!(file_mutation::acquire_step(&mut locks, 1, &mut acq));
+    show("fm_after_exn", b"again");
+    file_mutation::release(&mut locks, &acq.keys);
+    // contention: holder tid2, waiter tid1 (main)
+    let mut holder = file_mutation::acquire_new(&cwd, &[s("/tmp/fm3")]);
+    assert!(file_mutation::acquire_step(&mut locks, 2, &mut holder));
+    order.push(s("holder-in"));
+    let mut waiter = file_mutation::acquire_new(&cwd, &[s("/tmp/./fm3")]);
+    assert!(!file_mutation::acquire_step(&mut locks, 1, &mut waiter));
+    order.push(s("holder-out"));
+    file_mutation::release(&mut locks, &holder.keys);
+    assert!(file_mutation::acquire_step(&mut locks, 1, &mut waiter));
+    order.push(s("waiter-in"));
+    file_mutation::release(&mut locks, &waiter.keys);
+    show("fm_order", &join(&order, b","));
+    // partial hold
+    let mut holder = file_mutation::acquire_new(&cwd, &[s("/tmp/fmB")]);
+    assert!(file_mutation::acquire_step(&mut locks, 2, &mut holder));
+    let mut waiter =
+        file_mutation::acquire_new(&cwd, &[s("/tmp/fmB"), s("/tmp/fmA")]);
+    let waiter_done = file_mutation::acquire_step(&mut locks, 3, &mut waiter);
+    let mut third = file_mutation::acquire_new(&cwd, &[s("/tmp/fmA")]);
+    let third_done = file_mutation::acquire_step(&mut locks, 4, &mut third);
+    showb("fm_partial_waiter_done", waiter_done);
+    showb("fm_partial_third_done", third_done);
+    file_mutation::release(&mut locks, &holder.keys);
+    assert!(file_mutation::acquire_step(&mut locks, 3, &mut waiter));
+    order.push(s("waiter2-in"));
+    file_mutation::release(&mut locks, &waiter.keys);
+    assert!(file_mutation::acquire_step(&mut locks, 4, &mut third));
+    order.push(s("third-in"));
+    file_mutation::release(&mut locks, &third.keys);
+    show("fm_partial_order", &join(&order, b","));
+
+    // keyed_mutex
+    let mut km = keyed_mutex::make();
+    showi("km_size0", keyed_mutex::size(&km));
+    let mut acq = keyed_mutex::acquire_new(b"a");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut acq), keyed_mutex::Step::Acquired);
+    show("km_with", b"v");
+    keyed_mutex::release(&mut km, b"a");
+    showi("km_size_after", keyed_mutex::size(&km));
+    let mut acq = keyed_mutex::acquire_new(b"a");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut acq), keyed_mutex::Step::Acquired);
+    show("km_exn", b"failure:x");
+    keyed_mutex::release(&mut km, b"a");
+    showi("km_size_exn", keyed_mutex::size(&km));
+    // FIFO + cancel: holder tid1, w1 tid2, w2 tid3
+    let mut events: Vec<Vec<u8>> = Vec::new();
+    let mut holder = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut holder), keyed_mutex::Step::Acquired);
+    let mut w1 = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 2, &mut w1), keyed_mutex::Step::Waiting);
+    let mut w2 = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 3, &mut w2), keyed_mutex::Step::Waiting);
+    showi("km_size_queued", keyed_mutex::size(&km));
+    showb("km_cancel_w2", keyed_mutex::cancel_waiter(&mut km, b"k", 3));
+    showb("km_cancel_again", keyed_mutex::cancel_waiter(&mut km, b"k", 3));
+    showb("km_cancel_holder", keyed_mutex::cancel_waiter(&mut km, b"k", 1));
+    showb("km_cancel_missing", keyed_mutex::cancel_waiter(&mut km, b"nope", 99999));
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 3, &mut w2), keyed_mutex::Step::Interrupted);
+    events.push(s("w2-interrupted"));
+    keyed_mutex::release(&mut km, b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 2, &mut w1), keyed_mutex::Step::Acquired);
+    events.push(s("w1-in"));
+    keyed_mutex::release(&mut km, b"k");
+    events.push(s("w1-done"));
+    show("km_events", &join(&events, b","));
+    showi("km_size_end", keyed_mutex::size(&km));
+    keyed_mutex::release(&mut km, b"ghost");
+    showi("km_size_ghost", keyed_mutex::size(&km));
+    // owner re-acquire quirk
+    let mut acq = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut acq), keyed_mutex::Step::Acquired);
+    let mut acq = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut acq), keyed_mutex::Step::Acquired);
+    showi("km_reacquire_size", keyed_mutex::size(&km));
+    keyed_mutex::release(&mut km, b"k");
+    showi("km_reacquire_rel1", keyed_mutex::size(&km));
+    let mut acq = keyed_mutex::acquire_new(b"k");
+    assert_eq!(keyed_mutex::acquire_step(&mut km, 1, &mut acq), keyed_mutex::Step::Acquired);
+    showi("km_reacquire2_size", keyed_mutex::size(&km));
+    keyed_mutex::release(&mut km, b"k");
+    showi("km_reacquire_rel2", keyed_mutex::size(&km));
+    keyed_mutex::release(&mut km, b"k");
+    showi("km_reacquire_rel3", keyed_mutex::size(&km));
+
+    // live_overlay
+    let msg = assistant(
+        "m1",
+        vec![
+            AssistantContent::Text { text: s("first"), native: None },
+            AssistantContent::Reasoning {
+                text: s("think"),
+                native: None,
+                time_created: None,
+                time_completed: None,
+            },
+            AssistantContent::Text { text: s("second"), native: None },
+        ],
+    );
+    let mut live = live_overlay::live_text_new();
+    show("live_none", &texts(&live_overlay::live_text_overlay(&live, msg.clone())));
+    live_overlay::live_text_append(&mut live, b"m1", b"delta");
+    show("live_append_no_set", &texts(&live_overlay::live_text_overlay(&live, msg.clone())));
+    live_overlay::live_text_set(&mut live, b"m1", b"LIVE");
+    show("live_set", &texts(&live_overlay::live_text_overlay(&live, msg.clone())));
+    live_overlay::live_text_append(&mut live, b"m1", b"+more");
+    show("live_append", &texts(&live_overlay::live_text_overlay(&live, msg.clone())));
+    live_overlay::live_text_clear(&mut live, b"m1");
+    show("live_clear", &texts(&live_overlay::live_text_overlay(&live, msg.clone())));
+    let msg_notext = assistant(
+        "m2",
+        vec![AssistantContent::Reasoning {
+            text: s("r"),
+            native: None,
+            time_created: None,
+            time_completed: None,
+        }],
+    );
+    live_overlay::live_text_set(&mut live, b"m2", b"X");
+    show("live_notext", &texts(&live_overlay::live_text_overlay(&live, msg_notext)));
+    let user = Message::User {
+        base: Base { id: s("m1"), metadata: None, time_created: 1 },
+        text: s("hi"),
+        files: None,
+        agents: None,
+        skills: None,
+    };
+    live_overlay::live_text_set(&mut live, b"m1", b"Y");
+    show("live_user", &texts(&live_overlay::live_text_overlay(&live, user)));
+    live_overlay::live_text_clear(&mut live, b"m1");
+    live_overlay::live_text_clear(&mut live, b"m2");
+    show(
+        "merge",
+        &show_fields(&live_overlay::merge(
+            &vec![
+                (s("a"), MessageJson::Int(1)),
+                (s("b"), MessageJson::Int(2)),
+                (s("a"), MessageJson::Int(3)),
+            ],
+            &vec![
+                (s("b"), MessageJson::Int(20)),
+                (s("c"), MessageJson::Int(30)),
+                (s("b"), MessageJson::Int(21)),
+            ],
+        )),
+    );
+    show("merge_empty", &show_fields(&live_overlay::merge(&Vec::new(), &Vec::new())));
+    let tool = |id: &str, state: ToolState| AssistantContent::Tool {
+        id: s(id),
+        name: s("n"),
+        executed: None,
+        native: None,
+        state,
+        time_created: 0,
+        time_ran: None,
+        time_completed: None,
+    };
+    let msg3 = assistant(
+        "m3",
+        vec![
+            tool(
+                "c1",
+                ToolState::Running {
+                    input: Vec::new(),
+                    metadata: vec![(s("x"), MessageJson::Int(1))],
+                    data: None,
+                },
+            ),
+            tool("c2", ToolState::Streaming { input: Vec::new() }),
+            tool(
+                "c3",
+                ToolState::Completed {
+                    input: Vec::new(),
+                    content: Vec::new(),
+                    metadata: Some(Vec::new()),
+                },
+            ),
+        ],
+    );
+    let mut meta = live_overlay::live_tool_metadata_new();
+    live_overlay::live_tool_metadata_set(&mut meta, b"m3", b"c1", vec![(s("y"), MessageJson::Int(2))]);
+    live_overlay::live_tool_metadata_set(&mut meta, b"m3", b"c2", vec![(s("y"), MessageJson::Int(3))]);
+    live_overlay::live_tool_metadata_set(&mut meta, b"m3", b"c3", vec![(s("y"), MessageJson::Int(4))]);
+    show("meta_overlay", &metas(&live_overlay::live_tool_metadata_overlay(&meta, msg3.clone())));
+    live_overlay::live_tool_metadata_clear(&mut meta, Some(b"c1"), b"m3");
+    show("meta_clear_one", &metas(&live_overlay::live_tool_metadata_overlay(&meta, msg3.clone())));
+    live_overlay::live_tool_metadata_clear(&mut meta, Some(b"nope"), b"m3");
+    live_overlay::live_tool_metadata_clear(&mut meta, None, b"m3");
+    show("meta_clear_all", &metas(&live_overlay::live_tool_metadata_overlay(&meta, msg3)));
+
+    // private_executable on fake FS
+    let fs = Rc::new(RefCell::new(FakeFs { entries: Vec::new() }));
+    let mut host = fake_host(fs.clone());
+    let mut counter: i64 = 0;
+    let root = s("/tmp/xhj_rattle12_priv");
+    let bytes = b"hello-exe\x00\xff".to_vec();
+    let sha = private_executable::sha256_hex(&bytes);
+    show("sha", &sha);
+    let reads = Rc::new(RefCell::new(0i64));
+    let read_bytes = bytes.clone();
+    let read_count = reads.clone();
+    let mut read = move || {
+        *read_count.borrow_mut() += 1;
+        read_bytes.clone()
+    };
+    show_install(
+        "install1",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root, b"tool", b"1.2", &sha, &mut read),
+    );
+    showi("reads1", *reads.borrow());
+    let mut dest = root.clone();
+    dest.extend_from_slice(b"/1.2-");
+    dest.extend_from_slice(&sha[..16]);
+    dest.extend_from_slice(b"/tool");
+    showb("dest_exists", fs.borrow().resolve(&dest).is_some());
+    let perm_of = |fs: &Rc<RefCell<FakeFs>>, path: &[u8]| -> i64 {
+        match fs.borrow().get(path) {
+            Some(Node::Dir { perm, .. }) => *perm as i64,
+            Some(Node::File { perm, .. }) => *perm as i64,
+            _ => -1,
+        }
+    };
+    showi("dest_perm", perm_of(&fs, &dest));
+    showi("root_perm", perm_of(&fs, &root));
+    showi("dir_perm", perm_of(&fs, &filename_util::dirname(&dest)));
+    show_install(
+        "install_cached",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root, b"tool", b"1.2", &sha, &mut read),
+    );
+    showi("reads_cached", *reads.borrow());
+    if let Some(Node::File { bytes: slot, .. }) = fs.borrow_mut().get_mut(&dest) {
+        *slot = s("corrupt");
+    }
+    show_install(
+        "install_corrupt",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root, b"tool", b"1.2", &sha, &mut read),
+    );
+    show_install(
+        "install_replace",
+        private_executable::install(&mut host, &mut counter, b"linux", true, &root, b"tool", b"1.2", &sha, &mut read),
+    );
+    showi("reads_replace", *reads.borrow());
+    show_install(
+        "install_bad_embedded",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root, b"tool2", b"9", &vec![b'0'; 64], &mut read),
+    );
+    show_install(
+        "install_win",
+        private_executable::install(&mut host, &mut counter, b"win32", false, &root, b"tool", b"2", &sha, &mut read),
+    );
+    show_install(
+        "install_short_sha",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root, b"t", b"v", b"abc", &mut read),
+    );
+    fs.borrow_mut().entries.push((
+        s("/tmp/xhj_rattle12_link"),
+        Node::Symlink { target: root.clone() },
+    ));
+    show_install(
+        "install_symlink_root",
+        private_executable::install(&mut host, &mut counter, b"linux", false, b"/tmp/xhj_rattle12_link", b"tool", b"1.2", &sha, &mut read),
+    );
+    fs.borrow_mut().entries.push((
+        s("/tmp/xhj_rattle12_file"),
+        Node::File { bytes: Vec::new(), perm: 0o644, uid: 1000 },
+    ));
+    show_install(
+        "install_file_root",
+        private_executable::install(&mut host, &mut counter, b"linux", false, b"/tmp/xhj_rattle12_file", b"tool", b"1", &sha, &mut read),
+    );
+    let root2 = s("/tmp/xhj_rattle12_priv2");
+    let mut dir2 = root2.clone();
+    dir2.extend_from_slice(b"/1-");
+    dir2.extend_from_slice(&sha[..16]);
+    {
+        let mut fs = fs.borrow_mut();
+        fs.entries.push((root2.clone(), Node::Dir { perm: 0o755, uid: 1000 }));
+        fs.entries.push((dir2.clone(), Node::Dir { perm: 0o755, uid: 1000 }));
+        let mut dest2 = dir2.clone();
+        dest2.extend_from_slice(b"/tool");
+        fs.entries.push((dest2, Node::Dir { perm: 0o755, uid: 1000 }));
+    }
+    show_install(
+        "install_dest_dir",
+        private_executable::install(&mut host, &mut counter, b"linux", false, &root2, b"tool", b"1", &sha, &mut read),
+    );
+    show_install(
+        "install_dest_dir_replace",
+        private_executable::install(&mut host, &mut counter, b"linux", true, &root2, b"tool", b"1", &sha, &mut read),
+    );
+    show_install(
+        "install_nested",
+        private_executable::install(&mut host, &mut counter, b"linux", false, b"/tmp/xhj_rattle12_a/b/c", b"tool", b"1", &sha, &mut read),
+    );
+    showi("nested_perm", perm_of(&fs, b"/tmp/xhj_rattle12_a/b"));
+    let parent = filename_util::dirname(&dest);
+    let mut leftovers: Vec<Vec<u8>> = fs
+        .borrow()
+        .entries
+        .iter()
+        .filter(|(path, _)| filename_util::dirname(path) == parent)
+        .map(|(path, _)| filename_util::basename(path))
+        .collect();
+    leftovers.sort();
+    show("priv_leftovers", &join(&leftovers, b","));
+    let content = match fs.borrow().get(&dest) {
+        Some(Node::File { bytes, .. }) => bytes.clone(),
+        _ => Vec::new(),
+    };
+    show("priv_content", &private_executable::sha256_hex(&content));
+}

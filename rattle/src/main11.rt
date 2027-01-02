@@ -1,0 +1,883 @@
+// Differential driver, slice 11: git_executable /
+// instruction_builtins / ai_request_transport (+ ai_core
+// endpoint subset) / shell_cleanup / config_discovery.
+// Generated body from diff11/gen_drivers.py case table;
+// helpers + scripted scenarios here. IO fakes mirror the
+// oracle fixtures under /tmp (shell/config trees) and
+// TZ=UTC localtime breakdowns.
+pub mod ai_core;
+pub mod ai_request_transport;
+pub mod config_discovery;
+pub mod filename_util;
+pub mod git_executable;
+pub mod global_paths;
+pub mod instruction_builtins;
+pub mod shell_cleanup;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+fn hex(s: &[u8]) -> String {
+    let mut out = String::new();
+    for b in s {
+        out.push_str(&format!("{:02x}", b));
+    }
+    out
+}
+
+fn show_opt(s: &Option<Vec<u8>>) -> String {
+    match s {
+        None => "-".to_string(),
+        Some(s) => hex(s),
+    }
+}
+
+fn show_list(xs: &[Vec<u8>]) -> String {
+    format!(
+        "[{}]",
+        xs.iter().map(|x| hex(x)).collect::<Vec<_>>().join(",")
+    )
+}
+
+fn show_pairs(xs: &[(Vec<u8>, Vec<u8>)]) -> String {
+    format!(
+        "[{}]",
+        xs.iter()
+            .map(|(k, v)| format!("{}={}", hex(k), hex(v)))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
+fn show_url(r: &Result<Vec<u8>, Vec<u8>>) -> String {
+    match r {
+        Ok(s) => format!("ok:{}", hex(s)),
+        Err(e) => format!("err:{}", hex(e)),
+    }
+}
+
+fn env_of(
+    pairs: &[(Vec<u8>, Vec<u8>)],
+) -> impl FnMut(&[u8]) -> Option<Vec<u8>> + Drop {
+    let pairs = pairs.to_vec();
+    move |name: &[u8]| {
+        pairs
+            .iter()
+            .find(|(key, _)| key.as_slice() == name)
+            .map(|(_, value)| value.clone())
+    }
+}
+
+fn local() -> instruction_builtins::Local {
+    instruction_builtins::Local {
+        directory: Vec::from(&b"/work"[..]),
+        project_directory: Vec::from(&b"/proj"[..]),
+        git: true,
+        platform: Vec::from(&b"linux"[..]),
+        temporary: Vec::from(&b"/tmp/x"[..]),
+    }
+}
+
+fn local_nogit() -> instruction_builtins::Local {
+    let mut local = local();
+    local.git = false;
+    local.platform = Vec::from(&b"darwin"[..]);
+    local
+}
+
+fn show_entries(label: &str, entries: &[instruction_builtins::Entry]) {
+    for e in entries {
+        println!(
+            "{} {} value={} initial={} changed={}",
+            label,
+            hex(&e.key),
+            hex(&e.value),
+            hex(&e.initial),
+            hex(&(e.changed)(b"NEW"))
+        );
+    }
+    println!(
+        "{} render-initial {}",
+        label,
+        hex(&instruction_builtins::render_initial(entries))
+    );
+}
+
+fn show_update(
+    label: &str,
+    previous: &[instruction_builtins::Entry],
+    entries: &[instruction_builtins::Entry],
+) {
+    let (changed, text) = instruction_builtins::render_update(previous, entries);
+    println!("{} update {} {}", label, changed, hex(&text));
+}
+
+fn pairs(xs: &[(&[u8], &[u8])]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    xs.iter()
+        .map(|(k, v)| (Vec::from(*k), Vec::from(*v)))
+        .collect()
+}
+
+fn query(xs: &[(&[u8], &[&[u8]])]) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+    xs.iter()
+        .map(|(k, vs)| {
+            (
+                Vec::from(*k),
+                vs.iter().map(|v| Vec::from(*v)).collect(),
+            )
+        })
+        .collect()
+}
+
+fn api_scenario() {
+    let api = ai_request_transport::empty_api();
+    let api = ai_request_transport::api_with(
+        &api,
+        None,
+        Some(query(&[(b"q", &[b"1"]), (b"r", &[b"2"])])),
+        Some(pairs(&[(b"H", b"1")])),
+        None,
+    );
+    let api = ai_request_transport::api_with(
+        &api,
+        None,
+        Some(query(&[(b"q", &[b"9"])])),
+        Some(pairs(&[(b"h", b"9")])),
+        None,
+    );
+    let (url, headers) = ai_request_transport::resolve_api(
+        &api,
+        b"/p",
+        &query(&[(b"r", &[b"7"])]),
+        &pairs(&[(b"H", b"7")]),
+    );
+    println!("api-nobase {} headers={}", show_url(&url), show_pairs(&headers));
+    let thunk_calls = Rc::new(Cell::new(0i64));
+    let counter = thunk_calls.clone();
+    let api2 = ai_request_transport::api_with(
+        &ai_request_transport::empty_api(),
+        Some(Rc::new(move || {
+            counter.set(counter.get() + 1);
+            Vec::from(&b"https://t"[..])
+        })),
+        None,
+        None,
+        Some(Rc::new(|model: &[u8]| {
+            if model == b"big" {
+                Some(2)
+            } else {
+                None
+            }
+        })),
+    );
+    println!("thunk-before {}", thunk_calls.get());
+    let (url2, _) = ai_request_transport::resolve_api(&api2, b"/x", &[], &[]);
+    println!(
+        "api-thunk {} calls={}",
+        show_url(&url2),
+        thunk_calls.get()
+    );
+    let api3 = ai_request_transport::api_with(&api2, None, None, None, None);
+    let (url3, _) = ai_request_transport::resolve_api(&api3, b"/y", &[], &[]);
+    println!("api-keep {} calls={}", show_url(&url3), thunk_calls.get());
+    match &api3.max_values {
+        Some(pick) => println!(
+            "api-maxvalues {} {}",
+            match pick(b"big") {
+                Some(n) => n.to_string(),
+                None => "-".to_string(),
+            },
+            match pick(b"small") {
+                Some(n) => n.to_string(),
+                None => "-".to_string(),
+            }
+        ),
+        None => println!("api-maxvalues none"),
+    }
+    let chunks = ai_request_transport::embedding_chunks(
+        api3.max_values.as_ref(),
+        b"big",
+        &[b"a".to_vec(), b"b".to_vec(), b"c".to_vec()],
+    );
+    println!(
+        "api-chunks [{}]",
+        chunks
+            .iter()
+            .map(|c| c
+                .iter()
+                .map(|v| String::from_utf8_lossy(v).into_owned())
+                .collect::<Vec<_>>()
+                .join(","))
+            .collect::<Vec<_>>()
+            .join("|")
+    );
+}
+
+fn git_scenario() {
+    let cwd: &[u8] = b"/tmp";
+    let which_calls = Rc::new(Cell::new(0i64));
+    let counter = which_calls.clone();
+    let mut which = move || {
+        counter.set(counter.get() + 1);
+        Some(Vec::from(&b"/usr/bin/git"[..]))
+    };
+    // default dirs mirror the oracle host: no DEVELOPER_DIR
+    // in the driver env (run script unsets it) and the
+    // xcode-select link absent on this Linux host, so the
+    // default developer dirs apply and none exist.
+    let default_dirs = || {
+        git_executable::darwin_developer_dirs(
+            None,
+            &mut env_of(&[]),
+            &mut |_| None,
+        )
+    };
+    println!(
+        "git-linux {} calls={}",
+        hex(&git_executable::git_executable(
+            cwd,
+            &default_dirs,
+            &mut |_| false,
+            b"linux",
+            &mut which
+        )),
+        which_calls.get()
+    );
+    println!(
+        "git-darwin {} calls={}",
+        hex(&git_executable::git_executable(
+            cwd,
+            &default_dirs,
+            &mut |_| false,
+            b"darwin",
+            &mut which
+        )),
+        which_calls.get()
+    );
+    let counter = which_calls.clone();
+    let mut which_win = move || {
+        counter.set(counter.get() + 1);
+        Some(Vec::from(&b"git.exe"[..]))
+    };
+    println!(
+        "git-win {} calls={}",
+        hex(&git_executable::git_executable(
+            cwd,
+            &default_dirs,
+            &mut |_| false,
+            b"win32",
+            &mut which_win
+        )),
+        which_calls.get()
+    );
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let log = calls.clone();
+    let mut exists = move |p: &[u8]| {
+        log.borrow_mut().push(Vec::from(p));
+        p == b"/b/usr/bin/git"
+    };
+    let dirs: Vec<Vec<u8>> = [b"".as_slice(), b"rel", b"/a", b"/b", b"/usr"]
+        .iter()
+        .map(|d| Vec::from(*d))
+        .collect();
+    println!(
+        "git-shim {} calls={}",
+        hex(&git_executable::resolve_git_executable(
+            cwd,
+            Some(&dirs),
+            &default_dirs,
+            &mut exists,
+            b"darwin",
+            Some(b"/usr/bin/git")
+        )),
+        show_list(&calls.borrow())
+    );
+    let calls2 = Rc::new(RefCell::new(Vec::new()));
+    let log = calls2.clone();
+    let mut exists2 = move |p: &[u8]| {
+        log.borrow_mut().push(Vec::from(p));
+        true
+    };
+    let dirs2: Vec<Vec<u8>> = [b"/usr".as_slice(), b"/a"]
+        .iter()
+        .map(|d| Vec::from(*d))
+        .collect();
+    println!(
+        "git-shim-self {} calls={}",
+        hex(&git_executable::resolve_git_executable(
+            cwd,
+            Some(&dirs2),
+            &default_dirs,
+            &mut exists2,
+            b"darwin",
+            Some(b"/usr/bin/git")
+        )),
+        show_list(&calls2.borrow())
+    );
+    let calls3 = Rc::new(RefCell::new(Vec::new()));
+    let log = calls3.clone();
+    let mut exists3 = move |p: &[u8]| {
+        log.borrow_mut().push(Vec::from(p));
+        true
+    };
+    let dirs3: Vec<Vec<u8>> = [b"/".as_slice(), b"/a"]
+        .iter()
+        .map(|d| Vec::from(*d))
+        .collect();
+    println!(
+        "git-shim-skip {} calls={}",
+        hex(&git_executable::resolve_git_executable(
+            cwd,
+            Some(&dirs3),
+            &default_dirs,
+            &mut exists3,
+            b"darwin",
+            Some(b"/usr/bin/git")
+        )),
+        show_list(&calls3.borrow())
+    );
+}
+
+fn shell_scenario() {
+    let root: &[u8] = b"/tmp/xhj_rattle11_shell/data";
+    let now = 2000000000.0f64;
+    let cutoff = now - shell_cleanup::RETENTION_SECONDS;
+    let proj_a = "/tmp/xhj_rattle11_shell/data/shell/projA";
+    let proj_b = "/tmp/xhj_rattle11_shell/data/shell/projB";
+    // Fake FS mirroring the oracle fixture + mtimes.
+    let files: Rc<RefCell<Vec<(Vec<u8>, shell_cleanup::Kind, f64)>>> =
+        Rc::new(RefCell::new(
+            [
+                (format!("{}/sh_aaaaaaaaaaaa.out", proj_a), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/sh_bbbbbbbbbbbb.out", proj_a), shell_cleanup::Kind::Reg, now),
+                (format!("{}/sh_ccccccccccccX.out", proj_a), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/notes.txt", proj_a), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/sh_dddddddddddd.out", proj_a), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/sh_eeeeeeeeeeee.out", proj_a), shell_cleanup::Kind::Reg, cutoff),
+                (format!("{}/sh_ffffffffffff.out", proj_b), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/sh_999999999999.out", proj_b), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (format!("{}/sh_111111111111.out", proj_b), shell_cleanup::Kind::Dir, cutoff - 10.0),
+                ("/tmp/xhj_rattle11_shell/data/shell/sh_222222222222.out".to_string(), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                ("/tmp/xhj_rattle11_shell/data/shell/notdir".to_string(), shell_cleanup::Kind::Reg, cutoff - 10.0),
+                (proj_a.to_string(), shell_cleanup::Kind::Dir, now),
+                (proj_b.to_string(), shell_cleanup::Kind::Dir, now),
+                ("/tmp/xhj_rattle11_shell/data/direct.out".to_string(), shell_cleanup::Kind::Reg, cutoff - 1.0),
+            ]
+            .iter()
+            .map(|(p, k, m)| (Vec::from(p.as_bytes()), *k, *m))
+            .collect(),
+        ));
+    let entries: Vec<(Vec<u8>, Vec<Vec<u8>>)> = [
+        (
+            Vec::from(&b"/tmp/xhj_rattle11_shell/data/shell"[..]),
+            [
+                b"projA".as_slice(),
+                b"projB",
+                b"sh_222222222222.out",
+                b"notdir",
+            ]
+            .iter()
+            .map(|n| Vec::from(*n))
+            .collect(),
+        ),
+        (
+            Vec::from(proj_a.as_bytes()),
+            [
+                b"sh_aaaaaaaaaaaa.out".as_slice(),
+                b"sh_bbbbbbbbbbbb.out",
+                b"sh_ccccccccccccX.out",
+                b"notes.txt",
+                b"sh_dddddddddddd.out",
+                b"sh_eeeeeeeeeeee.out",
+            ]
+            .iter()
+            .map(|n| Vec::from(*n))
+            .collect(),
+        ),
+        (
+            Vec::from(proj_b.as_bytes()),
+            [
+                b"sh_ffffffffffff.out".as_slice(),
+                b"sh_999999999999.out",
+                b"sh_111111111111.out",
+            ]
+            .iter()
+            .map(|n| Vec::from(*n))
+            .collect(),
+        ),
+    ]
+    .to_vec();
+    let proc = |id: &[u8],
+                path: String,
+                running: bool,
+                started: f64,
+                exited: Option<f64>| shell_cleanup::Process {
+        id: Vec::from(id),
+        output_path: Vec::from(path.as_bytes()),
+        running,
+        started_at: started,
+        exited_at: exited,
+    };
+    let processes = vec![
+        proc(b"p-dup-run", format!("{}/sh_aaaaaaaaaaaa.out", proj_a), true, cutoff - 100.0, None),
+        proc(b"p-run", format!("{}/sh_dddddddddddd.out", proj_a), true, cutoff - 100.0, None),
+        proc(b"p-stale", format!("{}/sh_ffffffffffff.out", proj_b), false, cutoff - 100.0, Some(cutoff - 1.0)),
+        proc(b"p-fresh", format!("{}/sh_bbbbbbbbbbbb.out", proj_a), false, now, Some(now)),
+        proc(b"p-gone", "/nonexistent/sh_x.out".to_string(), false, now, Some(now)),
+        proc(b"p-boundary", format!("{}/sh_eeeeeeeeeeee.out", proj_a), false, cutoff, Some(cutoff)),
+        proc(b"p-removed", format!("{}/sh_999999999999.out", proj_b), false, now, Some(now)),
+        proc(b"p-dup-stale", format!("{}/sh_aaaaaaaaaaaa.out", proj_a), false, cutoff - 100.0, Some(cutoff - 1.0)),
+        proc(b"p-started-stale", format!("{}/sh_bbbbbbbbbbbb.out", proj_a), false, cutoff - 1.0, None),
+    ];
+    let terminated = Rc::new(RefCell::new(Vec::new()));
+    let log = terminated.clone();
+    let files_stat = files.clone();
+    let files_unlink = files.clone();
+    let files_exists = files.clone();
+    shell_cleanup::cleanup(
+        &mut |dir: &[u8]| {
+            entries
+                .iter()
+                .find(|(d, _)| d.as_slice() == dir)
+                .map(|(_, names)| names.clone())
+                .unwrap_or_default()
+        },
+        &mut |path: &[u8]| {
+            files_stat
+                .borrow()
+                .iter()
+                .find(|(p, _, _)| p.as_slice() == path)
+                .map(|(_, kind, mtime)| shell_cleanup::Stat {
+                    kind: *kind,
+                    mtime: *mtime,
+                })
+        },
+        &mut |path: &[u8]| {
+            let mut files = files_unlink.borrow_mut();
+            let before = files.len();
+            files.retain(|(p, _, _)| p.as_slice() != path);
+            files.len() != before
+        },
+        &mut |path: &[u8]| {
+            files_exists
+                .borrow()
+                .iter()
+                .any(|(p, _, _)| p.as_slice() == path)
+        },
+        &mut |id: &[u8]| log.borrow_mut().push(Vec::from(id)),
+        root,
+        now,
+        &processes,
+    );
+    println!("shell-terminated {}", show_list(&terminated.borrow()));
+    let candidates = [
+        format!("{}/sh_aaaaaaaaaaaa.out", proj_a),
+        format!("{}/sh_bbbbbbbbbbbb.out", proj_a),
+        format!("{}/sh_ccccccccccccX.out", proj_a),
+        format!("{}/notes.txt", proj_a),
+        format!("{}/sh_dddddddddddd.out", proj_a),
+        format!("{}/sh_eeeeeeeeeeee.out", proj_a),
+        format!("{}/sh_ffffffffffff.out", proj_b),
+        format!("{}/sh_999999999999.out", proj_b),
+        format!("{}/sh_111111111111.out", proj_b),
+        "/tmp/xhj_rattle11_shell/data/shell/sh_222222222222.out".to_string(),
+        "/tmp/xhj_rattle11_shell/data/shell/notdir".to_string(),
+    ];
+    let mut remaining: Vec<Vec<u8>> = candidates
+        .iter()
+        .filter(|path| {
+            files
+                .borrow()
+                .iter()
+                .any(|(p, _, _)| p.as_slice() == path.as_bytes())
+        })
+        .map(|path| Vec::from(path.as_bytes()))
+        .collect();
+    remaining.sort();
+    println!("shell-remaining {}", show_list(&remaining));
+    let direct: &[u8] = b"/tmp/xhj_rattle11_shell/data/direct.out";
+    let boundary = format!("{}/sh_eeeeeeeeeeee.out", proj_a);
+    let files_stat = files.clone();
+    let files_unlink = files.clone();
+    shell_cleanup::cleanup_files(
+        &mut |path: &[u8]| {
+            files_stat
+                .borrow()
+                .iter()
+                .find(|(p, _, _)| p.as_slice() == path)
+                .map(|(_, kind, mtime)| shell_cleanup::Stat {
+                    kind: *kind,
+                    mtime: *mtime,
+                })
+        },
+        &mut |path: &[u8]| {
+            let mut files = files_unlink.borrow_mut();
+            let before = files.len();
+            files.retain(|(p, _, _)| p.as_slice() != path);
+            files.len() != before
+        },
+        now,
+        &[
+            Vec::from(&b"/nonexistent/x.out"[..]),
+            Vec::from(boundary.as_bytes()),
+            Vec::from(direct),
+        ],
+    );
+    println!(
+        "shell-direct {} {}",
+        files.borrow().iter().any(|(p, _, _)| p.as_slice() == direct),
+        files
+            .borrow()
+            .iter()
+            .any(|(p, _, _)| p.as_slice() == boundary.as_bytes())
+    );
+}
+
+fn cfg_paths() -> global_paths::Paths {
+    global_paths::Paths {
+        home: Vec::from(&b"/tmp/xhj_rattle11_cfg/home"[..]),
+        data: Vec::from(&b"/tmp/xhj_rattle11_cfg/data"[..]),
+        cache: Vec::from(&b"/tmp/xhj_rattle11_cfg/cache"[..]),
+        config: Vec::from(&b"/tmp/xhj_rattle11_cfg/home/config"[..]),
+        state: Vec::from(&b"/tmp/xhj_rattle11_cfg/state"[..]),
+        tmp: Vec::from(&b"/tmp/xhj_rattle11_cfg/tmp"[..]),
+        bin: Vec::from(&b"/tmp/xhj_rattle11_cfg/bin"[..]),
+        log: Vec::from(&b"/tmp/xhj_rattle11_cfg/log"[..]),
+        repos: Vec::from(&b"/tmp/xhj_rattle11_cfg/repos"[..]),
+        db: Vec::from(&b"/tmp/xhj_rattle11_cfg/db"[..]),
+    }
+}
+
+fn show_sources(label: &str, s: &config_discovery::Sources) {
+    println!(
+        "{} system={} global={} explicit={}",
+        label,
+        match &s.system {
+            None => "-".to_string(),
+            Some((p, d)) => format!("{}:{}", hex(p), d),
+        },
+        show_opt(&s.global),
+        show_opt(&s.explicit)
+    );
+    println!("{} direct={}", label, show_list(&s.direct));
+    println!(
+        "{} project=[{}]",
+        label,
+        s.project
+            .iter()
+            .map(|(p, d)| format!("{}:{}", hex(p), d))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    println!(
+        "{} claude={} agents={}",
+        label,
+        show_list(&s.claude),
+        show_list(&s.agents)
+    );
+}
+
+fn config_scenario() {
+    let cwd: &[u8] = b"/tmp";
+    let base = "/tmp/xhj_rattle11_cfg";
+    // Fake FS mirroring the oracle fixture. Existing paths
+    // realpath to themselves except the three symlinks
+    // (and the config file reached through linkcfg).
+    let dirs: Vec<Vec<u8>> = [
+        format!("{}/home", base),
+        format!("{}/home/.claude", base),
+        format!("{}/home/.agents", base),
+        format!("{}/home/config", base),
+        format!("{}/proj", base),
+        format!("{}/proj/.claude", base),
+        format!("{}/proj/.opencode", base),
+        format!("{}/proj/sub", base),
+        format!("{}/proj/sub/.agents", base),
+        format!("{}/proj/sub/.claude", base),
+        format!("{}/proj/linkcfg", base),
+        format!("{}/proj2", base),
+    ]
+    .iter()
+    .map(|p| Vec::from(p.as_bytes()))
+    .collect();
+    let files: Vec<Vec<u8>> = [
+        format!("{}/home/config/opencode.json", base),
+        format!("{}/proj/opencode.json", base),
+        format!("{}/proj/sub/opencode.jsonc", base),
+        format!("{}/proj2/.opencode", base),
+        format!("{}/proj2/opencode.json", base),
+        format!("{}/proj/opencode.jsonc", base),
+        format!("{}/proj/linkcfg/opencode.json", base),
+    ]
+    .iter()
+    .map(|p| Vec::from(p.as_bytes()))
+    .collect();
+    let links: Vec<(Vec<u8>, Vec<u8>)> = [
+        (
+            format!("{}/proj/sub/.claude", base),
+            format!("{}/home/.claude", base),
+        ),
+        (
+            format!("{}/proj/opencode.jsonc", base),
+            format!("{}/home/config/opencode.json", base),
+        ),
+        (
+            format!("{}/proj/linkcfg", base),
+            format!("{}/home/config", base),
+        ),
+        (
+            format!("{}/proj/linkcfg/opencode.json", base),
+            format!("{}/home/config/opencode.json", base),
+        ),
+    ]
+    .iter()
+    .map(|(a, b)| (Vec::from(a.as_bytes()), Vec::from(b.as_bytes())))
+    .collect();
+    let discover = |options: &config_discovery::DiscoverOptions,
+                    start: &str|
+     -> config_discovery::Sources {
+        config_discovery::discover(
+            cwd,
+            &mut |path: &[u8]| {
+                if let Some((_, target)) =
+                    links.iter().find(|(p, _)| p.as_slice() == path)
+                {
+                    Some(target.clone())
+                } else if dirs.iter().any(|p| p.as_slice() == path)
+                    || files.iter().any(|p| p.as_slice() == path)
+                {
+                    Some(Vec::from(path))
+                } else {
+                    None
+                }
+            },
+            &mut |path: &[u8]| {
+                dirs.iter().any(|p| p.as_slice() == path)
+                    || files.iter().any(|p| p.as_slice() == path)
+            },
+            &mut |path: &[u8]| dirs.iter().any(|p| p.as_slice() == path),
+            options,
+            &cfg_paths(),
+            start.as_bytes(),
+        )
+    };
+    let opts = |global: bool, project: bool, claude: bool, explicit: Option<&[u8]>| {
+        config_discovery::DiscoverOptions {
+            global_enabled: global,
+            project_enabled: project,
+            claude_enabled: claude,
+            explicit: explicit.map(Vec::from),
+        }
+    };
+    show_sources(
+        "cfg1",
+        &discover(&opts(true, true, true, None), &format!("{}/proj/sub", base)),
+    );
+    show_sources(
+        "cfg2",
+        &discover(&opts(false, true, true, None), &format!("{}/proj/sub", base)),
+    );
+    show_sources(
+        "cfg3",
+        &discover(&opts(true, false, true, None), &format!("{}/proj/sub", base)),
+    );
+    show_sources(
+        "cfg4",
+        &discover(
+            &opts(true, true, false, Some(b"rel/../x.json")),
+            &format!("{}/proj/sub", base),
+        ),
+    );
+    show_sources(
+        "cfg5",
+        &discover(&opts(true, true, true, None), &format!("{}/home/config", base)),
+    );
+    show_sources(
+        "cfg6",
+        &discover(&opts(true, true, true, None), &format!("{}/proj/linkcfg", base)),
+    );
+    show_sources(
+        "cfg7",
+        &discover(&opts(true, true, true, None), &format!("{}/proj2", base)),
+    );
+    println!(
+        "cfg-global-files {}",
+        show_list(&config_discovery::global_files(&cfg_paths()))
+    );
+}
+
+fn main() {
+    let cwd: &[u8] = b"/tmp";
+    println!("git-consts {} {} {}", hex(git_executable::DARWIN_SHIM), hex(git_executable::XCODE_SELECT_LINK), show_list(&git_executable::default_developer_dirs()));
+    println!("posixnorm 0 {}", hex(&git_executable::posix_normalize(b"")));
+    println!("posixnorm 1 {}", hex(&git_executable::posix_normalize(b"/")));
+    println!("posixnorm 2 {}", hex(&git_executable::posix_normalize(b".")));
+    println!("posixnorm 3 {}", hex(&git_executable::posix_normalize(b"..")));
+    println!("posixnorm 4 {}", hex(&git_executable::posix_normalize(b"a/..")));
+    println!("posixnorm 5 {}", hex(&git_executable::posix_normalize(b"/a/../..")));
+    println!("posixnorm 6 {}", hex(&git_executable::posix_normalize(b"a//b/./c")));
+    println!("posixnorm 7 {}", hex(&git_executable::posix_normalize(b"/usr/bin/git")));
+    println!("posixnorm 8 {}", hex(&git_executable::posix_normalize(b"a/b/../../c")));
+    println!("posixnorm 9 {}", hex(&git_executable::posix_normalize(b"./x")));
+    println!("posixnorm 10 {}", hex(&git_executable::posix_normalize(b"../x")));
+    println!("posixnorm 11 {}", hex(&git_executable::posix_normalize(b"a/.")));
+    println!("posixnorm 12 {}", hex(&git_executable::posix_normalize(b"//a///b//")));
+    println!("posixnorm 13 {}", hex(&git_executable::posix_normalize(b"a/b/c/../../..")));
+    println!("posixnorm 14 {}", hex(&git_executable::posix_normalize(b"/..")));
+    println!("posixnorm 15 {}", hex(&git_executable::posix_normalize(b"x/")));
+    println!("posixjoin 0 {} {}", hex(&git_executable::posix_join(b"/a/", b"usr/bin/git")), git_executable::posix_is_absolute(b"/a/"));
+    println!("posixjoin 1 {} {}", hex(&git_executable::posix_join(b"/", b"usr/bin/git")), git_executable::posix_is_absolute(b"/"));
+    println!("posixjoin 2 {} {}", hex(&git_executable::posix_join(b"/a/..", b"usr/bin/git")), git_executable::posix_is_absolute(b"/a/.."));
+    println!("posixjoin 3 {} {}", hex(&git_executable::posix_join(b"", b"x")), git_executable::posix_is_absolute(b""));
+    println!("posixjoin 4 {} {}", hex(&git_executable::posix_join(b"a", b"/b")), git_executable::posix_is_absolute(b"a"));
+    println!("hostresolve 0 {}", hex(&git_executable::host_resolve(cwd, b"rel/git")));
+    println!("hostresolve 1 {}", hex(&git_executable::host_resolve(cwd, b"../git")));
+    println!("hostresolve 2 {}", hex(&git_executable::host_resolve(cwd, b"")));
+    println!("hostresolve 3 {}", hex(&git_executable::host_resolve(cwd, b"/abs/../git")));
+    println!("hostresolve 4 {}", hex(&git_executable::host_resolve(cwd, b".")));
+    println!("hostresolve 5 {}", hex(&git_executable::host_resolve(cwd, b"a/./b")));
+    println!("darwindirs 0 {}", show_list(&git_executable::darwin_developer_dirs(Some(b"  /dev  "), &mut env_of(&[]), &mut |_| None)));
+    println!("darwindirs 1 {}", show_list(&git_executable::darwin_developer_dirs(Some(b""), &mut env_of(&[]), &mut |_| Some(Vec::from(&b"/sel"[..])))));
+    println!("darwindirs 2 {}", show_list(&git_executable::darwin_developer_dirs(None, &mut env_of(&[]), &mut |_| Some(Vec::from(&b"/sel"[..])))));
+    println!("darwindirs 3 {}", show_list(&git_executable::darwin_developer_dirs(None, &mut env_of(&[]), &mut |_| None)));
+    println!("darwindirs 4 {}", show_list(&git_executable::darwin_developer_dirs(None, &mut env_of(&[(Vec::from(&b"DEVELOPER_DIR"[..]), Vec::from(&b"  /envdev\x09"[..]))]), &mut |_| None)));
+    println!("darwindirs 5 {}", show_list(&git_executable::darwin_developer_dirs(None, &mut env_of(&[(Vec::from(&b"DEVELOPER_DIR"[..]), Vec::from(&b"   "[..]))]), &mut |_| None)));
+    println!("darwindirs 6 {}", show_list(&git_executable::darwin_developer_dirs(None, &mut env_of(&[(Vec::from(&b"DEVELOPER_DIR"[..]), Vec::from(&b""[..]))]), &mut |_| Some(Vec::from(&b"/sel2"[..])))));
+    println!("darwindirs 7 {}", show_list(&git_executable::darwin_developer_dirs(Some(b"/explicit"), &mut env_of(&[(Vec::from(&b"DEVELOPER_DIR"[..]), Vec::from(&b"/env"[..]))]), &mut |_| Some(Vec::from(&b"/sel"[..])))));
+    println!("gitresolve 0 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"win32", Some(b"git.exe"))));
+    println!("gitresolve 1 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"win32", None)));
+    println!("gitresolve 2 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"win32", Some(b"/abs/git.exe"))));
+    println!("gitresolve 3 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"darwin", None)));
+    println!("gitresolve 4 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"darwin", Some(b"/opt/git"))));
+    println!("gitresolve 5 {}", hex(&git_executable::resolve_git_executable(cwd, Some(&[Vec::from(&b"/a"[..])]), &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"darwin", Some(b"usr/bin/git"))));
+    println!("gitresolve 6 {}", hex(&git_executable::resolve_git_executable(cwd, Some(&[Vec::from(&b"/a"[..]), Vec::from(&b"/b"[..])]), &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"darwin", Some(b"/usr/bin/git"))));
+    println!("gitresolve 7 {}", hex(&git_executable::resolve_git_executable(cwd, Some(&[Vec::from(&b"/a"[..])]), &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"darwin", Some(b"/usr/bin/../bin/git"))));
+    println!("gitresolve 8 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"linux", Some(b"/usr/bin/git"))));
+    println!("gitresolve 9 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"Darwin", Some(b"/usr/bin/git"))));
+    println!("gitresolve 10 {}", hex(&git_executable::resolve_git_executable(cwd, None, &|| git_executable::default_developer_dirs(), &mut |p: &[u8]| p == b"/b/usr/bin/git", b"", Some(b"/usr/bin/git"))));
+    println!("readlink-missing {}", show_opt(&None::<Vec<u8>>));
+    println!("instr-env 0 {}", hex(&instruction_builtins::environment(None, &local())));
+    println!("instr-env 1 {}", hex(&instruction_builtins::environment(Some(&instruction_builtins::Cwd { path: Vec::from(&b"/work"[..]), machine: None }), &local())));
+    println!("instr-env 2 {}", hex(&instruction_builtins::environment(Some(&instruction_builtins::Cwd { path: Vec::from(&b"/other"[..]), machine: None }), &local())));
+    println!("instr-env 3 {}", hex(&instruction_builtins::environment(Some(&instruction_builtins::Cwd { path: Vec::from(&b"/work"[..]), machine: Some(Vec::from(&b"box"[..])) }), &local())));
+    println!("instr-env 4 {}", hex(&instruction_builtins::environment(Some(&instruction_builtins::Cwd { path: Vec::new(), machine: Some(Vec::new()) }), &local())));
+    println!("instr-env 5 {}", hex(&instruction_builtins::environment(None, &local_nogit())));
+    println!("instr-date 0 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 4, mon: 0, mday: 1, year: 70 })));
+    println!("instr-date 1 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 5, mon: 0, mday: 2, year: 70 })));
+    println!("instr-date 2 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 3, mon: 11, mday: 31, year: 69 })));
+    println!("instr-date 3 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 2, mon: 1, mday: 29, year: 100 })));
+    println!("instr-date 4 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 4, mon: 0, mday: 1, year: 126 })));
+    println!("instr-date 5 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 5, mon: 0, mday: 1, year: 200 })));
+    println!("instr-date 6 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 4, mon: 1, mday: 29, year: 124 })));
+    println!("instr-date 7 {}", hex(&instruction_builtins::date_string(&instruction_builtins::Tm { wday: 1, mon: 0, mday: 1, year: 0 })));
+    let entries0 = instruction_builtins::load(None, &instruction_builtins::Tm { wday: 4, mon: 0, mday: 1, year: 70 }, &local());
+    show_entries("load0", &entries0);
+    let entries1 = instruction_builtins::load(Some(&instruction_builtins::Cwd { path: Vec::from(&b"/m"[..]), machine: Some(Vec::from(&b"box"[..])) }), &instruction_builtins::Tm { wday: 5, mon: 0, mday: 2, year: 70 }, &local_nogit());
+    show_entries("load1", &entries1);
+    show_update("same", &entries0, &entries0);
+    show_update("empty-prev", &[], &entries0);
+    show_update("empty-cur", &entries0, &[]);
+    show_update("next", &entries0, &entries1);
+    show_update("dup-prev", &[entries1[0].clone(), entries0[0].clone(), entries0[1].clone()], &entries0);
+    println!("render-empty {}", hex(&instruction_builtins::render_initial(&[])));
+    println!("fetch {} {}", if ai_request_transport::choose_fetch(true) == ai_request_transport::FetchChoice::CallFetch { "call" } else { "client" }, if ai_request_transport::choose_fetch(false) == ai_request_transport::FetchChoice::CallFetch { "call" } else { "client" });
+    println!("merge-headers 0 {}", show_pairs(&ai_request_transport::merge_headers(&pairs(&[(b"A", b"1"), (b"b", b"2"), (b"A", b"3")]), &pairs(&[(b"a", b"9"), (b"C", b"4"), (b"c", b"5")]))));
+    println!("merge-headers 1 {}", show_pairs(&ai_request_transport::merge_headers(&pairs(&[]), &pairs(&[]))));
+    println!("merge-headers 2 {}", show_pairs(&ai_request_transport::merge_headers(&pairs(&[(b"X", b"1")]), &pairs(&[]))));
+    println!("merge-headers 3 {}", show_pairs(&ai_request_transport::merge_headers(&pairs(&[]), &pairs(&[(b"X", b"1")]))));
+    println!("merge-headers 4 {}", show_pairs(&ai_request_transport::merge_headers(&pairs(&[(b"Content-Type", b"a"), (b"x-1", b"b")]), &pairs(&[(b"content-type", b"c")]))));
+    println!("header 0 {}", show_opt(&ai_request_transport::header(&pairs(&[(b"X", b"1"), (b"x", b"2")]), b"X")));
+    println!("header 1 {}", show_opt(&ai_request_transport::header(&pairs(&[]), b"X")));
+    println!("header 2 {}", show_opt(&ai_request_transport::header(&pairs(&[(b"a", b"1")]), b"A")));
+    println!("header 3 {}", show_opt(&ai_request_transport::header(&pairs(&[(b"a", b"1")]), b"b")));
+    println!("url 0 {}", show_url(&ai_request_transport::render_url(b"https://h/", b"/p", &query(&[(b"a", &[b"1", b"2"]), (b"b", &[])]))));
+    println!("url 1 {}", show_url(&ai_request_transport::render_url(b"https://h?x=1&a=old&y=2", b"", &query(&[(b"a", &[b"new"])]))));
+    println!("url 2 {}", show_url(&ai_request_transport::render_url(b"", b"rel", &query(&[]))));
+    println!("url 3 {}", show_url(&ai_request_transport::render_url(b"https://h", b"/p q", &query(&[]))));
+    println!("url 4 {}", show_url(&ai_request_transport::render_url(b"https://h", b"/p?flag&=v&&a=1", &query(&[(b"flag", &[b"z"]), (b"", &[b"e"])]))));
+    println!("url 5 {}", show_url(&ai_request_transport::render_url(b"https://h///", b"p", &query(&[(b"k k", &[b"v&=?/~*'()!-_."])]))));
+    println!("url 6 {}", show_url(&ai_request_transport::render_url(b"ftp://h", b"", &query(&[]))));
+    println!("url 7 {}", show_url(&ai_request_transport::render_url(b"https:///p", b"", &query(&[]))));
+    println!("url 8 {}", show_url(&ai_request_transport::render_url(b"a+b-c.d://h", b"", &query(&[(b"a", &[])]))));
+    println!("url 9 {}", show_url(&ai_request_transport::render_url(b"https://h", b"/p", &query(&[(b"a", &[b"1"]), (b"a", &[b"2"])]))));
+    println!("url 10 {}", show_url(&ai_request_transport::render_url(b"https://h", b"/p?a=1&b=2&a=3", &query(&[(b"a", &[b"9", b"8"])]))));
+    println!("url 11 {}", show_url(&ai_request_transport::render_url(b"https://h", b"/p?a=1", &query(&[(b"b", &[b"2"]), (b"a", &[])]))));
+    println!("url 12 {}", show_url(&ai_request_transport::render_url(b"1http://h", b"", &query(&[]))));
+    println!("url 13 {}", show_url(&ai_request_transport::render_url(b"http://h", b"", &query(&[(b"x", &[b"\xc3\x83\xc2\xa9", b"\x01\x7f"])]))));
+    println!("url 14 {}", show_url(&ai_request_transport::render_url(b"https://h/", b"", &query(&[]))));
+    println!("url 15 {}", show_url(&ai_request_transport::render_url(b"https://h", b"?a=1", &query(&[]))));
+    println!("url-opt {} {}", show_url(&ai_request_transport::render_url_opt(None, b"https://h/p", &[])), show_url(&ai_request_transport::render_url_opt(Some(b"https://h"), b"/p", &query(&[(b"a", &[b"1"])]))));
+    println!("trim-base 0 {}", hex(&ai_core::trim_base_url(b"https://h///")));
+    println!("trim-base 1 {}", hex(&ai_core::trim_base_url(b"/")));
+    println!("trim-base 2 {}", hex(&ai_core::trim_base_url(b"")));
+    println!("trim-base 3 {}", hex(&ai_core::trim_base_url(b"a/b/")));
+    println!("trim-base 4 {}", hex(&ai_core::trim_base_url(b"https://h")));
+    println!("encode 0 {}", hex(&ai_core::encode_uri_component(b"abc-_.!~*'()")));
+    println!("encode 1 {}", hex(&ai_core::encode_uri_component(b"a b&c=d")));
+    println!("encode 2 {}", hex(&ai_core::encode_uri_component(b"\xc3\x83\xc2\xa9")));
+    println!("encode 3 {}", hex(&ai_core::encode_uri_component(b"%")));
+    println!("encode 4 {}", hex(&ai_core::encode_uri_component(b"")));
+    println!("valid-url 0 {}", ai_core::valid_url(b"https://h"));
+    println!("valid-url 1 {}", ai_core::valid_url(b"https:///p"));
+    println!("valid-url 2 {}", ai_core::valid_url(b"https://"));
+    println!("valid-url 3 {}", ai_core::valid_url(b"://h"));
+    println!("valid-url 4 {}", ai_core::valid_url(b"a://h x"));
+    println!("valid-url 5 {}", ai_core::valid_url(b"a://h/x y"));
+    println!("valid-url 6 {}", ai_core::valid_url(b"a-b+c.d://h"));
+    println!("valid-url 7 {}", ai_core::valid_url(b"a://h?x=1"));
+    { let chunks = ai_request_transport::embedding_chunks(None, b"m", &[Vec::from(&b"a"[..]), Vec::from(&b"b"[..])]); println!("chunks 0 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let chunks = ai_request_transport::embedding_chunks(None, b"m", &[Vec::from(&b""[..])][..0]); println!("chunks 1 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(2)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..]), Vec::from(&b"b"[..]), Vec::from(&b"c"[..]), Vec::from(&b"d"[..]), Vec::from(&b"e"[..])]); println!("chunks 2 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(0)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..])]); println!("chunks 3 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(-3)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..]), Vec::from(&b"b"[..])]); println!("chunks 4 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(99)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..])]); println!("chunks 5 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(2)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b""[..])][..0]); println!("chunks 6 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| Some(1)); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..]), Vec::from(&b"b"[..])]); println!("chunks 7 {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    { let pick: std::rc::Rc<dyn Fn(&[u8]) -> Option<i64> + Drop + 'static> = std::rc::Rc::new(|_| None); let chunks = ai_request_transport::embedding_chunks(Some(&pick), b"m", &[Vec::from(&b"a"[..]), Vec::from(&b"b"[..])]); println!("chunks-picknone {} [{}]", chunks.len(), chunks.iter().map(|c| c.iter().map(|v| String::from_utf8_lossy(v).into_owned()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>().join("|")); }
+    println!("merge-query {}", ai_request_transport::merge_query(&query(&[(b"A", &[b"1"]), (b"b", &[b"2"])]), &query(&[(b"a", &[b"9"])])).iter().map(|(k, vs)| format!("{}={}", hex(k), vs.iter().map(|v| hex(v)).collect::<Vec<_>>().join("+"))).collect::<Vec<_>>().join(","));
+    println!("outfile 0 {}", shell_cleanup::is_output_file(b"sh_0123456789ab.out"));
+    println!("outfile 1 {}", shell_cleanup::is_output_file(b"sh_0123456789abX.out"));
+    println!("outfile 2 {}", shell_cleanup::is_output_file(b"sh_0123456789a.out"));
+    println!("outfile 3 {}", shell_cleanup::is_output_file(b"sh_0123456789ABC.out"));
+    println!("outfile 4 {}", shell_cleanup::is_output_file(b"sh_0123456789ab.out.bak"));
+    println!("outfile 5 {}", shell_cleanup::is_output_file(b"sh_.out"));
+    println!("outfile 6 {}", shell_cleanup::is_output_file(b"xh_0123456789ab.out"));
+    println!("outfile 7 {}", shell_cleanup::is_output_file(b"sh_0123456789ab.out "));
+    println!("outfile 8 {}", shell_cleanup::is_output_file(b"sh_0123456789ab..out"));
+    println!("outfile 9 {}", shell_cleanup::is_output_file(b"sh_zzzzzzzzzzzz.out"));
+    println!("outfile 10 {}", shell_cleanup::is_output_file(b"sh_0123456789ab.out/out"));
+    println!("outfile 11 {}", shell_cleanup::is_output_file(b""));
+    println!("shell-consts {} {}", hex(shell_cleanup::DIRECTORY), shell_cleanup::RETENTION_SECONDS as i64);
+    println!("cd-normalize 0 {}", hex(&config_discovery::normalize(cwd, b"/a/b/../c")));
+    println!("cd-normalize 1 {}", hex(&config_discovery::normalize(cwd, b"/")));
+    println!("cd-normalize 2 {}", hex(&config_discovery::normalize(cwd, b"")));
+    println!("cd-normalize 3 {}", hex(&config_discovery::normalize(cwd, b"rel/path")));
+    println!("cd-normalize 4 {}", hex(&config_discovery::normalize(cwd, b"/a//b/./c/")));
+    println!("cd-normalize 5 {}", hex(&config_discovery::normalize(cwd, b"..")));
+    println!("cd-normalize 6 {}", hex(&config_discovery::normalize(cwd, b"/../..")));
+    println!("cd-normalize 7 {}", hex(&config_discovery::normalize(cwd, b"a/../../b")));
+    println!("cd-normalize 8 {}", hex(&config_discovery::normalize(cwd, b".")));
+    println!("cd-normalize 9 {}", hex(&config_discovery::normalize(cwd, b"/a/.")));
+    println!("cd-up 0 {}", show_list(&config_discovery::directories_up(cwd, b"/a/b/c")));
+    println!("cd-up 1 {}", show_list(&config_discovery::directories_up(cwd, b"/")));
+    println!("cd-up 2 {}", show_list(&config_discovery::directories_up(cwd, b"x/y")));
+    println!("cd-up 3 {}", show_list(&config_discovery::directories_up(cwd, b"/a")));
+    println!("cd-dedup {}", show_list(&config_discovery::dedup(&[Vec::from(&b"a"[..]), Vec::from(&b"b"[..]), Vec::from(&b"a"[..]), Vec::from(&b"c"[..]), Vec::from(&b"b"[..]), Vec::new()])));
+    println!("cd-parent 0 {} {}", hex(&config_discovery::parent(cwd, b"/")), hex(&filename_util::basename(b"/")));
+    println!("cd-parent 1 {} {}", hex(&config_discovery::parent(cwd, b"/a")), hex(&filename_util::basename(b"/a")));
+    println!("cd-parent 2 {} {}", hex(&config_discovery::parent(cwd, b"a/b")), hex(&filename_util::basename(b"a/b")));
+    println!("cd-parent 3 {} {}", hex(&config_discovery::parent(cwd, b"/a/b/")), hex(&filename_util::basename(b"/a/b/")));
+    println!("cd-parent 4 {} {}", hex(&config_discovery::parent(cwd, b"")), hex(&filename_util::basename(b"")));
+    println!("basename 0 {}", hex(&filename_util::basename(b"a/")));
+    println!("basename 1 {}", hex(&filename_util::basename(b"a/b/")));
+    println!("basename 2 {}", hex(&filename_util::basename(b"//a//b//")));
+    println!("basename 3 {}", hex(&filename_util::basename(b".")));
+    println!("basename 4 {}", hex(&filename_util::basename(b"..")));
+    println!("basename 5 {}", hex(&filename_util::basename(b"a/.")));
+    println!("cd-consts {} {}", show_list(&config_discovery::names()), hex(config_discovery::SYSTEM_DIRECTORY));
+    api_scenario();
+    git_scenario();
+    shell_scenario();
+    config_scenario();
+}
+

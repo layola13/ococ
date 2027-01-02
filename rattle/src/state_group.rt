@@ -1,0 +1,315 @@
+// Port of OCaml lib/state_group.ml (cat-sla, frozen
+// oracle, 135 lines): State group semantics. Transforms
+// registered into a group detach together when any
+// grouped transform fails on replay; the failure is
+// reported once with the failing domain name and a
+// refresh thunk notifying every affected domain once
+// (deduplicated by domain name, first notifier wins);
+// a disabled group ignores later registrations;
+// notification failure after successful replay
+// propagates without disabling. batch coalesces
+// notify_batched until the outermost batch exits
+// (duplicates kept, FIFO flush; a body error leaves the
+// pending list for the next batch, a flush error drops
+// the rest). Oracle exceptions are the Err channel
+// carrying the Failure message payload; failure.message
+// is Printexc.to_string of that Failure, i.e.
+// Failure(<OCaml %S quoting>). The domain value type S
+// is mutated through interior mutability by transforms
+// (oracle 'a is typically a ref/record); rebuild starts
+// from a fresh initial() and a failed replay leaves the
+// previous value in place, with the failing transform
+// still registered (plain) or detached with its group
+// (grouped). Detach thunks run in reverse registration
+// order on disable (oracle cons list).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub type Error = Vec<u8>;
+pub type Notify = Rc<dyn Fn() -> Result<(), Error> + Drop + 'static>;
+pub type Refresh = Rc<dyn Fn() -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Clone, Drop)]
+pub struct Failure {
+    pub state: Vec<u8>,
+    pub message: Vec<u8>,
+}
+
+pub type OnFailure =
+    Rc<dyn Fn(&Failure, Refresh) -> Result<(), Error> + Drop + 'static>;
+
+fn quote_ocaml(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+fn failure_message(payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"Failure("[..]);
+    out.extend_from_slice(&quote_ocaml(payload));
+    out.push(b')');
+    out
+}
+
+type Transform<S> = Rc<dyn Fn(&S) -> Result<(), Error> + Drop + 'static>;
+
+#[derive(Drop)]
+struct DomainInner<S: 'static> {
+    name: Vec<u8>,
+    initial: Rc<dyn Fn() -> S + Drop + 'static>,
+    notify: Notify,
+    transforms: Vec<(i64, Transform<S>)>,
+    value: S,
+    next_id: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Domain<S: 'static> {
+    inner: Rc<RefCell<DomainInner<S>>>,
+}
+
+pub fn create_domain<S>(
+    name: &[u8],
+    initial: Rc<dyn Fn() -> S + Drop + 'static>,
+    notify: Notify,
+) -> Domain<S> {
+    let value = initial();
+    Domain {
+        inner: Rc::new(RefCell::new(DomainInner {
+            name: Vec::from(name),
+            initial,
+            notify,
+            transforms: Vec::new(),
+            value,
+            next_id: 0,
+        })),
+    }
+}
+
+pub fn get<S: Clone>(domain: &Domain<S>) -> S {
+    domain.inner.borrow().value.clone()
+}
+
+pub fn rebuild<S: Drop>(domain: &Domain<S>) -> Result<(), Error> {
+    let (initial, transforms) = {
+        let inner = domain.inner.borrow();
+        (inner.initial.clone(), inner.transforms.clone())
+    };
+    let value = initial();
+    for (_, transform) in &transforms {
+        transform(&value)?;
+    }
+    domain.inner.borrow_mut().value = value;
+    Ok(())
+}
+
+#[derive(Drop)]
+struct GroupInner {
+    on_failure: OnFailure,
+    disabled: bool,
+    // Detach thunks, most recent first (oracle cons).
+    members: Vec<Rc<dyn Fn() + Drop + 'static>>,
+    domains: Vec<Vec<u8>>,
+    notifiers: Vec<(Vec<u8>, Notify)>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Group {
+    inner: Rc<RefCell<GroupInner>>,
+}
+
+pub fn group(on_failure: OnFailure) -> Group {
+    Group {
+        inner: Rc::new(RefCell::new(GroupInner {
+            on_failure,
+            disabled: false,
+            members: Vec::new(),
+            domains: Vec::new(),
+            notifiers: Vec::new(),
+        })),
+    }
+}
+
+fn refresh_of(group: &Group) -> Refresh {
+    let group = group.clone();
+    Rc::new(move || {
+        let notifiers = group.inner.borrow().notifiers.clone();
+        for (_, notify) in &notifiers {
+            notify()?;
+        }
+        Ok(())
+    })
+}
+
+// Disable once: detach every member (reverse
+// registration order), then report with a refresh
+// thunk. A raising report propagates after detaching.
+pub fn disable(group: &Group, failure: Failure) -> Result<(), Error> {
+    let (members, on_failure) = {
+        let mut inner = group.inner.borrow_mut();
+        if inner.disabled {
+            return Ok(());
+        }
+        inner.disabled = true;
+        (
+            std::mem::take(&mut inner.members),
+            inner.on_failure.clone(),
+        )
+    };
+    for detach in &members {
+        detach();
+    }
+    on_failure(&failure, refresh_of(group))
+}
+
+pub type Registration = Box<dyn Fn() + Drop>;
+
+pub fn transform_grouped_opt<S: Clone + Drop + 'static>(
+    group: Option<&Group>,
+    domain: &Domain<S>,
+    transform: Transform<S>,
+) -> Result<Registration, Error>
+where
+    Domain<S>: 'static,
+{
+    if let Some(group) = group {
+        if group.inner.borrow().disabled {
+            return Ok(Box::new(|| {}));
+        }
+    }
+    let id = {
+        let mut inner = domain.inner.borrow_mut();
+        let id = inner.next_id;
+        inner.next_id = id + 1;
+        inner.transforms.push((id, transform));
+        id
+    };
+    let detach: Rc<dyn Fn() + Drop + 'static> = {
+        let domain = domain.clone();
+        Rc::new(move || {
+            domain
+                .inner
+                .borrow_mut()
+                .transforms
+                .retain(|(existing, _)| *existing != id);
+            let _ = rebuild(&domain);
+        })
+    };
+    if let Some(group) = group {
+        let (name, notify) = {
+            let inner = domain.inner.borrow();
+            (inner.name.clone(), inner.notify.clone())
+        };
+        let mut inner = group.inner.borrow_mut();
+        inner.members.insert(0, detach.clone());
+        if !inner.domains.contains(&name) {
+            inner.domains.push(name.clone());
+            inner.notifiers.push((name, notify));
+        }
+    }
+    if let Err(payload) = rebuild(domain) {
+        match group {
+            Some(group) => {
+                let failure = Failure {
+                    state: domain.inner.borrow().name.clone(),
+                    message: failure_message(&payload),
+                };
+                disable(group, failure)?;
+                let _ = rebuild(domain);
+            }
+            None => return Err(payload),
+        }
+    }
+    let notify = domain.inner.borrow().notify.clone();
+    notify()?;
+    Ok(Box::new(move || detach()))
+}
+
+pub fn transform_plain<S: Clone + Drop + 'static>(
+    domain: &Domain<S>,
+    transform: Transform<S>,
+) -> Result<Registration, Error> {
+    transform_grouped_opt(None, domain, transform)
+}
+
+pub fn transform_grouped<S: Clone + Drop + 'static>(
+    group: &Group,
+    domain: &Domain<S>,
+    transform: Transform<S>,
+) -> Result<Registration, Error> {
+    transform_grouped_opt(Some(group), domain, transform)
+}
+
+// The group argument is ignored, as in the oracle.
+pub fn reload<S: Drop>(domain: &Domain<S>) -> Result<(), Error> {
+    rebuild(domain)
+}
+
+pub fn reload_grouped<S: Drop>(group: &Group, domain: &Domain<S>) -> Result<(), Error> {
+    if let Err(payload) = rebuild(domain) {
+        let failure = Failure {
+            state: domain.inner.borrow().name.clone(),
+            message: failure_message(&payload),
+        };
+        disable(group, failure)?;
+        let _ = rebuild(domain);
+    }
+    Ok(())
+}
+
+thread_local! {
+    static BATCH_DEPTH: RefCell<i64> = RefCell::new(0);
+    // Pending notifies, most recent first (oracle cons).
+    static PENDING: RefCell<Vec<Notify>> = RefCell::new(Vec::new());
+}
+
+pub fn batch<T: Drop, F>(run: F) -> Result<T, Error>
+where
+    F: FnOnce() -> Result<T, Error>,
+{
+    BATCH_DEPTH.with(|depth| *depth.borrow_mut() += 1);
+    let result = run();
+    let outermost = BATCH_DEPTH.with(|depth| {
+        let mut depth = depth.borrow_mut();
+        *depth -= 1;
+        *depth == 0
+    });
+    let result = result?;
+    if outermost {
+        let mut pending =
+            PENDING.with(|pending| std::mem::take(&mut *pending.borrow_mut()));
+        pending.reverse();
+        for notify in &pending {
+            notify()?;
+        }
+    }
+    Ok(result)
+}
+
+pub fn notify_batched<S>(domain: &Domain<S>) -> Result<(), Error> {
+    let notify = domain.inner.borrow().notify.clone();
+    if BATCH_DEPTH.with(|depth| *depth.borrow()) > 0 {
+        PENDING.with(|pending| pending.borrow_mut().insert(0, notify));
+        Ok(())
+    } else {
+        notify()
+    }
+}

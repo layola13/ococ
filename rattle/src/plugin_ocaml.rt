@@ -1,0 +1,114 @@
+// Port of OCaml lib/plugin_ocaml.ml (cat-sla, frozen
+// oracle, 90 lines): OCaml plugin entry classification
+// and migration errors. is_executable_file is an injected
+// host closure with the oracle contract (Unix.stat
+// follows symlinks, kind S_REG, access X_OK, any
+// Unix_error is false); classification consults it only
+// after the JS-extension and .ml checks, so a JS or .ml
+// path never touches the filesystem. JS extension match
+// is ASCII case-insensitive; the .ml suffix is
+// case-sensitive (probed: plug.ML executable classifies
+// Ocaml_executable).
+
+use crate::filename_util;
+
+pub const JS_EXTENSIONS: [&[u8]; 8] = [
+    b".js", b".mjs", b".cjs", b".jsx", b".ts", b".tsx", b".mts", b".cts",
+];
+
+pub fn has_js_extension(path: &[u8]) -> bool {
+    let lower: Vec<u8> = path.iter().map(|c| c.to_ascii_lowercase()).collect();
+    JS_EXTENSIONS
+        .iter()
+        .any(|suffix| lower.ends_with(suffix))
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum EntryKind {
+    OcamlExecutable,
+    JsEntry,
+    OcamlSource,
+    Other,
+}
+
+pub fn classify<E>(is_executable_file: &mut E, path: &[u8]) -> EntryKind
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    if has_js_extension(path) {
+        EntryKind::JsEntry
+    } else if path.ends_with(b".ml") {
+        EntryKind::OcamlSource
+    } else if is_executable_file(path) {
+        EntryKind::OcamlExecutable
+    } else {
+        EntryKind::Other
+    }
+}
+
+pub fn migration_error(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"JS/TS plugin "[..]);
+    out.extend_from_slice(path);
+    out.extend_from_slice(
+        b" is not supported: opencode-fast 0.1.13 removed the Bun/Node plugin runtime. Migrate the plugin to OCaml: ship a compiled OCaml executable named \"server\" (and/or \"tui\") in the plugin directory speaking the NDJSON plugin protocol (see docs/PLUGIN-OCAML.md).",
+    );
+    out
+}
+
+pub fn tui_migration_error(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"JS/TS TUI plugin "[..]);
+    out.extend_from_slice(path);
+    out.extend_from_slice(
+        b" is not supported: opencode-fast 0.1.13 removed the Bun/Node plugin runtime. Migrate the plugin to OCaml: ship a compiled OCaml executable named \"tui\" in the plugin directory speaking the NDJSON TUI plugin protocol (see docs/PLUGIN-OCAML.md).",
+    );
+    out
+}
+
+pub fn source_error(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::from(&b"OCaml plugin source "[..]);
+    out.extend_from_slice(path);
+    out.extend_from_slice(
+        b" must be compiled first: build it with ocamlopt/dune and ship the executable as \"server\" (and/or \"tui\") in the plugin directory (see docs/PLUGIN-OCAML.md).",
+    );
+    out
+}
+
+// First base whose Filename.concat candidate is an
+// executable file; bases are tried in order and the
+// search stops at the first hit.
+pub fn resolve_entry<E>(
+    is_executable_file: &mut E,
+    directory: &[u8],
+    bases: &[&[u8]],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    for base in bases {
+        let candidate = filename_util::concat(directory, base);
+        if is_executable_file(&candidate) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn resolve_server_entry<E>(
+    is_executable_file: &mut E,
+    directory: &[u8],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    resolve_entry(is_executable_file, directory, &[b"server", b"index", b"plugin"])
+}
+
+pub fn resolve_tui_entry<E>(
+    is_executable_file: &mut E,
+    directory: &[u8],
+) -> Option<Vec<u8>>
+where
+    E: FnMut(&[u8]) -> bool + Drop,
+{
+    resolve_entry(is_executable_file, directory, &[b"tui"])
+}

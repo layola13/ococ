@@ -1,0 +1,135 @@
+// Subset of OCaml lib/ai_core.ml (cat-sla, frozen
+// oracle): the Endpoint section only (trim_base_url /
+// encode_uri_component / valid_url / apply_query /
+// endpoint_render, oracle lines 867-965), needed by
+// ai_request_transport. Probed quirks: trim_base_url
+// strips ALL trailing slashes (https://h/// + "p" renders
+// https://hp); valid_url accepts any scheme of
+// [A-Za-z0-9+-.] with // and a non-empty host not starting
+// with / and containing no space (https:///p rejects,
+// a+b-c.d://h accepts); apply_query replaces existing
+// params at their first index, drops empty &-parts, a
+// bare flag parses as (flag,""), and a query whose values
+// are all empty still appends a trailing "?".
+
+pub fn trim_base_url(value: &[u8]) -> Vec<u8> {
+    let mut len = value.len();
+    while len > 0 && value[len - 1] == b'/' {
+        len -= 1;
+    }
+    Vec::from(&value[..len])
+}
+
+pub fn encode_uri_component(value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &c in value {
+        if c.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&c) {
+            out.push(c);
+        } else {
+            out.extend_from_slice(format!("%{:02X}", c).as_bytes());
+        }
+    }
+    out
+}
+
+pub fn valid_url(value: &[u8]) -> bool {
+    let colon = match value.iter().position(|&c| c == b':') {
+        Some(colon) if colon > 0 => colon,
+        _ => return false,
+    };
+    let scheme = &value[..colon];
+    let rest = &value[colon + 1..];
+    scheme
+        .iter()
+        .all(|&c| c.is_ascii_alphanumeric() || b"+-.".contains(&c))
+        && rest.len() > 2
+        && &rest[..2] == b"//"
+        && {
+            let host = &rest[2..];
+            !host.is_empty() && host[0] != b'/' && !host.contains(&b' ')
+        }
+}
+
+pub fn apply_query(url: &[u8], query: &[(Vec<u8>, Vec<Vec<u8>>)]) -> Vec<u8> {
+    if query.is_empty() {
+        return Vec::from(url);
+    }
+    let (base, mut params): (Vec<u8>, Vec<(Vec<u8>, Vec<u8>)>) =
+        match url.iter().position(|&c| c == b'?') {
+            Some(i) => {
+                let existing = url[i + 1..]
+                    .split(|&c| c == b'&')
+                    .filter(|part| !part.is_empty())
+                    .map(|part| match part.iter().position(|&c| c == b'=') {
+                        Some(eq) => {
+                            (Vec::from(&part[..eq]), Vec::from(&part[eq + 1..]))
+                        }
+                        None => (Vec::from(part), Vec::new()),
+                    })
+                    .collect();
+                (Vec::from(&url[..i]), existing)
+            }
+            None => (Vec::from(url), Vec::new()),
+        };
+    for (key, values) in query {
+        let encoded_key = encode_uri_component(key);
+        let first_index = params.iter().position(|(k, _)| *k == encoded_key);
+        let kept: Vec<(Vec<u8>, Vec<u8>)> = params
+            .into_iter()
+            .filter(|(k, _)| *k != encoded_key)
+            .collect();
+        let additions: Vec<(Vec<u8>, Vec<u8>)> = values
+            .iter()
+            .map(|value| (encoded_key.clone(), encode_uri_component(value)))
+            .collect();
+        params = match first_index {
+            None => {
+                let mut out = kept;
+                out.extend(additions);
+                out
+            }
+            Some(index) => {
+                let mut out = Vec::new();
+                let mut inserted = false;
+                for (i, item) in kept.into_iter().enumerate() {
+                    if i == index {
+                        out.extend(additions.iter().cloned());
+                        inserted = true;
+                    }
+                    out.push(item);
+                }
+                if !inserted {
+                    out.extend(additions);
+                }
+                out
+            }
+        };
+    }
+    let mut out = base;
+    out.push(b'?');
+    for (i, (k, v)) in params.iter().enumerate() {
+        if i > 0 {
+            out.push(b'&');
+        }
+        out.extend_from_slice(k);
+        out.push(b'=');
+        out.extend_from_slice(v);
+    }
+    out
+}
+
+pub fn endpoint_render(
+    base_url: Option<&[u8]>,
+    path: &[u8],
+    query: &[(Vec<u8>, Vec<Vec<u8>>)],
+) -> Result<Vec<u8>, Vec<u8>> {
+    let mut url = trim_base_url(base_url.unwrap_or(b""));
+    url.extend_from_slice(path);
+    if valid_url(&url) {
+        Ok(apply_query(&url, query))
+    } else {
+        let mut error = Vec::from(&b"InvalidRequest: Invalid request URL: "[..]);
+        error.extend_from_slice(&url);
+        Err(error)
+    }
+}

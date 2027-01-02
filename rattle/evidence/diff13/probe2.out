@@ -1,0 +1,45 @@
+sc transient transport=true
+sc transient timeout=true
+sc transient 408=true
+sc transient 429=true
+sc transient 500=true
+sc transient 502=true
+sc transient 503=true
+sc transient 504=true
+sc transient 404=false
+sc transient 200=false
+sc transient invalid=false
+sc transient msg=false
+sc transient num500=false
+sc interval=600000 unread=86400000 fp=2bb80d537b1da3e3
+sc first=ok:v1 loads=1
+sc fresh=ok:v1 loads=1
+sc fresh-edge=ok:v1 loads=1
+sc stale=ok:v2 loads=2
+sc force=ok:v3 loads=3
+sc custom-interval=ok:v4 loads=4
+sc failure=fail:nope loads=1
+sc failure-fresh=fail:nope loads=1
+sc keep-first=ok:good
+sc keep-kept=ok:good
+sc keep-false=fail:bad
+sc die=die:boom loads=1
+sc die-reload=ok:alive loads=2
+sc interrupt=interrupt loads=1
+sc interrupt-reload=ok:resumed loads=2
+sc die2-first=ok:good2
+sc die2-die=die:x
+sc die2-fresh-old=ok:good2
+sc retry t0 loads=1 poll=false
+sc retry t999 loads=1
+sc retry t1000 loads=2
+sc retry t3000 loads=3
+sc retry done=ok:recovered loads=4
+sc retry-exhausted=fail:always loads=4
+sc nontransient=fail:perm loads=1
+sc join same-handle=true loads=1
+sc join result=ok:joined loads=2
+sc evict-edge=ok:v1 loads=2
+sc evict-extended=ok:v4 loads=4
+sc evicted=ok:w3 loads=3
+sc get=ok:w3

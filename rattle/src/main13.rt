@@ -1,0 +1,947 @@
+// Differential driver, slice 13: state_group /
+// session_execution / plugin_ocaml / shared_cache.
+// Mirrors
+// diff13/oracle_main13.ml scenario for scenario;
+// session_execution runs on virtual thread ids,
+// plugin_ocaml on a fake executable set mirroring the
+// oracle's /tmp fixture.
+pub mod filename_util;
+pub mod plugin_ocaml;
+pub mod sha256;
+pub mod shared_cache;
+pub mod session_execution;
+pub mod state_group;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use session_execution::{AwaitStep, Claim};
+use state_group::{Domain, Error, Notify};
+
+type Cell = Rc<RefCell<i64>>;
+type Events = Rc<RefCell<Vec<Vec<u8>>>>;
+
+fn s(text: &str) -> Vec<u8> {
+    Vec::from(text.as_bytes())
+}
+
+fn show(label: &str, value: &[u8]) {
+    println!("{}={}", label, String::from_utf8_lossy(value));
+}
+
+fn join_events(events: &Events) -> Vec<u8> {
+    events.borrow().join(&b","[..])
+}
+
+fn log(events: &Events, text: Vec<u8>) {
+    events.borrow_mut().push(text);
+}
+
+fn counter_notify(count: Rc<RefCell<i64>>) -> Notify {
+    Rc::new(move || {
+        *count.borrow_mut() += 1;
+        Ok(())
+    })
+}
+
+fn event_notify(events: Events, name: &[u8]) -> Notify {
+    let mut label = s("notify:");
+    label.extend_from_slice(name);
+    Rc::new(move || {
+        log(&events, label.clone());
+        Ok(())
+    })
+}
+
+fn make_domain(name: &[u8], notify: Notify) -> Domain<Cell> {
+    state_group::create_domain(
+        name,
+        Rc::new(|| Rc::new(RefCell::new(0))),
+        notify,
+    )
+}
+
+fn value(domain: &Domain<Cell>) -> i64 {
+    *state_group::get(domain).borrow()
+}
+
+fn add(
+    delta: i64,
+) -> Rc<dyn Fn(&Cell) -> Result<(), Error> + Drop + 'static> {
+    Rc::new(move |v: &Cell| {
+        *v.borrow_mut() += delta;
+        Ok(())
+    })
+}
+
+fn log_add(
+    events: Events,
+    label: &[u8],
+    delta: i64,
+) -> Rc<dyn Fn(&Cell) -> Result<(), Error> + Drop + 'static> {
+    let mut text = s("apply:");
+    text.extend_from_slice(label);
+    Rc::new(move |v: &Cell| {
+        log(&events, text.clone());
+        *v.borrow_mut() += delta;
+        Ok(())
+    })
+}
+
+fn fail(
+    message: &[u8],
+) -> Rc<dyn Fn(&Cell) -> Result<(), Error> + Drop + 'static> {
+    let message = Vec::from(message);
+    Rc::new(move |_: &Cell| Err(message.clone()))
+}
+
+fn main() {
+    // state_group plain
+    let notifies = Rc::new(RefCell::new(0));
+    let d = make_domain(b"d", counter_notify(notifies.clone()));
+    let r1 = state_group::transform_plain(&d, add(1)).unwrap();
+    let r2 = state_group::transform_plain(
+        &d,
+        Rc::new(|v: &Cell| {
+            let next = *v.borrow() * 10;
+            *v.borrow_mut() = next;
+            Ok(())
+        }),
+    )
+    .unwrap();
+    let r3 = state_group::transform_plain(&d, add(5)).unwrap();
+    println!("sg plain v={} n={}", value(&d), notifies.borrow());
+    (r2)();
+    println!("sg dispose-mid v={} n={}", value(&d), notifies.borrow());
+    (r1)();
+    (r1)();
+    println!("sg dispose1 v={} n={}", value(&d), notifies.borrow());
+    (r3)();
+    println!("sg dispose-all v={} n={}", value(&d), notifies.borrow());
+    let d2 = state_group::create_domain(
+        b"d2",
+        Rc::new(|| Rc::new(RefCell::new(5))),
+        counter_notify(notifies.clone()),
+    );
+    let before = *notifies.borrow();
+    match state_group::transform_plain(&d2, fail(b"boom")) {
+        Ok(_) => println!("sg plainfail no-raise"),
+        Err(m) => println!(
+            "sg plainfail raised {} v={} ndelta={}",
+            String::from_utf8_lossy(&m),
+            value(&d2),
+            *notifies.borrow() - before
+        ),
+    }
+    match state_group::reload(&d2) {
+        Ok(()) => println!("sg reloadfail no-raise"),
+        Err(m) => println!(
+            "sg reloadfail raised {}",
+            String::from_utf8_lossy(&m)
+        ),
+    }
+    // grouped failure
+    let events: Events = Rc::new(RefCell::new(Vec::new()));
+    let da = make_domain(b"a", event_notify(events.clone(), b"a"));
+    let db = make_domain(b"b", event_notify(events.clone(), b"b"));
+    let g = {
+        let events = events.clone();
+        state_group::group(Rc::new(move |failure, refresh| {
+            let mut text = s("failure:");
+            text.extend_from_slice(&failure.state);
+            text.push(b':');
+            text.extend_from_slice(&failure.message);
+            log(&events, text);
+            refresh()?;
+            log(&events, s("after-refresh"));
+            Ok(())
+        }))
+    };
+    state_group::transform_plain(&da, log_add(events.clone(), b"plain", 100))
+        .unwrap();
+    state_group::transform_grouped(&g, &da, log_add(events.clone(), b"a1", 1))
+        .unwrap();
+    state_group::transform_grouped(&g, &db, log_add(events.clone(), b"b1", 2))
+        .unwrap();
+    println!("sg grouped ok a={} b={}", value(&da), value(&db));
+    events.borrow_mut().clear();
+    {
+        let events2 = events.clone();
+        state_group::transform_grouped(
+            &g,
+            &db,
+            Rc::new(move |_: &Cell| {
+                log(&events2, s("apply:bad"));
+                Err(s("bad-b"))
+            }),
+        )
+        .unwrap();
+    }
+    print!("sg grouped fail a={} b={} ", value(&da), value(&db));
+    show("events", &join_events(&events));
+    events.borrow_mut().clear();
+    let r = state_group::transform_grouped(&g, &da, add(1000)).unwrap();
+    (r)();
+    print!("sg disabled later a={} ", value(&da));
+    show("events", &join_events(&events));
+    // notify failure after successful replay
+    let dn = make_domain(
+        b"n",
+        Rc::new(|| Err(s("notify-boom"))),
+    );
+    let g2 = {
+        let events = events.clone();
+        state_group::group(Rc::new(move |failure, _refresh| {
+            let mut text = s("g2failure:");
+            text.extend_from_slice(&failure.state);
+            log(&events, text);
+            Ok(())
+        }))
+    };
+    events.borrow_mut().clear();
+    match state_group::transform_grouped(
+        &g2,
+        &dn,
+        Rc::new(|v: &Cell| {
+            *v.borrow_mut() = 7;
+            Ok(())
+        }),
+    ) {
+        Ok(_) => println!("sg notifyfail no-raise"),
+        Err(m) => {
+            print!(
+                "sg notifyfail raised {} v={} ",
+                String::from_utf8_lossy(&m),
+                value(&dn)
+            );
+            show("events", &join_events(&events));
+        }
+    }
+    let dq = make_domain(b"q", event_notify(events.clone(), b"q"));
+    state_group::transform_grouped(
+        &g2,
+        &dq,
+        Rc::new(|v: &Cell| {
+            *v.borrow_mut() = 3;
+            Ok(())
+        }),
+    )
+    .unwrap();
+    println!("sg g2 still enabled q={}", value(&dq));
+    // reload_grouped failure disables
+    let dr = make_domain(b"r", event_notify(events.clone(), b"r"));
+    let fail_next = Rc::new(RefCell::new(false));
+    let g3 = {
+        let events = events.clone();
+        state_group::group(Rc::new(move |failure, refresh| {
+            let mut text = s("g3failure:");
+            text.extend_from_slice(&failure.state);
+            text.push(b':');
+            text.extend_from_slice(&failure.message);
+            log(&events, text);
+            refresh()
+        }))
+    };
+    {
+        let fail_next = fail_next.clone();
+        state_group::transform_grouped(
+            &g3,
+            &dr,
+            Rc::new(move |v: &Cell| {
+                if *fail_next.borrow() {
+                    Err(s("reload-boom"))
+                } else {
+                    *v.borrow_mut() = 9;
+                    Ok(())
+                }
+            }),
+        )
+        .unwrap();
+    }
+    *fail_next.borrow_mut() = true;
+    events.borrow_mut().clear();
+    state_group::reload_grouped(&g3, &dr).unwrap();
+    print!("sg reload_grouped r={} ", value(&dr));
+    show("events", &join_events(&events));
+    // on_failure raising
+    let de = make_domain(b"e", event_notify(events.clone(), b"e"));
+    let g4 = state_group::group(Rc::new(|_failure, _refresh| {
+        Err(s("report-boom"))
+    }));
+    state_group::transform_grouped(&g4, &de, add(1)).unwrap();
+    match state_group::transform_grouped(&g4, &de, fail(b"x")) {
+        Ok(_) => println!("sg reportfail no-raise e={}", value(&de)),
+        Err(m) => println!(
+            "sg reportfail raised {} e={}",
+            String::from_utf8_lossy(&m),
+            value(&de)
+        ),
+    }
+    // same-name domains
+    let d1 = make_domain(b"same", event_notify(events.clone(), b"same"));
+    let d2s = make_domain(b"same", event_notify(events.clone(), b"same"));
+    let g5 = {
+        let events = events.clone();
+        state_group::group(Rc::new(move |_failure, refresh| {
+            refresh()?;
+            log(&events, s("g5refreshed"));
+            Ok(())
+        }))
+    };
+    state_group::transform_grouped(&g5, &d1, add(1)).unwrap();
+    state_group::transform_grouped(&g5, &d2s, add(2)).unwrap();
+    events.borrow_mut().clear();
+    state_group::transform_grouped(&g5, &d2s, fail(b"same-boom")).unwrap();
+    print!("sg samename d1={} d2={} ", value(&d1), value(&d2s));
+    show("events", &join_events(&events));
+    // batch
+    let bn = Rc::new(RefCell::new(0));
+    let bd = make_domain(b"bd", counter_notify(bn.clone()));
+    state_group::batch(|| {
+        state_group::notify_batched(&bd)?;
+        state_group::notify_batched(&bd)?;
+        state_group::batch(|| state_group::notify_batched(&bd))?;
+        println!("sg batch inside n={}", bn.borrow());
+        Ok(())
+    })
+    .unwrap();
+    println!("sg batch after n={}", bn.borrow());
+    let _ = state_group::batch(|| {
+        state_group::notify_batched(&bd)?;
+        Err::<(), Error>(s("batch-boom"))
+    });
+    println!("sg batch exn n={}", bn.borrow());
+    state_group::batch(|| Ok::<(), Error>(())).unwrap();
+    println!("sg batch next n={}", bn.borrow());
+    state_group::notify_batched(&bd).unwrap();
+    println!("sg notify_batched outside n={}", bn.borrow());
+    // batch flush error drops the rest
+    let order: Events = Rc::new(RefCell::new(Vec::new()));
+    let mkb = |name: &[u8], fail: bool| {
+        let order = order.clone();
+        let label = Vec::from(name);
+        make_domain(
+            name,
+            Rc::new(move || {
+                log(&order, label.clone());
+                if fail {
+                    Err(s("flush-boom"))
+                } else {
+                    Ok(())
+                }
+            }),
+        )
+    };
+    let bx = mkb(b"x", false);
+    let by = mkb(b"y", true);
+    let bz = mkb(b"z", false);
+    match state_group::batch(|| {
+        state_group::notify_batched(&bx)?;
+        state_group::notify_batched(&by)?;
+        state_group::notify_batched(&bz)
+    }) {
+        Ok(()) => println!("sg batch flush no-raise"),
+        Err(m) => {
+            print!(
+                "sg batch flush raised {} ",
+                String::from_utf8_lossy(&m)
+            );
+            show("order", &join_events(&order));
+        }
+    }
+    state_group::batch(|| Ok::<(), Error>(())).unwrap();
+    show("sg batch flush after order", &join_events(&order));
+
+    // session_execution (virtual tids 1 and 2)
+    let mut se = session_execution::make();
+    println!(
+        "se active0={}",
+        session_execution::is_active(&se, b"s1")
+    );
+    println!(
+        "se interrupt idle={}",
+        session_execution::interrupt(&mut se, b"s1")
+    );
+    let b1 = session_execution::begin_drain(&mut se, 1, b"s1");
+    let b2 = session_execution::begin_drain(&mut se, 1, b"s1");
+    println!(
+        "se begin={} again={} active={} owner={}",
+        b1,
+        b2,
+        session_execution::is_active(&se, b"s1"),
+        session_execution::is_owner(&se, 1, b"s1")
+    );
+    let i0 = session_execution::interrupt(&mut se, b"s1");
+    let c1 = claim_name(session_execution::claim_drain(&mut se, 1, b"s1"));
+    println!(
+        "se interrupt={} claim-adopted={} isint={}",
+        i0,
+        c1,
+        session_execution::is_interrupted(&se, b"s1")
+    );
+    let c2 = claim_name(session_execution::claim_drain(&mut se, 1, b"s1"));
+    println!("se reclaim={}", c2);
+    session_execution::finish_drain(&mut se, b"s1");
+    println!(
+        "se after finish active={} isint={} owner={}",
+        session_execution::is_active(&se, b"s1"),
+        session_execution::is_interrupted(&se, b"s1"),
+        session_execution::is_owner(&se, 1, b"s1")
+    );
+    session_execution::finish_drain(&mut se, b"s1");
+    println!(
+        "se finish unknown ok active={}",
+        session_execution::is_active(&se, b"s1")
+    );
+    let c3 = claim_name(session_execution::claim_drain(&mut se, 1, b"s1"));
+    let c4 = claim_name(session_execution::claim_drain(&mut se, 1, b"s1"));
+    println!("se claim fresh={} reclaim={}", c3, c4);
+    let oc = claim_name(session_execution::claim_drain(&mut se, 2, b"s1"));
+    let oo = session_execution::is_owner(&se, 2, b"s1");
+    let ob = session_execution::begin_drain(&mut se, 2, b"s1");
+    println!("se other claim={} owner={} begin={}", oc, oo, ob);
+    let blocked =
+        session_execution::await_idle_step(&se, b"s1") == AwaitStep::Waiting;
+    println!("se await blocked woke={}", !blocked);
+    session_execution::finish_drain(&mut se, b"s1");
+    let woke =
+        session_execution::await_idle_step(&se, b"s1") == AwaitStep::Idle;
+    println!("se await woke={}", woke);
+    session_execution::begin_drain(&mut se, 1, b"zz");
+    session_execution::begin_drain(&mut se, 1, b"aa");
+    session_execution::begin_drain(&mut se, 1, b"mm");
+    let mut active = session_execution::active(&se);
+    active.sort();
+    show("se active sorted", &active.join(&b","[..]));
+    session_execution::finish_drain(&mut se, b"zz");
+    session_execution::finish_drain(&mut se, b"aa");
+    session_execution::finish_drain(&mut se, b"mm");
+    let hooks: Events = Rc::new(RefCell::new(Vec::new()));
+    session_execution::on_deleted(&mut se, hook_log(hooks.clone(), b"d1:"));
+    session_execution::on_deleted(
+        &mut se,
+        Rc::new(|_| Err(s("hook-boom"))),
+    );
+    session_execution::on_deleted(&mut se, hook_log(hooks.clone(), b"d2:"));
+    session_execution::notify_deleted(&se, b"sx");
+    show("se deleted hooks", &join_events(&hooks));
+    hooks.borrow_mut().clear();
+    session_execution::on_settle_asks(&mut se, hook_log(hooks.clone(), b"s1:"));
+    session_execution::on_settle_asks(
+        &mut se,
+        Rc::new(|_| Err(s("settle-boom"))),
+    );
+    session_execution::on_settle_asks(&mut se, hook_log(hooks.clone(), b"s2:"));
+    session_execution::settle_asks(&se, b"sy");
+    show("se settle hooks", &join_events(&hooks));
+    session_execution::begin_drain(&mut se, 1, b"s9");
+    session_execution::interrupt(&mut se, b"s9");
+    session_execution::finish_drain(&mut se, b"s9");
+    session_execution::claim_drain(&mut se, 1, b"s9");
+    session_execution::interrupt(&mut se, b"s9");
+    println!(
+        "se s9 isint={}",
+        session_execution::is_interrupted(&se, b"s9")
+    );
+    session_execution::finish_drain(&mut se, b"s9");
+    session_execution::begin_drain(&mut se, 1, b"s9");
+    println!(
+        "se s9 after begin isint={}",
+        session_execution::is_interrupted(&se, b"s9")
+    );
+    session_execution::finish_drain(&mut se, b"s9");
+
+    // plugin_ocaml (fake executable set)
+    for path in [
+        &b"x.js"[..], b"x.JS", b"x.mJs", b".js", b"x.js.txt", b"x.mjsx",
+        b"js", b"x.ts", b"x.tsx", b"x.cjs", b"x.jsx", b"x.mts", b"x.cts",
+        b"x.mjs", b"x.ml", b"",
+    ] {
+        println!(
+            "po js {}={}",
+            String::from_utf8_lossy(path),
+            plugin_ocaml::has_js_extension(path)
+        );
+    }
+    let dir: &[u8] = b"/tmp/xhj_rattle13_fix";
+    let executable: Vec<Vec<u8>> = [
+        &b"server"[..], b"tui", b"plug.ml", b"plug.ML", b"plug.js",
+        b"linkexec",
+    ]
+    .iter()
+    .map(|name| {
+        let mut path = Vec::from(dir);
+        path.push(b'/');
+        path.extend_from_slice(name);
+        path
+    })
+    .collect();
+    let mut is_exec = |path: &[u8]| executable.iter().any(|p| p.as_slice() == path);
+    for name in [
+        &b"server"[..], b"index", b"plug.ml", b"plug.ML", b"plug.js",
+        b"sub", b"linkexec", b"linkdead", b"missing",
+    ] {
+        let mut path = Vec::from(dir);
+        path.push(b'/');
+        path.extend_from_slice(name);
+        println!(
+            "po classify {}={} isexec={}",
+            String::from_utf8_lossy(name),
+            kind_name(plugin_ocaml::classify(&mut is_exec, &path)),
+            is_exec(&path)
+        );
+    }
+    println!(
+        "po classify bare.ml={}",
+        kind_name(plugin_ocaml::classify(&mut is_exec, b"bare.ml"))
+    );
+    show(
+        "po migration",
+        &quote(&plugin_ocaml::migration_error(b"/p/x.js")),
+    );
+    show(
+        "po tui_migration",
+        &quote(&plugin_ocaml::tui_migration_error(b"/p/x.ts")),
+    );
+    show(
+        "po source",
+        &quote(&plugin_ocaml::source_error(b"/p/x.ml")),
+    );
+    show(
+        "po resolve_server",
+        &show_opt(plugin_ocaml::resolve_server_entry(&mut is_exec, dir)),
+    );
+    show(
+        "po resolve_tui",
+        &show_opt(plugin_ocaml::resolve_tui_entry(&mut is_exec, dir)),
+    );
+    show(
+        "po resolve empty",
+        &show_opt(plugin_ocaml::resolve_entry(&mut is_exec, dir, &[])),
+    );
+    show(
+        "po resolve missing",
+        &show_opt(plugin_ocaml::resolve_entry(
+            &mut is_exec,
+            dir,
+            &[b"nope", b"index"],
+        )),
+    );
+    show(
+        "po resolve order",
+        &show_opt(plugin_ocaml::resolve_entry(
+            &mut is_exec,
+            dir,
+            &[b"tui", b"server"],
+        )),
+    );
+    show(
+        "po resolve emptydir",
+        &show_opt(plugin_ocaml::resolve_entry(&mut is_exec, b"", &[b"server"])),
+    );
+    show(
+        "po resolve slashdir",
+        &show_opt(plugin_ocaml::resolve_entry(
+            &mut is_exec,
+            b"/tmp/xhj_rattle13_fix/",
+            &[b"server"],
+        )),
+    );
+    show(
+        "po resolve plugin-fallback",
+        &show_opt(plugin_ocaml::resolve_entry(
+            &mut is_exec,
+            dir,
+            &[b"nope", b"linkexec"],
+        )),
+    );
+    shared_cache_scenarios();
+}
+
+fn claim_name(claim: Claim) -> &'static str {
+    match claim {
+        Claim::Owned => "Owned",
+        Claim::Adopted => "Adopted",
+        Claim::Reentry => "Reentry",
+        Claim::Busy => "Busy",
+    }
+}
+
+fn hook_log(
+    hooks: Events,
+    prefix: &[u8],
+) -> Rc<dyn Fn(&[u8]) -> Result<(), Error> + Drop + 'static> {
+    let prefix = Vec::from(prefix);
+    Rc::new(move |id: &[u8]| {
+        let mut text = prefix.clone();
+        text.extend_from_slice(id);
+        log(&hooks, text);
+        Ok(())
+    })
+}
+
+fn kind_name(kind: plugin_ocaml::EntryKind) -> &'static str {
+    match kind {
+        plugin_ocaml::EntryKind::OcamlExecutable => "exec",
+        plugin_ocaml::EntryKind::JsEntry => "js",
+        plugin_ocaml::EntryKind::OcamlSource => "source",
+        plugin_ocaml::EntryKind::Other => "other",
+    }
+}
+
+fn show_opt(value: Option<Vec<u8>>) -> Vec<u8> {
+    value.unwrap_or_else(|| s("none"))
+}
+
+// OCaml %S quoting, as in completions.
+fn quote(value: &[u8]) -> Vec<u8> {
+    let mut out = vec![b'"'];
+    for &c in value {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            8 => out.extend_from_slice(b"\\b"),
+            32..=126 => out.push(c),
+            _ => {
+                out.push(b'\\');
+                out.push(b'0' + c / 100);
+                out.push(b'0' + (c / 10) % 10);
+                out.push(b'0' + c % 10);
+            }
+        }
+    }
+    out.push(b'"');
+    out
+}
+
+
+use shared_cache::{Cache, Exit, Failure};
+
+type ScCache = Cache<Vec<u8>, Vec<u8>>;
+type ScExit = Exit<Vec<u8>, Vec<u8>>;
+
+fn show_exit(exit: &ScExit) -> Vec<u8> {
+    match exit {
+        Exit::Success(v) => {
+            let mut out = s("ok:");
+            out.extend_from_slice(v);
+            out
+        }
+        Exit::Failure(e) => {
+            let mut out = s("fail:");
+            out.extend_from_slice(e);
+            out
+        }
+        Exit::Die(m) => {
+            let mut out = s("die:");
+            out.extend_from_slice(m);
+            out
+        }
+        Exit::Interrupt => s("interrupt"),
+    }
+}
+
+fn sc_get(
+    cache: &mut ScCache,
+    key: &[u8],
+    interval_ms: Option<i64>,
+    force: bool,
+    keep: Option<Rc<dyn Fn(&Vec<u8>) -> bool + Drop + 'static>>,
+    transient: Option<Rc<dyn Fn(&Vec<u8>) -> bool + Drop + 'static>>,
+    load: Box<dyn FnMut() -> ScExit + Drop>,
+) -> ScExit {
+    let handle =
+        shared_cache::get_async(cache, key, interval_ms, force, keep, transient, load);
+    shared_cache::run_due(cache);
+    shared_cache::poll(cache, handle).unwrap()
+}
+
+fn counter_load(
+    count: Rc<RefCell<i64>>,
+    prefix: &[u8],
+) -> Box<dyn FnMut() -> ScExit + Drop> {
+    let prefix = Vec::from(prefix);
+    Box::new(move || {
+        *count.borrow_mut() += 1;
+        let mut value = prefix.clone();
+        value.extend_from_slice(format!("{}", count.borrow()).as_bytes());
+        Exit::Success(value)
+    })
+}
+
+fn shared_cache_scenarios() {
+    for (name, failure) in [
+        ("transport", Failure::Transport),
+        ("timeout", Failure::Timeout),
+        ("408", Failure::Status(408)),
+        ("429", Failure::Status(429)),
+        ("500", Failure::Status(500)),
+        ("502", Failure::Status(502)),
+        ("503", Failure::Status(503)),
+        ("504", Failure::Status(504)),
+        ("404", Failure::Status(404)),
+        ("200", Failure::Status(200)),
+        ("invalid", Failure::InvalidUrl),
+        ("msg", Failure::Message(s("x"))),
+        ("num500", Failure::Number(500)),
+    ] {
+        println!(
+            "sc transient {}={}",
+            name,
+            shared_cache::transient(&failure)
+        );
+    }
+    print!(
+        "sc interval={} unread={} ",
+        shared_cache::INTERVAL_MS,
+        shared_cache::UNREAD_MS
+    );
+    show("fp", &shared_cache::fingerprint(b"secret"));
+    let vc = shared_cache::virtual_clock_make();
+    let mut cache: ScCache = shared_cache::make(vc.clone());
+    let loads = Rc::new(RefCell::new(0));
+    let e = sc_get(&mut cache, b"k", None, false, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc first={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    let e = sc_get(&mut cache, b"k", None, false, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc fresh={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    shared_cache::virtual_clock_advance(&vc, shared_cache::INTERVAL_MS - 1);
+    let e = sc_get(&mut cache, b"k", None, false, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc fresh-edge={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    shared_cache::virtual_clock_advance(&vc, 1);
+    let e = sc_get(&mut cache, b"k", None, false, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc stale={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    let e = sc_get(&mut cache, b"k", None, true, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc force={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    shared_cache::virtual_clock_advance(&vc, 100);
+    let e = sc_get(&mut cache, b"k", Some(50), false, None, None,
+        counter_load(loads.clone(), b"v"));
+    print!("sc custom-interval={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", loads.borrow());
+    let fl = Rc::new(RefCell::new(0));
+    let fload = |fl: Rc<RefCell<i64>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            *fl.borrow_mut() += 1;
+            Exit::Failure(s("nope"))
+        })
+    };
+    let e = sc_get(&mut cache, b"f", None, false, None, None, fload(fl.clone()));
+    print!("sc failure={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", fl.borrow());
+    let e = sc_get(&mut cache, b"f", None, false, None, None, fload(fl.clone()));
+    print!("sc failure-fresh={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", fl.borrow());
+    let mode = Rc::new(RefCell::new(true));
+    let kload = |mode: Rc<RefCell<bool>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            if *mode.borrow() {
+                Exit::Success(s("good"))
+            } else {
+                Exit::Failure(s("bad"))
+            }
+        })
+    };
+    let e = sc_get(&mut cache, b"keep", None, false, None, None,
+        kload(mode.clone()));
+    show("sc keep-first", &show_exit(&e));
+    *mode.borrow_mut() = false;
+    shared_cache::virtual_clock_advance(&vc, shared_cache::INTERVAL_MS);
+    let e = sc_get(&mut cache, b"keep", None, false, None, None,
+        kload(mode.clone()));
+    show("sc keep-kept", &show_exit(&e));
+    let e = sc_get(&mut cache, b"keep", None, true,
+        Some(Rc::new(|_| false)), None, kload(mode.clone()));
+    show("sc keep-false", &show_exit(&e));
+    let dl = Rc::new(RefCell::new(0));
+    let dload = |dl: Rc<RefCell<i64>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            *dl.borrow_mut() += 1;
+            if *dl.borrow() == 1 {
+                Exit::Die(s("boom"))
+            } else {
+                Exit::Success(s("alive"))
+            }
+        })
+    };
+    let e = sc_get(&mut cache, b"die", None, false, None, None, dload(dl.clone()));
+    print!("sc die={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", dl.borrow());
+    let e = sc_get(&mut cache, b"die", None, false, None, None, dload(dl.clone()));
+    print!("sc die-reload={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", dl.borrow());
+    let il = Rc::new(RefCell::new(0));
+    let iload = |il: Rc<RefCell<i64>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            *il.borrow_mut() += 1;
+            if *il.borrow() == 1 {
+                Exit::Interrupt
+            } else {
+                Exit::Success(s("resumed"))
+            }
+        })
+    };
+    let e = sc_get(&mut cache, b"int", None, false, None, None, iload(il.clone()));
+    print!("sc interrupt={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", il.borrow());
+    let e = sc_get(&mut cache, b"int", None, false, None, None, iload(il.clone()));
+    print!("sc interrupt-reload={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", il.borrow());
+    let mode2 = Rc::new(RefCell::new(true));
+    let dload2 = |mode: Rc<RefCell<bool>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            if *mode.borrow() {
+                Exit::Success(s("good2"))
+            } else {
+                Exit::Die(s("x"))
+            }
+        })
+    };
+    let e = sc_get(&mut cache, b"die2", None, false, None, None,
+        dload2(mode2.clone()));
+    show("sc die2-first", &show_exit(&e));
+    *mode2.borrow_mut() = false;
+    let e = sc_get(&mut cache, b"die2", None, true, None, None,
+        dload2(mode2.clone()));
+    show("sc die2-die", &show_exit(&e));
+    let e = sc_get(&mut cache, b"die2", None, false, None, None,
+        dload2(mode2.clone()));
+    show("sc die2-fresh-old", &show_exit(&e));
+    // retry backoff
+    let vc2 = shared_cache::virtual_clock_make();
+    let mut cache2: ScCache = shared_cache::make(vc2.clone());
+    let rl = Rc::new(RefCell::new(0));
+    let hr = {
+        let rl = rl.clone();
+        shared_cache::get_async(&mut cache2, b"r", None, false, None,
+            Some(Rc::new(|_| true)),
+            Box::new(move || {
+                *rl.borrow_mut() += 1;
+                if *rl.borrow() <= 3 {
+                    Exit::Failure(s("t"))
+                } else {
+                    Exit::Success(s("recovered"))
+                }
+            }))
+    };
+    shared_cache::run_due(&mut cache2);
+    println!("sc retry t0 loads={} poll={}", rl.borrow(),
+        shared_cache::poll(&cache2, hr).is_some());
+    shared_cache::virtual_clock_advance(&vc2, 999);
+    shared_cache::run_due(&mut cache2);
+    println!("sc retry t999 loads={}", rl.borrow());
+    shared_cache::virtual_clock_advance(&vc2, 1);
+    shared_cache::run_due(&mut cache2);
+    println!("sc retry t1000 loads={}", rl.borrow());
+    shared_cache::virtual_clock_advance(&vc2, 2000);
+    shared_cache::run_due(&mut cache2);
+    println!("sc retry t3000 loads={}", rl.borrow());
+    shared_cache::virtual_clock_advance(&vc2, 4000);
+    shared_cache::run_due(&mut cache2);
+    let e = shared_cache::poll(&cache2, hr).unwrap();
+    print!("sc retry done={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", rl.borrow());
+    let el = Rc::new(RefCell::new(0));
+    let he = {
+        let el = el.clone();
+        shared_cache::get_async(&mut cache2, b"e", None, false, None,
+            Some(Rc::new(|_| true)),
+            Box::new(move || {
+                *el.borrow_mut() += 1;
+                Exit::Failure(s("always"))
+            }))
+    };
+    shared_cache::run_due(&mut cache2);
+    shared_cache::virtual_clock_advance(&vc2, 1000);
+    shared_cache::run_due(&mut cache2);
+    shared_cache::virtual_clock_advance(&vc2, 2000);
+    shared_cache::run_due(&mut cache2);
+    shared_cache::virtual_clock_advance(&vc2, 4000);
+    shared_cache::run_due(&mut cache2);
+    let e = shared_cache::poll(&cache2, he).unwrap();
+    print!("sc retry-exhausted={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", el.borrow());
+    let nl = Rc::new(RefCell::new(0));
+    let e = {
+        let nl2 = nl.clone();
+        sc_get(&mut cache2, b"n", None, false, None,
+            Some(Rc::new(|_| false)),
+            Box::new(move || {
+                *nl2.borrow_mut() += 1;
+                Exit::Failure(s("perm"))
+            }))
+    };
+    print!("sc nontransient={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", nl.borrow());
+    // join
+    let vc3 = shared_cache::virtual_clock_make();
+    let mut cache3: ScCache = shared_cache::make(vc3.clone());
+    let jl = Rc::new(RefCell::new(0));
+    let jload = |jl: Rc<RefCell<i64>>| -> Box<dyn FnMut() -> ScExit + Drop> {
+        Box::new(move || {
+            *jl.borrow_mut() += 1;
+            if *jl.borrow() == 1 {
+                Exit::Failure(s("t"))
+            } else {
+                Exit::Success(s("joined"))
+            }
+        })
+    };
+    let hj1 = shared_cache::get_async(&mut cache3, b"j", None, false, None,
+        Some(Rc::new(|_| true)), jload(jl.clone()));
+    shared_cache::run_due(&mut cache3);
+    let hj2 = shared_cache::get_async(&mut cache3, b"j", None, false, None,
+        None, jload(jl.clone()));
+    println!("sc join same-handle={} loads={}", hj1 == hj2, jl.borrow());
+    shared_cache::virtual_clock_advance(&vc3, 1000);
+    shared_cache::run_due(&mut cache3);
+    let e = shared_cache::poll(&cache3, hj2).unwrap();
+    print!("sc join result={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", jl.borrow());
+    // eviction
+    let vc4 = shared_cache::virtual_clock_make();
+    let mut cache4: ScCache = shared_cache::make(vc4.clone());
+    let vl = Rc::new(RefCell::new(0));
+    sc_get(&mut cache4, b"v", None, false, None, None,
+        counter_load(vl.clone(), b"v"));
+    shared_cache::virtual_clock_advance(&vc4, shared_cache::UNREAD_MS);
+    sc_get(&mut cache4, b"other", None, false, None, None,
+        counter_load(vl.clone(), b"v"));
+    let e = sc_get(&mut cache4, b"v", Some(shared_cache::UNREAD_MS * 2),
+        false, None, None, counter_load(vl.clone(), b"v"));
+    print!("sc evict-edge={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", vl.borrow());
+    shared_cache::virtual_clock_advance(&vc4, shared_cache::UNREAD_MS + 1);
+    sc_get(&mut cache4, b"other2", None, false, None, None,
+        counter_load(vl.clone(), b"v"));
+    let e = sc_get(&mut cache4, b"v", Some(shared_cache::UNREAD_MS * 2),
+        false, None, None, counter_load(vl.clone(), b"v"));
+    print!("sc evict-extended={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", vl.borrow());
+    let vc5 = shared_cache::virtual_clock_make();
+    let mut cache5: ScCache = shared_cache::make(vc5.clone());
+    let wl = Rc::new(RefCell::new(0));
+    sc_get(&mut cache5, b"w", None, false, None, None,
+        counter_load(wl.clone(), b"w"));
+    shared_cache::virtual_clock_advance(&vc5, shared_cache::UNREAD_MS + 1);
+    sc_get(&mut cache5, b"x", None, false, None, None,
+        counter_load(wl.clone(), b"w"));
+    let e = sc_get(&mut cache5, b"w", Some(shared_cache::UNREAD_MS * 2),
+        false, None, None, counter_load(wl.clone(), b"w"));
+    print!("sc evicted={} ", String::from_utf8_lossy(&show_exit(&e)));
+    println!("loads={}", wl.borrow());
+    let e = shared_cache::get(&mut cache5, b"w", None, false, None, None,
+        counter_load(wl.clone(), b"w")).unwrap();
+    show("sc get", &show_exit(&e));
+}

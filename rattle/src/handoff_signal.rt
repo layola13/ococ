@@ -1,0 +1,40 @@
+// Port of OCaml lib/handoff_signal.ml (cat-sla, frozen
+// oracle): ServerHandoff signal, active until expiry or
+// clear. The clock is injected (oracle default is
+// Unix.gettimeofday in ms, truncated to int). Times are
+// OCaml 63-bit ints carried in i64; begin_ wraps like
+// OCaml int addition (probed at max_int).
+
+pub const TTL_MS: i64 = 120_000;
+
+pub fn refused() -> Vec<u8> {
+    Vec::from(
+        &b"The server is restarting, so this Code Mode script was not started. \
+           Run it again after the restart."[..],
+    )
+}
+
+#[derive(Drop)]
+pub struct Handoff {
+    ttl: i64,
+    now: Box<dyn FnMut() -> i64 + Drop>,
+    expires_at: i64,
+}
+
+pub fn make(ttl_ms: Option<i64>, now: Box<dyn FnMut() -> i64 + Drop>) -> Handoff {
+    Handoff { ttl: ttl_ms.unwrap_or(TTL_MS), now, expires_at: 0 }
+}
+
+pub fn begin_(handoff: &mut Handoff) {
+    // Wrap modulo 2^63 like OCaml int addition.
+    let sum = (handoff.now)().wrapping_add(handoff.ttl);
+    handoff.expires_at = (sum << 1) >> 1;
+}
+
+pub fn clear(handoff: &mut Handoff) {
+    handoff.expires_at = 0;
+}
+
+pub fn active(handoff: &mut Handoff) -> bool {
+    (handoff.now)() < handoff.expires_at
+}

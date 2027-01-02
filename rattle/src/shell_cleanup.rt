@@ -1,0 +1,127 @@
+// Port of OCaml lib/shell_cleanup.ml (cat-sla, frozen
+// oracle): shell output retention sweep. IO injection:
+// stat is Unix.stat (None on Unix_error; kind + mtime),
+// unlink is Unix.unlink (false on Unix_error, ignored),
+// readdir is Sys.readdir (empty on Sys_error), exists is
+// Sys.file_exists, terminate is the daemon forget call.
+// The sweep never starts the daemon. Probed: the output
+// pattern is sh_ + 12 lowercase hex + anything + .out
+// (extra chars before .out allowed, uppercase hex not);
+// removal is mtime strictly before now - 7 days; a
+// running process's file is kept (first process entry
+// for a path wins the lookup); a finished process is
+// terminated when stale (exited_at, else started_at,
+// strictly before cutoff) or its file is gone, in
+// process-list order, after file removal.
+
+use crate::filename_util;
+
+pub const DIRECTORY: &[u8] = b"shell";
+pub const RETENTION_SECONDS: f64 = 7.0 * 24.0 * 60.0 * 60.0;
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Kind {
+    Dir,
+    Reg,
+    Other,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Stat {
+    pub kind: Kind,
+    pub mtime: f64,
+}
+
+#[derive(Clone, Drop)]
+pub struct Process {
+    pub id: Vec<u8>,
+    pub output_path: Vec<u8>,
+    pub running: bool,
+    pub started_at: f64,
+    pub exited_at: Option<f64>,
+}
+
+pub fn is_output_file(name: &[u8]) -> bool {
+    let len = name.len();
+    len >= 3 + 12 + 4
+        && &name[..3] == b"sh_"
+        && &name[len - 4..] == b".out"
+        && name[3..15]
+            .iter()
+            .all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+pub fn cleanup_files<S, U>(stat: &mut S, unlink: &mut U, now: f64, files: &[Vec<u8>])
+where
+    S: FnMut(&[u8]) -> Option<Stat> + Drop,
+    U: FnMut(&[u8]) -> bool + Drop,
+{
+    let cutoff = now - RETENTION_SECONDS;
+    for file in files {
+        if let Some(stat) = stat(file) {
+            if stat.mtime < cutoff {
+                unlink(file);
+            }
+        }
+    }
+}
+
+pub fn cleanup<R, S, U, X, T>(
+    readdir: &mut R,
+    stat: &mut S,
+    unlink: &mut U,
+    exists: &mut X,
+    terminate: &mut T,
+    data_dir: &[u8],
+    now: f64,
+    processes: &[Process],
+) where
+    R: FnMut(&[u8]) -> Vec<Vec<u8>> + Drop,
+    S: FnMut(&[u8]) -> Option<Stat> + Drop,
+    U: FnMut(&[u8]) -> bool + Drop,
+    X: FnMut(&[u8]) -> bool + Drop,
+    T: FnMut(&[u8]) + Drop,
+{
+    let root = filename_util::concat(data_dir, DIRECTORY);
+    let is_directory = |stat: &mut S, path: &[u8]| {
+        matches!(stat(path), Some(s) if s.kind == Kind::Dir)
+    };
+    let mut projects = Vec::new();
+    for name in readdir(&root) {
+        if is_directory(stat, &filename_util::concat(&root, &name)) {
+            projects.push(name);
+        }
+    }
+    let mut files = Vec::new();
+    for project in &projects {
+        let dir = filename_util::concat(&root, project);
+        for name in readdir(&dir) {
+            let path = filename_util::concat(&dir, &name);
+            let is_file = matches!(stat(&path), Some(s) if s.kind == Kind::Reg);
+            if is_file && is_output_file(&name) {
+                files.push(path);
+            }
+        }
+    }
+    let removable: Vec<Vec<u8>> = files
+        .into_iter()
+        .filter(|file| {
+            match processes.iter().find(|p| &p.output_path == file) {
+                Some(process) => !process.running,
+                None => true,
+            }
+        })
+        .collect();
+    // cleanup_files re-stats each file, as the oracle does.
+    cleanup_files(stat, unlink, now, &removable);
+    let cutoff = now - RETENTION_SECONDS;
+    for process in processes {
+        if !process.running {
+            let stale = process.exited_at.unwrap_or(process.started_at) < cutoff;
+            if stale || !exists(&process.output_path) {
+                terminate(&process.id);
+            }
+        }
+    }
+}
+

@@ -1,0 +1,138 @@
+// Port of OCaml lib/file_mutation.ml (cat-sla, frozen
+// oracle): one keyed mutex per file path, multi-path
+// locking in sorted-key order, owner re-entry counted.
+// The oracle blocks on OCaml Mutexes (wake order
+// unspecified) with a process-global table; here the
+// caller holds the table and drives acquisition as a
+// step machine with explicit thread ids, so a host
+// scheduler (or the differential's virtual threads)
+// decides who runs. Waiters queue FIFO per entry, a
+// discipline the oracle leaves unspecified; acquisition
+// is sequential in sorted order, so a blocked acquirer
+// holds the entries it already took, as the oracle does.
+// cwd injected (oracle Sys.getcwd in key_of).
+
+use crate::filename_util;
+
+pub fn key_of(cwd: &[u8], path: &[u8]) -> Vec<u8> {
+    let absolute = if path.is_empty() || path[0] != b'/' {
+        filename_util::concat(cwd, path)
+    } else {
+        Vec::from(path)
+    };
+    let mut acc: Vec<&[u8]> = Vec::new();
+    for part in absolute.split(|&c| c == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => {
+                acc.pop();
+            }
+            part => acc.push(part),
+        }
+    }
+    let mut out = vec![b'/'];
+    for (i, part) in acc.iter().enumerate() {
+        if i > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+#[derive(Clone, Drop)]
+struct Entry {
+    owner: i64, // thread id, -1 when free
+    depth: i64,
+    queue: Vec<i64>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Locks {
+    entries: Vec<(Vec<u8>, Entry)>,
+}
+
+pub fn locks_new() -> Locks {
+    Locks { entries: Vec::new() }
+}
+
+fn entry_of<'a>(locks: &'a mut Locks, key: &[u8]) -> &'a mut Entry {
+    if !locks.entries.iter().any(|(k, _)| k.as_slice() == key) {
+        locks.entries.push((
+            Vec::from(key),
+            Entry { owner: -1, depth: 0, queue: Vec::new() },
+        ));
+    }
+    &mut locks
+        .entries
+        .iter_mut()
+        .find(|(k, _)| k.as_slice() == key)
+        .unwrap()
+        .1
+}
+
+// One with_lock acquisition in progress: keys are the
+// sorted-unique normalized paths, taken in order.
+#[derive(Clone, Drop)]
+pub struct Acquire {
+    pub keys: Vec<Vec<u8>>,
+    next: usize,
+}
+
+pub fn acquire_new(cwd: &[u8], paths: &[Vec<u8>]) -> Acquire {
+    let mut keys: Vec<Vec<u8>> = paths.iter().map(|p| key_of(cwd, p)).collect();
+    keys.sort();
+    keys.dedup();
+    Acquire { keys, next: 0 }
+}
+
+// Advance acquisition for thread `tid`; true when every
+// key is held, false when blocked on the next key (the
+// thread is queued on it, entries already taken stay
+// held). Re-entry by the owner counts depth.
+pub fn acquire_step(locks: &mut Locks, tid: i64, acquire: &mut Acquire) -> bool {
+    while acquire.next < acquire.keys.len() {
+        let key = acquire.keys[acquire.next].clone();
+        let entry = entry_of(locks, &key);
+        if entry.owner == tid {
+            entry.depth += 1;
+            acquire.next += 1;
+        } else if entry.owner == -1
+            && (entry.queue.is_empty() || entry.queue[0] == tid)
+        {
+            if !entry.queue.is_empty() {
+                entry.queue.remove(0);
+            }
+            entry.owner = tid;
+            entry.depth = 1;
+            acquire.next += 1;
+        } else {
+            if !entry.queue.contains(&tid) {
+                entry.queue.push(tid);
+            }
+            return false;
+        }
+    }
+    true
+}
+
+// Release in reverse key order (oracle Fun.protect
+// finally). Depth arithmetic mirrors the oracle,
+// including release past zero clearing the owner.
+pub fn release(locks: &mut Locks, keys: &[Vec<u8>]) {
+    for key in keys.iter().rev() {
+        let entry = entry_of(locks, key);
+        entry.depth -= 1;
+        if entry.depth <= 0 {
+            entry.owner = -1;
+        }
+    }
+}
+
+pub fn owner_of(locks: &Locks, key: &[u8]) -> Option<(i64, i64)> {
+    locks
+        .entries
+        .iter()
+        .find(|(k, _)| k.as_slice() == key)
+        .map(|(_, entry)| (entry.owner, entry.depth))
+}

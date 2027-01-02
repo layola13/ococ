@@ -1,0 +1,153 @@
+// Port of OCaml lib/command_service.ml (cat-sla, frozen
+// oracle): transform-registered callback commands; later
+// definitions replace earlier ones in place; execution
+// errors surface as ExecutionError with the callback's
+// message. The service is a shared handle (Rc<RefCell>)
+// so an editor escaping its transform callback still
+// adds (probed) and execute callbacks may reenter
+// get/list (probed): execute swaps the callback out
+// before calling it and swaps it back afterwards if the
+// definition is still registered under the same name.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+#[derive(Clone, Drop)]
+pub struct Invocation {
+    pub session_id: Vec<u8>,
+    pub prompt_text: Vec<u8>,
+    pub prompt_files: Vec<Vec<u8>>,
+    pub delivery: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Definition {
+    pub name: Vec<u8>,
+    pub description: Option<Vec<u8>>,
+    pub execute: Box<dyn FnMut(&Invocation) -> Result<(), Vec<u8>> + Drop>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Info {
+    pub name: Vec<u8>,
+    pub description: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Drop)]
+pub enum Error {
+    NotFound { command: Vec<u8>, message: Vec<u8> },
+    Execution { command: Vec<u8>, message: Vec<u8> },
+}
+
+pub fn error_tag(error: &Error) -> Vec<u8> {
+    match error {
+        Error::NotFound { .. } => Vec::from(&b"Command.NotFoundError"[..]),
+        Error::Execution { .. } => Vec::from(&b"Command.ExecutionError"[..]),
+    }
+}
+
+pub fn error_message(error: &Error) -> Vec<u8> {
+    match error {
+        Error::NotFound { message, .. } => message.clone(),
+        Error::Execution { message, .. } => message.clone(),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub struct Service {
+    definitions: Rc<RefCell<Vec<Definition>>>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Editor {
+    service: Service,
+}
+
+pub fn create() -> Service {
+    Service { definitions: Rc::new(RefCell::new(Vec::new())) }
+}
+
+impl Editor {
+    pub fn add(&self, definition: Definition) {
+        let mut definitions = self.service.definitions.borrow_mut();
+        if let Some(existing) = definitions
+            .iter_mut()
+            .find(|existing| existing.name == definition.name)
+        {
+            *existing = definition;
+        } else {
+            definitions.push(definition);
+        }
+    }
+}
+
+pub fn transform<C>(service: &Service, callback: &mut C)
+where
+    C: FnMut(&Editor) + Drop,
+{
+    callback(&Editor { service: service.clone() });
+}
+
+fn info_of(definition: &Definition) -> Info {
+    Info {
+        name: definition.name.clone(),
+        description: definition.description.clone(),
+    }
+}
+
+pub fn get(service: &Service, name: &[u8]) -> Option<Info> {
+    service
+        .definitions
+        .borrow()
+        .iter()
+        .find(|definition| definition.name.as_slice() == name)
+        .map(info_of)
+}
+
+pub fn list(service: &Service) -> Vec<Info> {
+    service.definitions.borrow().iter().map(info_of).collect()
+}
+
+pub fn execute(
+    service: &Service,
+    name: &[u8],
+    invocation: &Invocation,
+) -> Result<(), Error> {
+    let mut execute = {
+        let mut definitions = service.definitions.borrow_mut();
+        match definitions
+            .iter_mut()
+            .find(|definition| definition.name.as_slice() == name)
+        {
+            None => {
+                let mut message = Vec::from(&b"Command not found: "[..]);
+                message.extend_from_slice(name);
+                return Err(Error::NotFound {
+                    command: Vec::from(name),
+                    message,
+                });
+            }
+            Some(definition) => std::mem::replace(
+                &mut definition.execute,
+                Box::new(|_| Ok(())),
+            ),
+        }
+    };
+    let result = execute(invocation);
+    // Swap back unless a reentrant add replaced the
+    // definition (its placeholder is then gone).
+    let mut definitions = service.definitions.borrow_mut();
+    if let Some(definition) = definitions
+        .iter_mut()
+        .find(|definition| definition.name.as_slice() == name)
+    {
+        definition.execute = execute;
+    }
+    match result {
+        Ok(()) => Ok(()),
+        Err(message) => Err(Error::Execution {
+            command: Vec::from(name),
+            message,
+        }),
+    }
+}

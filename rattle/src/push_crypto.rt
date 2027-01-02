@@ -1,0 +1,182 @@
+// Port of OCaml lib/push_crypto.ml (cat-sla, frozen oracle):
+// P-256 ECDH agreement with a phone, HKDF-SHA256 secret
+// derivation, and AES-256-GCM sealing of notification
+// payloads.
+//
+// IO isolation: the oracle reaches EC operations through the
+// openssl CLI (Machine_link.run_openssl/with_temp_file),
+// base64 and AES-256-GCM through Machine_link, and nonce
+// randomness through Machine_link.random_bytes. None of those
+// are ported here; they are injected closures with the exact
+// contracts below, and this module owns the protocol logic
+// (canonical-base64 check, point shape, SPKI prefix/length
+// validation, HKDF, seal/open framing):
+//   base64_encode: standard alphabet with padding.
+//   base64_decode: None on invalid input (host codec).
+//   new_server_key: fresh P-256 keypair as (PKCS#8 DER,
+//     uncompressed public point 65 bytes), None on failure.
+//     In the oracle this is openssl genpkey + pkey -pubout
+//     with SPKI prefix validation (see spki_point).
+//   compute_secret: ECDH(server_der, phone_point) as the
+//     32-byte shared secret, None on failure (oracle:
+//     openssl pkeyutl -derive, length checked here).
+//   aes_gcm_encrypt/decrypt: AES-256-GCM, encrypt returns
+//     ciphertext || 16-byte tag; decrypt None on tag
+//     mismatch or short input.
+//   random_bytes: n fresh random bytes.
+// HKDF uses the ported hmac_sha256 (sha256 module).
+
+use crate::sha256::hmac_sha256;
+
+pub fn context() -> Vec<u8> {
+    Vec::from(&b"OpenCode mobile notifications v2"[..])
+}
+
+#[derive(Clone, Drop)]
+pub struct Agreement {
+    pub server_key: Vec<u8>,
+    pub secret: Vec<u8>,
+}
+
+// HKDF-SHA256 (RFC 5869): extract with salt, expand with
+// info. Length above 255*32 panics, as the oracle's
+// Char.chr counter raises Invalid_argument at counter 256
+// (probed); negative length is unrepresentable here.
+pub fn hkdf_sha256(ikm: &[u8], salt: &[u8], info: &[u8], length: usize) -> Vec<u8> {
+    let prk = hmac_sha256(salt, ikm);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut previous: Vec<u8> = Vec::new();
+    let mut counter: usize = 1;
+    while buf.len() < length {
+        if counter > 255 {
+            panic!("hkdf_sha256: length exceeds 255*32");
+        }
+        let mut block_input = previous.clone();
+        block_input.extend_from_slice(info);
+        block_input.push(counter as u8);
+        let block = hmac_sha256(&prk, &block_input);
+        buf.extend_from_slice(&block);
+        previous = block;
+        counter += 1;
+    }
+    buf.truncate(length);
+    buf
+}
+
+// SubjectPublicKeyInfo prefix for an uncompressed P-256 point.
+pub fn p256_spki() -> Vec<u8> {
+    vec![
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
+        0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
+        0x42, 0x00,
+    ]
+}
+
+// Validate an openssl SPKI DER blob and extract the point:
+// exact length prefix+65 and exact prefix, as the oracle's
+// new_server_key checks before accepting the keypair.
+pub fn spki_point(spki: &[u8]) -> Option<Vec<u8>> {
+    let prefix = p256_spki();
+    if spki.len() == prefix.len() + 65 && spki[..prefix.len()] == prefix[..] {
+        Some(Vec::from(&spki[prefix.len()..]))
+    } else {
+        None
+    }
+}
+
+// Works out the key shared with a phone, or nothing when its
+// public key is not a P-256 point (crypto.ts agree). id is
+// the device id, used as the HKDF salt.
+pub fn agree<DE, EN, NK, CS>(
+    base64_decode: &mut DE,
+    base64_encode: &mut EN,
+    new_server_key: &mut NK,
+    compute_secret: &mut CS,
+    phone_key: &[u8],
+    id: &[u8],
+) -> Option<Agreement>
+where
+    DE: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    EN: FnMut(&[u8]) -> Vec<u8> + Drop,
+    NK: FnMut() -> Option<(Vec<u8>, Vec<u8>)> + Drop,
+    CS: FnMut(&[u8], &[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let phone = base64_decode(phone_key)?;
+    if base64_encode(&phone).as_slice() != phone_key {
+        return None;
+    }
+    if phone.len() != 65 || phone[0] != 4 {
+        return None;
+    }
+    let (server_der, server_point) = new_server_key()?;
+    let shared = compute_secret(&server_der, &phone)?;
+    if shared.len() != 32 {
+        return None;
+    }
+    Some(Agreement {
+        server_key: base64_encode(&server_point),
+        secret: base64_encode(&hkdf_sha256(&shared, id, &context(), 32)),
+    })
+}
+
+// Encrypts a message for one phone: base64 of nonce,
+// ciphertext and tag (crypto.ts seal). nonce None draws 12
+// random bytes from the injected source.
+pub fn seal<DE, EN, AE, RB>(
+    base64_decode: &mut DE,
+    base64_encode: &mut EN,
+    aes_gcm_encrypt: &mut AE,
+    random_bytes: &mut RB,
+    nonce: Option<Vec<u8>>,
+    secret: &[u8],
+    id: &[u8],
+    plaintext: &[u8],
+) -> Option<Vec<u8>>
+where
+    DE: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    EN: FnMut(&[u8]) -> Vec<u8> + Drop,
+    AE: FnMut(&[u8], &[u8], &[u8], &[u8]) -> Vec<u8> + Drop,
+    RB: FnMut(usize) -> Vec<u8> + Drop,
+{
+    let key = base64_decode(secret)?;
+    if key.len() != 32 {
+        return None;
+    }
+    let nonce = match nonce {
+        Some(nonce) => nonce,
+        None => random_bytes(12),
+    };
+    let mut ad = context();
+    ad.push(b':');
+    ad.extend_from_slice(id);
+    let sealed = aes_gcm_encrypt(&key, &nonce, &ad, plaintext);
+    let mut bytes = nonce;
+    bytes.extend_from_slice(&sealed);
+    Some(base64_encode(&bytes))
+}
+
+// The phone side of seal, for verification: nonce, ciphertext
+// and tag back to the plaintext.
+pub fn open_sealed<DE, AD>(
+    base64_decode: &mut DE,
+    aes_gcm_decrypt: &mut AD,
+    secret: &[u8],
+    id: &[u8],
+    sealed: &[u8],
+) -> Option<Vec<u8>>
+where
+    DE: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    AD: FnMut(&[u8], &[u8], &[u8], &[u8]) -> Option<Vec<u8>> + Drop,
+{
+    let key = base64_decode(secret)?;
+    let bytes = base64_decode(sealed)?;
+    if key.len() != 32 || bytes.len() < 12 + 16 {
+        return None;
+    }
+    let nonce = &bytes[..12];
+    let ciphertext = &bytes[12..];
+    let mut ad = context();
+    ad.push(b':');
+    ad.extend_from_slice(id);
+    aes_gcm_decrypt(&key, nonce, &ad, ciphertext)
+}

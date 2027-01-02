@@ -1,0 +1,269 @@
+concat "a" "b" = "a/b"
+concat "a/" "b" = "a/b"
+concat "a" "/b" = "a//b"
+concat "" "b" = "b"
+concat "a" "" = "a/"
+concat "." "b" = "./b"
+concat "/" "b" = "/b"
+concat "a//" "b" = "a//b"
+concat "a" "./b" = "a/./b"
+concat "a" "../b" = "a/../b"
+dirname "a" "." "/"
+app opencode unknown unknown ua=opencode/unknown/unknown/opencode
+app2 ua=opencode/x y/1/2/
+pty-ok ok pty1 running pid=0 exit=- args=a
+pty-exit ok pty1 running pid=3 exit=2 args=a
+pty-pidneg err Pty.Info: invalid info
+pty-pidfrac err Pty.Info: invalid info
+pty-pidbig err Pty.Info: invalid info
+pty-exitneg err Pty.Info: invalid args or exitCode
+pty-exitnull err Pty.Info: invalid args or exitCode
+pty-idshort err Pty.Info: invalid info
+pty-argsbad err Pty.Info: invalid args or exitCode
+pty-nonobj err Pty.Info: invalid info
+pty-dup err Pty.Info: invalid info
+sv-empty idle=- viewed=- outcome=- upd=5 unread=false
+sv-view-none idle=- viewed=- outcome=- upd=99 unread=false
+sv-view-newer idle=10 viewed=3 outcome=- upd=99 unread=true
+sv-view-stale idle=10 viewed=8 outcome=- upd=99 unread=true
+sv-view-eq idle=10 viewed=10 outcome=- upd=99 unread=false
+sv-succ idle=9 viewed=10 outcome=succeeded upd=99 unread=false
+sv-int-shutdown idle=10 viewed=- outcome=- upd=99 unread=true
+sv-int-user idle=20 viewed=- outcome=interrupted upd=99 unread=true
+sv-apply-eq idle=11 viewed=- outcome=succeeded
+sv-apply-shutdown idle=10 viewed=- outcome=failed
+sv-apply-max idle=-9223372036854775808 viewed=- outcome=failed
+sv-apply-weird idle=5 viewed=- outcome=interrupted
+sv-apply-view idle=10 viewed=8 outcome=-
+tools 11 edit,glob,grep,question,read,shell,skill,webfetch,websearch,write,execute
+websearch desc tail  is 2027. Use this year when searching for recent information or current events.
+which slash-nonexec -
+alias false
+logfile /fake/log/opencode-local.log /fake/log/opencode.log /fake/log/opencode-a-b-c.d_e-f.log /fake/log/opencode-.log
+trimdue false true false max=52428800 keep=26214400 interval=3600 cap=200
+sink[INFO a]
+sink[INFO b]
+recent INFO a|INFO b
+sink[DEBUG m1]
+sink[DEBUG m2]
+sink[DEBUG m3]
+sink[DEBUG m4]
+sink[DEBUG m5]
+sink[DEBUG m6]
+sink[DEBUG m7]
+sink[DEBUG m8]
+sink[DEBUG m9]
+sink[DEBUG m10]
+sink[DEBUG m11]
+sink[DEBUG m12]
+sink[DEBUG m13]
+sink[DEBUG m14]
+sink[DEBUG m15]
+sink[DEBUG m16]
+sink[DEBUG m17]
+sink[DEBUG m18]
+sink[DEBUG m19]
+sink[DEBUG m20]
+sink[DEBUG m21]
+sink[DEBUG m22]
+sink[DEBUG m23]
+sink[DEBUG m24]
+sink[DEBUG m25]
+sink[DEBUG m26]
+sink[DEBUG m27]
+sink[DEBUG m28]
+sink[DEBUG m29]
+sink[DEBUG m30]
+sink[DEBUG m31]
+sink[DEBUG m32]
+sink[DEBUG m33]
+sink[DEBUG m34]
+sink[DEBUG m35]
+sink[DEBUG m36]
+sink[DEBUG m37]
+sink[DEBUG m38]
+sink[DEBUG m39]
+sink[DEBUG m40]
+sink[DEBUG m41]
+sink[DEBUG m42]
+sink[DEBUG m43]
+sink[DEBUG m44]
+sink[DEBUG m45]
+sink[DEBUG m46]
+sink[DEBUG m47]
+sink[DEBUG m48]
+sink[DEBUG m49]
+sink[DEBUG m50]
+sink[DEBUG m51]
+sink[DEBUG m52]
+sink[DEBUG m53]
+sink[DEBUG m54]
+sink[DEBUG m55]
+sink[DEBUG m56]
+sink[DEBUG m57]
+sink[DEBUG m58]
+sink[DEBUG m59]
+sink[DEBUG m60]
+sink[DEBUG m61]
+sink[DEBUG m62]
+sink[DEBUG m63]
+sink[DEBUG m64]
+sink[DEBUG m65]
+sink[DEBUG m66]
+sink[DEBUG m67]
+sink[DEBUG m68]
+sink[DEBUG m69]
+sink[DEBUG m70]
+sink[DEBUG m71]
+sink[DEBUG m72]
+sink[DEBUG m73]
+sink[DEBUG m74]
+sink[DEBUG m75]
+sink[DEBUG m76]
+sink[DEBUG m77]
+sink[DEBUG m78]
+sink[DEBUG m79]
+sink[DEBUG m80]
+sink[DEBUG m81]
+sink[DEBUG m82]
+sink[DEBUG m83]
+sink[DEBUG m84]
+sink[DEBUG m85]
+sink[DEBUG m86]
+sink[DEBUG m87]
+sink[DEBUG m88]
+sink[DEBUG m89]
+sink[DEBUG m90]
+sink[DEBUG m91]
+sink[DEBUG m92]
+sink[DEBUG m93]
+sink[DEBUG m94]
+sink[DEBUG m95]
+sink[DEBUG m96]
+sink[DEBUG m97]
+sink[DEBUG m98]
+sink[DEBUG m99]
+sink[DEBUG m100]
+sink[DEBUG m101]
+sink[DEBUG m102]
+sink[DEBUG m103]
+sink[DEBUG m104]
+sink[DEBUG m105]
+sink[DEBUG m106]
+sink[DEBUG m107]
+sink[DEBUG m108]
+sink[DEBUG m109]
+sink[DEBUG m110]
+sink[DEBUG m111]
+sink[DEBUG m112]
+sink[DEBUG m113]
+sink[DEBUG m114]
+sink[DEBUG m115]
+sink[DEBUG m116]
+sink[DEBUG m117]
+sink[DEBUG m118]
+sink[DEBUG m119]
+sink[DEBUG m120]
+sink[DEBUG m121]
+sink[DEBUG m122]
+sink[DEBUG m123]
+sink[DEBUG m124]
+sink[DEBUG m125]
+sink[DEBUG m126]
+sink[DEBUG m127]
+sink[DEBUG m128]
+sink[DEBUG m129]
+sink[DEBUG m130]
+sink[DEBUG m131]
+sink[DEBUG m132]
+sink[DEBUG m133]
+sink[DEBUG m134]
+sink[DEBUG m135]
+sink[DEBUG m136]
+sink[DEBUG m137]
+sink[DEBUG m138]
+sink[DEBUG m139]
+sink[DEBUG m140]
+sink[DEBUG m141]
+sink[DEBUG m142]
+sink[DEBUG m143]
+sink[DEBUG m144]
+sink[DEBUG m145]
+sink[DEBUG m146]
+sink[DEBUG m147]
+sink[DEBUG m148]
+sink[DEBUG m149]
+sink[DEBUG m150]
+sink[DEBUG m151]
+sink[DEBUG m152]
+sink[DEBUG m153]
+sink[DEBUG m154]
+sink[DEBUG m155]
+sink[DEBUG m156]
+sink[DEBUG m157]
+sink[DEBUG m158]
+sink[DEBUG m159]
+sink[DEBUG m160]
+sink[DEBUG m161]
+sink[DEBUG m162]
+sink[DEBUG m163]
+sink[DEBUG m164]
+sink[DEBUG m165]
+sink[DEBUG m166]
+sink[DEBUG m167]
+sink[DEBUG m168]
+sink[DEBUG m169]
+sink[DEBUG m170]
+sink[DEBUG m171]
+sink[DEBUG m172]
+sink[DEBUG m173]
+sink[DEBUG m174]
+sink[DEBUG m175]
+sink[DEBUG m176]
+sink[DEBUG m177]
+sink[DEBUG m178]
+sink[DEBUG m179]
+sink[DEBUG m180]
+sink[DEBUG m181]
+sink[DEBUG m182]
+sink[DEBUG m183]
+sink[DEBUG m184]
+sink[DEBUG m185]
+sink[DEBUG m186]
+sink[DEBUG m187]
+sink[DEBUG m188]
+sink[DEBUG m189]
+sink[DEBUG m190]
+sink[DEBUG m191]
+sink[DEBUG m192]
+sink[DEBUG m193]
+sink[DEBUG m194]
+sink[DEBUG m195]
+sink[DEBUG m196]
+sink[DEBUG m197]
+sink[DEBUG m198]
+sink[DEBUG m199]
+sink[DEBUG m200]
+sink[DEBUG m201]
+sink[DEBUG m202]
+sink[DEBUG m203]
+sink[DEBUG m204]
+sink[DEBUG m205]
+ring len=200 first=DEBUG m6 last=DEBUG m205
+prefix_end  = -
+prefix_end 61 = 62
+prefix_end 6162 = 6163
+prefix_end c080 = 01
+prefix_end ff808080 = -
+prefix_end e08080 = 01
+prefix_end c3a9 = c3aa
+prefix_end f48fbfbf = -
+prefix_end 61f48fbfbf = 62
+prefix_end ed9fbf = eda080
+prefix_end ee8080 = ee8081
+prefix_end c280 = c281
+prefix_end 7ac29f = 7ac2a0
+pref recent=1 variant=p/m=default resolve=- encode={"recent":[{"providerID":"p","modelID":"m"}],"favorite":[],"variant":{"p/m":"default"}}
+filepath /env/state/model.json
+recent_models 3,0,1,2,4,5,6,7,8,9
+fav p/m,a/b

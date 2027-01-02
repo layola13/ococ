@@ -1,0 +1,250 @@
+// Port of OCaml lib/private_executable.ml (cat-sla,
+// frozen oracle): install an embedded executable into
+// <root>/<version>-<sha16>/<name> in owner-only
+// directories, reusing a cached copy only after checksum
+// validation, writing through a temp file + rename.
+// FS/clock/pid are injected host closures; oracle
+// exceptions are the Err channel preserving shape:
+// Failure message bytes, Unix_error (code tag such as
+// "ENOENT", error_message, function, argument), or
+// Sys_error message. Host contract: exists is
+// Sys.file_exists; mkdir is Unix.mkdir (EEXIST reported,
+// swallowed by mkdir_p); lstat is Unix.lstat (symlinks
+// report Other, never followed); chmod is Unix.chmod;
+// read_file is open_in_bin + really_input_string (a
+// directory raises Sys_error as the oracle's does);
+// write_temp is openfile O_CLOEXEC|O_WRONLY|O_CREAT|
+// O_EXCL 0o700 + write_all + fsync + close, closing the
+// fd on error and leaving any partial temp for the
+// caller to remove; rename is Unix.rename; remove is
+// Sys.remove; now_micros is int_of_float (gettimeofday
+// *. 1e6). The oracle's module-global temp counter is
+// caller-held here. Probed: mkdir_p makes every missing
+// ancestor 0o700; a symlink or file root is Unsafe; a
+// corrupt cache fails without replace_invalid and is
+// rewritten with it; destination-as-directory stays
+// Unsafe even with replace_invalid (rename fails, then
+// validate_if_present raises); win32 appends .exe; the
+// version directory takes min(16, len) sha chars.
+
+use crate::filename_util;
+use crate::sha256;
+
+#[derive(Clone, Drop)]
+pub enum Error {
+    Failure(Vec<u8>),
+    Unix {
+        code: Vec<u8>,
+        message: Vec<u8>,
+        function: Vec<u8>,
+        argument: Vec<u8>,
+    },
+    Sys(Vec<u8>),
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Kind {
+    Dir,
+    Reg,
+    Other,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Stat {
+    pub kind: Kind,
+    pub uid: i64,
+}
+
+#[derive(Drop)]
+pub struct Host {
+    pub exists: Box<dyn FnMut(&[u8]) -> bool + Drop>,
+    pub mkdir: Box<dyn FnMut(&[u8], u32) -> Result<(), Error> + Drop>,
+    pub lstat: Box<dyn FnMut(&[u8]) -> Result<Stat, Error> + Drop>,
+    pub getuid: Box<dyn FnMut() -> i64 + Drop>,
+    pub chmod: Box<dyn FnMut(&[u8], u32) -> Result<(), Error> + Drop>,
+    pub read_file: Box<dyn FnMut(&[u8]) -> Result<Vec<u8>, Error> + Drop>,
+    pub write_temp: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), Error> + Drop>,
+    pub rename: Box<dyn FnMut(&[u8], &[u8]) -> Result<(), Error> + Drop>,
+    pub remove: Box<dyn FnMut(&[u8]) -> Result<(), Error> + Drop>,
+    pub pid: Box<dyn FnMut() -> i64 + Drop>,
+    pub now_micros: Box<dyn FnMut() -> i64 + Drop>,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> Vec<u8> {
+    sha256::sha256_hex(bytes)
+}
+
+fn failure(parts: &[&[u8]]) -> Error {
+    let mut message = Vec::new();
+    for part in parts {
+        message.extend_from_slice(part);
+    }
+    Error::Failure(message)
+}
+
+pub fn mkdir_p(host: &mut Host, mode: u32, path: &[u8]) -> Result<(), Error> {
+    if path.is_empty() || path == b"." || path == b"/" {
+        return Ok(());
+    }
+    if (host.exists)(path) {
+        return Ok(());
+    }
+    mkdir_p(host, mode, &filename_util::dirname(path))?;
+    match (host.mkdir)(path, mode) {
+        Ok(()) => Ok(()),
+        Err(Error::Unix { code, .. }) if code.as_slice() == b"EEXIST" => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn private_directory(
+    host: &mut Host,
+    directory: &[u8],
+    name: &[u8],
+) -> Result<(), Error> {
+    mkdir_p(host, 0o700, directory)?;
+    let info = (host.lstat)(directory)?;
+    if info.kind != Kind::Dir {
+        return Err(failure(&[b"Unsafe ", name, b" directory: ", directory]));
+    }
+    if info.uid != (host.getuid)() {
+        return Err(failure(&[
+            name,
+            b" directory is owned by another user: ",
+            directory,
+        ]));
+    }
+    (host.chmod)(directory, 0o700)
+}
+
+pub fn validate(
+    host: &mut Host,
+    file: &[u8],
+    expected: &[u8],
+    name: &[u8],
+) -> Result<Vec<u8>, Error> {
+    let info = (host.lstat)(file)?;
+    if info.kind != Kind::Reg {
+        return Err(failure(&[b"Unsafe ", name, b" executable: ", file]));
+    }
+    if info.uid != (host.getuid)() {
+        return Err(failure(&[
+            name,
+            b" executable is owned by another user: ",
+            file,
+        ]));
+    }
+    if sha256_hex(&(host.read_file)(file)?).as_slice() != expected {
+        return Err(failure(&[
+            b"Cached ",
+            name,
+            b" checksum mismatch: ",
+            file,
+        ]));
+    }
+    (host.chmod)(file, 0o755)?;
+    Ok(Vec::from(file))
+}
+
+pub fn validate_if_present(
+    host: &mut Host,
+    file: &[u8],
+    expected: &[u8],
+    name: &[u8],
+) -> Result<bool, Error> {
+    match validate(host, file, expected, name) {
+        Ok(_) => Ok(true),
+        Err(Error::Unix { code, .. }) if code.as_slice() == b"ENOENT" => Ok(false),
+        Err(Error::Sys(message)) => {
+            if (host.exists)(file) {
+                Err(Error::Sys(message))
+            } else {
+                Ok(false)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub fn write(
+    host: &mut Host,
+    counter: &mut i64,
+    directory: &[u8],
+    destination: &[u8],
+    name: &[u8],
+    bytes: &[u8],
+    expected: &[u8],
+) -> Result<Vec<u8>, Error> {
+    *counter += 1;
+    let temporary = filename_util::concat(
+        directory,
+        format!(
+            "{}.{}.{}-{}.tmp",
+            String::from_utf8_lossy(name),
+            (host.pid)(),
+            *counter,
+            (host.now_micros)() & 0xFFFFFF
+        )
+        .as_bytes(),
+    );
+    let attempt = (|| -> Result<(), Error> {
+        (host.write_temp)(&temporary, bytes)?;
+        (host.chmod)(&temporary, 0o755)?;
+        match (host.rename)(&temporary, destination) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if validate_if_present(host, destination, expected, name)? {
+                    Ok(())
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    })();
+    if let Err(error) = attempt {
+        let _ = (host.remove)(&temporary);
+        return Err(error);
+    }
+    let _ = (host.remove)(&temporary);
+    validate(host, destination, expected, name)
+}
+
+pub fn install<R>(
+    host: &mut Host,
+    counter: &mut i64,
+    platform: &[u8],
+    replace_invalid: bool,
+    root: &[u8],
+    name: &[u8],
+    version: &[u8],
+    expected: &[u8],
+    read: &mut R,
+) -> Result<Vec<u8>, Error>
+where
+    R: FnMut() -> Vec<u8> + Drop,
+{
+    private_directory(host, root, name)?;
+    let mut dir_name = Vec::from(version);
+    dir_name.push(b'-');
+    dir_name.extend_from_slice(&expected[..expected.len().min(16)]);
+    let directory = filename_util::concat(root, &dir_name);
+    private_directory(host, &directory, name)?;
+    let mut file_name = Vec::from(name);
+    if platform == b"win32" {
+        file_name.extend_from_slice(b".exe");
+    }
+    let destination = filename_util::concat(&directory, &file_name);
+    let present = if replace_invalid {
+        validate_if_present(host, &destination, expected, name).unwrap_or(false)
+    } else {
+        validate_if_present(host, &destination, expected, name)?
+    };
+    if present {
+        return Ok(destination);
+    }
+    let bytes = read();
+    if sha256_hex(&bytes).as_slice() != expected {
+        return Err(failure(&[b"Embedded ", name, b" checksum mismatch"]));
+    }
+    write(host, counter, &directory, &destination, name, &bytes, expected)
+}

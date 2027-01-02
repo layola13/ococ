@@ -1,0 +1,148 @@
+// Port of OCaml lib/keyed_mutex.ml (cat-sla, frozen
+// oracle): one lock per key, FIFO queue, entries removed
+// when no holder or waiter remains, cancel_waiter
+// interrupts a queued waiter without dropping the
+// holder. The oracle blocks threads on a condition;
+// here acquisition is a step machine with explicit
+// thread ids for a host scheduler / virtual threads.
+// Keys are byte strings (oracle is polymorphic).
+// Probed quirks, preserved: re-acquiring a key you own
+// returns immediately (the wait loop sees owner = self)
+// but leaves your id queued and users incremented, so
+// the entry survives releases until users reaches zero
+// and a later acquire by the same thread pops the stale
+// queue head; cancel checks precede the owner check in
+// the wait loop; releasing an unknown key is a no-op;
+// cancelling the holder or an unknown key returns false.
+
+#[derive(Clone, Drop)]
+struct Entry {
+    owner: Option<i64>,
+    queue: Vec<i64>,
+    users: i64,
+}
+
+#[derive(Clone, Drop)]
+pub struct KeyedMutex {
+    entries: Vec<(Vec<u8>, Entry)>,
+    cancelled: Vec<(Vec<u8>, i64)>,
+}
+
+pub fn make() -> KeyedMutex {
+    KeyedMutex { entries: Vec::new(), cancelled: Vec::new() }
+}
+
+pub fn size(mutex: &KeyedMutex) -> i64 {
+    mutex.entries.len() as i64
+}
+
+#[derive(Clone, Copy, Drop, PartialEq)]
+pub enum Step {
+    Acquired,
+    Waiting,
+    Interrupted,
+}
+
+// One acquire call in progress. The first step registers
+// (users += 1, owner or queue); later steps are the
+// oracle's wait-loop iterations.
+#[derive(Clone, Drop)]
+pub struct Acquire {
+    pub key: Vec<u8>,
+    registered: bool,
+}
+
+pub fn acquire_new(key: &[u8]) -> Acquire {
+    Acquire { key: Vec::from(key), registered: false }
+}
+
+pub fn acquire_step(
+    mutex: &mut KeyedMutex,
+    tid: i64,
+    acquire: &mut Acquire,
+) -> Step {
+    if !acquire.registered {
+        acquire.registered = true;
+        if !mutex.entries.iter().any(|(k, _)| *k == acquire.key) {
+            mutex.entries.push((
+                acquire.key.clone(),
+                Entry { owner: None, queue: Vec::new(), users: 0 },
+            ));
+        }
+        let entry = &mut mutex
+            .entries
+            .iter_mut()
+            .find(|(k, _)| *k == acquire.key)
+            .unwrap()
+            .1;
+        entry.users += 1;
+        if entry.owner.is_none() && entry.queue.is_empty() {
+            entry.owner = Some(tid);
+        } else {
+            entry.queue.push(tid);
+        }
+    }
+    if mutex
+        .cancelled
+        .iter()
+        .any(|(k, id)| *k == acquire.key && *id == tid)
+    {
+        mutex
+            .cancelled
+            .retain(|(k, id)| !(*k == acquire.key && *id == tid));
+        return Step::Interrupted;
+    }
+    let entry = &mut mutex
+        .entries
+        .iter_mut()
+        .find(|(k, _)| *k == acquire.key)
+        .unwrap()
+        .1;
+    match entry.owner {
+        Some(owner) if owner == tid => Step::Acquired,
+        None => {
+            if !entry.queue.is_empty() && entry.queue[0] == tid {
+                entry.queue.remove(0);
+                entry.owner = Some(tid);
+                Step::Acquired
+            } else {
+                Step::Waiting
+            }
+        }
+        Some(_) => Step::Waiting,
+    }
+}
+
+pub fn release(mutex: &mut KeyedMutex, key: &[u8]) {
+    if let Some((_, entry)) = mutex.entries.iter_mut().find(|(k, _)| k.as_slice() == key) {
+        entry.owner = None;
+        entry.users -= 1;
+    }
+    mutex
+        .entries
+        .retain(|(k, entry)| k.as_slice() != key || entry.users != 0);
+}
+
+// Remove a queued waiter; the holder keeps its lock.
+// False when the thread is not waiting on the key.
+pub fn cancel_waiter(mutex: &mut KeyedMutex, key: &[u8], tid: i64) -> bool {
+    let cancelled = match mutex
+        .entries
+        .iter_mut()
+        .find(|(k, _)| k.as_slice() == key)
+    {
+        Some((_, entry)) if entry.queue.contains(&tid) => {
+            entry.queue.retain(|id| *id != tid);
+            entry.users -= 1;
+            true
+        }
+        _ => false,
+    };
+    if cancelled {
+        mutex
+            .entries
+            .retain(|(k, entry)| k.as_slice() != key || entry.users != 0);
+        mutex.cancelled.push((Vec::from(key), tid));
+    }
+    cancelled
+}

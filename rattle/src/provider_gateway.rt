@@ -1,0 +1,21 @@
+// Port of OCaml lib/provider_gateway.ml (cat-sla, frozen
+// oracle): gateway URL / fingerprint unknown-input
+// boundary. Non-string input and non-http(s) URLs are
+// undefined; a missing/empty secret fingerprints to "".
+
+use crate::json::Json;
+use crate::{provider_plugins, shared_cache};
+
+pub fn gateway_url(input: Option<&Json>, suffix: &[u8]) -> Option<Vec<u8>> {
+    match input {
+        Some(Json::String(value)) => provider_plugins::gateway_url(value, suffix),
+        _ => None,
+    }
+}
+
+pub fn fingerprint(secret: Option<&[u8]>) -> Vec<u8> {
+    match secret {
+        Some(secret) if !secret.is_empty() => shared_cache::fingerprint(secret),
+        _ => Vec::new(),
+    }
+}

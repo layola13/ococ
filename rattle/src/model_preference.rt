@@ -1,0 +1,250 @@
+// Port of OCaml lib/model_preference.ml (cat-sla, frozen
+// oracle): state/model.json {recent, favorite, variant}
+// per-model preferences. Variant "default" is stored
+// explicitly so it can override an agent's configured
+// variant; normalize maps it back to None.
+// IO injection: read_file returns the file bytes or None on
+// any error (oracle load catches everything and yields
+// empty); write_file is the host save (mkdir parent 0o755
+// ignoring errors, write path+".tmp", rename over path,
+// swallow all errors). file_path takes the state directory
+// (Global_paths.of_env Sys.getenv_opt).state in the oracle).
+
+use crate::filename_util;
+use crate::json::{self, Json};
+
+#[derive(Clone, Drop)]
+pub struct Model {
+    pub provider_id: Vec<u8>,
+    pub model_id: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct Preference {
+    pub recent: Vec<Model>,
+    pub favorite: Vec<Model>,
+    pub variant: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+pub fn empty() -> Preference {
+    Preference { recent: Vec::new(), favorite: Vec::new(), variant: Vec::new() }
+}
+
+pub fn key(model: &Model) -> Vec<u8> {
+    let mut out = model.provider_id.clone();
+    out.push(b'/');
+    out.extend_from_slice(&model.model_id);
+    out
+}
+
+pub fn normalize_variant(value: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    match value {
+        Some(v) if v.as_slice() == b"default" => None,
+        value => value,
+    }
+}
+
+pub fn decode(json: &Json) -> Preference {
+    let models = |name: &[u8]| -> Vec<Model> {
+        match json::find(name, json) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| {
+                    let provider_id = json::find(b"providerID", item)
+                        .and_then(json::as_string);
+                    let model_id =
+                        json::find(b"modelID", item).and_then(json::as_string);
+                    match (provider_id, model_id) {
+                        (Some(provider_id), Some(model_id))
+                            if !provider_id.is_empty() && !model_id.is_empty() =>
+                        {
+                            Some(Model { provider_id, model_id })
+                        }
+                        _ => None,
+                    }
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let variant = match json::find(b"variant", json) {
+        Some(Json::Object(fields)) => fields
+            .iter()
+            .filter_map(|(name, value)| match json::as_string(value) {
+                Some(value) if !name.is_empty() && !value.is_empty() => {
+                    Some((name.clone(), value))
+                }
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    Preference { recent: models(b"recent"), favorite: models(b"favorite"), variant }
+}
+
+pub fn encode(pref: &Preference) -> Json {
+    let models = |list: &[Model]| -> Json {
+        Json::Array(
+            list.iter()
+                .map(|model| {
+                    Json::Object(vec![
+                        (Vec::from(&b"providerID"[..]),
+                         Json::String(model.provider_id.clone())),
+                        (Vec::from(&b"modelID"[..]),
+                         Json::String(model.model_id.clone())),
+                    ])
+                })
+                .collect(),
+        )
+    };
+    Json::Object(vec![
+        (Vec::from(&b"recent"[..]), models(&pref.recent)),
+        (Vec::from(&b"favorite"[..]), models(&pref.favorite)),
+        (
+            Vec::from(&b"variant"[..]),
+            Json::Object(
+                pref.variant
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Json::String(value.clone())))
+                    .collect(),
+            ),
+        ),
+    ])
+}
+
+pub fn file_path(state_dir: &[u8]) -> Vec<u8> {
+    filename_util::concat(state_dir, b"model.json")
+}
+
+pub fn load<R>(read_file: &mut R, path: &[u8]) -> Preference
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    match read_file(path) {
+        Some(text) => match json::parse(&text) {
+            Ok(json) => decode(&json),
+            Err(_) => empty(),
+        },
+        None => empty(),
+    }
+}
+
+pub fn save<W>(write_file: &mut W, path: &[u8], pref: &Preference)
+where
+    W: FnMut(&[u8], &[u8]) + Drop,
+{
+    write_file(path, &json::to_string_pretty(&encode(pref)));
+}
+
+pub fn resolve_variant(pref: &Preference, model: &Model) -> Option<Vec<u8>> {
+    let name = key(model);
+    let found = pref
+        .variant
+        .iter()
+        .find(|(n, _)| n.as_slice() == name.as_slice())
+        .map(|(_, v)| v.clone());
+    normalize_variant(found)
+}
+
+pub fn save_variant<R, W>(
+    read_file: &mut R,
+    write_file: &mut W,
+    path: &[u8],
+    model: &Model,
+    value: Option<Vec<u8>>,
+) where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    W: FnMut(&[u8], &[u8]) + Drop,
+{
+    let mut pref = load(read_file, path);
+    let stored = normalize_variant(value)
+        .unwrap_or_else(|| Vec::from(&b"default"[..]));
+    let name = key(model);
+    let mut variant = vec![(name.clone(), stored)];
+    variant.extend(
+        pref.variant.iter().filter(|(n, _)| n.as_slice() != name.as_slice()).cloned(),
+    );
+    pref.variant = variant;
+    save(write_file, path, &pref);
+}
+
+pub fn recent_models(model: &Model, recent: &[Model]) -> Vec<Model> {
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut out: Vec<Model> = Vec::new();
+    for item in std::iter::once(model).chain(recent.iter()) {
+        let name = key(item);
+        if !seen.contains(&name) {
+            seen.push(name);
+            out.push(item.clone());
+        }
+    }
+    out.truncate(10);
+    out
+}
+
+pub fn add_recent<R, W>(
+    read_file: &mut R,
+    write_file: &mut W,
+    path: &[u8],
+    model: &Model,
+) where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    W: FnMut(&[u8], &[u8]) + Drop,
+{
+    let mut pref = load(read_file, path);
+    pref.recent = recent_models(model, &pref.recent);
+    save(write_file, path, &pref);
+}
+
+pub fn favorite_models(
+    model: &Model,
+    favorite: &[Model],
+    enabled: bool,
+) -> Vec<Model> {
+    let name = key(model);
+    let current: Vec<Model> = favorite
+        .iter()
+        .filter(|item| key(item).as_slice() != name.as_slice())
+        .cloned()
+        .collect();
+    if enabled {
+        let mut out = vec![model.clone()];
+        out.extend(current);
+        out
+    } else {
+        current
+    }
+}
+
+pub fn set_favorite<R, W>(
+    read_file: &mut R,
+    write_file: &mut W,
+    path: &[u8],
+    model: &Model,
+    enabled: bool,
+) where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    W: FnMut(&[u8], &[u8]) + Drop,
+{
+    let mut pref = load(read_file, path);
+    pref.favorite = favorite_models(model, &pref.favorite, enabled);
+    save(write_file, path, &pref);
+}
+
+pub fn toggle_favorite<R, W>(
+    read_file: &mut R,
+    write_file: &mut W,
+    path: &[u8],
+    model: &Model,
+) -> bool
+where
+    R: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+    W: FnMut(&[u8], &[u8]) + Drop,
+{
+    let mut pref = load(read_file, path);
+    let name = key(model);
+    let enabled = !pref.favorite.iter().any(|item| key(item).as_slice() == name.as_slice());
+    pref.favorite = favorite_models(model, &pref.favorite, enabled);
+    save(write_file, path, &pref);
+    enabled
+}

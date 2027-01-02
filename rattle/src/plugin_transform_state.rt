@@ -1,0 +1,331 @@
+// Subset of OCaml lib/plugin_transform.ml module State
+// (cat-sla, frozen oracle, lines 573-806): create / get /
+// transform / reload / revision / batch / shutdown /
+// changes. The group machinery (with_group, disable,
+// grouped registrations) is not ported yet; transforms
+// registered here always run. Oracle exceptions (a
+// raising transform or listener) are the Err channel
+// carrying the Failure message bytes: get leaves dirty
+// set so a retry raises again, transform registers
+// before notifying so a raising notify returns no
+// dispose, and batch runs notifications even when the
+// body raised with the body's error winning (all
+// probed). Closures are Fn (shared) because notify is
+// reentered by reentrant transforms; the batch registry
+// is the oracle's module-global current_batch, here
+// thread-local. The editor type is erased to
+// Rc<dyn Any> (State is single-generic over the state
+// type; capturing a two-generic handle into the batch /
+// dispose closures does not typecheck in Rattle).
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use crate::json::{self, Json};
+
+pub type EditorValue = Rc<dyn Any + Drop>;
+pub type Error = Vec<u8>;
+
+#[derive(Drop)]
+struct Transform {
+    id: i64,
+    run: Rc<dyn Fn(&EditorValue) -> Result<(), Error> + Drop + 'static>,
+}
+
+#[derive(Drop)]
+struct Inner<S: 'static> {
+    name: Vec<u8>,
+    initial: Rc<dyn Fn() -> S + Drop + 'static>,
+    editor: Rc<dyn Fn(&S) -> EditorValue + Drop + 'static>,
+    notify: Option<Rc<dyn Fn(&S) -> Result<(), Error> + Drop + 'static>>,
+    value: S,
+    transforms: Vec<Transform>,
+    dirty: bool,
+    closed: bool,
+    version: i64,
+    id: i64,
+    next_transform_id: i64,
+    applying_ids: Vec<i64>,
+    removed_during_apply: Vec<i64>,
+}
+
+#[derive(Clone, Drop)]
+pub struct State<S: 'static> {
+    inner: Rc<RefCell<Inner<S>>>,
+}
+
+thread_local! {
+    static NEXT_STATE_ID: RefCell<i64> = RefCell::new(0);
+    static CURRENT_BATCH: RefCell<Option<Rc<RefCell<Batch>>>> = RefCell::new(None);
+}
+
+#[derive(Drop)]
+struct Batch {
+    active: bool,
+    shutdown: bool,
+    notifications: Vec<(i64, Box<dyn FnMut() -> Result<(), Error> + Drop>)>,
+}
+
+pub fn create<S>(
+    name: &[u8],
+    initial: Rc<dyn Fn() -> S + Drop + 'static>,
+    editor: Rc<dyn Fn(&S) -> EditorValue + Drop + 'static>,
+    notify: Option<Rc<dyn Fn(&S) -> Result<(), Error> + Drop + 'static>>,
+) -> State<S> {
+    let value = initial();
+    let id = NEXT_STATE_ID.with(|next| {
+        let mut next = next.borrow_mut();
+        *next += 1;
+        *next
+    });
+    State {
+        inner: Rc::new(RefCell::new(Inner {
+            name: Vec::from(name),
+            initial,
+            editor,
+            notify,
+            value,
+            transforms: Vec::new(),
+            dirty: false,
+            closed: false,
+            version: 0,
+            id,
+            next_transform_id: 0,
+            applying_ids: Vec::new(),
+            removed_during_apply: Vec::new(),
+        })),
+    }
+}
+
+pub fn revision<S>(state: &State<S>) -> i64 {
+    state.inner.borrow().version
+}
+
+fn invalidate<S>(inner: &mut Inner<S>) {
+    inner.dirty = true;
+    inner.version += 1;
+}
+
+pub fn get<S: Clone + Drop + 'static>(state: &State<S>) -> Result<S, Error> {
+    loop {
+        let (started, initial, editor, transforms) = {
+            let mut inner = state.inner.borrow_mut();
+            if inner.closed || !inner.dirty {
+                return Ok(inner.value.clone());
+            }
+            let started = inner.version;
+            let transforms = std::mem::take(&mut inner.transforms);
+            inner.applying_ids = transforms.iter().map(|t| t.id).collect();
+            inner.removed_during_apply.clear();
+            (
+                started,
+                inner.initial.clone(),
+                inner.editor.clone(),
+                transforms,
+            )
+        };
+        let next = initial();
+        let editor_value = editor(&next);
+        let mut outcome = Ok(());
+        for transform in &transforms {
+            outcome = transform.run.as_ref()(&editor_value);
+            if outcome.is_err() {
+                break;
+            }
+            if state.inner.borrow().version != started {
+                break;
+            }
+        }
+        // Merge back: snapshot transforms minus any removed
+        // during apply, then transforms registered during
+        // apply (oracle list order).
+        let version_now = {
+            let mut inner = state.inner.borrow_mut();
+            let removed = std::mem::take(&mut inner.removed_during_apply);
+            inner.applying_ids.clear();
+            let mut merged: Vec<Transform> = Vec::new();
+            for transform in transforms {
+                if !removed.contains(&transform.id) {
+                    merged.push(transform);
+                }
+            }
+            merged.append(&mut inner.transforms);
+            inner.transforms = merged;
+            inner.version
+        };
+        outcome?;
+        if version_now != started {
+            continue;
+        }
+        let mut inner = state.inner.borrow_mut();
+        inner.value = next.clone();
+        inner.dirty = false;
+        return Ok(next);
+    }
+}
+
+fn notify_now<S: Clone + Drop + 'static>(state: &State<S>) -> Result<(), Error> {
+    let notify = state.inner.borrow().notify.clone();
+    match notify {
+        Some(notify) if !state.inner.borrow().closed => notify(&get(state)?),
+        _ => Ok(()),
+    }
+}
+
+fn changed<S: Clone + Drop + 'static>(state: &State<S>) -> Result<(), Error>
+where
+    State<S>: 'static,
+{
+    {
+        let mut inner = state.inner.borrow_mut();
+        if inner.closed {
+            return Ok(());
+        }
+        invalidate(&mut inner);
+    }
+    let batch = CURRENT_BATCH.with(|current| current.borrow().clone());
+    match batch {
+        Some(batch) if batch.borrow().active => {
+            if batch.borrow().shutdown {
+                state.inner.borrow_mut().closed = true;
+            } else {
+                let id = state.inner.borrow().id;
+                let mut batch = batch.borrow_mut();
+                if !batch.notifications.iter().any(|(existing, _)| *existing == id) {
+                    let state_clone = state.clone();
+                    batch.notifications.push((
+                        id,
+                        Box::new(move || notify_now(&state_clone)),
+                    ));
+                }
+            }
+            Ok(())
+        }
+        _ => notify_now(state),
+    }
+}
+
+fn remove_transform<S: Drop>(state: &State<S>, id: i64) -> bool {
+    let mut inner = state.inner.borrow_mut();
+    if inner.transforms.iter().any(|t| t.id == id) {
+        inner.transforms.retain(|t| t.id != id);
+        invalidate(&mut inner);
+        true
+    } else if inner.applying_ids.contains(&id)
+        && !inner.removed_during_apply.contains(&id)
+    {
+        inner.removed_during_apply.push(id);
+        invalidate(&mut inner);
+        true
+    } else {
+        false
+    }
+}
+
+// Registers a transform and returns its dispose. A
+// raising notify propagates as Err and no dispose is
+// returned (the transform stays registered).
+pub fn transform<S: Clone + Drop + 'static>(
+    state: &State<S>,
+    update: Rc<dyn Fn(&EditorValue) -> Result<(), Error> + Drop + 'static>,
+) -> Result<Box<dyn FnMut() -> Result<(), Error> + Drop>, Error>
+where
+    State<S>: 'static,
+{
+    let id = {
+        let mut inner = state.inner.borrow_mut();
+        inner.next_transform_id += 1;
+        let id = inner.next_transform_id;
+        inner.transforms.push(Transform { id, run: update });
+        id
+    };
+    changed(state)?;
+    let state_clone = state.clone();
+    Ok(Box::new(move || {
+        if remove_transform(&state_clone, id) {
+            changed(&state_clone)
+        } else {
+            Ok(())
+        }
+    }))
+}
+
+pub fn reload<S: Clone + Drop + 'static>(state: &State<S>) -> Result<(), Error>
+where
+    State<S>: 'static,
+{
+    changed(state)
+}
+
+// State.changes: notify only when the serialized
+// projection differs from the last notified value; the
+// first call always runs.
+pub fn changes<S, P, N>(project: P, notify: N) -> Rc<dyn Fn(&S) + Drop + 'static>
+where
+    P: Fn(&S) -> Json + Drop + 'static,
+    N: Fn(&S) + Drop + 'static,
+{
+    let published: Rc<RefCell<Option<Vec<u8>>>> = Rc::new(RefCell::new(None));
+    Rc::new(move |state: &S| {
+        let next = json::to_string(&project(state));
+        if published.borrow().as_deref() != Some(next.as_slice()) {
+            *published.borrow_mut() = Some(next);
+            notify(state);
+        }
+    })
+}
+
+fn run_batch<T: Drop, F>(shutdown: bool, run: F) -> Result<T, Error>
+where
+    F: FnOnce() -> Result<T, Error>,
+{
+    let current = CURRENT_BATCH.with(|current| current.borrow().clone());
+    if let Some(batch) = &current {
+        if batch.borrow().active && !shutdown {
+            return run();
+        }
+    }
+    let batch = Rc::new(RefCell::new(Batch {
+        active: true,
+        shutdown,
+        notifications: Vec::new(),
+    }));
+    CURRENT_BATCH.with(|slot| *slot.borrow_mut() = Some(batch.clone()));
+    let exit = run();
+    CURRENT_BATCH.with(|slot| *slot.borrow_mut() = current);
+    let notifications = {
+        let mut batch = batch.borrow_mut();
+        batch.active = false;
+        std::mem::take(&mut batch.notifications)
+    };
+    let mut first_error = None;
+    for (_, mut notify) in notifications.into_iter().rev() {
+        if let Err(error) = notify() {
+            if first_error.is_none() {
+                first_error = Some(error);
+            }
+        }
+    }
+    match exit {
+        Err(error) => Err(error),
+        Ok(value) => match first_error {
+            Some(error) => Err(error),
+            None => Ok(value),
+        },
+    }
+}
+
+pub fn batch<T: Drop, F>(run: F) -> Result<T, Error>
+where
+    F: FnOnce() -> Result<T, Error>,
+{
+    run_batch(false, run)
+}
+
+pub fn shutdown<T: Drop, F>(run: F) -> Result<T, Error>
+where
+    F: FnOnce() -> Result<T, Error>,
+{
+    run_batch(true, run)
+}

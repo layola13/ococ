@@ -1,0 +1,80 @@
+fold dup-add a:4,b:2,c:5
+fold remove+add-same b:2,a:9
+fold remove-ns b:2
+fold replace-ns-with-def n:9
+flatten dup a:4,n_b:5,n_m_c:3
+flatten empty-ns a:1
+withdrawn a,n_y
+publish order l1:x,l1:x,l2:x
+after unsub l1 (both copies?) l2:y
+after unsub again l2:z
+log_entry agent.updated ["event",{"event":{"type":"agent.updated","data":1}}]
+log_entry session.updated none
+log_entry  none
+log_entry AGENT.UPDATED none
+normalize "bash" bash
+normalize "sh" bash
+normalize "zsh" zsh
+normalize "fish" fish
+normalize "powershell" powershell
+normalize "pwsh" powershell
+normalize "BASH" none
+normalize "" none
+normalize " bash" none
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a202274637368222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a2022615c2262222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a2022615c5c62222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a2022615c6e62222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a20225c3030315c3132375c3132385c323535222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+invalid 496e76616c69642076616c756520666f7220666c6167202d2d636f6d706c6574696f6e733a2022222e2045787065637465643a20226261736822207c20227a736822207c20226669736822207c2022706f7765727368656c6c22207c2022736822207c20227077736822
+missing Missing value for flag --completions. Expected: bash | zsh | fish | powershell | sh | pwsh
+script bash len 33080 md5 100e665d8335c2afadbd42f86dfcddf4
+script sh len 33080 md5 100e665d8335c2afadbd42f86dfcddf4
+script zsh len 22725 md5 6a0aabd19d81d3ca98e0a0170cc9ca89
+script fish len 54981 md5 5396cf662fe09bbdf540647e21cd77ad
+script powershell len 33654 md5 52c375de481e13ed55ecb17aed7a2cfc
+script pwsh len 33654 md5 52c375de481e13ed55ecb17aed7a2cfc
+script tcsh none
+env opencode OPENCODE_API_KEY
+env google GOOGLE_API_KEY,GOOGLE_GENERATIVE_AI_API_KEY,GEMINI_API_KEY
+env azure AZURE_API_KEY,AZURE_COGNITIVE_SERVICES_API_KEY,AZURE_OPENAI_API_KEY
+env cloudflare-workers-ai CLOUDFLARE_API_KEY,CLOUDFLARE_WORKERS_AI_TOKEN,CLOUDFLARE_API_TOKEN
+env unknown none
+env  none
+env OpenAI none
+env_names configured-empty 
+cred unknown X
+lookup B=vb
+present B,B
+configured_model ok-none
+configured_model ok openai/gpt-5
+configured_model err Invalid model reference: bad
+configured_model ok a/b#v
+configured_model err Invalid model reference: 
+fields model providers env settings.apiKey
+shell raw 10152 b64len 3448 md5 3229caadee1c3e5a09d844196adee4bd
+context OpenCode mobile notifications v2
+spki 3059301306072a8648ce3d020106082a8648ce3d030107034200
+hkdf rfc1 3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865
+hkdf len0 "" len1 3c len255 255
+hkdf huge exn Invalid_argument("Char.chr")
+agree ok BAswVXqfxOkOM1h9osfsETZbgKXK7xQ5XoOozfIXPGGGq9D1Gj9kia7T+B1CZ4yx1vsgRWqPtNn+I0htkrfcASY= jAFuavCovsiLihR/GyA2YLvaqdJBpOVmzlLqlcE3HfE=
+agree genfail none
+agree badspki none
+agree shortspki none
+agree derivefail none
+agree shortshared none
+agree badb64 none
+agree noncanon none
+agree shortphone none
+agree badprefix none
+seal ok AyhNcpe84QYrUHWaYmJwZWENMld8ocbrEDVaf6TJ7hM4
+seal empty AyhNcpe84QYrUHWaH0RpjrPY/SJHbJG22wAlSg==
+seal badsecret none
+seal shortkey none
+open ok 68656c6c6f20776f726c64
+open wrongid none
+open badb64 none
+open short none
+open badsecret none
+seal random-nonce W4Clyu8UOV6DqM3yOsYrUHWav+QJLlN4ncLnDDFW

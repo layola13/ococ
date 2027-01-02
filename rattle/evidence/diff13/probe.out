@@ -1,0 +1,72 @@
+sg init v=0 n=0
+sg plain v=10 n=2
+sg dispose1 v=0 n=2
+sg dispose1again v=0 n=2
+sg dispose2 v=0 n=2
+sg plainfail raised boom v=5 ndelta=0
+sg reloadfail raised boom
+sg grouped ok a=101 b=2 events=notify:a,notify:a,notify:b
+sg grouped fail a=100 b=0 events=failure:b:Failure("bad-b"),notify:a,notify:b,after-refresh,notify:b
+sg disabled later a=100 events=
+sg notifyfail raised notify-boom v=7 events=
+sg g2 still enabled q=3
+sg reload_grouped r=0 events=g3failure:r:Failure("reload-boom"),notify:r
+sg reportfail raised report-boom e=0
+sg samename d1=0 d2=0 events=notify:same,g5refreshed,notify:same
+sg batch inside n=0
+sg batch after n=3
+sg batch exn n=3
+sg batch next n=4
+sg notify_batched outside n=5
+se active0=false
+se interrupt idle=false
+se begin=true again=false active=true owner=true
+se claim after begin=Adopted reclaim=Reentry
+se interrupt=true isint=true
+se after finish active=false isint=false owner=false
+se claim fresh=Owned reclaim=Reentry
+se other claim=Busy owner=false begin=false
+se await blocked woke=false
+se await woke=true
+se await idle immediate ok
+se active sorted=aa,mm,zz
+se deleted hooks=d1:sx,d2:sx
+se settle hooks=s1:sy
+se s9 isint=true
+se s9 after begin isint=false
+po js x.js=true
+po js x.JS=true
+po js x.mJs=true
+po js .js=true
+po js x.js.txt=false
+po js x.mjsx=false
+po js js=false
+po js x.ts=true
+po js x.tsx=true
+po js x.cjs=true
+po js x.jsx=true
+po js x.mts=true
+po js x.cts=true
+po js x.mjs=true
+po js x.ml=false
+po js =false
+po classify server=exec isexec=true
+po classify index=other isexec=false
+po classify plug.ml=source isexec=true
+po classify plug.ML=exec isexec=true
+po classify plug.js=js isexec=true
+po classify sub=other isexec=false
+po classify linkexec=exec isexec=true
+po classify linkdead=other isexec=false
+po classify missing=other isexec=false
+po classify bare.ml=source
+po migration="JS/TS plugin /p/x.js is not supported: opencode-fast 0.1.13 removed the Bun/Node plugin runtime. Migrate the plugin to OCaml: ship a compiled OCaml executable named \"server\" (and/or \"tui\") in the plugin directory speaking the NDJSON plugin protocol (see docs/PLUGIN-OCAML.md)."
+po tui_migration="JS/TS TUI plugin /p/x.ts is not supported: opencode-fast 0.1.13 removed the Bun/Node plugin runtime. Migrate the plugin to OCaml: ship a compiled OCaml executable named \"tui\" in the plugin directory speaking the NDJSON TUI plugin protocol (see docs/PLUGIN-OCAML.md)."
+po source="OCaml plugin source /p/x.ml must be compiled first: build it with ocamlopt/dune and ship the executable as \"server\" (and/or \"tui\") in the plugin directory (see docs/PLUGIN-OCAML.md)."
+po resolve_server=/tmp/xhj_rattle13_probe/server
+po resolve_tui=/tmp/xhj_rattle13_probe/tui
+po resolve empty bases=none
+po resolve missing=none
+po resolve order=/tmp/xhj_rattle13_probe/tui
+po resolve emptydir=none
+po resolve slashdir=/tmp/xhj_rattle13_probe/server

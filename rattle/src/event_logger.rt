@@ -1,0 +1,97 @@
+// Port of OCaml lib/event_logger.ml (cat-sla, frozen oracle):
+// only the explicitly listed updated events are logged, as
+// logInfo("event", { event }).
+//
+// Listener identity: OCaml unsubscribe removes every entry
+// physically identical (==) to the subscribed closure, so
+// subscribing the same closure twice and unsubscribing once
+// removes both copies (probed). Here the host assigns each
+// closure an identity token at subscribe time -- the same
+// token for the same closure object -- and unsubscribe(token)
+// removes all entries with that token, mirroring ==.
+
+use crate::json::Json;
+
+pub fn event_types() -> Vec<Vec<u8>> {
+    vec![
+        Vec::from(&b"agent.updated"[..]),
+        Vec::from(&b"provider.updated"[..]),
+        Vec::from(&b"model.updated"[..]),
+        Vec::from(&b"command.updated"[..]),
+        Vec::from(&b"config.updated"[..]),
+    ]
+}
+
+pub fn is_logged(event_type: &[u8]) -> bool {
+    event_types().iter().any(|t| t.as_slice() == event_type)
+}
+
+#[derive(Clone, Drop)]
+pub struct Event {
+    pub type_: Vec<u8>,
+    pub data: Json,
+}
+
+// The structured log entry for a listed event: message
+// ["event"; {event}] like Logger.formatStructured.
+pub fn log_entry(event: &Event) -> Option<Json> {
+    if is_logged(&event.type_) {
+        Some(Json::Array(vec![
+            Json::String(Vec::from(&b"event"[..])),
+            Json::Object(vec![(
+                Vec::from(&b"event"[..]),
+                Json::Object(vec![
+                    (Vec::from(&b"type"[..]), Json::String(event.type_.clone())),
+                    (Vec::from(&b"data"[..]), event.data.clone()),
+                ]),
+            )]),
+        ]))
+    } else {
+        None
+    }
+}
+
+#[derive(Drop)]
+pub struct Bus {
+    listeners: Vec<(i64, Box<dyn FnMut(&Event) + Drop>)>,
+}
+
+pub fn create() -> Bus {
+    Bus {
+        listeners: Vec::new(),
+    }
+}
+
+// bus.listen + finalizer unsubscribe, expressed directly.
+// Returns nothing; unsubscribe by the identity token.
+pub fn listen<F>(bus: &mut Bus, identity: i64, listener: F)
+where
+    F: FnMut(&Event) + Drop + 'static,
+{
+    bus.listeners.push((identity, Box::new(listener)));
+}
+
+pub fn unsubscribe(bus: &mut Bus, identity: i64) {
+    bus.listeners.retain(|(id, _)| *id != identity);
+}
+
+pub fn publish(bus: &mut Bus, event: &Event) {
+    for (_, listener) in bus.listeners.iter_mut() {
+        listener(event);
+    }
+}
+
+// attach ~bus ~log in the oracle: subscribe a closure that
+// forwards listed events' log entries to [log]. The closure
+// is returned for the host to subscribe under its identity
+// token (it cannot be constructed inside Bus<F> generically).
+pub fn attach_listener<L>(mut log: L) -> impl FnMut(&Event) + Drop
+where
+    L: FnMut(Json) + Drop,
+{
+    move |event: &Event| {
+        if let Some(entry) = log_entry(event) {
+            log(entry);
+        }
+    }
+}

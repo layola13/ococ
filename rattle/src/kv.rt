@@ -1,0 +1,388 @@
+// Port of OCaml lib/kv.ml (cat-sla, frozen oracle): KV
+// service, JSON values in the kv table, invalid JSON is a
+// miss, prefix scans page in key order, leader lease.
+// IO injection: Store bundles the Sqlite_store operations
+// the oracle calls, with the oracle contracts:
+//   exec(script) -> Ok(lines) | Err(_)
+//   query(columns, rest) -> Ok(rows) | Err(_), each row a
+//     list of optional text cells
+//   now_ms() -> wall-clock milliseconds (set timestamps)
+//   sql_text(s) -> SQL text literal for s (oracle:
+//     CAST(x'<hex>' AS TEXT))
+// SQL text is built byte for byte as the oracle builds it.
+
+use crate::json::{self, Json};
+
+#[derive(Drop)]
+pub struct Store<E, Q, N, S>
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    pub exec: E,
+    pub query: Q,
+    pub now_ms: N,
+    pub sql_text: S,
+}
+
+#[derive(Clone, Drop)]
+pub struct Entry {
+    pub key: Vec<u8>,
+    pub value: Json,
+}
+
+#[derive(Clone, Drop)]
+pub struct ScanResult {
+    pub entries: Vec<Entry>,
+    pub next: Option<Vec<u8>>,
+}
+
+// Exclusive upper bound for a prefix: increment the last
+// code point below U+10FFFF and truncate after it. The
+// oracle decoder assumes UTF-8 shape by lead byte only:
+// invalid continuation bytes are folded arithmetically
+// (overlong/surrogate results included, pinned in diff9),
+// and a truncated sequence indexes out of bounds (panic
+// here, Invalid_argument in the oracle).
+pub fn prefix_end(prefix: &[u8]) -> Option<Vec<u8>> {
+    let mut points: Vec<(usize, i64)> = Vec::new();
+    let mut i = 0usize;
+    let n = prefix.len();
+    while i < n {
+        let b = prefix[i] as i64;
+        let (len, cp) = if b < 0x80 {
+            (1usize, b)
+        } else if b < 0xe0 {
+            (2, ((b & 0x1f) << 6) | ((prefix[i + 1] as i64) & 0x3f))
+        } else if b < 0xf0 {
+            (
+                3,
+                ((b & 0x0f) << 12)
+                    | (((prefix[i + 1] as i64) & 0x3f) << 6)
+                    | ((prefix[i + 2] as i64) & 0x3f),
+            )
+        } else {
+            (
+                4,
+                ((b & 0x07) << 18)
+                    | (((prefix[i + 1] as i64) & 0x3f) << 12)
+                    | (((prefix[i + 2] as i64) & 0x3f) << 6)
+                    | ((prefix[i + 3] as i64) & 0x3f),
+            )
+        };
+        points.push((i, cp));
+        i += len;
+    }
+    let mut found: Option<(usize, i64)> = None;
+    for (pos, cp) in points {
+        if cp < 0x10ffff {
+            found = Some((pos, cp));
+        }
+    }
+    let (pos, cp) = found?;
+    let mut buf = Vec::from(&prefix[..pos]);
+    let cp = cp + 1;
+    if cp < 0x80 {
+        buf.push(cp as u8);
+    } else if cp < 0x800 {
+        buf.push((0xc0 | (cp >> 6)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        buf.push((0xe0 | (cp >> 12)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        buf.push((0xf0 | (cp >> 18)) as u8);
+        buf.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    }
+    Some(buf)
+}
+
+fn query_one<E, Q, N, S>(
+    store: &mut Store<E, Q, N, S>,
+    columns: &[Vec<u8>],
+    rest: &[u8],
+) -> Result<Option<Vec<Option<Vec<u8>>>>, Vec<u8>>
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    match (store.query)(columns, rest) {
+        Ok(rows) => Ok(rows.into_iter().next()),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn get<E, Q, N, S>(
+    store: &mut Store<E, Q, N, S>,
+    on_invalid: Option<Json>,
+    key: &[u8],
+) -> Option<Json>
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let mut rest = Vec::from(&b"FROM kv WHERE key = "[..]);
+    rest.extend_from_slice(&(store.sql_text)(key));
+    match query_one(store, &[Vec::from(&b"value"[..])], &rest) {
+        Ok(Some(row)) if row.len() == 1 => match &row[0] {
+            Some(raw) => match json::parse(raw) {
+                Ok(value) => Some(value),
+                Err(_) => on_invalid,
+            },
+            None => None,
+        },
+        _ => None,
+    }
+}
+
+fn join(parts: &[Vec<u8>], sep: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            out.extend_from_slice(sep);
+        }
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+pub fn set<E, Q, N, S>(store: &mut Store<E, Q, N, S>, key: &[u8], value: &Json)
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let now = (store.now_ms)();
+    let now_text = Vec::from(now.to_string().as_bytes());
+    let mut script =
+        Vec::from(&b"INSERT INTO kv (key, value, time_created, time_updated) VALUES ("[..]);
+    script.extend_from_slice(&join(
+        &[
+            (store.sql_text)(key),
+            (store.sql_text)(&json::to_string(value)),
+            now_text.clone(),
+            now_text,
+        ],
+        b", ",
+    ));
+    script.extend_from_slice(
+        b") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+          time_updated = excluded.time_updated;",
+    );
+    let _ = (store.exec)(&script);
+}
+
+pub fn remove<E, Q, N, S>(store: &mut Store<E, Q, N, S>, key: &[u8])
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let mut script = Vec::from(&b"DELETE FROM kv WHERE key = "[..]);
+    script.extend_from_slice(&(store.sql_text)(key));
+    script.push(b';');
+    let _ = (store.exec)(&script);
+}
+
+// Oracle: limit NaN -> 100, else clamp(int_of_float(floor
+// f), 1, 1000). OCaml int_of_float at/above 2^62 yields
+// <= 0 (probed), so huge limits clamp to 1, not 1000.
+fn scan_limit(limit: Option<f64>) -> i64 {
+    match limit {
+        Some(f) if f.is_nan() => 100,
+        Some(f) if f >= 4611686018427387904.0 => 1,
+        Some(f) => (f.floor() as i64).clamp(1, 1000),
+        None => 100,
+    }
+}
+
+pub fn scan<E, Q, N, S>(
+    store: &mut Store<E, Q, N, S>,
+    prefix: &[u8],
+    after: Option<&[u8]>,
+    limit: Option<f64>,
+) -> ScanResult
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let limit = scan_limit(limit);
+    let mut conditions: Vec<Vec<u8>> = Vec::new();
+    if !prefix.is_empty() {
+        let mut c = Vec::from(&b"key >= "[..]);
+        c.extend_from_slice(&(store.sql_text)(prefix));
+        conditions.push(c);
+    }
+    if let Some(end) = prefix_end(prefix) {
+        let mut c = Vec::from(&b"key < "[..]);
+        c.extend_from_slice(&(store.sql_text)(&end));
+        conditions.push(c);
+    }
+    if let Some(after) = after {
+        let mut c = Vec::from(&b"key > "[..]);
+        c.extend_from_slice(&(store.sql_text)(after));
+        conditions.push(c);
+    }
+    // Oracle conses conditions then reverses: prefix, end,
+    // after order in the WHERE clause.
+    let where_clause = if conditions.is_empty() {
+        Vec::new()
+    } else {
+        let mut w = Vec::from(&b"WHERE "[..]);
+        w.extend_from_slice(&join(&conditions, b" AND "));
+        w.push(b' ');
+        w
+    };
+    let mut rest = Vec::from(&b"FROM kv "[..]);
+    rest.extend_from_slice(&where_clause);
+    rest.extend_from_slice(b"ORDER BY key ASC LIMIT ");
+    rest.extend_from_slice((limit + 1).to_string().as_bytes());
+    let rows = match (store.query)(
+        &[Vec::from(&b"key"[..]), Vec::from(&b"value"[..])],
+        &rest,
+    ) {
+        Ok(rows) => rows,
+        Err(_) => Vec::new(),
+    };
+    let page: Vec<Vec<Option<Vec<u8>>>> =
+        rows.iter().take(limit as usize).cloned().collect();
+    let entries: Vec<Entry> = page
+        .iter()
+        .filter_map(|row| {
+            if row.len() == 2 {
+                if let (Some(key), Some(raw)) = (&row[0], &row[1]) {
+                    if let Ok(value) = json::parse(raw) {
+                        return Some(Entry { key: key.clone(), value });
+                    }
+                }
+            }
+            None
+        })
+        .collect();
+    if rows.len() as i64 <= limit {
+        ScanResult { entries, next: None }
+    } else {
+        let next = if limit < 1 {
+            None
+        } else {
+            match page.get((limit - 1) as usize) {
+                Some(row) if row.len() == 2 => row[0].clone(),
+                _ => None,
+            }
+        };
+        ScanResult { entries, next }
+    }
+}
+
+pub fn scan_all<E, Q, N, S>(
+    store: &mut Store<E, Q, N, S>,
+    limit: Option<f64>,
+    prefix: &[u8],
+) -> Vec<Entry>
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let mut after: Option<Vec<u8>> = None;
+    let mut acc: Vec<Entry> = Vec::new();
+    loop {
+        let page = scan(store, prefix, after.as_deref(), limit);
+        acc.extend(page.entries);
+        match page.next {
+            None => return acc,
+            Some(next) => after = Some(next),
+        }
+    }
+}
+
+// OCaml 63-bit int wrapping for lease arithmetic.
+fn wrap63(n: i64) -> i64 {
+    (n << 1) >> 1
+}
+
+#[derive(Clone, Drop)]
+pub struct LeaderLease {
+    pub key: Vec<u8>,
+    pub owner: Vec<u8>,
+    pub ttl: i64,
+}
+
+pub fn lease_make(key: Vec<u8>, owner: Vec<u8>, ttl: i64) -> LeaderLease {
+    LeaderLease { key, owner, ttl }
+}
+
+pub fn lease_claim<E, Q, N, S>(
+    store: &mut Store<E, Q, N, S>,
+    lease: &LeaderLease,
+    now: i64,
+) -> bool
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let until = wrap63(now.wrapping_add(lease.ttl));
+    let value = json::to_string(&Json::Object(vec![
+        (Vec::from(&b"owner"[..]), Json::String(lease.owner.clone())),
+        (
+            Vec::from(&b"until"[..]),
+            Json::Number(Vec::from(until.to_string().as_bytes())),
+        ),
+    ]));
+    let now_text = Vec::from(now.to_string().as_bytes());
+    let mut script =
+        Vec::from(&b"INSERT INTO kv (key, value, time_created, time_updated) VALUES ("[..]);
+    script.extend_from_slice(&join(
+        &[
+            (store.sql_text)(&lease.key),
+            (store.sql_text)(&value),
+            now_text.clone(),
+            now_text,
+        ],
+        b", ",
+    ));
+    script.extend_from_slice(
+        b") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+           time_updated = excluded.time_updated WHERE \
+           json_extract(kv.value, '$.owner') = ",
+    );
+    script.extend_from_slice(&(store.sql_text)(&lease.owner));
+    script.extend_from_slice(b" OR json_extract(kv.value, '$.until') <= ");
+    script.extend_from_slice(now.to_string().as_bytes());
+    script.extend_from_slice(b" RETURNING key;");
+    match (store.exec)(&script) {
+        Ok(lines) => !lines.is_empty(),
+        Err(_) => false,
+    }
+}
+
+pub fn lease_release<E, Q, N, S>(store: &mut Store<E, Q, N, S>, lease: &LeaderLease)
+where
+    E: FnMut(&[u8]) -> Result<Vec<Vec<u8>>, Vec<u8>> + Drop,
+    Q: FnMut(&[Vec<u8>], &[u8]) -> Result<Vec<Vec<Option<Vec<u8>>>>, Vec<u8>> + Drop,
+    N: FnMut() -> i64 + Drop,
+    S: FnMut(&[u8]) -> Vec<u8> + Drop,
+{
+    let mut script = Vec::from(&b"DELETE FROM kv WHERE key = "[..]);
+    script.extend_from_slice(&(store.sql_text)(&lease.key));
+    script.extend_from_slice(b" AND json_extract(value, '$.owner') = ");
+    script.extend_from_slice(&(store.sql_text)(&lease.owner));
+    script.push(b';');
+    let _ = (store.exec)(&script);
+}

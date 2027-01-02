@@ -1,0 +1,109 @@
+// Port of OCaml lib/provider_env.ml (cat-sla, frozen oracle):
+// provider environment variables and config field names.
+// Sys.getenv_opt is host IO: lookup/present_names take an
+// injected getenv closure (the oracle already parameterizes
+// them); the bare getenv binding is not ported.
+
+use crate::model_ref::{self, ModelRef};
+
+pub fn config_model_field() -> Vec<u8> { Vec::from(&b"model"[..]) }
+pub fn config_providers_field() -> Vec<u8> { Vec::from(&b"providers"[..]) }
+pub fn provider_env_field() -> Vec<u8> { Vec::from(&b"env"[..]) }
+// providers.<id>.settings.apiKey
+pub fn provider_settings_api_key_field() -> Vec<u8> {
+    Vec::from(&b"settings.apiKey"[..])
+}
+
+pub fn known_env_names(provider_id: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let names: &[&[u8]] = match provider_id {
+        b"opencode" => &[b"OPENCODE_API_KEY"],
+        b"anthropic" => &[b"ANTHROPIC_API_KEY"],
+        b"openai" => &[b"OPENAI_API_KEY"],
+        b"google" => &[b"GOOGLE_API_KEY", b"GOOGLE_GENERATIVE_AI_API_KEY", b"GEMINI_API_KEY"],
+        b"google-vertex" => &[b"GOOGLE_VERTEX_API_KEY"],
+        b"github-copilot" => &[b"COPILOT_GITHUB_TOKEN"],
+        b"azure" => &[b"AZURE_API_KEY", b"AZURE_COGNITIVE_SERVICES_API_KEY", b"AZURE_OPENAI_API_KEY"],
+        b"amazon-bedrock" => &[b"AWS_BEARER_TOKEN_BEDROCK"],
+        b"cloudflare-ai-gateway" => &[b"CLOUDFLARE_API_TOKEN", b"CF_AIG_TOKEN"],
+        b"alibaba" => &[b"DASHSCOPE_API_KEY", b"ALIBABA_API_KEY"],
+        b"openrouter" => &[b"OPENROUTER_API_KEY"],
+        b"groq" => &[b"GROQ_API_KEY"],
+        b"mistral" => &[b"MISTRAL_API_KEY"],
+        b"xai" => &[b"XAI_API_KEY"],
+        b"meta" => &[b"META_API_KEY"],
+        b"deepseek" => &[b"DEEPSEEK_API_KEY"],
+        b"bifrost" => &[b"BIFROST_API_KEY"],
+        b"kong" => &[b"KONG_API_KEY"],
+        b"litellm" => &[b"LITELLM_API_KEY", b"LITELLM_PROXY_API_KEY"],
+        b"portkey" => &[b"PORTKEY_API_KEY"],
+        b"databricks" => &[b"DATABRICKS_TOKEN"],
+        b"neon" => &[b"NEON_AI_GATEWAY_TOKEN"],
+        b"cloudflare-workers-ai" => &[b"CLOUDFLARE_API_KEY", b"CLOUDFLARE_WORKERS_AI_TOKEN", b"CLOUDFLARE_API_TOKEN"],
+        b"snowflake-cortex" => &[b"SNOWFLAKE_CORTEX_TOKEN", b"SNOWFLAKE_CORTEX_PAT"],
+        _ => return None,
+    };
+    Some(names.iter().map(|n| Vec::from(*n)).collect())
+}
+
+// Configured providers.<id>.env replaces the built-in list.
+pub fn env_names(configured: Option<Vec<Vec<u8>>>, provider_id: &[u8]) -> Vec<Vec<u8>> {
+    match configured {
+        Some(names) => names,
+        None => known_env_names(provider_id).unwrap_or_default(),
+    }
+}
+
+// The provider plugin's env method overrides the models.dev
+// catalog list; providers without a known override keep it.
+pub fn credential_env_names(
+    provider_id: &[u8],
+    catalog_names: Vec<Vec<u8>>,
+) -> Vec<Vec<u8>> {
+    match known_env_names(provider_id) {
+        Some(names) => names,
+        None => catalog_names,
+    }
+}
+
+// An empty value is unset: first truthy value wins.
+pub fn lookup<G>(getenv: &mut G, names: &[Vec<u8>]) -> Option<(Vec<u8>, Vec<u8>)>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    for name in names {
+        if let Some(value) = getenv(name) {
+            if !value.is_empty() {
+                return Some((name.clone(), value));
+            }
+        }
+    }
+    None
+}
+
+pub fn present_names<G>(getenv: &mut G, names: &[Vec<u8>]) -> Vec<Vec<u8>>
+where
+    G: FnMut(&[u8]) -> Option<Vec<u8>> + Drop,
+{
+    names
+        .iter()
+        .filter(|name| match getenv(name) {
+            Some(value) => !value.is_empty(),
+            None => false,
+        })
+        .cloned()
+        .collect()
+}
+
+// Config model selection, parsed with Model.Ref.parse.
+// Absent config model stays absent.
+pub fn configured_model(
+    text: Option<&[u8]>,
+) -> Result<Option<ModelRef>, Vec<u8>> {
+    match text {
+        None => Ok(None),
+        Some(text) => match model_ref::parse(text) {
+            Ok(reference) => Ok(Some(reference)),
+            Err(message) => Err(message),
+        },
+    }
+}
