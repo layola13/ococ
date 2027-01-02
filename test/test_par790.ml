@@ -183,6 +183,9 @@ let () =
       rehydrate_subagent =
         (fun record ->
           rehydrated := record.Job_recovery.g_id :: !rehydrated);
+      (* No snapshot resume in this section's sweep: every
+         running codemode row takes the failJob path. *)
+      resume_codemode = (fun _ -> false);
     };
   let delivered = List.rev !delivered in
   let find id = List.find_opt (fun (job_id, _, _, _) -> job_id = id) delivered in

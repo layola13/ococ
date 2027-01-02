@@ -10129,15 +10129,27 @@ let sweep_shell_recovery ctx =
                    `Delivered));
     }
 
+(* Codemode snapshot resume for the restart sweep
+   (recoverCodeModeJob), filled where ensure_codemode is
+   defined: [true] when this boot took the saved run over. *)
+let codemode_resume_hook :
+    (context -> Session.t -> notification_id:string -> string -> bool)
+    option
+    ref =
+  ref None
+
 (* Restart sweep for image/codemode/subagent rows (restart.ts
    recoverToolJob / recoverCodeModeJob / recoverSubagent):
    terminal rows replay their notice resume:false and delete
-   on admit, a running image/codemode row reports cancelled,
-   an invalid subagent row deletes silently, and a running
-   subagent row rehydrates as a held registry job (its row
-   stays; child execution resume is not swept here). A
-   running codemode interruption wakes an idle owner when
-   full_codemode is on (failJob), other notices do not. *)
+   on admit, a running image row reports cancelled, a
+   running codemode row resumes from its snapshot when this
+   boot can wait on it again and otherwise reports cancelled
+   (failJob), an invalid subagent row deletes silently, and
+   a running subagent row rehydrates as a held registry job
+   (its row stays; child execution resume is not swept
+   here). A running codemode interruption wakes an idle
+   owner when full_codemode is on (failJob), other notices
+   do not. *)
 let sweep_generic_recovery ctx =
   let db = Option.map Store_wiring.db ctx.wired in
   Job_recovery.attach db;
@@ -10291,6 +10303,30 @@ let sweep_generic_recovery ctx =
                     claimed = false;
                     row_done = false;
                   }));
+      resume_codemode =
+        (fun record ->
+          let open Job_recovery in
+          (* recoverCodeModeJob: resume only with full_codemode
+             on, a live session, and its execute call still
+             findable; anything else discards the saved run
+             and takes the failJob notice path. *)
+          let resumed =
+            if not (flag_of ctx "full_codemode") then false
+            else
+              match Session_store.get ctx.store record.g_session_id with
+              | None -> false
+              | Some session -> (
+                  match !codemode_resume_hook with
+                  | None -> false
+                  | Some resume ->
+                      resume ctx session
+                        ~notification_id:record.g_notification_id
+                        record.g_id)
+          in
+          if not resumed then
+            Codemode_exec.discard_snapshot
+              ~session_id:record.g_session_id ~job_id:record.g_id;
+          resumed);
     }
 
 (* The step message currently settling tools, for codemode-inner
@@ -13897,6 +13933,63 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
    (collecting text, overflow mapped to the goal layer's
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. *)
+(* recoverCodeModeJob's resume attempt, filled here where
+   ensure_codemode is in scope: the execute call must still
+   be findable in the session (running part keyed by
+   state.data.runID, or the backgrounded call's completed
+   part carrying metadata.jobID -- codeModeCall), then the
+   session's codemode host waits on the saved snapshot again
+   under the job's ID and notification row. A running part
+   is not rewritten to the backgrounded receipt here (the
+   original's started publish); a backgrounded script's part
+   already carries it. *)
+let () =
+  codemode_resume_hook :=
+    Some
+      (fun ctx (session : Session.t) ~notification_id job_id ->
+        let call_found =
+          Session.history session
+          |> List.exists (function
+               | Message.Assistant message ->
+                   message.content
+                   |> List.exists (function
+                        | Message.Tool { name = "execute"; state; _ } -> (
+                            match state with
+                            | Message.Running { data; _ } -> (
+                                match data with
+                                | Some (Message.Object fields) ->
+                                    List.assoc_opt "runID" fields
+                                    = Some (Message.String job_id)
+                                | _ -> false)
+                            | Message.Completed { metadata; _ } -> (
+                                match metadata with
+                                | Some fields ->
+                                    List.assoc_opt "jobID" fields
+                                    = Some (Message.String job_id)
+                                | None -> false)
+                            | _ -> false)
+                        | _ -> false)
+               | _ -> false)
+        in
+        if not call_found then false
+        else begin
+          ignore
+            (ensure_codemode ctx session
+               ~agent_id:
+                 (Option.value session.Session.agent
+                    ~default:(default_agent_id ctx))
+               ~model:
+                 (Option.value session.Session.model
+                    ~default:empty_model_ref)
+               ~emit:(fun _ -> ()));
+          match Hashtbl.find_opt codemode_hosts session.id with
+          | None -> false
+          | Some host ->
+              Codemode_exec.resume_job host ~session_id:session.id
+                ~notification_id:(Some notification_id) ~job_id
+              <> None
+        end)
+
 (* ---------- generic plugin host hooks (session.*/quota) ----------
 
    docs/SWARM-HOOKS.md: core gains only generic reverse-RPC

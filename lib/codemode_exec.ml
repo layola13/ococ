@@ -7319,12 +7319,28 @@ let dispatch context (call : Tool_loop.call) =
 
 let () = Tool_loop.execute_hook := Some dispatch
 
+(* tool.ts discard, snapshot half: a saved run this boot refuses
+   to resume is removed so a later wait cannot pick it up, but
+   another session's snapshot belongs to its own caller and is
+   left alone. (Stopping the work its calls still had in flight
+   needs the execute cancel phase; the restart sweep's failJob
+   path records that as residual.) *)
+let discard_snapshot ~session_id ~job_id =
+  match read_snapshot job_id with
+  | Some state when state.session_id = session_id ->
+      remove_snapshot job_id
+  | _ -> ()
+
 (* job.ts resume: a suspended execute call resumes after a restart
-   as the job that was running it, keeping its ID; the snapshot is
-   removed once resumed. [None] when no snapshot is saved for it. *)
-let resume_job (host : host) ~session_id ~job_id =
+   as the job that was running it, keeping its ID and its durable
+   row's notification ID; the snapshot is removed once resumed
+   and the settled result arrives as the normal background
+   notice. [None] when no snapshot is saved for it, or the saved
+   run belongs to another session (left for its own caller). *)
+let resume_job (host : host) ~session_id ~notification_id ~job_id =
   match read_snapshot job_id with
   | None -> None
+  | Some state when state.session_id <> session_id -> None
   | Some state ->
       remove_snapshot job_id;
       let job =
@@ -7339,7 +7355,8 @@ let resume_job (host : host) ~session_id ~job_id =
           cancelled = false;
           quiet_cancelled = false;
           backgrounded = true;
-          notification_id = Some (notice_id job_id);
+          notification_id =
+            Some (Option.value notification_id ~default:(notice_id job_id));
           diffs = restore_diff_collector state.diffs;
         }
       in
@@ -7376,24 +7393,58 @@ let resume_job (host : host) ~session_id ~job_id =
             (match result with
             | Ok (Completed outcome) ->
                 job.outcome <- Some outcome;
-                job.status <-
-                  (match outcome with
-                  | Success _ -> "completed"
-                  | Failure _ -> "error")
+                if not job.cancelled then
+                  job.status <-
+                    (match outcome with
+                    | Success _ -> "completed"
+                    | Failure _ -> "error")
             | Ok (Suspended suspended) ->
                 ignore (write_snapshot suspended);
-                job.status <- "suspended"
-            | Ok Interrupted -> job.status <- "error"
-            | Error _ -> job.status <- "error");
-            if job.status <> "suspended" then
+                if not job.cancelled then job.status <- "suspended"
+            | Ok Interrupted ->
+                if not job.cancelled then job.status <- "error"
+            | Error error ->
+                (* A saved state this build cannot resume
+                   settles as the SnapshotError failure, like
+                   start_job's suspend error. *)
+                job.outcome <-
+                  Some
+                    (Failure
+                       {
+                         error =
+                           diagnostic "SnapshotError" error.message;
+                         logs = [];
+                         truncated = false;
+                         tool_calls = [];
+                       });
+                if not job.cancelled then job.status <- "error");
+            if job.status <> "suspended" && job.completed_at = None then
               job.completed_at <- Some (Unix.gettimeofday ());
+            let claimed = job.claimed || job.cancelled in
             Mutex.unlock jobs_mutex;
-            if job.status <> "suspended" then begin
+            (* Settle like start_job: terminal row first, then
+               the background notice; admitted notice deletes
+               the row (job.ts deliver + completeBackground).
+               A suspended run keeps its snapshot and row for
+               the next server. *)
+            if job.status <> "suspended" && not job.cancelled then begin
               let body = job_body job in
-              persist_job_row job
-                ~output:(if job.status = "completed" then body else None)
-                ~error:(if job.status = "error" then body else None);
-              notify_updated job
+              let output, error =
+                if job.status = "completed" then (body, None)
+                else (None, body)
+              in
+              persist_job_row job ~output ~error;
+              notify_updated job;
+              if not claimed then
+                match !notice_handler with
+                | None -> ()
+                | Some handler ->
+                    (try
+                       handler ~session_id ~job_id ~status:job.status
+                         ~output ~error
+                     with _ -> ());
+                    Option.iter Job_recovery.delete_row
+                      job.notification_id
             end)
           ()
       in

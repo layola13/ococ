@@ -102,6 +102,59 @@ let () =
   check "dup archived 400" (response.status = 400);
   check "dup archived wording"
     (contains response.body "Expected \\\"true\\\" | \\\"false\\\"");
+  (* archived query decode (q93): BooleanFromString is the only
+     field (protocol/groups/project.ts), so a repeated or bracket
+     key decodes as an array/object and fails like a bad value;
+     legal and unknown forms still list. Counted so a red run
+     reports how many cases diverge, not just the first. *)
+  let archived_failures = ref [] in
+  let archived_case label path expect_status =
+    let response = call "GET" path () in
+    let wording_ok =
+      expect_status <> 400
+      || (contains response.body "Expected \\\"true\\\" | \\\"false\\\""
+          && contains response.body "at [\\\"archived\\\"]")
+    in
+    if response.status <> expect_status || not wording_ok then
+      archived_failures :=
+        Printf.sprintf "%s (got %d, want %d)" label response.status
+          expect_status
+        :: !archived_failures
+  in
+  List.iter
+    (fun (label, path) -> archived_case label path 400)
+    [
+      ("bracket", "/api/project?archived[]=true");
+      ("bracket0", "/api/project?archived[0]=true");
+      ("bracketfoo", "/api/project?archived[foo]=true");
+      ("encoded bracket", "/api/project?archived%5B%5D=true");
+      ("nested bracket", "/api/project?archived[a][b]=true");
+      ( "repeated bracket",
+        "/api/project?archived[]=true&archived[]=false" );
+      ("plain+bracket", "/api/project?archived=true&archived[]=false");
+      ("bracket+plain", "/api/project?archived[]=true&archived=false");
+      ("bad", "/api/project?archived=yes");
+      ("empty", "/api/project?archived=");
+      ("no value", "/api/project?archived");
+      ("uppercase", "/api/project?archived=TRUE");
+      ("numeric", "/api/project?archived=1");
+    ];
+  List.iter
+    (fun (label, path) -> archived_case label path 200)
+    [
+      ("unknown", "/api/project?unknown=1");
+      ("unknown bracket", "/api/project?unknown[]=1");
+      ("true+unknown", "/api/project?archived=true&unknown=1");
+    ];
+  check
+    (Printf.sprintf "archived decode cases (%d red: %s)"
+       (List.length !archived_failures)
+       (String.concat ", " (List.rev !archived_failures)))
+    (!archived_failures = []);
+  let response = call "GET" "/api/project?archived=false" () in
+  check "archived=false 200" (response.status = 200);
+  check "archived=false excludes"
+    (not (contains response.body "proj_old"));
   (* update real id: name/icon/commands, url ignored *)
   let response =
     call "PATCH" "/api/project/proj_1"
