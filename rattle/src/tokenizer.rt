@@ -1,0 +1,431 @@
+// S6 tokenizer, copy batch 1: direct translation of
+// lib/duck_tokenizer.ml (2085 lines) classification /
+// UTF-8 slice plus the CJK layer and quarter-token
+// length rule, which in OCaml live in lib/duck_fts.ml
+// (is_cjk, phase 202 interleaved unigram/bigram,
+// phase 278 lenq4). S2 (fts.rt) owns the index/query
+// side; the token rules themselves are pinned here so
+// both shards share one semantics, as Duck_tokenizer
+// does for Duck_fts + Sqlite_file in OCaml.
+//
+// Translated in this batch:
+//   - fts_token_ranges verbatim (phase 66 probe table)
+//     with fts_in_ranges binary search;
+//     fts_is_token_cp: ASCII alnum fast path, cp >=
+//     0x30000 token except tags/variation plane
+//     0xE0000..0xE0FFF, else table lookup.
+//   - fts_dropped_marks (0x300..0x331 subset) and
+//     fts_is_dropped_mark.
+//   - fts_utf8_decode: sqlite unicode61 permissive
+//     decoder (phase 307) -- lead 0xC0..0xFD seeds and
+//     greedily consumes continuation bytes, truncated /
+//     overlong / 5-6 byte forms decode to their value,
+//     result < 0x80, surrogate, 0xFFFE/0xFFFF is a
+//     separator consuming the whole sequence, stray
+//     continuation and 0xFE/0xFF are one-byte
+//     separators, accumulation wraps modulo 2^32.
+//     Returns (cp, len) with cp = -1 for separator
+//     (i32 here; cp can exceed i32 only via the wrap,
+//     which OCaml keeps in a 63-bit int masked to
+//     0xFFFFFFFF -- stored as u32 bits in tok_decode).
+//   - fts_utf8_encode incl. the phase-307 4-byte mask
+//     for cp above U+10FFFF.
+//   - ASCII fold (A-Z -> a-z, the head of every
+//     fts_fold_rd* table) and bare-unicode61 rd1
+//     dropped-mark handling: a dropped mark attaches
+//     to a token in progress and is dropped, never
+//     breaks the word; standalone it is a separator
+//     in this batch (categories gap below).
+//   - is_cjk ranges verbatim (Han, hiragana, katakana,
+//     hangul, bopomofo, radicals, compat, ext planes).
+//   - Tokenize (unicode61-family default shape): a
+//     non-CJK token-cp run is one word token; a CJK run
+//     emits interleaved unigrams/bigrams
+//     [c1, c1c2, c2, c2c3, ..., cn] (phase 202, the
+//     documented superset deviation vs sqlite, which
+//     emits the whole spaceless run as one token);
+//     non-CJK token cp ends a CJK run and vice versa;
+//     invalid UTF-8 bytes are separators resyncing
+//     after one byte. The CJK layer applies only to
+//     CJK codepoints classified as token characters.
+//   - Quarter-token document length (phase 278 lenq4,
+//     tokenizer_version tok5-...-lenq4): word token =
+//     4 units, a maximal CJK segment (unigrams count
+//     the segment, bigrams auxiliary/uncounted) = 4
+//     units however long the run, so units/4 equals
+//     sqlite's token count; ascii/trigram shapes keep
+//     uniform 4/token (cjk_applies = false).
+//     token_len_class: empty or ASCII-first token is
+//     Word, all-CJK 1 cp is CjkUni, 2 cp is CjkBi,
+//     anything else Word.
+//
+// NOT translated yet (later S6 batches):
+//   - fts_fold_rd0/rd1/rd2 full fold tables beyond
+//     ASCII (non-ASCII cps pass through unfolded in
+//     this batch -- a stated gap, not equivalence).
+//   - unicode61 categories / tokenchars / separators
+//     options (fts_category_ranges ~960 lines,
+//     fts_unicode61_is_token, override parsing) and
+//     the standalone-mark category rule.
+//   - Porter stemmer (fts_porter_stem), trigram
+//     decode/encode (fts_trigram_*).
+//   - Byte spans (phase 205) and emit-callback /
+//     token-hash forms (phases 258/260/265, S2 side).
+
+pub fn tok_tokenizer_version() -> &'static str {
+    "tok5-unicode61rd1-cjkbigram-lane128-lenq4"
+}
+
+// fts_token_ranges, verbatim from duck_tokenizer.ml.
+const TOK_TOKEN_RANGES: &[(u32, u32)] = &[
+    (0x30, 0x39), (0x41, 0x5a), (0x61, 0x7a), (0xaa, 0xaa), (0xb2, 0xb3), (0xb5, 0xb5),
+    (0xb9, 0xba), (0xbc, 0xbe), (0xc0, 0xd6), (0xd8, 0xf6), (0xf8, 0x2c1), (0x2c6, 0x2d1),
+    (0x2e0, 0x2e4), (0x2ec, 0x2ec), (0x2ee, 0x2ee), (0x300, 0x304), (0x306, 0x30c), (0x30f, 0x30f),
+    (0x311, 0x311), (0x31b, 0x31b), (0x323, 0x328), (0x32d, 0x32e), (0x330, 0x331), (0x370, 0x374),
+    (0x376, 0x37d), (0x37f, 0x383), (0x386, 0x386), (0x388, 0x3f5), (0x3f7, 0x481), (0x48a, 0x559),
+    (0x560, 0x588), (0x58b, 0x58e), (0x590, 0x590), (0x5c8, 0x5f2), (0x5f5, 0x5ff), (0x605, 0x605),
+    (0x61c, 0x61d), (0x620, 0x64a), (0x660, 0x669), (0x66e, 0x66f), (0x671, 0x6d3), (0x6d5, 0x6d5),
+    (0x6e5, 0x6e6), (0x6ee, 0x6fc), (0x6ff, 0x6ff), (0x70e, 0x70e), (0x710, 0x710), (0x712, 0x72f),
+    (0x74b, 0x7a5), (0x7b1, 0x7ea), (0x7f4, 0x7f5), (0x7fa, 0x815), (0x81a, 0x81a), (0x824, 0x824),
+    (0x828, 0x828), (0x82e, 0x82f), (0x83f, 0x858), (0x85c, 0x85d), (0x85f, 0x8e3), (0x8ff, 0x8ff),
+    (0x904, 0x939), (0x93d, 0x93d), (0x950, 0x950), (0x958, 0x961), (0x966, 0x96f), (0x971, 0x980),
+    (0x984, 0x9bb), (0x9bd, 0x9bd), (0x9c5, 0x9c6), (0x9c9, 0x9ca), (0x9ce, 0x9d6), (0x9d8, 0x9e1),
+    (0x9e4, 0x9f1), (0x9f4, 0x9f9), (0x9fc, 0xa00), (0xa04, 0xa3b), (0xa3d, 0xa3d), (0xa43, 0xa46),
+    (0xa49, 0xa4a), (0xa4e, 0xa50), (0xa52, 0xa6f), (0xa72, 0xa74), (0xa76, 0xa80), (0xa84, 0xabb),
+    (0xabd, 0xabd), (0xac6, 0xac6), (0xaca, 0xaca), (0xace, 0xae1), (0xae4, 0xaef), (0xaf2, 0xb00),
+    (0xb04, 0xb3b), (0xb3d, 0xb3d), (0xb45, 0xb46), (0xb49, 0xb4a), (0xb4e, 0xb55), (0xb58, 0xb61),
+    (0xb64, 0xb6f), (0xb71, 0xb81), (0xb83, 0xbbd), (0xbc3, 0xbc5), (0xbc9, 0xbc9), (0xbce, 0xbd6),
+    (0xbd8, 0xbf2), (0xbfb, 0xc00), (0xc04, 0xc3d), (0xc45, 0xc45), (0xc49, 0xc49), (0xc4e, 0xc54),
+    (0xc57, 0xc61), (0xc64, 0xc7e), (0xc80, 0xc81), (0xc84, 0xcbb), (0xcbd, 0xcbd), (0xcc5, 0xcc5),
+    (0xcc9, 0xcc9), (0xcce, 0xcd4), (0xcd7, 0xce1), (0xce4, 0xd01), (0xd04, 0xd3d), (0xd45, 0xd45),
+    (0xd49, 0xd49), (0xd4e, 0xd56), (0xd58, 0xd61), (0xd64, 0xd78), (0xd7a, 0xd81), (0xd84, 0xdc9),
+    (0xdcb, 0xdce), (0xdd5, 0xdd5), (0xdd7, 0xdd7), (0xde0, 0xdf1), (0xdf5, 0xe30), (0xe32, 0xe33),
+    (0xe3b, 0xe3e), (0xe40, 0xe46), (0xe50, 0xe59), (0xe5c, 0xeb0), (0xeb2, 0xeb3), (0xeba, 0xeba),
+    (0xebd, 0xec7), (0xece, 0xf00), (0xf20, 0xf33), (0xf40, 0xf70), (0xf88, 0xf8c), (0xf98, 0xf98),
+    (0xfbd, 0xfbd), (0xfcd, 0xfcd), (0xfdb, 0x102a), (0x103f, 0x1049), (0x1050, 0x1055), (0x105a, 0x105d),
+    (0x1061, 0x1061), (0x1065, 0x1066), (0x106e, 0x1070), (0x1075, 0x1081), (0x108e, 0x108e), (0x1090, 0x1099),
+    (0x10a0, 0x10fa), (0x10fc, 0x135c), (0x1369, 0x138f), (0x139a, 0x13ff), (0x1401, 0x166c), (0x166f, 0x167f),
+    (0x1681, 0x169a), (0x169d, 0x16ea), (0x16ee, 0x1711), (0x1715, 0x1731), (0x1737, 0x1751), (0x1754, 0x1771),
+    (0x1774, 0x17b3), (0x17d7, 0x17d7), (0x17dc, 0x17dc), (0x17de, 0x17ff), (0x180f, 0x18a8), (0x18aa, 0x191f),
+    (0x192c, 0x192f), (0x193c, 0x193f), (0x1941, 0x1943), (0x1946, 0x19af), (0x19c1, 0x19c7), (0x19ca, 0x19dd),
+    (0x1a00, 0x1a16), (0x1a1c, 0x1a1d), (0x1a20, 0x1a54), (0x1a5f, 0x1a5f), (0x1a7d, 0x1a7e), (0x1a80, 0x1a9f),
+    (0x1aa7, 0x1aa7), (0x1aae, 0x1aff), (0x1b05, 0x1b33), (0x1b45, 0x1b59), (0x1b7d, 0x1b7f), (0x1b83, 0x1ba0),
+    (0x1bae, 0x1be5), (0x1bf4, 0x1bfb), (0x1c00, 0x1c23), (0x1c38, 0x1c3a), (0x1c40, 0x1c7d), (0x1c80, 0x1cbf),
+    (0x1cc8, 0x1ccf), (0x1ce9, 0x1cec), (0x1cee, 0x1cf1), (0x1cf5, 0x1dbf), (0x1de7, 0x1dfb), (0x1e00, 0x1fbc),
+    (0x1fbe, 0x1fbe), (0x1fc2, 0x1fcc), (0x1fd0, 0x1fdc), (0x1fe0, 0x1fec), (0x1ff0, 0x1ffc), (0x1fff, 0x1fff),
+    (0x2065, 0x2069), (0x2070, 0x2079), (0x207f, 0x2089), (0x208f, 0x209f), (0x20ba, 0x20cf), (0x20f1, 0x20ff),
+    (0x2102, 0x2102), (0x2107, 0x2107), (0x210a, 0x2113), (0x2115, 0x2115), (0x2119, 0x211d), (0x2124, 0x2124),
+    (0x2126, 0x2126), (0x2128, 0x2128), (0x212a, 0x212d), (0x212f, 0x2139), (0x213c, 0x213f), (0x2145, 0x2149),
+    (0x214e, 0x214e), (0x2150, 0x218f), (0x23f4, 0x23ff), (0x2427, 0x243f), (0x244b, 0x249b), (0x24ea, 0x24ff),
+    (0x2700, 0x2700), (0x2776, 0x2793), (0x2b4d, 0x2b4f), (0x2b5a, 0x2ce4), (0x2ceb, 0x2cee), (0x2cf2, 0x2cf8),
+    (0x2cfd, 0x2cfd), (0x2d00, 0x2d6f), (0x2d71, 0x2d7e), (0x2d80, 0x2ddf), (0x2e2f, 0x2e2f), (0x2e3c, 0x2e7f),
+    (0x2e9a, 0x2e9a), (0x2ef4, 0x2eff), (0x2fd6, 0x2fef), (0x2ffc, 0x2fff), (0x3005, 0x3007), (0x3021, 0x3029),
+    (0x3031, 0x3035), (0x3038, 0x303c), (0x3040, 0x3098), (0x309d, 0x309f), (0x30a1, 0x30fa), (0x30fc, 0x318f),
+    (0x3192, 0x3195), (0x31a0, 0x31bf), (0x31e4, 0x31ff), (0x321f, 0x3229), (0x3248, 0x324f), (0x3251, 0x325f),
+    (0x3280, 0x3289), (0x32b1, 0x32bf), (0x32ff, 0x32ff), (0x3400, 0x4dbf), (0x4e00, 0xa48f), (0xa4c7, 0xa4fd),
+    (0xa500, 0xa60c), (0xa610, 0xa66e), (0xa67f, 0xa69e), (0xa6a0, 0xa6ef), (0xa6f8, 0xa6ff), (0xa717, 0xa71f),
+    (0xa722, 0xa788), (0xa78b, 0xa801), (0xa803, 0xa805), (0xa807, 0xa80a), (0xa80c, 0xa822), (0xa82c, 0xa835),
+    (0xa83a, 0xa873), (0xa878, 0xa87f), (0xa882, 0xa8b3), (0xa8c5, 0xa8cd), (0xa8d0, 0xa8df), (0xa8f2, 0xa8f7),
+    (0xa8fb, 0xa925), (0xa930, 0xa946), (0xa954, 0xa95e), (0xa960, 0xa97f), (0xa984, 0xa9b2), (0xa9ce, 0xa9dd),
+    (0xa9e0, 0xaa28), (0xaa37, 0xaa42), (0xaa44, 0xaa4b), (0xaa4e, 0xaa5b), (0xaa60, 0xaa76), (0xaa7a, 0xaa7a),
+    (0xaa7c, 0xaaaf), (0xaab1, 0xaab1), (0xaab5, 0xaab6), (0xaab9, 0xaabd), (0xaac0, 0xaac0), (0xaac2, 0xaadd),
+    (0xaae0, 0xaaea), (0xaaf2, 0xaaf4), (0xaaf7, 0xabe2), (0xabee, 0xd7ff), (0xe000, 0xfb1d), (0xfb1f, 0xfb28),
+    (0xfb2a, 0xfbb1), (0xfbc2, 0xfd3d), (0xfd40, 0xfdfb), (0xfdfe, 0xfdff), (0xfe1a, 0xfe1f), (0xfe27, 0xfe2f),
+    (0xfe53, 0xfe53), (0xfe67, 0xfe67), (0xfe6c, 0xfefe), (0xff00, 0xff00), (0xff10, 0xff19), (0xff21, 0xff3a),
+    (0xff41, 0xff5a), (0xff66, 0xffdf), (0xffe7, 0xffe7), (0xffef, 0xfff8), (0x10000, 0x100ff), (0x10103, 0x10136),
+    (0x10140, 0x10178), (0x1018a, 0x1018f), (0x1019c, 0x101cf), (0x101fe, 0x1039e), (0x103a0, 0x103cf), (0x103d1, 0x10856),
+    (0x10858, 0x1091e), (0x10920, 0x1093e), (0x10940, 0x10a00), (0x10a04, 0x10a04), (0x10a07, 0x10a0b), (0x10a10, 0x10a37),
+    (0x10a3b, 0x10a3e), (0x10a40, 0x10a4f), (0x10a59, 0x10a7e), (0x10a80, 0x10b38), (0x10b40, 0x10fff), (0x11003, 0x11037),
+    (0x1104e, 0x1107f), (0x11083, 0x110af), (0x110c2, 0x110ff), (0x11103, 0x11126), (0x11135, 0x1113f), (0x11144, 0x1117f),
+    (0x11183, 0x111b2), (0x111c1, 0x111c4), (0x111c9, 0x116aa), (0x116b8, 0x1246f), (0x12474, 0x16f50), (0x16f7f, 0x16f8e),
+    (0x16f93, 0x1cfff), (0x1d0f6, 0x1d0ff), (0x1d127, 0x1d128), (0x1d1de, 0x1d1ff), (0x1d246, 0x1d2ff), (0x1d357, 0x1d6c0),
+    (0x1d6c2, 0x1d6da), (0x1d6dc, 0x1d6fa), (0x1d6fc, 0x1d714), (0x1d716, 0x1d734), (0x1d736, 0x1d74e), (0x1d750, 0x1d76e),
+    (0x1d770, 0x1d788), (0x1d78a, 0x1d7a8), (0x1d7aa, 0x1d7c2), (0x1d7c4, 0x1eeef), (0x1eef2, 0x1efff), (0x1f02c, 0x1f02f),
+    (0x1f094, 0x1f09f), (0x1f0af, 0x1f0b0), (0x1f0bf, 0x1f0c0), (0x1f0d0, 0x1f0d0), (0x1f0e0, 0x1f10f), (0x1f12f, 0x1f12f),
+    (0x1f16c, 0x1f16f), (0x1f19b, 0x1f1e5), (0x1f203, 0x1f20f), (0x1f23b, 0x1f23f), (0x1f249, 0x1f24f), (0x1f252, 0x1f2ff),
+    (0x1f321, 0x1f32f), (0x1f336, 0x1f336), (0x1f37d, 0x1f37f), (0x1f394, 0x1f39f), (0x1f3c5, 0x1f3c5), (0x1f3cb, 0x1f3df),
+    (0x1f3f1, 0x1f3ff), (0x1f43f, 0x1f43f), (0x1f441, 0x1f441), (0x1f4f8, 0x1f4f8), (0x1f4fd, 0x1f4ff), (0x1f53e, 0x1f53f),
+    (0x1f544, 0x1f54f), (0x1f568, 0x1f5fa), (0x1f641, 0x1f644), (0x1f650, 0x1f67f), (0x1f6c6, 0x1f6ff), (0x1f774, 0x2ffff),
+];
+
+const TOK_DROPPED_MARKS: &[u32] = &[
+    0x300, 0x301, 0x302, 0x303, 0x304, 0x306, 0x307, 0x308,
+    0x309, 0x30a, 0x30b, 0x30c, 0x30f, 0x311, 0x31b, 0x323,
+    0x324, 0x325, 0x326, 0x327, 0x328, 0x32d, 0x32e, 0x330,
+    0x331,
+];
+
+fn tok_in_ranges(cp: u32) -> bool {
+    let mut lo: i64 = 0;
+    let mut hi: i64 = TOK_TOKEN_RANGES.len() as i64 - 1;
+    while lo <= hi {
+        let mid = ((lo + hi) / 2) as usize;
+        let (a, b) = TOK_TOKEN_RANGES[mid];
+        if cp < a {
+            hi = mid as i64 - 1;
+        } else if cp > b {
+            lo = mid as i64 + 1;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn tok_is_token_cp(cp: u32) -> bool {
+    if cp < 128 {
+        (cp >= 0x30 && cp <= 0x39)
+            || (cp >= 0x41 && cp <= 0x5a)
+            || (cp >= 0x61 && cp <= 0x7a)
+    } else if cp >= 0x30000 {
+        !(cp >= 0xe0000 && cp <= 0xe0fff)
+    } else {
+        tok_in_ranges(cp)
+    }
+}
+
+// ASCII head of fts_fold_cp (every rd table starts
+// (0x41,0x5a,32)); non-ASCII fold tables are a gap.
+pub fn tok_fold_cp_ascii(cp: u32) -> u32 {
+    if cp >= 0x41 && cp <= 0x5a {
+        cp + 32
+    } else {
+        cp
+    }
+}
+
+pub fn tok_is_dropped_mark(cp: u32) -> bool {
+    if cp < 0x300 || cp > 0x331 {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < TOK_DROPPED_MARKS.len() {
+        if TOK_DROPPED_MARKS[i] == cp {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn tok_is_cjk(cp: u32) -> bool {
+    (cp >= 0x1100 && cp <= 0x11ff)
+        || (cp >= 0x2e80 && cp <= 0x303e)
+        || (cp >= 0x3040 && cp <= 0x30ff)
+        || (cp >= 0x3105 && cp <= 0x312f)
+        || (cp >= 0x3130 && cp <= 0x318f)
+        || (cp >= 0x31a0 && cp <= 0x31bf)
+        || (cp >= 0x31f0 && cp <= 0x31ff)
+        || (cp >= 0x3400 && cp <= 0x4dbf)
+        || (cp >= 0x4e00 && cp <= 0x9fff)
+        || (cp >= 0xa960 && cp <= 0xa97f)
+        || (cp >= 0xac00 && cp <= 0xd7a3)
+        || (cp >= 0xd7b0 && cp <= 0xd7fb)
+        || (cp >= 0xf900 && cp <= 0xfaff)
+        || (cp >= 0xff66 && cp <= 0xff9d)
+        || (cp >= 0x20000 && cp <= 0x2a6df)
+        || (cp >= 0x2a700 && cp <= 0x2ceaf)
+        || (cp >= 0x2f800 && cp <= 0x2fa1f)
+}
+
+// fts_utf8_decode: (cp, len); cp = u32::MAX stands for
+// OCaml -1 (separator). Real cps are masked to
+// 0xFFFFFFFF by the wrap, so u32::MAX can also arise
+// from a pathological continuation run; OCaml would
+// carry 0xFFFFFFFF as a token cp there. Documented
+// bound, same spirit as phase 307's overflow note;
+// valid UTF-8 unaffected.
+pub fn tok_utf8_decode(s: &[u8], i: usize) -> (u32, usize) {
+    let n = s.len();
+    let b0 = s[i] as u32;
+    if b0 < 0x80 {
+        return (b0, 1);
+    }
+    if b0 < 0xc0 || b0 >= 0xfe {
+        return (u32::MAX, 1);
+    }
+    let init = if b0 < 0xe0 {
+        b0 & 0x1f
+    } else if b0 < 0xf0 {
+        b0 & 0x0f
+    } else if b0 < 0xf8 {
+        b0 & 0x07
+    } else if b0 < 0xfc {
+        b0 & 0x03
+    } else {
+        b0 & 0x01
+    };
+    let mut cp: u32 = init;
+    let mut j: usize = i + 1;
+    while j < n && (s[j] as u32) & 0xc0 == 0x80 {
+        cp = (cp << 6) | ((s[j] as u32) & 0x3f);
+        j += 1;
+    }
+    if cp < 0x80
+        || (cp >= 0xd800 && cp <= 0xdfff)
+        || cp == 0xfffe
+        || cp == 0xffff
+    {
+        (u32::MAX, j - i)
+    } else {
+        (cp, j - i)
+    }
+}
+
+pub fn tok_utf8_encode(out: &mut Vec<u8>, cp: u32) {
+    if cp < 0x80 {
+        out.push(cp as u8);
+    } else if cp < 0x800 {
+        out.push((0xc0 | (cp >> 6)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        out.push((0xe0 | (cp >> 12)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        out.push((0xf0 | ((cp >> 18) & 0x07)) as u8);
+        out.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        out.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        out.push((0x80 | (cp & 0x3f)) as u8);
+    }
+}
+
+fn tok_string_of_cps(cps: &[u32]) -> String {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < cps.len() {
+        tok_utf8_encode(&mut bytes, cps[i]);
+        i += 1;
+    }
+    match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(_) => String::new(),
+    }
+}
+
+// Default unicode61-family tokenize (see header).
+pub fn tok_tokenize(text: &[u8]) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut word: Vec<u32> = Vec::new();
+    let mut cjk: Vec<u32> = Vec::new();
+    let n = text.len();
+    let mut i: usize = 0;
+    while i < n {
+        let (cp, len) = tok_utf8_decode(text, i);
+        i += len;
+        if cp == u32::MAX {
+            // separator sequence
+            tok_flush_word(&mut tokens, &mut word);
+            tok_flush_cjk(&mut tokens, &mut cjk);
+            continue;
+        }
+        if tok_is_dropped_mark(cp) {
+            // rd1: attaches to a word in progress and is
+            // dropped; standalone separator in this batch.
+            if word.is_empty() {
+                tok_flush_cjk(&mut tokens, &mut cjk);
+            }
+            continue;
+        }
+        if !tok_is_token_cp(cp) {
+            tok_flush_word(&mut tokens, &mut word);
+            tok_flush_cjk(&mut tokens, &mut cjk);
+            continue;
+        }
+        if tok_is_cjk(cp) {
+            tok_flush_word(&mut tokens, &mut word);
+            cjk.push(cp);
+        } else {
+            tok_flush_cjk(&mut tokens, &mut cjk);
+            word.push(tok_fold_cp_ascii(cp));
+        }
+    }
+    tok_flush_word(&mut tokens, &mut word);
+    tok_flush_cjk(&mut tokens, &mut cjk);
+    tokens
+}
+
+fn tok_flush_word(tokens: &mut Vec<String>, word: &mut Vec<u32>) {
+    if !word.is_empty() {
+        tokens.push(tok_string_of_cps(word));
+        word.clear();
+    }
+}
+
+// Interleaved unigrams/bigrams: c1, c1c2, c2, c2c3, cn.
+fn tok_flush_cjk(tokens: &mut Vec<String>, cjk: &mut Vec<u32>) {
+    let mut i: usize = 0;
+    while i < cjk.len() {
+        tokens.push(tok_string_of_cps(&[cjk[i]]));
+        if i + 1 < cjk.len() {
+            tokens.push(tok_string_of_cps(&[cjk[i], cjk[i + 1]]));
+        }
+        i += 1;
+    }
+    cjk.clear();
+}
+
+#[derive(Drop)]
+pub enum TokLenClass {
+    Word,
+    CjkUni,
+    CjkBi,
+}
+
+pub fn tok_token_len_class(token: &str) -> TokLenClass {
+    let bytes = token.as_bytes();
+    let n = bytes.len();
+    if n == 0 || bytes[0] < 128 {
+        return TokLenClass::Word;
+    }
+    let mut count: usize = 0;
+    let mut i: usize = 0;
+    while i < n {
+        let (cp, len) = tok_utf8_decode(bytes, i);
+        if cp == u32::MAX || !tok_is_cjk(cp) {
+            return TokLenClass::Word;
+        }
+        count += 1;
+        i += len;
+    }
+    match count {
+        1 => TokLenClass::CjkUni,
+        2 => TokLenClass::CjkBi,
+        _ => TokLenClass::Word,
+    }
+}
+
+// Phase 278 quarter-token units. cjk_applies is
+// cjk_len_applies: true for unicode61/porter/opts,
+// false for ascii/trigram.
+pub fn tok_doc_len_units(
+    tokens: &Vec<String>,
+    cjk_applies: bool,
+) -> usize {
+    if !cjk_applies {
+        return 4 * tokens.len();
+    }
+    let mut units: usize = 0;
+    let mut seg: usize = 0;
+    let mut i: usize = 0;
+    while i < tokens.len() {
+        match tok_token_len_class(&tokens[i]) {
+            TokLenClass::Word => {
+                if seg > 0 {
+                    units += 4;
+                    seg = 0;
+                }
+                units += 4;
+            }
+            TokLenClass::CjkUni => {
+                seg += 1;
+            }
+            TokLenClass::CjkBi => {}
+        }
+        i += 1;
+    }
+    if seg > 0 {
+        units += 4;
+    }
+    units
+}

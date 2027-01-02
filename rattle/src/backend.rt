@@ -1,0 +1,376 @@
+// S5 store shard, batch 1: direct translation of
+// lib/duck_backend.ml (644 lines, phase362) -- backend
+// selection semantics and the table-init / domain-index
+// declaration tables. Semantic equivalence first; no
+// redesign (docs/RATTLE-PORT.md copy rule).
+//
+// Translated in this batch:
+//   - removed_sqlite_guidance (verbatim string)
+//   - extract_db_arg: [--db duck|sqlite] / [--db=...]
+//     extraction, stopping at [--], last occurrence wins,
+//     [--db sqlite] refused with guidance (phase 175),
+//     unknown value / missing value errors verbatim.
+//     Quirks kept: [--db=] (length 5) is NOT a flag (the
+//     OCaml guard is length > 5) and passes through as an
+//     ordinary arg; [--db] followed by [--] takes [--] as
+//     its value and errors; a sqlite error fires at its
+//     position even if a later [--db duck] follows.
+//   - env_error decision (phase 175/176/199): explicit
+//     [--db duck] beats OPENCODE_KV_BACKEND=sqlite;
+//     sqlite refused with guidance, ""/duck/unset ok,
+//     anything else refused. The unknown-backend message
+//     keeps the OCaml source's literal 17-space runs
+//     verbatim (they are runtime-visible). Env reading is
+//     split out: env_keyword_value mirrors
+//     Duck_db.env_keyword (trim + ASCII lowercase), the
+//     caller supplies the raw value.
+//   - file_of decision: OPENCODE_KV_DUCK_PATH non-empty
+//     wins; ":memory:"/"" -> no file; else [<path>.duck].
+//   - lock_timeout_ms decision (phase 37):
+//     OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS positive integer,
+//     capped at 3_600_000; unset/empty/invalid/
+//     non-positive -> None (wait indefinitely). Mirrors
+//     Duck_db.env_ms_capped incl. OCaml int_of_string
+//     shapes (sign, underscores, 0x/0o/0b).
+//   - init_tables declaration table: the 33 table-init
+//     entries in exact init_tables order with owner
+//     module (Duck_db: kv, event_sequence; the other 31
+//     Duck_domain), domain indexes declared last.
+//   - domain_indexes declaration table: all 42
+//     (table, column) pairs from Duck_db.domain_indexes
+//     (phase 42) in order, plus the pure fold of
+//     init_domain_indexes/create_index duplicate rule
+//     (already-declared is a no-op; missing table/column
+//     errors verbatim, checked in declaration order).
+//
+// Gaps (not in this batch, later S5 batches):
+//   - state record + make_state/state_of registry,
+//     with_duck (mutex recursion phase 171, advisory
+//     file lock + reload-under-lock, phase 36/37/298/302
+//     lock discipline), persist/reload, transaction
+//     savepoint wrapper: all need the S1 Duck_db engine
+//     type and S4 Duck_domain init bodies; only their
+//     declaration order is pinned here.
+//   - broken/last classified-error plumbing (phase 71)
+//     rides on the state record above; the error-kind
+//     names live in S1 (Duck_db.classified_error).
+//   - note_explicit_duck global flag: represented here
+//     as the explicit_duck parameter of env_error_of;
+//     the process-global cell lands with Cli wiring.
+//   - OCaml %S quoting in extract_db_arg errors is
+//     rendered with Rust {:?}; identical for plain
+//     values, escape details may differ for exotic
+//     bytes (recorded, not redesigned).
+
+pub const REMOVED_SQLITE_GUIDANCE: &str = "the sqlite backend was removed; use duck (the default, --db duck): a stock opencode.db is imported read-only on first duck start";
+
+fn sqlite_refused() -> String {
+    format!(
+        "Invalid value for flag --db: \"sqlite\": {}",
+        REMOVED_SQLITE_GUIDANCE
+    )
+}
+
+fn invalid_db_value(value: &str) -> String {
+    format!("Invalid value for flag --db: {:?}. Expected: duck", value)
+}
+
+// extract_db_arg: returns (remaining args, explicit_duck).
+pub fn extract_db_arg(args: &[String]) -> Result<(Vec<String>, bool), String> {
+    let mut acc: Vec<String> = Vec::new();
+    let mut explicit = false;
+    let mut i: usize = 0;
+    while i < args.len() {
+        let arg = &args[i];
+        if arg == "--" {
+            // Stop: [--] and everything after pass through.
+            while i < args.len() {
+                acc.push(args[i].clone());
+                i += 1;
+            }
+            return Ok((acc, explicit));
+        } else if arg == "--db" {
+            if i + 1 >= args.len() {
+                return Err("Missing value for flag --db. Expected: duck".to_string());
+            }
+            let value = &args[i + 1];
+            if value == "duck" {
+                explicit = true;
+            } else if value == "sqlite" {
+                return Err(sqlite_refused());
+            } else {
+                return Err(invalid_db_value(value));
+            }
+            i += 2;
+        } else if arg.len() > 5 && arg.starts_with("--db=") {
+            let value = &arg[5..];
+            if value == "duck" {
+                explicit = true;
+            } else if value == "sqlite" {
+                return Err(sqlite_refused());
+            } else {
+                return Err(invalid_db_value(value));
+            }
+            i += 1;
+        } else {
+            acc.push(arg.clone());
+            i += 1;
+        }
+    }
+    Ok((acc, explicit))
+}
+
+// Duck_db.env_keyword: trim + ASCII lowercase, None stays None.
+pub fn env_keyword_value(raw: Option<&str>) -> Option<String> {
+    match raw {
+        Some(s) => Some(s.trim().to_ascii_lowercase()),
+        None => None,
+    }
+}
+
+// Duck_db.env_is_off: keyword exactly "off".
+pub fn env_is_off_value(raw: Option<&str>) -> bool {
+    match env_keyword_value(raw) {
+        Some(k) => k == "off",
+        None => false,
+    }
+}
+
+// env_error with the raw OPENCODE_KV_BACKEND value supplied
+// by the caller (None = unset). Explicit [--db duck] wins
+// over the environment (phase 199 flag).
+pub fn env_error_of(explicit_duck: bool, raw_backend: Option<&str>) -> Option<String> {
+    if explicit_duck {
+        return None;
+    }
+    match env_keyword_value(raw_backend) {
+        None => None,
+        Some(k) => {
+            if k == "sqlite" {
+                Some(format!(
+                    "OPENCODE_KV_BACKEND=sqlite: {}; unset it or set OPENCODE_KV_BACKEND=duck",
+                    REMOVED_SQLITE_GUIDANCE
+                ))
+            } else if k.is_empty() || k == "duck" {
+                None
+            } else {
+                // 17-space runs are literal in the OCaml
+                // source string; keep them byte-identical.
+                Some(format!(
+                    "OPENCODE_KV_BACKEND={}: unknown backend;                 duck is the only backend, unset it or set                 OPENCODE_KV_BACKEND=duck",
+                    k
+                ))
+            }
+        }
+    }
+}
+
+// file_of with the raw OPENCODE_KV_DUCK_PATH supplied.
+pub fn file_of(db_path: &str, raw_duck_path: Option<&str>) -> Option<String> {
+    match raw_duck_path {
+        Some(p) if !p.is_empty() => Some(p.to_string()),
+        _ => {
+            if db_path == ":memory:" || db_path.is_empty() {
+                None
+            } else {
+                Some(format!("{}.duck", db_path))
+            }
+        }
+    }
+}
+
+// OCaml int_of_string_opt shapes: optional sign, decimal /
+// 0x hex / 0o octal / 0b binary, underscores between digits.
+fn parse_ocaml_int(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let (neg, rest) = if let Some(r) = s.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = s.strip_prefix('+') {
+        (false, r)
+    } else {
+        (false, s)
+    };
+    let (radix, digits) = if let Some(r) = rest.strip_prefix("0x") {
+        (16u32, r)
+    } else if let Some(r) = rest.strip_prefix("0o") {
+        (8u32, r)
+    } else if let Some(r) = rest.strip_prefix("0b") {
+        (2u32, r)
+    } else {
+        (10u32, rest)
+    };
+    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') {
+        return None;
+    }
+    let cleaned: String = digits.chars().filter(|c| *c != '_').collect();
+    match i64::from_str_radix(&cleaned, radix) {
+        Ok(v) => Some(if neg { -v } else { v }),
+        Err(_) => None,
+    }
+}
+
+// lock_timeout_ms with the raw
+// OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS supplied (cap 3_600_000).
+pub fn lock_timeout_ms_of(raw: Option<&str>) -> Option<i64> {
+    match raw {
+        Some(s) => match parse_ocaml_int(s) {
+            Some(ms) if ms > 0 => Some(if ms > 3_600_000 { 3_600_000 } else { ms }),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+// ---- table-init declaration table (init_tables order) ----
+
+#[derive(Drop)]
+pub struct TableInit {
+    pub table: &'static str,
+    pub init_fn: &'static str,
+    // "Duck_db" or "Duck_domain" in the OCaml source.
+    pub owner: &'static str,
+}
+
+const fn ti(table: &'static str, init_fn: &'static str, owner: &'static str) -> TableInit {
+    TableInit { table, init_fn, owner }
+}
+
+// All 33 schema tables (phase 19), exact init_tables
+// sequence; Duck_db.init_domain_indexes runs after these.
+pub const TABLE_INITS: &[TableInit] = &[
+    ti("kv", "kv_init", "Duck_db"),
+    ti("machine", "machine_init", "Duck_domain"),
+    ti("account_state", "account_state_init", "Duck_domain"),
+    ti("permission", "permission_init", "Duck_domain"),
+    ti("event_sequence", "event_sequence_init", "Duck_db"),
+    ti("session_message", "session_message_init", "Duck_domain"),
+    ti("session_v2", "session_v2_init", "Duck_domain"),
+    ti("project", "project_init", "Duck_domain"),
+    ti("workspace", "workspace_init", "Duck_domain"),
+    ti("project_directory", "project_directory_init", "Duck_domain"),
+    ti("worktree", "worktree_init", "Duck_domain"),
+    ti("space", "space_init", "Duck_domain"),
+    ti("instruction_entry", "instruction_entry_init", "Duck_domain"),
+    ti("instruction_state", "instruction_state_init", "Duck_domain"),
+    ti("session_inbox", "session_inbox_init", "Duck_domain"),
+    ti("instruction_blob", "instruction_blob_init", "Duck_domain"),
+    ti("job", "job_init", "Duck_domain"),
+    ti("account", "account_init", "Duck_domain"),
+    ti("control_account", "control_account_init", "Duck_domain"),
+    ti("event", "event_init", "Duck_domain"),
+    ti("session_asset", "session_asset_init", "Duck_domain"),
+    ti("artifact", "artifact_init", "Duck_domain"),
+    ti("automation", "automation_init", "Duck_domain"),
+    ti("blob", "blob_init", "Duck_domain"),
+    ti("blob_ref", "blob_ref_init", "Duck_domain"),
+    ti("blob_v2", "blob_v2_init", "Duck_domain"),
+    ti("blob_ref_v2", "blob_ref_v2_init", "Duck_domain"),
+    ti("codemode_repl_blob", "codemode_repl_blob_init", "Duck_domain"),
+    ti("codemode_repl_blob_ref", "codemode_repl_blob_ref_init", "Duck_domain"),
+    ti("codemode_repl_session", "codemode_repl_session_init", "Duck_domain"),
+    ti("session_part", "session_part_init", "Duck_domain"),
+    ti("credential", "credential_init", "Duck_domain"),
+    ti("env_secret", "env_secret_init", "Duck_domain"),
+];
+
+// ---- domain index declaration table (phase 42) ----
+
+#[derive(Drop)]
+pub struct DomainIndex {
+    pub table: &'static str,
+    pub column: &'static str,
+}
+
+const fn di(table: &'static str, column: &'static str) -> DomainIndex {
+    DomainIndex { table, column }
+}
+
+// Duck_db.domain_indexes verbatim, in declaration order.
+// Tables whose only reads are genuine full lists (machine,
+// account_state, session_inbox list, stats/search corpora)
+// get no index -- that absence is part of the table.
+pub const DOMAIN_INDEXES: &[DomainIndex] = &[
+    di("kv", "key"),
+    di("permission", "project_id"),
+    di("event_sequence", "aggregate_id"),
+    di("session_message", "id"),
+    di("session_message", "session_id"),
+    di("session_v2", "id"),
+    di("session_v2", "project_id"),
+    di("session_v2", "parent_id"),
+    di("project", "id"),
+    di("workspace", "id"),
+    di("project_directory", "project_id"),
+    di("worktree", "project_id"),
+    di("space", "space"),
+    di("space", "key"),
+    di("instruction_entry", "session_id"),
+    di("instruction_state", "session_id"),
+    di("session_inbox", "id"),
+    di("instruction_blob", "hash"),
+    di("job", "notification_id"),
+    di("job", "session_id"),
+    di("account", "id"),
+    di("control_account", "email"),
+    di("event", "id"),
+    di("event", "aggregate_id"),
+    di("session_asset", "id"),
+    di("session_asset", "session_id"),
+    di("artifact", "id"),
+    di("automation", "id"),
+    di("blob", "hash"),
+    di("blob_ref", "session_id"),
+    di("blob_v2", "id"),
+    di("blob_v2", "hash"),
+    di("blob_ref_v2", "session_id"),
+    di("blob_ref_v2", "blob_id"),
+    di("codemode_repl_blob", "hash"),
+    di("codemode_repl_blob_ref", "session_id"),
+    di("codemode_repl_session", "session_id"),
+    di("session_part", "message_id"),
+    di("session_part", "session_id"),
+    di("credential", "id"),
+    di("credential", "integration_id"),
+    di("env_secret", "scope_key"),
+];
+
+// Pure fold of init_domain_indexes over create_index:
+// given the tables that exist (name -> columns) and the
+// indexes already declared, returns the newly declared
+// (table, column) pairs in order. Duplicate declaration
+// is a no-op; a missing table/column errors verbatim at
+// its declaration position (fold short-circuits, earlier
+// declarations in the same fold are lost with the Error,
+// exactly like the OCaml Result.bind chain).
+pub fn plan_domain_indexes(
+    tables: &[(&str, &[&str])],
+    already: &[(&str, &str)],
+) -> Result<Vec<(&'static str, &'static str)>, String> {
+    let mut declared: Vec<(&str, &str)> = already.to_vec();
+    let mut fresh: Vec<(&'static str, &'static str)> = Vec::new();
+    for idx in DOMAIN_INDEXES {
+        let mut cols: Option<&[&str]> = None;
+        for (name, columns) in tables {
+            if *name == idx.table {
+                cols = Some(columns);
+                break;
+            }
+        }
+        let columns = match cols {
+            Some(c) => c,
+            None => return Err(format!("no such table: {}", idx.table)),
+        };
+        if !columns.contains(&idx.column) {
+            return Err(format!("no such column: {}.{}", idx.table, idx.column));
+        }
+        if declared.contains(&(idx.table, idx.column)) {
+            continue;
+        }
+        declared.push((idx.table, idx.column));
+        fresh.push((idx.table, idx.column));
+    }
+    Ok(fresh)
+}

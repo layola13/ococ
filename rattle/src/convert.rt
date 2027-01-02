@@ -1,0 +1,116 @@
+// S7 copy batch 1: direct translation of
+// lib/duck_convert.ml (94 lines, phase 276 sqlite
+// <-> duck conversion hook).
+//
+// Translated: the register() hook dispatch shape
+// (import-sqlite [src; dst], export-sqlite [src; dst]
+// and [src; dst; --schema-from schema], anything else
+// falls through to usage), the refuse-existing-
+// destination checks with verbatim messages, and the
+// count-only report lines (tables/rows/float_cells/
+// shadow_tables/skipped + per-skipped lines for
+// import; tables/rows/indexes/blob_cells for export;
+// never cell content).
+//
+// Gaps: the conversion itself -- Sqlite_file.
+// import_to_duck_classified / write_sqlite_file_
+// with_options_classified / write_options_of_sqlite_
+// file_classified and Duck_db save/load_classified
+// (S1/S5) -- plus hook registration into cli (the
+// coordinator wires convert_hook; classify in cli.rt
+// already routes both commands here). The standalone
+// duck binary deliberately does not register this
+// hook (RSS, phase 276); that split stays.
+
+#[derive(Drop)]
+pub enum ConvertAction {
+    ImportSqlite(String, String),
+    ExportSqlite(String, String, Option<String>),
+    // Hook returned None: cli falls to usage_exit.
+    NoMatch,
+}
+
+// register's match, on the already-normalized
+// command (cli normalize_command) and raw rest.
+pub fn convert_dispatch(command: &str, args: &[String]) -> ConvertAction {
+    match command {
+        "import-sqlite" if args.len() == 2 => {
+            ConvertAction::ImportSqlite(args[0].clone(), args[1].clone())
+        }
+        "export-sqlite" if args.len() == 2 => {
+            ConvertAction::ExportSqlite(args[0].clone(), args[1].clone(), None)
+        }
+        "export-sqlite"
+            if args.len() == 4 && args[2] == "--schema-from" =>
+        {
+            ConvertAction::ExportSqlite(
+                args[0].clone(),
+                args[1].clone(),
+                Some(args[3].clone()),
+            )
+        }
+        _ => ConvertAction::NoMatch,
+    }
+}
+
+// Both directions refuse an existing destination.
+pub fn import_target_exists_message(dst: &str) -> String {
+    format!(
+        "import-sqlite target exists, refusing to clobber: {}",
+        dst
+    )
+}
+
+pub fn export_target_exists_message(dst: &str) -> String {
+    format!(
+        "export-sqlite target exists, refusing to clobber: {}",
+        dst
+    )
+}
+
+pub fn target_exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+
+// Sqlite_file import report shape (counts only).
+#[derive(Drop)]
+pub struct ImportReport {
+    // (table, rows) per imported table
+    pub imported: Vec<(String, i64)>,
+    pub float_cells: i64,
+    pub shadow_tables: Vec<String>,
+    // (name, reason) per skipped table
+    pub skipped: Vec<(String, String)>,
+}
+
+pub fn import_report_lines(report: &ImportReport) -> Vec<String> {
+    let rows: i64 = report.imported.iter().map(|(_, n)| *n).sum();
+    let mut lines = vec![format!(
+        "import-sqlite tables={} rows={} float_cells={} shadow_tables={} skipped={}",
+        report.imported.len(),
+        rows,
+        report.float_cells,
+        report.shadow_tables.len(),
+        report.skipped.len()
+    )];
+    for (name, reason) in report.skipped.iter() {
+        lines.push(format!("skipped {}: {}", name, reason));
+    }
+    lines
+}
+
+// Sqlite_file write report shape (counts only).
+#[derive(Drop)]
+pub struct ExportReport {
+    pub tables: i64,
+    pub rows: i64,
+    pub indexes: i64,
+    pub blob_cells: i64,
+}
+
+pub fn export_report_line(report: &ExportReport) -> String {
+    format!(
+        "export-sqlite tables={} rows={} indexes={} blob_cells={}",
+        report.tables, report.rows, report.indexes, report.blob_cells
+    )
+}

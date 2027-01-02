@@ -1,0 +1,1112 @@
+// S4 domain shard, copy batch 1: direct translation of
+// lib/duck_domain.ml (6762 lines, phase362) first slice.
+//
+// Translated in this batch:
+// - The 33 known tables (name + column names, column order)
+//   exactly as the *_table/*_columns constants in
+//   lib/duck_db.ml (phase 223: shape constants stay in core,
+//   domain semantics live in Duck_domain) in known_schema
+//   order (= Duck_backend.init_tables order). kv and
+//   event_sequence are included: they are 2 of the 33 even
+//   though their ops stay in Duck_db.
+// - column_default int-column name set (schema migration
+//   default: Int 0 for these / time_* / *_at, else Null).
+// - Domain op inventory: all 428 db-first entry points from
+//   the phase-84 with_db_lock wrapper tail of
+//   duck_domain.ml, with parameter shape as written there
+//   (positional a1..aN, ~labelled, ?optional). Positional
+//   parameter *types* are not in the wrapper; they live in
+//   each op body and land with the op bodies (gap below).
+// - sync_rows classification (sync_rows_gen_classified in
+//   duck_db.ml, full=true; upsert_changed_rows full=false):
+//   added/modified keys in candidate order, deleted keys in
+//   key order (compare_cell: Null < Int < Text), unchanged
+//   count; duplicate candidate key and duplicate existing
+//   key errors (subset form: existing duplicates only error
+//   when they match a candidate, the probe-form semantics);
+//   column-count mismatch and cell-over-16MiB errors with
+//   the OCaml messages. Phase358 sqlite-differential shape
+//   is pinned in the self-test below. Row equality here is
+//   exact cell equality; OCaml compares lane64 row hashes
+//   and treats hash equality as row equality (documented
+//   2^-64 bound) -- same classification barring collision.
+//
+// Gaps (not in this batch, do not improvise):
+// - All 428 op bodies (init/get/list/upsert/delete/... per
+//   table, fk_* parent checks): need the S1 core engine
+//   (create_table/select_all/insert/delete_where/journal,
+//   classified errors, with_db_lock) which is S1's shard.
+//   Only names + parameter shapes are pinned here.
+// - sync_rows db-side preconditions and apply: no-such-
+//   table / no-such-column / no-declared-index errors,
+//   index streaming, whole-segment unchanged fast path,
+//   and the journaled delete/update/insert apply. This
+//   batch classifies over in-memory rows and also returns
+//   the post-apply row order (deletes removed, modified
+//   replaced in place, added appended in candidate order)
+//   so the apply order is pinned for S1 wiring.
+// - sync_hashes / list_key_hashes (hash-only twin): needs
+//   S1 lane64 + serialized row encoding.
+// - Record types per table (*_cells / *_row_of_cells) and
+//   positional parameter types: land with op bodies.
+// - pub fn main is a synthetic self-test entry for this
+//   shard's test script; the coordinator renames/removes
+//   it when wiring domain into main.rt.
+
+#[derive(Drop)]
+pub struct TableDef {
+    pub name: &'static str,
+    pub columns: &'static [&'static str],
+}
+
+#[derive(Drop)]
+pub struct OpDef {
+    pub name: &'static str,
+    // Parameter shape after the leading db argument, as in
+    // the phase-84 wrapper: "" = db only, "a1 a2" =
+    // positional, "~id ~now_ms" = labelled, "?desc" =
+    // optional labelled.
+    pub params: &'static str,
+    pub arity: usize,
+    // Owning table by longest table-name prefix; fk_* ops
+    // name their parent table. "" if none.
+    pub table: &'static str,
+}
+
+// OCaml max_cell_bytes (duck_db.ml): sync_rows rejects a
+// Text cell longer than this before any write.
+pub const MAX_CELL_BYTES: usize = 16 * 1024 * 1024;
+
+pub fn known_schema() -> Vec<TableDef> {
+    vec![
+        TableDef { name: "kv", columns: &["key", "value", "time_created", "time_updated"] },
+        TableDef { name: "machine", columns: &["id", "key", "time_created"] },
+        TableDef { name: "account_state", columns: &["id", "active_account_id", "active_org_id"] },
+        TableDef { name: "permission", columns: &["id", "project_id", "action", "resource", "time_created", "time_updated"] },
+        TableDef { name: "event_sequence", columns: &["aggregate_id", "seq", "owner_id"] },
+        TableDef { name: "session_message", columns: &["id", "session_id", "type", "seq", "time_created", "time_updated", "data"] },
+        TableDef { name: "session_v2", columns: &["id", "project_id", "workspace_id", "parent_id", "fork_session_id", "fork_boundary", "slug", "directory", "path", "title", "version", "share_url", "summary_additions", "summary_deletions", "summary_files", "summary_diffs", "metadata", "cost", "tokens_input", "tokens_output", "tokens_reasoning", "tokens_cache_read", "tokens_cache_write", "revert", "permission", "agent", "model", "time_created", "time_updated", "time_busy", "time_idle", "time_viewed", "idle_outcome", "time_compacting", "time_archived", "time_suspended", "resume_attempts"] },
+        TableDef { name: "project", columns: &["id", "worktree", "vcs", "name", "icon_url", "icon_url_override", "icon_color", "time_created", "time_updated", "time_initialized", "time_active", "time_archived", "sandboxes", "commands"] },
+        TableDef { name: "workspace", columns: &["id", "provider", "binding", "created_at", "last_used_at"] },
+        TableDef { name: "project_directory", columns: &["project_id", "directory", "type", "strategy", "time_created"] },
+        TableDef { name: "worktree", columns: &["project_id", "directory", "strategy", "time_created"] },
+        TableDef { name: "space", columns: &["space", "key", "value", "revision"] },
+        TableDef { name: "instruction_entry", columns: &["session_id", "key", "value", "removed", "time_created", "time_updated"] },
+        TableDef { name: "instruction_state", columns: &["session_id", "epoch_start", "through_seq", "initial_values", "current_values"] },
+        TableDef { name: "session_inbox", columns: &["id", "session_id", "type", "payload", "delivery", "wake_on_restart", "enqueued_seq", "time_created"] },
+        TableDef { name: "instruction_blob", columns: &["hash", "value"] },
+        TableDef { name: "job", columns: &["notification_id", "id", "session_id", "child_session_id", "kind", "title", "status", "output", "error", "recovery", "time_created", "time_updated"] },
+        TableDef { name: "account", columns: &["id", "email", "url", "access_token", "refresh_token", "token_expiry", "time_created", "time_updated"] },
+        TableDef { name: "control_account", columns: &["email", "url", "access_token", "refresh_token", "token_expiry", "active", "time_created", "time_updated"] },
+        TableDef { name: "event", columns: &["id", "aggregate_id", "seq", "created", "type", "data"] },
+        TableDef { name: "session_asset", columns: &["id", "session_id", "message_id", "seq", "position", "call_id", "source", "type", "mime", "name", "key", "blob_id", "path", "environment_id", "bytes", "width", "height", "duration_ms", "text", "time_created", "time_updated"] },
+        TableDef { name: "artifact", columns: &["id", "project_id", "session_id", "directory", "provider", "title", "entry", "url", "visibility", "destination", "manifest", "receipt", "time_created", "time_updated"] },
+        TableDef { name: "automation", columns: &["id", "project_id", "session_id", "directory", "name", "trigger", "tz", "action", "status", "next_due_at", "expires_at", "run_count", "failures", "last_run_at", "last_message_id", "last_outcome", "last_output", "timeout", "retry_at", "state", "event_position", "time_created", "time_updated"] },
+        TableDef { name: "blob", columns: &["hash", "mime", "bytes", "width", "height", "data", "time_created"] },
+        TableDef { name: "blob_ref", columns: &["session_id", "message_id", "hash", "seq"] },
+        TableDef { name: "blob_v2", columns: &["id", "session_id", "hash", "mime", "bytes", "name", "width", "height", "duration_ms", "metadata", "time_created", "time_updated"] },
+        TableDef { name: "blob_ref_v2", columns: &["session_id", "message_id", "blob_id", "seq"] },
+        TableDef { name: "codemode_repl_blob", columns: &["hash", "bytes", "data"] },
+        TableDef { name: "codemode_repl_blob_ref", columns: &["session_id", "hash"] },
+        TableDef { name: "codemode_repl_session", columns: &["session_id", "visible_seq", "root_blob", "bytes", "metadata", "time_updated"] },
+        TableDef { name: "session_part", columns: &["message_id", "session_id", "ordinal", "type", "call_id", "time_created", "time_updated", "data"] },
+        TableDef { name: "credential", columns: &["id", "integration_id", "label", "value", "connector_id", "method_id", "active", "time_created", "time_updated"] },
+        TableDef { name: "env_secret", columns: &["id", "name", "scope", "scope_key", "project_id", "value", "time_created", "time_updated"] },
+    ]
+}
+
+pub fn domain_ops() -> Vec<OpDef> {
+    vec![
+        OpDef { name: "machine_init", params: "", arity: 0, table: "machine" },
+        OpDef { name: "machine_insert_ignore", params: "~now_ms a2", arity: 2, table: "machine" },
+        OpDef { name: "machine_insert_ignore_classified", params: "~now_ms a2", arity: 2, table: "machine" },
+        OpDef { name: "machine_set_key", params: "a1 a2", arity: 2, table: "machine" },
+        OpDef { name: "machine_set_key_classified", params: "a1 a2", arity: 2, table: "machine" },
+        OpDef { name: "machine_delete", params: "a1", arity: 1, table: "machine" },
+        OpDef { name: "machine_delete_classified", params: "a1", arity: 1, table: "machine" },
+        OpDef { name: "machine_all", params: "", arity: 0, table: "machine" },
+        OpDef { name: "machine_all_classified", params: "", arity: 0, table: "machine" },
+        OpDef { name: "account_state_init", params: "", arity: 0, table: "account_state" },
+        OpDef { name: "account_state_get", params: "", arity: 0, table: "account_state" },
+        OpDef { name: "account_state_get_classified", params: "", arity: 0, table: "account_state" },
+        OpDef { name: "account_state_set", params: "a1 a2", arity: 2, table: "account_state" },
+        OpDef { name: "account_state_set_classified", params: "a1 a2", arity: 2, table: "account_state" },
+        OpDef { name: "account_state_clear", params: "", arity: 0, table: "account_state" },
+        OpDef { name: "account_state_clear_classified", params: "", arity: 0, table: "account_state" },
+        OpDef { name: "account_state_clear_active", params: "a1", arity: 1, table: "account_state" },
+        OpDef { name: "account_state_clear_active_classified", params: "a1", arity: 1, table: "account_state" },
+        OpDef { name: "permission_init", params: "", arity: 0, table: "permission" },
+        OpDef { name: "permission_list", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "permission_list_classified", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "permission_insert_ignore", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "permission_insert_ignore_classified", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "permission_update", params: "~id ~action ~resource ~now_ms", arity: 4, table: "permission" },
+        OpDef { name: "permission_update_classified", params: "~id ~action ~resource ~now_ms", arity: 4, table: "permission" },
+        OpDef { name: "permission_delete", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "permission_delete_classified", params: "a1", arity: 1, table: "permission" },
+        OpDef { name: "session_message_init", params: "", arity: 0, table: "session_message" },
+        OpDef { name: "session_message_all", params: "", arity: 0, table: "session_message" },
+        OpDef { name: "session_message_all_classified", params: "", arity: 0, table: "session_message" },
+        OpDef { name: "session_message_index", params: "", arity: 0, table: "session_message" },
+        OpDef { name: "session_message_index_add", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_get", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_get_classified", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_get_gen", params: "a1 ~cache_empty_on_error", arity: 2, table: "session_message" },
+        OpDef { name: "session_message_seq_of", params: "a1 a2", arity: 2, table: "session_message" },
+        OpDef { name: "session_message_list", params: "a1 ?desc ?limit ?type_ a5", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_list_classified", params: "a1 ?desc ?limit ?type_ a5", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_append", params: "~id ~session_id ~type_ ~created ~data", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_append_classified", params: "~id ~session_id ~type_ ~created ~data", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_insert", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_insert_classified", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_insert_unchecked", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_insert_unchecked_classified", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_update", params: "~session_id ~id ~type_ ~updated ~data", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_update_classified", params: "~session_id ~id ~type_ ~updated ~data", arity: 5, table: "session_message" },
+        OpDef { name: "session_message_delete", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_delete_classified", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_delete_session", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_message_delete_session_classified", params: "a1", arity: 1, table: "session_message" },
+        OpDef { name: "session_v2_init", params: "", arity: 0, table: "session_v2" },
+        OpDef { name: "session_v2_all", params: "", arity: 0, table: "session_v2" },
+        OpDef { name: "session_v2_all_classified", params: "", arity: 0, table: "session_v2" },
+        OpDef { name: "session_v2_get", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_get_classified", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_exists", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_exists_classified", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_upsert", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_delete", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_touch", params: "a1 a2", arity: 2, table: "session_v2" },
+        OpDef { name: "session_v2_upsert_classified", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_delete_classified", params: "a1", arity: 1, table: "session_v2" },
+        OpDef { name: "session_v2_touch_classified", params: "a1 a2", arity: 2, table: "session_v2" },
+        OpDef { name: "project_init", params: "", arity: 0, table: "project" },
+        OpDef { name: "project_all", params: "", arity: 0, table: "project" },
+        OpDef { name: "project_all_classified", params: "", arity: 0, table: "project" },
+        OpDef { name: "project_get", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "project_get_classified", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "project_insert_ignore", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "project_upsert", params: "~id ~worktree ~vcs ~name ~now_ms", arity: 5, table: "project" },
+        OpDef { name: "project_ensure", params: "~id ~worktree ~now_ms", arity: 3, table: "project" },
+        OpDef { name: "project_delete", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "project_insert_ignore_classified", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "project_upsert_classified", params: "~id ~worktree ~vcs ~name ~now_ms", arity: 5, table: "project" },
+        OpDef { name: "project_ensure_classified", params: "~id ~worktree ~now_ms", arity: 3, table: "project" },
+        OpDef { name: "project_delete_classified", params: "a1", arity: 1, table: "project" },
+        OpDef { name: "workspace_init", params: "", arity: 0, table: "workspace" },
+        OpDef { name: "workspace_all", params: "", arity: 0, table: "workspace" },
+        OpDef { name: "workspace_all_classified", params: "", arity: 0, table: "workspace" },
+        OpDef { name: "workspace_get", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "workspace_get_classified", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "workspace_upsert", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "workspace_touch", params: "a1 a2", arity: 2, table: "workspace" },
+        OpDef { name: "workspace_delete", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "workspace_upsert_classified", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "workspace_touch_classified", params: "a1 a2", arity: 2, table: "workspace" },
+        OpDef { name: "workspace_delete_classified", params: "a1", arity: 1, table: "workspace" },
+        OpDef { name: "project_directory_init", params: "", arity: 0, table: "project_directory" },
+        OpDef { name: "project_directory_all", params: "", arity: 0, table: "project_directory" },
+        OpDef { name: "project_directory_all_classified", params: "", arity: 0, table: "project_directory" },
+        OpDef { name: "project_directory_list", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_list_classified", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_get", params: "a1 a2", arity: 2, table: "project_directory" },
+        OpDef { name: "project_directory_get_classified", params: "a1 a2", arity: 2, table: "project_directory" },
+        OpDef { name: "project_directory_upsert", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_insert_ignore", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_delete", params: "a1 a2", arity: 2, table: "project_directory" },
+        OpDef { name: "project_directory_upsert_classified", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_insert_ignore_classified", params: "a1", arity: 1, table: "project_directory" },
+        OpDef { name: "project_directory_delete_classified", params: "a1 a2", arity: 2, table: "project_directory" },
+        OpDef { name: "worktree_init", params: "", arity: 0, table: "worktree" },
+        OpDef { name: "worktree_all", params: "", arity: 0, table: "worktree" },
+        OpDef { name: "worktree_all_classified", params: "", arity: 0, table: "worktree" },
+        OpDef { name: "worktree_list", params: "a1", arity: 1, table: "worktree" },
+        OpDef { name: "worktree_list_classified", params: "a1", arity: 1, table: "worktree" },
+        OpDef { name: "worktree_find", params: "a1 a2", arity: 2, table: "worktree" },
+        OpDef { name: "worktree_find_classified", params: "a1 a2", arity: 2, table: "worktree" },
+        OpDef { name: "worktree_create", params: "~project_id ~directory ~strategy ~replace ~now_ms", arity: 5, table: "worktree" },
+        OpDef { name: "worktree_delete", params: "a1 a2", arity: 2, table: "worktree" },
+        OpDef { name: "worktree_delete_classified", params: "a1 a2", arity: 2, table: "worktree" },
+        OpDef { name: "space_init", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_all", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_all_classified", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_get", params: "a1 a2", arity: 2, table: "space" },
+        OpDef { name: "space_get_classified", params: "a1 a2", arity: 2, table: "space" },
+        OpDef { name: "space_meta_rows", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_meta_rows_classified", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_data_rows", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_data_rows_classified", params: "", arity: 0, table: "space" },
+        OpDef { name: "space_upsert", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_upsert_batch", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_insert_ignore", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_set_value", params: "~space ~key ~value", arity: 3, table: "space" },
+        OpDef { name: "space_purge_tombstones", params: "~space ~highest", arity: 2, table: "space" },
+        OpDef { name: "space_upsert_classified", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_upsert_batch_classified", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_insert_ignore_classified", params: "a1", arity: 1, table: "space" },
+        OpDef { name: "space_set_value_classified", params: "~space ~key ~value", arity: 3, table: "space" },
+        OpDef { name: "space_purge_tombstones_classified", params: "~space ~highest", arity: 2, table: "space" },
+        OpDef { name: "instruction_entry_init", params: "", arity: 0, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_all", params: "", arity: 0, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_all_classified", params: "", arity: 0, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_list", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_list_classified", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_get", params: "a1 a2", arity: 2, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_get_classified", params: "a1 a2", arity: 2, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_upsert", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_upsert_classified", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_insert_ignore", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_insert_ignore_classified", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_copy_session", params: "~parent_id ~child_id ~now_ms", arity: 3, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_delete_session", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_entry_delete_session_classified", params: "a1", arity: 1, table: "instruction_entry" },
+        OpDef { name: "instruction_state_init", params: "", arity: 0, table: "instruction_state" },
+        OpDef { name: "instruction_state_all", params: "", arity: 0, table: "instruction_state" },
+        OpDef { name: "instruction_state_all_classified", params: "", arity: 0, table: "instruction_state" },
+        OpDef { name: "instruction_state_get", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "instruction_state_get_classified", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "instruction_state_save_current", params: "a1 a2", arity: 2, table: "instruction_state" },
+        OpDef { name: "instruction_state_save_current_classified", params: "a1 a2", arity: 2, table: "instruction_state" },
+        OpDef { name: "instruction_state_advance", params: "a1 a2", arity: 2, table: "instruction_state" },
+        OpDef { name: "instruction_state_advance_classified", params: "a1 a2", arity: 2, table: "instruction_state" },
+        OpDef { name: "instruction_state_insert_ignore", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "instruction_state_insert_ignore_classified", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "instruction_state_delete_session", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "instruction_state_delete_session_classified", params: "a1", arity: 1, table: "instruction_state" },
+        OpDef { name: "session_inbox_init", params: "", arity: 0, table: "session_inbox" },
+        OpDef { name: "session_inbox_all", params: "", arity: 0, table: "session_inbox" },
+        OpDef { name: "session_inbox_all_classified", params: "", arity: 0, table: "session_inbox" },
+        OpDef { name: "session_inbox_list", params: "", arity: 0, table: "session_inbox" },
+        OpDef { name: "session_inbox_list_classified", params: "", arity: 0, table: "session_inbox" },
+        OpDef { name: "session_inbox_get", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_get_classified", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_insert_ignore", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_insert_ignore_classified", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_delete", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_delete_classified", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_set_delivery", params: "a1 a2", arity: 2, table: "session_inbox" },
+        OpDef { name: "session_inbox_set_delivery_classified", params: "a1 a2", arity: 2, table: "session_inbox" },
+        OpDef { name: "session_inbox_set_wake", params: "~session_id ~id", arity: 2, table: "session_inbox" },
+        OpDef { name: "session_inbox_set_wake_classified", params: "~session_id ~id", arity: 2, table: "session_inbox" },
+        OpDef { name: "session_inbox_delete_session", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "session_inbox_delete_session_classified", params: "a1", arity: 1, table: "session_inbox" },
+        OpDef { name: "instruction_blob_init", params: "", arity: 0, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_all", params: "", arity: 0, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_all_classified", params: "", arity: 0, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_get", params: "a1", arity: 1, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_get_classified", params: "a1", arity: 1, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_put", params: "a1", arity: 1, table: "instruction_blob" },
+        OpDef { name: "instruction_blob_put_classified", params: "a1", arity: 1, table: "instruction_blob" },
+        OpDef { name: "job_init", params: "", arity: 0, table: "job" },
+        OpDef { name: "job_all", params: "", arity: 0, table: "job" },
+        OpDef { name: "job_all_classified", params: "", arity: 0, table: "job" },
+        OpDef { name: "job_get", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_get_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_list_session", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_list_session_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_insert", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_insert_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_upsert", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_upsert_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_update", params: "a1 ~status ~output ~error ~now_ms", arity: 5, table: "job" },
+        OpDef { name: "job_update_classified", params: "a1 ~status ~output ~error ~now_ms", arity: 5, table: "job" },
+        OpDef { name: "job_delete", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_delete_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_delete_session", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "job_delete_session_classified", params: "a1", arity: 1, table: "job" },
+        OpDef { name: "account_init", params: "", arity: 0, table: "account" },
+        OpDef { name: "account_all", params: "", arity: 0, table: "account" },
+        OpDef { name: "account_all_classified", params: "", arity: 0, table: "account" },
+        OpDef { name: "account_get", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_get_classified", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_list", params: "", arity: 0, table: "account" },
+        OpDef { name: "account_list_classified", params: "", arity: 0, table: "account" },
+        OpDef { name: "account_insert", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_insert_classified", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_upsert", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_upsert_classified", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_delete", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "account_delete_classified", params: "a1", arity: 1, table: "account" },
+        OpDef { name: "control_account_init", params: "", arity: 0, table: "control_account" },
+        OpDef { name: "control_account_all", params: "", arity: 0, table: "control_account" },
+        OpDef { name: "control_account_all_classified", params: "", arity: 0, table: "control_account" },
+        OpDef { name: "control_account_get", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "control_account_get_classified", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "control_account_list", params: "", arity: 0, table: "control_account" },
+        OpDef { name: "control_account_list_classified", params: "", arity: 0, table: "control_account" },
+        OpDef { name: "control_account_insert", params: "a1", arity: 1, table: "control_account" },
+        OpDef { name: "control_account_insert_classified", params: "a1", arity: 1, table: "control_account" },
+        OpDef { name: "control_account_upsert", params: "a1", arity: 1, table: "control_account" },
+        OpDef { name: "control_account_upsert_classified", params: "a1", arity: 1, table: "control_account" },
+        OpDef { name: "control_account_set_active", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "control_account_set_active_classified", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "control_account_delete", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "control_account_delete_classified", params: "a1 a2", arity: 2, table: "control_account" },
+        OpDef { name: "event_init", params: "", arity: 0, table: "event" },
+        OpDef { name: "event_all", params: "", arity: 0, table: "event" },
+        OpDef { name: "event_all_classified", params: "", arity: 0, table: "event" },
+        OpDef { name: "event_get", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_get_classified", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_list_aggregate", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_list_aggregate_classified", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_insert", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_insert_classified", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_delete", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_delete_classified", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_delete_aggregate", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_delete_aggregate_classified", params: "a1", arity: 1, table: "event" },
+        OpDef { name: "event_delete_all", params: "", arity: 0, table: "event" },
+        OpDef { name: "event_delete_all_classified", params: "", arity: 0, table: "event" },
+        OpDef { name: "session_asset_init", params: "", arity: 0, table: "session_asset" },
+        OpDef { name: "session_asset_all", params: "", arity: 0, table: "session_asset" },
+        OpDef { name: "session_asset_all_classified", params: "", arity: 0, table: "session_asset" },
+        OpDef { name: "session_asset_get", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_get_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_list_session", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_list_session_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_put", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_put_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete_session", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete_session_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete_message", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_delete_message_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_clear_blob", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "session_asset_clear_blob_classified", params: "a1", arity: 1, table: "session_asset" },
+        OpDef { name: "artifact_init", params: "", arity: 0, table: "artifact" },
+        OpDef { name: "artifact_all", params: "", arity: 0, table: "artifact" },
+        OpDef { name: "artifact_all_classified", params: "", arity: 0, table: "artifact" },
+        OpDef { name: "artifact_get", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "artifact_get_classified", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "artifact_list", params: "", arity: 0, table: "artifact" },
+        OpDef { name: "artifact_list_classified", params: "", arity: 0, table: "artifact" },
+        OpDef { name: "artifact_put", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "artifact_put_classified", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "artifact_delete", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "artifact_delete_classified", params: "a1", arity: 1, table: "artifact" },
+        OpDef { name: "automation_init", params: "", arity: 0, table: "automation" },
+        OpDef { name: "automation_all", params: "", arity: 0, table: "automation" },
+        OpDef { name: "automation_all_classified", params: "", arity: 0, table: "automation" },
+        OpDef { name: "automation_get", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "automation_get_classified", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "automation_list", params: "", arity: 0, table: "automation" },
+        OpDef { name: "automation_list_classified", params: "", arity: 0, table: "automation" },
+        OpDef { name: "automation_put", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "automation_put_classified", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "automation_delete", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "automation_delete_classified", params: "a1", arity: 1, table: "automation" },
+        OpDef { name: "blob_init", params: "", arity: 0, table: "blob" },
+        OpDef { name: "blob_all", params: "", arity: 0, table: "blob" },
+        OpDef { name: "blob_all_classified", params: "", arity: 0, table: "blob" },
+        OpDef { name: "blob_get", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_get_classified", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_list", params: "", arity: 0, table: "blob" },
+        OpDef { name: "blob_list_classified", params: "", arity: 0, table: "blob" },
+        OpDef { name: "blob_put", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_put_classified", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_delete", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_delete_classified", params: "a1", arity: 1, table: "blob" },
+        OpDef { name: "blob_ref_init", params: "", arity: 0, table: "blob_ref" },
+        OpDef { name: "blob_ref_all", params: "", arity: 0, table: "blob_ref" },
+        OpDef { name: "blob_ref_all_classified", params: "", arity: 0, table: "blob_ref" },
+        OpDef { name: "blob_ref_list_session", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_list_session_classified", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_put", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_put_classified", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete", params: "a1 a2 a3", arity: 3, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete_classified", params: "a1 a2 a3", arity: 3, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete_session", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete_session_classified", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete_hash", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_ref_delete_hash_classified", params: "a1", arity: 1, table: "blob_ref" },
+        OpDef { name: "blob_v2_init", params: "", arity: 0, table: "blob_v2" },
+        OpDef { name: "blob_v2_all", params: "", arity: 0, table: "blob_v2" },
+        OpDef { name: "blob_v2_all_classified", params: "", arity: 0, table: "blob_v2" },
+        OpDef { name: "blob_v2_get", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_get_classified", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_list", params: "", arity: 0, table: "blob_v2" },
+        OpDef { name: "blob_v2_list_classified", params: "", arity: 0, table: "blob_v2" },
+        OpDef { name: "blob_v2_insert", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_insert_classified", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_put", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_put_classified", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_update", params: "a1 ~name ~metadata ~updated", arity: 4, table: "blob_v2" },
+        OpDef { name: "blob_v2_update_classified", params: "a1 ~name ~metadata ~updated", arity: 4, table: "blob_v2" },
+        OpDef { name: "blob_v2_delete", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_delete_classified", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_hash_exists", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_v2_hash_exists_classified", params: "a1", arity: 1, table: "blob_v2" },
+        OpDef { name: "blob_ref_v2_init", params: "", arity: 0, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_all", params: "", arity: 0, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_all_classified", params: "", arity: 0, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_list_session", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_list_session_classified", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_exists_blob", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_exists_blob_classified", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_put", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_put_classified", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete", params: "a1 a2 a3", arity: 3, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete_classified", params: "a1 a2 a3", arity: 3, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete_session", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete_session_classified", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete_blob", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "blob_ref_v2_delete_blob_classified", params: "a1", arity: 1, table: "blob_ref_v2" },
+        OpDef { name: "codemode_repl_blob_init", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_all", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_all_classified", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_get", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_get_classified", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_list", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_list_classified", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_put", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_put_classified", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_delete", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_delete_classified", params: "a1", arity: 1, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_ref_init", params: "", arity: 0, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_all", params: "", arity: 0, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_all_classified", params: "", arity: 0, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_list_session", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_list_session_classified", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_put", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_put_classified", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_delete_session", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_delete_session_classified", params: "a1", arity: 1, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_copy_session", params: "~source_id ~target_id", arity: 2, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_ref_copy_session_classified", params: "~source_id ~target_id", arity: 2, table: "codemode_repl_blob_ref" },
+        OpDef { name: "codemode_repl_blob_delete_unreferenced", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_blob_delete_unreferenced_classified", params: "", arity: 0, table: "codemode_repl_blob" },
+        OpDef { name: "codemode_repl_session_init", params: "", arity: 0, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_all", params: "", arity: 0, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_all_classified", params: "", arity: 0, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_get", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_get_classified", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_list", params: "", arity: 0, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_list_classified", params: "", arity: 0, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_commit", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_commit_classified", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_put", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_put_classified", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_delete", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "codemode_repl_session_delete_classified", params: "a1", arity: 1, table: "codemode_repl_session" },
+        OpDef { name: "session_part_init", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_all", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_all_classified", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_count", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_count_classified", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_get", params: "a1 a2", arity: 2, table: "session_part" },
+        OpDef { name: "session_part_get_classified", params: "a1 a2", arity: 2, table: "session_part" },
+        OpDef { name: "session_part_list_message", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_list_message_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_list_session", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_list_session_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_list", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_list_classified", params: "", arity: 0, table: "session_part" },
+        OpDef { name: "session_part_insert", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_insert_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_insert_unchecked", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_insert_unchecked_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_put", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_put_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_delete", params: "a1 a2", arity: 2, table: "session_part" },
+        OpDef { name: "session_part_delete_classified", params: "a1 a2", arity: 2, table: "session_part" },
+        OpDef { name: "session_part_delete_message", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_delete_message_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_delete_session", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_delete_session_classified", params: "a1", arity: 1, table: "session_part" },
+        OpDef { name: "session_part_replace_message", params: "~message_id a2", arity: 2, table: "session_part" },
+        OpDef { name: "session_part_replace_message_classified", params: "~message_id a2", arity: 2, table: "session_part" },
+        OpDef { name: "credential_init", params: "", arity: 0, table: "credential" },
+        OpDef { name: "credential_all", params: "", arity: 0, table: "credential" },
+        OpDef { name: "credential_all_classified", params: "", arity: 0, table: "credential" },
+        OpDef { name: "credential_get", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_get_classified", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_list_integration", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_list_integration_classified", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_put", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_put_classified", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_delete", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "credential_delete_classified", params: "a1", arity: 1, table: "credential" },
+        OpDef { name: "env_secret_init", params: "", arity: 0, table: "env_secret" },
+        OpDef { name: "env_secret_all", params: "", arity: 0, table: "env_secret" },
+        OpDef { name: "env_secret_all_classified", params: "", arity: 0, table: "env_secret" },
+        OpDef { name: "env_secret_get_key", params: "a1 a2", arity: 2, table: "env_secret" },
+        OpDef { name: "env_secret_get_key_classified", params: "a1 a2", arity: 2, table: "env_secret" },
+        OpDef { name: "env_secret_put", params: "a1", arity: 1, table: "env_secret" },
+        OpDef { name: "env_secret_put_classified", params: "a1", arity: 1, table: "env_secret" },
+        OpDef { name: "env_secret_delete", params: "a1 a2", arity: 2, table: "env_secret" },
+        OpDef { name: "env_secret_delete_classified", params: "a1 a2", arity: 2, table: "env_secret" },
+        OpDef { name: "env_secret_delete_project", params: "a1", arity: 1, table: "env_secret" },
+        OpDef { name: "env_secret_delete_project_classified", params: "a1", arity: 1, table: "env_secret" },
+        OpDef { name: "fk_project", params: "a1 a2", arity: 2, table: "project" },
+        OpDef { name: "fk_session", params: "a1 a2", arity: 2, table: "session_v2" },
+        OpDef { name: "fk_message", params: "a1 a2", arity: 2, table: "session_message" },
+        OpDef { name: "fk_blob", params: "a1 a2", arity: 2, table: "blob" },
+        OpDef { name: "fk_blob_v2", params: "a1 a2", arity: 2, table: "blob_v2" },
+        OpDef { name: "fk_event_sequence", params: "a1", arity: 1, table: "event_sequence" },
+        OpDef { name: "fk_account", params: "a1", arity: 1, table: "account" },
+    ]
+}
+
+pub fn table_def(name: &str) -> Option<TableDef> {
+    let schema = known_schema();
+    let mut i: usize = 0;
+    while i < schema.len() {
+        if schema[i].name == name {
+            return Some(TableDef {
+                name: schema[i].name,
+                columns: schema[i].columns,
+            });
+        }
+        i += 1;
+    }
+    None
+}
+
+// column_default (duck_db.ml): Int 0 for integer-shaped
+// column names, Null otherwise. Returned as a Cell.
+pub fn column_default(name: &str) -> Cell {
+    const INT_NAMES: &[&str] = &[
+        "seq", "revision", "removed", "wake_on_restart",
+        "enqueued_seq", "epoch_start", "through_seq",
+        "token_expiry", "active", "created", "position",
+        "bytes", "width", "height", "duration_ms", "ordinal",
+        "visible_seq", "summary_additions",
+        "summary_deletions", "summary_files", "tokens_input",
+        "tokens_output", "tokens_reasoning",
+        "tokens_cache_read", "tokens_cache_write",
+        "resume_attempts", "run_count", "failures", "timeout",
+        "event_position",
+    ];
+    let mut i: usize = 0;
+    while i < INT_NAMES.len() {
+        if INT_NAMES[i] == name {
+            return Cell::Int(0);
+        }
+        i += 1;
+    }
+    if name.starts_with("time_") || name.ends_with("_at") {
+        return Cell::Int(0);
+    }
+    Cell::Null
+}
+
+// ---- cells (duck_db.ml: type cell = Null | Int of int64
+// | Text of string) ----
+
+#[derive(Drop)]
+pub enum Cell {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+pub fn clone_cell(c: &Cell) -> Cell {
+    match c {
+        Cell::Null => Cell::Null,
+        Cell::Int(v) => Cell::Int(*v),
+        Cell::Text(s) => Cell::Text(s.clone()),
+    }
+}
+
+pub fn clone_row(row: &Vec<Cell>) -> Vec<Cell> {
+    let mut out: Vec<Cell> = Vec::new();
+    let mut i: usize = 0;
+    while i < row.len() {
+        out.push(clone_cell(&row[i]));
+        i += 1;
+    }
+    out
+}
+
+// compare_cell: Null < Int < Text; 0 iff equal.
+pub fn compare_cell(a: &Cell, b: &Cell) -> i32 {
+    match a {
+        Cell::Null => match b {
+            Cell::Null => 0,
+            _ => -1,
+        },
+        Cell::Int(x) => match b {
+            Cell::Null => 1,
+            Cell::Int(y) => {
+                if x < y {
+                    -1
+                } else if x > y {
+                    1
+                } else {
+                    0
+                }
+            }
+            Cell::Text(_) => -1,
+        },
+        Cell::Text(x) => match b {
+            Cell::Text(y) => {
+                if x < y {
+                    -1
+                } else if x > y {
+                    1
+                } else {
+                    0
+                }
+            }
+            _ => 1,
+        },
+    }
+}
+
+fn row_equal(a: &Vec<Cell>, b: &Vec<Cell>) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if compare_cell(&a[i], &b[i]) != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+// keyed_change_set (duck_db.ml) plus the post-apply rows
+// in apply order (see header gap note).
+#[derive(Drop)]
+pub struct ChangeSet {
+    pub added_keys: Vec<Cell>,
+    pub modified_keys: Vec<Cell>,
+    pub deleted_keys: Vec<Cell>,
+    pub unchanged_count: usize,
+    pub final_rows: Vec<Vec<Cell>>,
+}
+
+// sync_rows_gen_classified classification core. `full`
+// true = sync_rows (absent existing rows are deleted),
+// false = upsert_changed_rows (absent rows left alone).
+// Errors carry the OCaml Other_error messages verbatim.
+pub fn sync_classify(
+    table: &str,
+    n_cols: usize,
+    key_col: usize,
+    existing: &Vec<Vec<Cell>>,
+    candidates: &Vec<Vec<Cell>>,
+    full: bool,
+) -> Result<ChangeSet, String> {
+    // Validate candidates before any classification, as
+    // OCaml validates before any write: width, then the
+    // per-cell bound, row by row.
+    let mut i: usize = 0;
+    while i < candidates.len() {
+        let row = &candidates[i];
+        if row.len() != n_cols {
+            return Err(String::from(
+                "sync_rows: column count mismatch",
+            ));
+        }
+        let mut j: usize = 0;
+        while j < row.len() {
+            match &row[j] {
+                Cell::Text(s) => {
+                    if s.len() > MAX_CELL_BYTES {
+                        let mut msg = String::from("cell over ");
+                        msg.push_str(&MAX_CELL_BYTES.to_string());
+                        msg.push_str(" bytes");
+                        return Err(msg);
+                    }
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    // Duplicate candidate keys error before classification.
+    i = 0;
+    while i < candidates.len() {
+        let mut j: usize = i + 1;
+        while j < candidates.len() {
+            if compare_cell(
+                &candidates[i][key_col],
+                &candidates[j][key_col],
+            ) == 0
+            {
+                let mut msg = String::from(
+                    "sync_rows: duplicate candidate key on ",
+                );
+                msg.push_str(table);
+                return Err(msg);
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    // Duplicate existing keys: always an error on a full
+    // sync; on a subset sync only when the duplicated key
+    // matches a candidate (probe-form semantics).
+    i = 0;
+    while i < existing.len() {
+        let mut j: usize = i + 1;
+        while j < existing.len() {
+            if compare_cell(
+                &existing[i][key_col],
+                &existing[j][key_col],
+            ) == 0
+            {
+                let mut matched = full;
+                if !matched {
+                    let mut k: usize = 0;
+                    while k < candidates.len() {
+                        if compare_cell(
+                            &candidates[k][key_col],
+                            &existing[i][key_col],
+                        ) == 0
+                        {
+                            matched = true;
+                        }
+                        k += 1;
+                    }
+                }
+                if matched {
+                    let mut msg = String::from(
+                        "sync_rows: existing key is not unique on ",
+                    );
+                    msg.push_str(table);
+                    return Err(msg);
+                }
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    // Added/modified/unchanged in candidate order.
+    let mut added_keys: Vec<Cell> = Vec::new();
+    let mut modified_keys: Vec<Cell> = Vec::new();
+    let mut unchanged_count: usize = 0;
+    i = 0;
+    while i < candidates.len() {
+        let cand = &candidates[i];
+        let mut found: Option<usize> = None;
+        let mut j: usize = 0;
+        while j < existing.len() {
+            if compare_cell(
+                &existing[j][key_col],
+                &cand[key_col],
+            ) == 0
+            {
+                found = Some(j);
+            }
+            j += 1;
+        }
+        match found {
+            None => added_keys.push(clone_cell(&cand[key_col])),
+            Some(idx) => {
+                if row_equal(&existing[idx], cand) {
+                    unchanged_count += 1;
+                } else {
+                    modified_keys
+                        .push(clone_cell(&cand[key_col]));
+                }
+            }
+        }
+        i += 1;
+    }
+    // Deleted: existing keys absent from candidates, full
+    // form only, reported in key order.
+    let mut deleted_keys: Vec<Cell> = Vec::new();
+    if full {
+        i = 0;
+        while i < existing.len() {
+            let key = &existing[i][key_col];
+            let mut present = false;
+            let mut j: usize = 0;
+            while j < candidates.len() {
+                if compare_cell(&candidates[j][key_col], key)
+                    == 0
+                {
+                    present = true;
+                }
+                j += 1;
+            }
+            if !present {
+                // Insert keeping key order (compare_cell).
+                let mut pos = deleted_keys.len();
+                let mut k: usize = 0;
+                while k < deleted_keys.len() {
+                    if compare_cell(&deleted_keys[k], key) > 0
+                        && pos == deleted_keys.len()
+                    {
+                        pos = k;
+                    }
+                    k += 1;
+                }
+                deleted_keys.insert(pos, clone_cell(key));
+            }
+            i += 1;
+        }
+    }
+    // Post-apply rows: existing order with deleted removed
+    // and modified replaced in place, then added appended
+    // in candidate order (OCaml apply: deletes, updates,
+    // inserts).
+    let mut final_rows: Vec<Vec<Cell>> = Vec::new();
+    i = 0;
+    while i < existing.len() {
+        let key = &existing[i][key_col];
+        let mut cand_idx: Option<usize> = None;
+        let mut j: usize = 0;
+        while j < candidates.len() {
+            if compare_cell(&candidates[j][key_col], key) == 0 {
+                cand_idx = Some(j);
+            }
+            j += 1;
+        }
+        match cand_idx {
+            Some(idx) => {
+                final_rows.push(clone_row(&candidates[idx]))
+            }
+            None => {
+                if !full {
+                    final_rows.push(clone_row(&existing[i]));
+                }
+            }
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < candidates.len() {
+        let key = &candidates[i][key_col];
+        let mut present = false;
+        let mut j: usize = 0;
+        while j < existing.len() {
+            if compare_cell(&existing[j][key_col], key) == 0 {
+                present = true;
+            }
+            j += 1;
+        }
+        if !present {
+            final_rows.push(clone_row(&candidates[i]));
+        }
+        i += 1;
+    }
+    Ok(ChangeSet {
+        added_keys,
+        modified_keys,
+        deleted_keys,
+        unchanged_count,
+        final_rows,
+    })
+}
+
+// ---- synthetic self-test (shard test entry) ----
+
+fn key_list(keys: &Vec<Cell>) -> String {
+    let mut out = String::new();
+    let mut i: usize = 0;
+    while i < keys.len() {
+        if i > 0 {
+            out.push_str(",");
+        }
+        match &keys[i] {
+            Cell::Text(s) => out.push_str(s),
+            Cell::Int(v) => out.push_str(&v.to_string()),
+            Cell::Null => out.push_str("NULL"),
+        }
+        i += 1;
+    }
+    out
+}
+
+fn text_row(k: &str, v: i64) -> Vec<Cell> {
+    vec![Cell::Text(String::from(k)), Cell::Int(v)]
+}
+
+pub fn main() {
+    let schema = known_schema();
+    let mut total_cols: usize = 0;
+    let mut i: usize = 0;
+    while i < schema.len() {
+        total_cols += schema[i].columns.len();
+        let mut cols = String::new();
+        let mut j: usize = 0;
+        while j < schema[i].columns.len() {
+            if j > 0 {
+                cols.push_str(",");
+            }
+            cols.push_str(schema[i].columns[j]);
+            j += 1;
+        }
+        println!(
+            "table {} {} {}",
+            schema[i].name,
+            schema[i].columns.len(),
+            cols
+        );
+        i += 1;
+    }
+    println!("tables {}", schema.len());
+    println!("total_columns {}", total_cols);
+    let ops = domain_ops();
+    println!("domain_ops {}", ops.len());
+    // Spot op shapes.
+    let mut k: usize = 0;
+    while k < ops.len() {
+        if ops[k].name == "machine_insert_ignore"
+            || ops[k].name == "session_message_list"
+            || ops[k].name == "fk_account"
+        {
+            println!(
+                "op {} arity {} params [{}] table {}",
+                ops[k].name, ops[k].arity, ops[k].params,
+                ops[k].table
+            );
+        }
+        k += 1;
+    }
+    match column_default("time_created") {
+        Cell::Int(v) => println!("default time_created int {}", v),
+        _ => println!("default time_created other"),
+    }
+    match column_default("title") {
+        Cell::Null => println!("default title null"),
+        _ => println!("default title other"),
+    }
+    // Phase358 shape: existing a1 b2 c3 d4 e5, candidates
+    // c3 b22 f6 a1 (candidate order deliberately unsorted).
+    let existing: Vec<Vec<Cell>> = vec![
+        text_row("a", 1),
+        text_row("b", 2),
+        text_row("c", 3),
+        text_row("d", 4),
+        text_row("e", 5),
+    ];
+    let candidates: Vec<Vec<Cell>> = vec![
+        text_row("c", 3),
+        text_row("b", 22),
+        text_row("f", 6),
+        text_row("a", 1),
+    ];
+    match sync_classify("defs", 2, 0, &existing, &candidates, true)
+    {
+        Ok(cs) => {
+            // Final rows sorted by key, phase358 oracle form.
+            let mut finals: Vec<String> = Vec::new();
+            let mut r: usize = 0;
+            while r < cs.final_rows.len() {
+                let mut s = key_list(&vec![clone_cell(
+                    &cs.final_rows[r][0],
+                )]);
+                s.push_str(":");
+                match &cs.final_rows[r][1] {
+                    Cell::Int(v) => {
+                        s.push_str(&v.to_string())
+                    }
+                    _ => s.push_str("?"),
+                }
+                finals.push(s);
+                r += 1;
+            }
+            finals.sort();
+            let mut joined = String::new();
+            let mut r2: usize = 0;
+            while r2 < finals.len() {
+                if r2 > 0 {
+                    joined.push_str(",");
+                }
+                joined.push_str(&finals[r2]);
+                r2 += 1;
+            }
+            println!(
+                "sync added={};modified={};deleted={};unchanged={}|{}",
+                key_list(&cs.added_keys),
+                key_list(&cs.modified_keys),
+                key_list(&cs.deleted_keys),
+                cs.unchanged_count,
+                joined
+            );
+        }
+        Err(e) => println!("sync err {}", e),
+    }
+    // Subset form: absent rows are never deleted.
+    match sync_classify(
+        "defs",
+        2,
+        0,
+        &existing,
+        &candidates,
+        false,
+    ) {
+        Ok(cs) => println!(
+            "subset added={};modified={};deleted={};unchanged={};final={}",
+            key_list(&cs.added_keys),
+            key_list(&cs.modified_keys),
+            key_list(&cs.deleted_keys),
+            cs.unchanged_count,
+            cs.final_rows.len()
+        ),
+        Err(e) => println!("subset err {}", e),
+    }
+    // Duplicate candidate key.
+    let dup_cand: Vec<Vec<Cell>> =
+        vec![text_row("a", 1), text_row("a", 2)];
+    match sync_classify("defs", 2, 0, &existing, &dup_cand, true) {
+        Ok(_) => println!("dup_candidate ok"),
+        Err(e) => println!("dup_candidate err {}", e),
+    }
+    // Duplicate existing key, full form.
+    let dup_existing: Vec<Vec<Cell>> =
+        vec![text_row("a", 1), text_row("a", 1)];
+    match sync_classify(
+        "defs",
+        2,
+        0,
+        &dup_existing,
+        &candidates,
+        true,
+    ) {
+        Ok(_) => println!("dup_existing ok"),
+        Err(e) => println!("dup_existing err {}", e),
+    }
+    // Duplicate existing key outside a subset: no error.
+    let subset_cand: Vec<Vec<Cell>> = vec![text_row("z", 9)];
+    match sync_classify(
+        "defs",
+        2,
+        0,
+        &dup_existing,
+        &subset_cand,
+        false,
+    ) {
+        Ok(cs) => println!(
+            "dup_existing_subset added={};unchanged={}",
+            key_list(&cs.added_keys),
+            cs.unchanged_count
+        ),
+        Err(e) => println!("dup_existing_subset err {}", e),
+    }
+    // Width mismatch.
+    let wide: Vec<Vec<Cell>> = vec![vec![
+        Cell::Text(String::from("a")),
+        Cell::Int(1),
+        Cell::Int(2),
+    ]];
+    match sync_classify("defs", 2, 0, &existing, &wide, true) {
+        Ok(_) => println!("width ok"),
+        Err(e) => println!("width err {}", e),
+    }
+    // Deleted keys in compare_cell order across types:
+    // Null < Int(2) < Int(10) < Text.
+    let mixed: Vec<Vec<Cell>> = vec![
+        vec![Cell::Text(String::from("t")), Cell::Int(0)],
+        vec![Cell::Int(10), Cell::Int(0)],
+        vec![Cell::Null, Cell::Int(0)],
+        vec![Cell::Int(2), Cell::Int(0)],
+    ];
+    let none: Vec<Vec<Cell>> = Vec::new();
+    match sync_classify("defs", 2, 0, &mixed, &none, true) {
+        Ok(cs) => println!(
+            "deleted_order {}",
+            key_list(&cs.deleted_keys)
+        ),
+        Err(e) => println!("deleted_order err {}", e),
+    }
+    println!("domain self-test done");
+}

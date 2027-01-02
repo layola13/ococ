@@ -1,0 +1,907 @@
+// S1 core, format layer batch 1: direct translation of the
+// format primitives in lib/duck_db.ml (phase362 reference,
+// read-only). Semantic / byte equivalence first, no redesign:
+// error strings below are the OCaml Corrupt messages verbatim,
+// returned as Err(&str) where OCaml raises Corrupt.
+//
+// Translated in this batch:
+//   - magic constants DUCKDB1..DUCKDB7 (magic = DUCKDB2, as in
+//     OCaml) plus DUCKDB8 recognition constant (sealed envelope
+//     itself is S6, lib/duck_sealed.ml magic8);
+//   - bounds: max_tables / max_columns / max_rows /
+//     max_cell_bytes / max_name_bytes / max_record_bytes,
+//     segment shape constants, chunk sizes, packed threshold,
+//     current_schema_version, index_block_entries;
+//   - cell type (Null / Int i64 / Text bytes; OCaml Text is a
+//     byte string, so Vec<u8>, not String) with put_cell /
+//     put_row / cell_size / compare_cell;
+//   - put_u32 / put_u16 / put_u64 / put_str and the cursor
+//     decoders get_u32 / get_u64 / get_str / get_cell /
+//     get_row / skip_cell, with OCaml bounds and messages
+//     (get_u64 keeps the hi > 0x1fffff "offset overflow" cap);
+//   - lane64 four-lane FNV-1a checksum, byte-identical to the
+//     C stub ocaml_duck_lane64 (lib/duck_stubs.c) and to the
+//     OCaml lane64_stream incremental form (create/feed/finish;
+//     any feed split yields the one-shot value);
+//   - frame shape: u32be payload length + payload + 8-byte
+//     lane64 trailer (OCaml frame / frame_trailer_len /
+//     read_frame_at / read_frame_seq, in-memory form);
+//   - header payload emit/parse ('H' + u32be schema_version
+//     [+ u32be user_version when non-zero]; OCaml
+//     header_payload / parse_header_payload);
+//   - directory payload emit/parse ('G' + u64be snapshot_end +
+//     tables/segments/chunk tables + indexes; OCaml
+//     emit_directory_pieces byte order and
+//     parse_directory_whole validations and messages).
+//     Representation note, not a byte change: OCaml parse
+//     records each chunk table as a file offset
+//     (seg_chunks_dir, phase 226) and emit streams pieces;
+//     here parse copies the chunk-table bytes into
+//     SegmentDir.chunk_table and emit builds one payload, so
+//     emit(parse(x)) is byte-identical for format >= 6.
+//     Emit always writes the current (DUCKDB6/7) shape with a
+//     chunk count per segment, exactly as
+//     emit_directory_pieces does; parse of format < 6 reads
+//     no chunk field, as parse_directory_whole does.
+//
+// Gaps (not in this batch, do not improvise here):
+//   - MD5 frame trailers (format 3) and fnv1a64 ('Z' block/row
+//     checksums): parse_frame_at refuses format < 4 with a
+//     gap message instead of verifying MD5;
+//   - compact cell encoding (put_cell_compact /
+//     get_cell_compact, tags 0-9/16-255), metadata cells,
+//     uvarint/zigzag;
+//   - segment payloads ('T'/'S'/'P'), index payloads
+//     ('X'/'Y'/'Z'/'W'/'V'/'U'), journal frames (C/I/D/R/K),
+//     snapshot plan / emit streaming / chunk-table source
+//     ranges (emit_range), lazy segment records;
+//   - streamed directory parse (parse_directory_streamed) and
+//     streamed frame verification; file IO, fsync ordering,
+//     recovery / torn-tail handling;
+//   - legacy DUCKDB1/DUCKDB2 whole-log decode, migration,
+//     schema-version Unsupported classification (parse here
+//     returns the version; the caller classifies, as OCaml
+//     parse_header_directory does);
+//   - lane128, ov_checksum, key_estimate_value;
+//   - C-stub performance shapes (word-at-a-time feed): this
+//     lane64 is the plain recurrence, same values.
+
+// ---- magic constants (duck_db.ml persistence section) ----
+
+pub const MAGIC: &[u8] = b"DUCKDB2\n";
+pub const MAGIC_V1: &[u8] = b"DUCKDB1\n";
+pub const MAGIC_V3: &[u8] = b"DUCKDB3\n";
+pub const MAGIC_V4: &[u8] = b"DUCKDB4\n";
+pub const MAGIC_V5: &[u8] = b"DUCKDB5\n";
+pub const MAGIC_V6: &[u8] = b"DUCKDB6\n";
+pub const MAGIC_V7: &[u8] = b"DUCKDB7\n";
+// Recognition only; the DUCKDB8 sealed envelope is S6.
+pub const MAGIC_V8: &[u8] = b"DUCKDB8\n";
+
+// Segment payload chunk size for the shared row-integrity
+// checksums in the DUCKDB6 directory; DUCKDB7 writes 256-byte
+// sub-chunks, DUCKDB6 files keep verifying at 2048.
+pub const SEG_CHUNK_BYTES_V6: usize = 2048;
+pub const SEG_CHUNK_BYTES: usize = 256;
+
+pub fn chunk_bytes_of_format(format: u32) -> usize {
+    if format >= 7 {
+        SEG_CHUNK_BYTES
+    } else {
+        SEG_CHUNK_BYTES_V6
+    }
+}
+
+// A table whose average serialized row is at most this gets
+// packed ('P') index segments + chunk checksums.
+pub const PACKED_MAX_AVG_ROW: usize = 1024;
+pub const MAX_RECORD_BYTES: usize = 256 * 1024 * 1024;
+// Segment shape: at most 1024 rows and ~4 MiB of payload per
+// segment frame (a single row may exceed the byte cap).
+pub const SEGMENT_MAX_ROWS: usize = 1024;
+pub const SEGMENT_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+pub const MAX_TABLES: u32 = 40;
+pub const MAX_COLUMNS: u32 = 40;
+pub const MAX_ROWS: u32 = 262144;
+pub const MAX_CELL_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_NAME_BYTES: usize = 63;
+pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const INDEX_BLOCK_ENTRIES: usize = 512;
+
+// Format number from an 8-byte file prefix, 0 = not a
+// segmented-snapshot magic (legacy v1/v2 and bad magic are
+// classified by the caller, as in OCaml load).
+pub fn format_of_magic(prefix: &[u8]) -> u32 {
+    if prefix == MAGIC_V7 {
+        7
+    } else if prefix == MAGIC_V6 {
+        6
+    } else if prefix == MAGIC_V5 {
+        5
+    } else if prefix == MAGIC_V4 {
+        4
+    } else if prefix == MAGIC_V3 {
+        3
+    } else {
+        0
+    }
+}
+
+// ---- cell ----
+
+#[derive(Drop, Clone, PartialEq)]
+pub enum Cell {
+    Null,
+    Int(i64),
+    Text(Vec<u8>),
+}
+
+// Serialized size of one cell (put_cell shape).
+pub fn cell_size(cell: &Cell) -> usize {
+    match cell {
+        Cell::Null => 1,
+        Cell::Int(_) => 9,
+        Cell::Text(s) => 5 + s.len(),
+    }
+}
+
+// Total order on key cells for sorted index segments:
+// Null < Int < Text; compare_cell a b = 0 iff a = b.
+pub fn compare_cell(a: &Cell, b: &Cell) -> i32 {
+    match a {
+        Cell::Null => match b {
+            Cell::Null => 0,
+            _ => -1,
+        },
+        Cell::Int(x) => match b {
+            Cell::Null => 1,
+            Cell::Int(y) => {
+                if x < y {
+                    -1
+                } else if x > y {
+                    1
+                } else {
+                    0
+                }
+            }
+            Cell::Text(_) => -1,
+        },
+        Cell::Text(x) => match b {
+            Cell::Null => 1,
+            Cell::Int(_) => 1,
+            Cell::Text(y) => compare_bytes(x, y),
+        },
+    }
+}
+
+fn compare_bytes(a: &[u8], b: &[u8]) -> i32 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() };
+    let mut i: usize = 0;
+    while i < n {
+        if a[i] != b[i] {
+            if a[i] < b[i] {
+                return -1;
+            }
+            return 1;
+        }
+        i += 1;
+    }
+    if a.len() < b.len() {
+        -1
+    } else if a.len() > b.len() {
+        1
+    } else {
+        0
+    }
+}
+
+// ---- put_* encoders (OCaml Buffer appends) ----
+
+pub fn put_u32(buf: &mut Vec<u8>, n: u32) {
+    buf.push((n >> 24) as u8);
+    buf.push((n >> 16) as u8);
+    buf.push((n >> 8) as u8);
+    buf.push(n as u8);
+}
+
+// Phase 33: 'V' block entry-offset table.
+pub fn put_u16(buf: &mut Vec<u8>, n: u16) {
+    buf.push((n >> 8) as u8);
+    buf.push(n as u8);
+}
+
+pub fn put_str(buf: &mut Vec<u8>, s: &[u8]) {
+    put_u32(buf, s.len() as u32);
+    buf.extend_from_slice(s);
+}
+
+pub fn put_u64(buf: &mut Vec<u8>, n: u64) {
+    let mut shift: u32 = 56;
+    loop {
+        buf.push((n >> shift) as u8);
+        if shift == 0 {
+            break;
+        }
+        shift -= 8;
+    }
+}
+
+pub fn put_i64_be(buf: &mut Vec<u8>, n: i64) {
+    put_u64(buf, n as u64);
+}
+
+pub fn put_cell(buf: &mut Vec<u8>, cell: &Cell) {
+    match cell {
+        Cell::Null => buf.push(0),
+        Cell::Int(i) => {
+            buf.push(1);
+            put_i64_be(buf, *i);
+        }
+        Cell::Text(s) => {
+            buf.push(2);
+            put_str(buf, s);
+        }
+    }
+}
+
+pub fn put_row(buf: &mut Vec<u8>, row: &[Cell]) {
+    let mut i: usize = 0;
+    while i < row.len() {
+        put_cell(buf, &row[i]);
+        i += 1;
+    }
+}
+
+// ---- cursor decoders (OCaml cursor / need / get_*) ----
+
+#[derive(Drop)]
+pub struct Cursor {
+    pub data: Vec<u8>,
+    pub pos: usize,
+    pub limit: usize,
+}
+
+impl Cursor {
+    pub fn new(data: Vec<u8>) -> Cursor {
+        let limit = data.len();
+        Cursor { data, pos: 0, limit }
+    }
+
+    // limit bounds the cursor inside a larger payload;
+    // whole-payload cursors set it to the length.
+    pub fn with_limit(data: Vec<u8>, pos: usize, limit: usize) -> Cursor {
+        Cursor { data, pos, limit }
+    }
+
+    pub fn need(&self, n: usize) -> Result<(), &'static str> {
+        if self.pos + n > self.limit {
+            return Err("truncated");
+        }
+        Ok(())
+    }
+
+    pub fn get_u32(&mut self) -> Result<u32, &'static str> {
+        self.need(4)?;
+        let v = ((self.data[self.pos] as u32) << 24)
+            | ((self.data[self.pos + 1] as u32) << 16)
+            | ((self.data[self.pos + 2] as u32) << 8)
+            | (self.data[self.pos + 3] as u32);
+        self.pos += 4;
+        // OCaml raises "length overflow" when the value reads
+        // negative in a 63-bit int, which a u32be field never
+        // does; the check is kept unreachable for parity.
+        Ok(v)
+    }
+
+    pub fn get_u64(&mut self) -> Result<u64, &'static str> {
+        let hi = self.get_u32()? as u64;
+        let lo = self.get_u32()? as u64;
+        if hi > 0x1fffff {
+            return Err("offset overflow");
+        }
+        Ok((hi << 32) | lo)
+    }
+
+    pub fn get_str(&mut self) -> Result<Vec<u8>, &'static str> {
+        let n = self.get_u32()? as usize;
+        self.need(n)?;
+        let mut out: Vec<u8> = Vec::new();
+        out.extend_from_slice(&self.data[self.pos..self.pos + n]);
+        self.pos += n;
+        Ok(out)
+    }
+
+    pub fn get_cell(&mut self) -> Result<Cell, &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if tag == 0 {
+            Ok(Cell::Null)
+        } else if tag == 1 {
+            self.need(8)?;
+            let mut v: u64 = 0;
+            let mut i: usize = 0;
+            while i < 8 {
+                v = (v << 8) | (self.data[self.pos + i] as u64);
+                i += 1;
+            }
+            self.pos += 8;
+            Ok(Cell::Int(v as i64))
+        } else if tag == 2 {
+            let s = self.get_str()?;
+            if s.len() > MAX_CELL_BYTES {
+                return Err("cell over bound");
+            }
+            Ok(Cell::Text(s))
+        } else {
+            Err("bad cell tag")
+        }
+    }
+
+    pub fn get_row(&mut self, n_cols: usize) -> Result<Vec<Cell>, &'static str> {
+        let mut row: Vec<Cell> = Vec::new();
+        let mut i: usize = 0;
+        while i < n_cols {
+            row.push(self.get_cell()?);
+            i += 1;
+        }
+        Ok(row)
+    }
+
+    // Skip one cell without allocating its text.
+    pub fn skip_cell(&mut self) -> Result<(), &'static str> {
+        self.need(1)?;
+        let tag = self.data[self.pos];
+        self.pos += 1;
+        if tag == 0 {
+            Ok(())
+        } else if tag == 1 {
+            self.need(8)?;
+            self.pos += 8;
+            Ok(())
+        } else if tag == 2 {
+            let n = self.get_u32()? as usize;
+            if n > MAX_CELL_BYTES {
+                return Err("cell over bound");
+            }
+            self.need(n)?;
+            self.pos += n;
+            Ok(())
+        } else {
+            Err("bad cell tag")
+        }
+    }
+}
+
+// ---- lane64 checksum ----
+//
+// Phase 32 four-lane FNV-1a 64: lanes run over strided 8-byte
+// little-endian words inside the leading whole 32-byte blocks
+// (tail words/bytes into lane 0), each lane the same
+// xor-multiply recurrence with its own seed, combined by
+// xor-multiply steps, finally xor the length. Byte-identical
+// to ocaml_duck_lane64 in lib/duck_stubs.c. A corruption
+// check, not a MAC.
+
+const LANE64_PRIME: u64 = 0x100000001b3;
+const LANE64_SEED0: u64 = 0xcbf29ce484222325;
+const LANE64_SEED1: u64 = 0x9e3779b97f4a7c15;
+const LANE64_SEED2: u64 = 0xc2b2ae3d27d4eb4f;
+const LANE64_SEED3: u64 = 0x165667b19e3779f9;
+
+fn load_le64(data: &[u8], pos: usize) -> u64 {
+    let mut w: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        w |= (data[pos + i] as u64) << (8 * (i as u32));
+        i += 1;
+    }
+    w
+}
+
+fn lane64_combine(h0: u64, h1: u64, h2: u64, h3: u64, len: usize) -> u64 {
+    let mut h = (h0 ^ h1).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h2).wrapping_mul(LANE64_PRIME);
+    h = (h ^ h3).wrapping_mul(LANE64_PRIME);
+    h ^ (len as u64)
+}
+
+// Callers bounds-check pos/len, as with OCaml lane64_sub.
+pub fn lane64_sub(data: &[u8], pos: usize, len: usize) -> u64 {
+    let mut h0 = LANE64_SEED0;
+    let mut h1 = LANE64_SEED1;
+    let mut h2 = LANE64_SEED2;
+    let mut h3 = LANE64_SEED3;
+    let mut i: usize = 0;
+    while i + 32 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i)).wrapping_mul(LANE64_PRIME);
+        h1 = (h1 ^ load_le64(data, pos + i + 8)).wrapping_mul(LANE64_PRIME);
+        h2 = (h2 ^ load_le64(data, pos + i + 16)).wrapping_mul(LANE64_PRIME);
+        h3 = (h3 ^ load_le64(data, pos + i + 24)).wrapping_mul(LANE64_PRIME);
+        i += 32;
+    }
+    while i + 8 <= len {
+        h0 = (h0 ^ load_le64(data, pos + i)).wrapping_mul(LANE64_PRIME);
+        i += 8;
+    }
+    while i < len {
+        h0 = (h0 ^ (data[pos + i] as u64)).wrapping_mul(LANE64_PRIME);
+        i += 1;
+    }
+    lane64_combine(h0, h1, h2, h3, len)
+}
+
+pub fn lane64(data: &[u8]) -> u64 {
+    lane64_sub(data, 0, data.len())
+}
+
+// The 8-byte big-endian trailer form (OCaml lane64_bytes).
+pub fn lane64_bytes(data: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    put_u64(&mut out, lane64(data));
+    out
+}
+
+// Incremental lane64 over pieces fed in order, for payloads
+// emitted piecewise instead of materialized whole. The total
+// length is known up front, which pins the lane assignment
+// exactly as lane64_sub. Feeding any split of the same bytes
+// yields the same value as lane64_sub over the whole string.
+#[derive(Drop)]
+pub struct Lane64Stream {
+    len: usize,
+    pos: usize,
+    h0: u64,
+    h1: u64,
+    h2: u64,
+    h3: u64,
+    pending: Vec<u8>,
+    pending_len: usize,
+}
+
+impl Lane64Stream {
+    pub fn create(len: usize) -> Lane64Stream {
+        Lane64Stream {
+            len,
+            pos: 0,
+            h0: LANE64_SEED0,
+            h1: LANE64_SEED1,
+            h2: LANE64_SEED2,
+            h3: LANE64_SEED3,
+            pending: vec![0; 8],
+            pending_len: 0,
+        }
+    }
+
+    fn feed_word(&mut self, word_start: usize, w: u64) {
+        let full_end = self.len - (self.len % 32);
+        if word_start < full_end {
+            let lane = (word_start / 8) % 4;
+            if lane == 0 {
+                self.h0 = (self.h0 ^ w).wrapping_mul(LANE64_PRIME);
+            } else if lane == 1 {
+                self.h1 = (self.h1 ^ w).wrapping_mul(LANE64_PRIME);
+            } else if lane == 2 {
+                self.h2 = (self.h2 ^ w).wrapping_mul(LANE64_PRIME);
+            } else {
+                self.h3 = (self.h3 ^ w).wrapping_mul(LANE64_PRIME);
+            }
+        } else {
+            self.h0 = (self.h0 ^ w).wrapping_mul(LANE64_PRIME);
+        }
+    }
+
+    pub fn feed(&mut self, data: &[u8]) {
+        let mut i: usize = 0;
+        while i < data.len() {
+            self.pending[self.pending_len] = data[i];
+            self.pending_len += 1;
+            self.pos += 1;
+            i += 1;
+            if self.pending_len == 8 {
+                let w = load_le64(&self.pending, 0);
+                let word_start = self.pos - 8;
+                self.feed_word(word_start, w);
+                self.pending_len = 0;
+            }
+        }
+    }
+
+    // Trailer bytes; asserts the fed length matches the
+    // declared total, as OCaml lane64_stream_finish does.
+    pub fn finish(&mut self) -> Vec<u8> {
+        assert!(self.pos == self.len);
+        let mut k: usize = 0;
+        while k < self.pending_len {
+            self.h0 =
+                (self.h0 ^ (self.pending[k] as u64)).wrapping_mul(LANE64_PRIME);
+            k += 1;
+        }
+        let v = lane64_combine(self.h0, self.h1, self.h2, self.h3, self.len);
+        let mut out: Vec<u8> = Vec::new();
+        put_u64(&mut out, v);
+        out
+    }
+}
+
+// ---- frame shape ----
+//
+// DUCKDB4+ frame: u32be payload length + payload + 8-byte
+// lane64(payload). Format 3 frames carry a 16-byte MD5
+// trailer instead (gap above).
+
+pub fn frame_trailer_len(format: u32) -> usize {
+    if format >= 4 {
+        8
+    } else {
+        16
+    }
+}
+
+pub fn frame(payload: &[u8]) -> Result<Vec<u8>, &'static str> {
+    if payload.len() > MAX_RECORD_BYTES {
+        // OCaml invalid_arg, same message.
+        return Err("record over 268435456 bytes");
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    put_u32(&mut buf, payload.len() as u32);
+    buf.extend_from_slice(payload);
+    buf.extend_from_slice(&lane64_bytes(payload));
+    Ok(buf)
+}
+
+fn u32_at(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | (data[pos + 3] as u32)
+}
+
+// In-memory form of OCaml read_frame_at: verify and return
+// the payload of the frame at offset whose payload length
+// the directory recorded. Format < 4 (MD5 trailer) is a gap.
+pub fn parse_frame_at(
+    data: &[u8],
+    format: u32,
+    offset: usize,
+    payload_len: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
+        return Err("frame length out of range");
+    }
+    let trailer = frame_trailer_len(format);
+    if offset + 4 + payload_len + trailer > data.len() {
+        return Err("truncated");
+    }
+    if (u32_at(data, offset) as usize) != payload_len {
+        return Err("frame length mismatch");
+    }
+    let payload_start = offset + 4;
+    if format < 4 {
+        return Err("md5 frame trailer not in S1 format batch");
+    }
+    let mut stored: u64 = 0;
+    let mut i: usize = 0;
+    while i < 8 {
+        stored = (stored << 8) | (data[payload_start + payload_len + i] as u64);
+        i += 1;
+    }
+    if lane64_sub(data, payload_start, payload_len) != stored {
+        return Err("frame checksum mismatch");
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(&data[payload_start..payload_start + payload_len]);
+    Ok(out)
+}
+
+// In-memory form of OCaml read_frame_seq (header/directory
+// walk): length prefix bounds, then parse_frame_at; returns
+// the payload and the offset just past the trailer.
+pub fn parse_frame_seq(
+    data: &[u8],
+    format: u32,
+    offset: usize,
+) -> Result<(Vec<u8>, usize), &'static str> {
+    if offset + 4 > data.len() {
+        return Err("truncated");
+    }
+    let len = u32_at(data, offset) as usize;
+    if len < 1 || len > MAX_RECORD_BYTES {
+        return Err("log record length out of range");
+    }
+    let trailer = frame_trailer_len(format);
+    if offset + 4 + len + trailer > data.len() {
+        return Err("truncated");
+    }
+    let payload = parse_frame_at(data, format, offset, len)?;
+    Ok((payload, offset + 4 + len + trailer))
+}
+
+// ---- header payload ----
+
+pub fn header_payload(schema_version: u32, user_version: u32) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    buf.push(b'H');
+    put_u32(&mut buf, schema_version);
+    // Phase 164: optional user_version u32, written only when
+    // non-zero so default files stay byte-identical; a
+    // pre-164 reader rejects the longer header as trailing
+    // bytes -- honest refusal, never a misread.
+    if user_version != 0 {
+        put_u32(&mut buf, user_version);
+    }
+    buf
+}
+
+// Returns (schema_version, user_version). The caller checks
+// the 'H' tag ("missing header record") and classifies a
+// version above CURRENT_SCHEMA_VERSION, as OCaml
+// parse_header_directory does.
+pub fn parse_header_payload(header: &[u8]) -> Result<(u32, u32), &'static str> {
+    if 1 + 4 > header.len() {
+        return Err("truncated header");
+    }
+    let version = u32_at(header, 1);
+    if header.len() == 5 {
+        Ok((version, 0))
+    } else if header.len() == 9 {
+        Ok((version, u32_at(header, 5)))
+    } else {
+        Err("trailing bytes in header")
+    }
+}
+
+// ---- directory payload ----
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct SegmentDir {
+    pub offset: u64,
+    pub payload_len: u32,
+    pub rows: u32,
+    // Raw chunk checksum table: 8 bytes per chunk, count =
+    // len / 8 (empty = no chunk table, the count-0 form).
+    pub chunk_table: Vec<u8>,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct TableDir {
+    pub name: Vec<u8>,
+    pub columns: Vec<Vec<u8>>,
+    pub row_count: u32,
+    pub segments: Vec<SegmentDir>,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct IndexDir {
+    pub table: Vec<u8>,
+    pub column: Vec<u8>,
+    pub offset: u64,
+    pub len: u32,
+}
+
+#[derive(Drop, Clone, PartialEq)]
+pub struct Directory {
+    pub snapshot_end: u64,
+    pub tables: Vec<TableDir>,
+    pub indexes: Vec<IndexDir>,
+}
+
+// Byte-identical to the payload OCaml emit_directory_pieces
+// emits piece by piece (current DUCKDB6/7 shape: a chunk
+// count precedes each segment's chunk table).
+pub fn emit_directory(dir: &Directory) -> Vec<u8> {
+    let mut buf: Vec<u8> = Vec::new();
+    buf.push(b'G');
+    put_u64(&mut buf, dir.snapshot_end);
+    put_u32(&mut buf, dir.tables.len() as u32);
+    let mut ti: usize = 0;
+    while ti < dir.tables.len() {
+        let t = &dir.tables[ti];
+        put_str(&mut buf, &t.name);
+        put_u32(&mut buf, t.columns.len() as u32);
+        let mut ci: usize = 0;
+        while ci < t.columns.len() {
+            put_str(&mut buf, &t.columns[ci]);
+            ci += 1;
+        }
+        put_u32(&mut buf, t.row_count);
+        put_u32(&mut buf, t.segments.len() as u32);
+        let mut si: usize = 0;
+        while si < t.segments.len() {
+            let seg = &t.segments[si];
+            put_u64(&mut buf, seg.offset);
+            put_u32(&mut buf, seg.payload_len);
+            put_u32(&mut buf, seg.rows);
+            put_u32(&mut buf, (seg.chunk_table.len() / 8) as u32);
+            buf.extend_from_slice(&seg.chunk_table);
+            si += 1;
+        }
+        ti += 1;
+    }
+    put_u32(&mut buf, dir.indexes.len() as u32);
+    let mut ii: usize = 0;
+    while ii < dir.indexes.len() {
+        let ix = &dir.indexes[ii];
+        put_str(&mut buf, &ix.table);
+        put_str(&mut buf, &ix.column);
+        put_u64(&mut buf, ix.offset);
+        put_u32(&mut buf, ix.len);
+        ii += 1;
+    }
+    buf
+}
+
+fn check_table_shape(
+    name: &[u8],
+    columns: &[Vec<u8>],
+) -> Result<(), &'static str> {
+    if name.len() > MAX_NAME_BYTES {
+        return Err("table name over bound");
+    }
+    if (columns.len() as u32) > MAX_COLUMNS {
+        return Err("too many columns");
+    }
+    Ok(())
+}
+
+// OCaml parse_directory_whole validations and messages.
+// dir_end is the offset just past the directory frame
+// trailer; file_size bounds snapshot_end unless
+// tolerate_truncation. Segment/index frames must lie inside
+// [dir_end, snapshot_end). For format >= 6 each segment
+// carries a chunk count (0, or the expected chunk count for
+// its payload length) and that many 8-byte checksums; for
+// format < 6 there is no chunk field.
+pub fn parse_directory(
+    payload: &[u8],
+    format: u32,
+    dir_end: u64,
+    file_size: u64,
+    tolerate_truncation: bool,
+) -> Result<Directory, &'static str> {
+    if payload.is_empty() || payload[0] != b'G' {
+        return Err("missing directory record");
+    }
+    let trailer = frame_trailer_len(format) as u64;
+    let mut cur = Cursor::with_limit(payload.to_vec(), 1, payload.len());
+    let snapshot_end = cur.get_u64()?;
+    if snapshot_end < dir_end
+        || (snapshot_end > file_size && !tolerate_truncation)
+    {
+        return Err("snapshot end out of range");
+    }
+    let n_tables = cur.get_u32()?;
+    if n_tables > MAX_TABLES {
+        return Err("too many tables");
+    }
+    let mut tables: Vec<TableDir> = Vec::new();
+    let mut ti: u32 = 0;
+    while ti < n_tables {
+        let name = cur.get_str()?;
+        let n_cols = cur.get_u32()?;
+        let mut columns: Vec<Vec<u8>> = Vec::new();
+        let mut ci: u32 = 0;
+        while ci < n_cols {
+            columns.push(cur.get_str()?);
+            ci += 1;
+        }
+        check_table_shape(&name, &columns)?;
+        let row_count = cur.get_u32()?;
+        if row_count > MAX_ROWS {
+            return Err("too many rows");
+        }
+        let n_segs = cur.get_u32()?;
+        let mut segments: Vec<SegmentDir> = Vec::new();
+        let mut seg_total: u64 = 0;
+        let mut si: u32 = 0;
+        while si < n_segs {
+            let seg_offset = cur.get_u64()?;
+            let seg_len = cur.get_u32()?;
+            let seg_rows = cur.get_u32()?;
+            if seg_offset < dir_end
+                || seg_len < 1
+                || (seg_len as usize) > MAX_RECORD_BYTES
+                || seg_offset + 4 + (seg_len as u64) + trailer > snapshot_end
+            {
+                return Err("segment out of range");
+            }
+            let mut chunk_table: Vec<u8> = Vec::new();
+            if format >= 6 {
+                let count = cur.get_u32()? as usize;
+                let chunk_bytes = chunk_bytes_of_format(format);
+                let expected =
+                    ((seg_len as usize) + chunk_bytes - 1) / chunk_bytes;
+                if count != 0 && count != expected {
+                    return Err("segment chunk count mismatch");
+                }
+                cur.need(count * 8)?;
+                chunk_table.extend_from_slice(
+                    &cur.data[cur.pos..cur.pos + count * 8],
+                );
+                cur.pos += count * 8;
+            }
+            seg_total += seg_rows as u64;
+            segments.push(SegmentDir {
+                offset: seg_offset,
+                payload_len: seg_len,
+                rows: seg_rows,
+                chunk_table,
+            });
+            si += 1;
+        }
+        if seg_total != (row_count as u64) {
+            return Err("directory row count mismatch");
+        }
+        tables.push(TableDir {
+            name,
+            columns,
+            row_count,
+            segments,
+        });
+        ti += 1;
+    }
+    // Duplicate table names are corruption.
+    let mut a: usize = 0;
+    while a < tables.len() {
+        let mut b: usize = a + 1;
+        while b < tables.len() {
+            if tables[a].name == tables[b].name {
+                return Err("duplicate table");
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+    let n_indexes = cur.get_u32()?;
+    if n_indexes > MAX_TABLES * MAX_COLUMNS {
+        return Err("too many indexes");
+    }
+    let mut indexes: Vec<IndexDir> = Vec::new();
+    let mut ii: u32 = 0;
+    while ii < n_indexes {
+        let table = cur.get_str()?;
+        let column = cur.get_str()?;
+        let offset = cur.get_u64()?;
+        let len = cur.get_u32()?;
+        if offset < dir_end
+            || len < 1
+            || (len as usize) > MAX_RECORD_BYTES
+            || offset + 4 + (len as u64) + trailer > snapshot_end
+        {
+            return Err("index segment out of range");
+        }
+        let mut known = false;
+        let mut tix: usize = 0;
+        while tix < tables.len() {
+            if tables[tix].name == table {
+                let mut cix: usize = 0;
+                while cix < tables[tix].columns.len() {
+                    if tables[tix].columns[cix] == column {
+                        known = true;
+                    }
+                    cix += 1;
+                }
+            }
+            tix += 1;
+        }
+        if !known {
+            return Err("index on unknown table/column");
+        }
+        indexes.push(IndexDir {
+            table,
+            column,
+            offset,
+            len,
+        });
+        ii += 1;
+    }
+    if cur.pos != payload.len() {
+        return Err("trailing bytes in directory");
+    }
+    Ok(Directory {
+        snapshot_end,
+        tables,
+        indexes,
+    })
+}

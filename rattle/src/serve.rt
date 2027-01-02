@@ -1,0 +1,1316 @@
+// S3 serve shard, copy batch 1: direct translation of the
+// daemon frame protocol layer of lib/duck_serve.ml (OCaml
+// phase362, 7872 lines). Protocol/format equivalence first;
+// error kinds, messages and bounds are verbatim.
+//
+// Translated in this batch:
+//   - constants proto_version / max_frame_bytes /
+//     max_field_bytes / max_request_fields /
+//     max_request_id_bytes (duck_serve.ml:139-166) and the
+//     phase-306 bounds bounded_echo (128) /
+//     bounded_wire_message (8192) (:174-185).
+//   - frame codec (:215-424): 4-byte big-endian length
+//     prefix; payload is a sequence of 4-byte big-endian
+//     length-prefixed binary-safe fields. There is NO field
+//     separator and NO escaping in the OCaml protocol:
+//     fields may contain any bytes (NUL, newline, 0xff).
+//     Requests are [id, op, args...], replies
+//     [id, "ok", payload...] or [id, "err", kind, message].
+//     decode_payload (reply direction) has frame/field
+//     length bounds only; validate_payload_fields (request
+//     direction) additionally caps the field count at
+//     1_000_000 before any field is allocated, with the
+//     OCaml check order (count bound before the next field
+//     header is examined). OCaml's [len < 0] checks are dead
+//     (u32_at yields 0..2^32-1) and are not reproduced.
+//   - cell codec (:426-451): "N" / "I<decimal>" / "T<text>",
+//     including Int64.of_string_opt's grammar on decode
+//     (sign, 0x/0o/0b prefixes, underscores) and its
+//     bounded-echo error messages.
+//   - hello gate and per-frame routing decision from
+//     handle_client (:6963-7062): request-id size bound
+//     (reply id "0"), [hello 1] required first, exact
+//     greeting reply ["duck-daemon/1", "proto=1"], refusal
+//     kinds/messages, already-greeted, close, shutdown
+//     (allow_shutdown shape), malformed request frame, and
+//     which ops route to dispatch vs "unknown op: <echo>".
+//   - op name table with the OCaml classification lists:
+//     batchable (:2902), is_write_op (:3474), is_read_op
+//     (:3485), is_group_write_op (:3812),
+//     is_snapshot_read_op (:4689), is_fts_helper_op
+//     (:5194), plus gate/dispatch-only ops (hello, close,
+//     shutdown, begin, commit, rollback, savepoint,
+//     rollback_to, release, batch, idem, the two
+//     row_list*_stream ops). Helper-internal frame ops
+//     (fts_refresh, fts_prewarm, fts_build_begin,
+//     fts_build_wait) are NOT client ops and are listed
+//     separately in HELPER_OPS.
+//   - id_of_payload (:6510): best-effort request id for a
+//     frame that failed validation; frame/validation errors
+//     answer [id, "err", kind, bounded message] and the
+//     OCaml handler then half-closes and drains (connection
+//     ends), unlike gate errors which keep the connection.
+//
+// Gaps (later batches, not redesigned here):
+//   - socket serve loop: bind/accept, thread per
+//     connection, connection cap/queueing, hello/idle/conn
+//     deadlines (phase 311), idle-close proof frame
+//     (phase 229), single-instance lock file + registry,
+//     stale-socket unlink, shutdown process exit.
+//   - dispatch/apply_op bodies (all 46 apply_op_db ops),
+//     batch (field-list and raw/spool forms, phases
+//     221/224), transactions/savepoints, idem dedup,
+//     attach/detach lifecycle, stream list replies
+//     (phase 219), snapshot reads, FTS helper delegation.
+//   - group commit (phase 252) and deferred checkpoint,
+//     commit/save-before-ack, reload/poisoned recovery
+//     (phase 312), vanished/shrunk base refusal.
+//   - the client half at the end of duck_serve.ml
+//     (call/connect helpers) belongs to S7 client.
+//
+// std unix socket coverage (checked against
+// rattle-src std source at 3237c1496 and a compile+run
+// probe of UnixStream::pair against the precompiled .rti):
+//   - PRESENT: std::os::unix::net::{UnixListener,
+//     UnixStream, UnixDatagram, SocketAddr}; bind/accept/
+//     connect/pair, Read/Write (read_exact/write_all),
+//     set_read_timeout/set_write_timeout, shutdown,
+//     set_nonblocking, try_clone, pathname + abstract
+//     addresses; std::thread::spawn; fs::set_permissions.
+//   - GAP: no high-level select/poll (only raw
+//     std::os::linux::{poll,select} syscalls) -- the
+//     hello/idle deadline shape needs one of those or
+//     read timeouts; no getsockopt for the current
+//     SO_SNDTIMEO value that write_all_bytes (phase 311)
+//     reads back (set_write_timeout exists, the getter
+//     write_timeout() exists on UnixStream but its
+//     equivalence to getsockopt_float is unverified);
+//     no lockf (raw flock syscall only, different lock
+//     semantics from OCaml Unix.lockf); no SO_SNDTIMEO
+//     partial-write stall distinction beyond what
+//     write() returns.
+//
+// main() below is this shard's synthetic self-test harness
+// (test/test_s3_serve.sh builds this file as its own crate
+// against the precompiled std .rti). The coordinator drops
+// or gates main() when wiring serve into the duck-rattle
+// binary; the protocol code above it is the deliverable.
+
+pub const PROTO_VERSION: usize = 1;
+pub const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
+pub const MAX_FIELD_BYTES: usize = 16 * 1024 * 1024 + 64;
+pub const MAX_REQUEST_FIELDS: usize = 1_000_000;
+pub const MAX_REQUEST_ID_BYTES: usize = 256;
+pub const BOUNDED_ECHO_BYTES: usize = 128;
+pub const BOUNDED_WIRE_MESSAGE_BYTES: usize = 8192;
+
+// ---- classified errors (duck_db.ml error_kind) ----
+
+#[derive(Drop)]
+pub enum ErrorKind {
+    Corrupt,
+    IncompleteTail,
+    LockTimeout,
+    Io,
+    Unsupported,
+    Other,
+    OutOfMemory,
+}
+
+pub fn error_kind_label(kind: &ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::Corrupt => "corrupt",
+        ErrorKind::IncompleteTail => "incomplete-tail",
+        ErrorKind::LockTimeout => "lock-timeout",
+        ErrorKind::Io => "io",
+        ErrorKind::Unsupported => "unsupported",
+        ErrorKind::Other => "other",
+        ErrorKind::OutOfMemory => "out-of-memory",
+    }
+}
+
+#[derive(Drop)]
+pub struct Classified {
+    pub kind: ErrorKind,
+    pub message: Vec<u8>,
+}
+
+pub fn classified(kind: ErrorKind, message: &[u8]) -> Classified {
+    Classified {
+        kind,
+        message: message.to_vec(),
+    }
+}
+
+pub fn other(message: &[u8]) -> Classified {
+    classified(ErrorKind::Other, message)
+}
+
+fn concat2(a: &[u8], b: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(a);
+    out.extend_from_slice(b);
+    out
+}
+
+// Phase 306: bound an echoed client field at 128 bytes.
+pub fn bounded_echo(field: &[u8]) -> Vec<u8> {
+    if field.len() <= BOUNDED_ECHO_BYTES {
+        return field.to_vec();
+    }
+    let mut out: Vec<u8> = field[..BOUNDED_ECHO_BYTES].to_vec();
+    out.extend_from_slice(format!("...({} bytes)", field.len()).as_bytes());
+    out
+}
+
+// Phase 306 backstop: cap the wire error message at 8192.
+pub fn bounded_wire_message(message: &[u8]) -> Vec<u8> {
+    if message.len() <= BOUNDED_WIRE_MESSAGE_BYTES {
+        return message.to_vec();
+    }
+    let mut out: Vec<u8> = message[..BOUNDED_WIRE_MESSAGE_BYTES].to_vec();
+    out.extend_from_slice(format!("...({} bytes)", message.len()).as_bytes());
+    out
+}
+
+// ---- frame codec ----
+
+fn put_u32(out: &mut Vec<u8>, n: usize) {
+    out.push(((n >> 24) & 0xff) as u8);
+    out.push(((n >> 16) & 0xff) as u8);
+    out.push(((n >> 8) & 0xff) as u8);
+    out.push((n & 0xff) as u8);
+}
+
+pub fn u32_at(payload: &[u8], i: usize) -> usize {
+    ((payload[i] as usize) << 24)
+        | ((payload[i + 1] as usize) << 16)
+        | ((payload[i + 2] as usize) << 8)
+        | (payload[i + 3] as usize)
+}
+
+pub fn fields_payload_len(fields: &[Vec<u8>]) -> usize {
+    let mut acc: usize = 0;
+    let mut i: usize = 0;
+    while i < fields.len() {
+        acc += 4 + fields[i].len();
+        i += 1;
+    }
+    acc
+}
+
+// encode_fields: payload only (no frame length prefix).
+pub fn encode_fields(fields: &[Vec<u8>]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < fields.len() {
+        put_u32(&mut out, fields[i].len());
+        out.extend_from_slice(&fields[i]);
+        i += 1;
+    }
+    out
+}
+
+// encode_frame: 4-byte BE payload length + payload. The
+// OCaml C fast path (phase 348) emits identical bytes.
+pub fn encode_frame(fields: &[Vec<u8>]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    put_u32(&mut out, fields_payload_len(fields));
+    let mut i: usize = 0;
+    while i < fields.len() {
+        put_u32(&mut out, fields[i].len());
+        out.extend_from_slice(&fields[i]);
+        i += 1;
+    }
+    out
+}
+
+// decode_payload_bytes_len: reply-direction decode. Frame
+// and field length bounds only, no field-count cap (a
+// row_list reply legitimately carries ~9.7M fields).
+pub fn decode_payload(payload: &[u8]) -> Result<Vec<Vec<u8>>, Classified> {
+    let n = payload.len();
+    let mut fields: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    loop {
+        if i == n {
+            return Ok(fields);
+        }
+        if i + 4 > n {
+            return Err(other(b"truncated frame field header"));
+        }
+        let len = u32_at(payload, i);
+        if len > MAX_FIELD_BYTES {
+            return Err(other(b"frame field over size bound"));
+        }
+        if i + 4 + len > n {
+            return Err(other(b"truncated frame field"));
+        }
+        fields.push(payload[i + 4..i + 4 + len].to_vec());
+        i += 4 + len;
+    }
+}
+
+// validate_payload_fields: request-direction bounds walk,
+// allocating no field strings. Check order is the OCaml
+// order: end-of-payload, then the phase-306 field-count
+// bound, then header/field bounds.
+pub fn validate_payload_fields(payload: &[u8]) -> Result<(), Classified> {
+    let n = payload.len();
+    let mut i: usize = 0;
+    let mut count: usize = 0;
+    loop {
+        if i == n {
+            return Ok(());
+        }
+        if count >= MAX_REQUEST_FIELDS {
+            return Err(other(b"frame field count over bound"));
+        }
+        if i + 4 > n {
+            return Err(other(b"truncated frame field header"));
+        }
+        let len = u32_at(payload, i);
+        if len > MAX_FIELD_BYTES {
+            return Err(other(b"frame field over size bound"));
+        }
+        if i + 4 + len > n {
+            return Err(other(b"truncated frame field"));
+        }
+        i += 4 + len;
+        count += 1;
+    }
+}
+
+// Request payload: validate (count-capped) then decode,
+// the process_payload order for non-batch frames.
+pub fn decode_request_payload(payload: &[u8]) -> Result<Vec<Vec<u8>>, Classified> {
+    validate_payload_fields(payload)?;
+    decode_payload(payload)
+}
+
+#[derive(Drop)]
+pub struct FrameDecode {
+    pub fields: Vec<Vec<u8>>,
+    // Bytes consumed; trailing bytes are the next frame on
+    // the stream, exactly as the OCaml socket reader sees.
+    pub consumed: usize,
+}
+
+fn frame_payload(frame: &[u8]) -> Result<usize, Classified> {
+    // Returns payload length; errors are read_frame's.
+    if frame.len() < 4 {
+        return Err(other(b"truncated frame header"));
+    }
+    let len = u32_at(frame, 0);
+    if len > MAX_FRAME_BYTES {
+        return Err(other(b"frame over size bound"));
+    }
+    if frame.len() - 4 < len {
+        return Err(other(b"truncated frame payload"));
+    }
+    Ok(len)
+}
+
+// read_frame over an in-memory buffer (reply direction:
+// no field-count cap).
+pub fn decode_frame(frame: &[u8]) -> Result<FrameDecode, Classified> {
+    let len = frame_payload(frame)?;
+    let fields = decode_payload(&frame[4..4 + len])?;
+    Ok(FrameDecode {
+        fields,
+        consumed: 4 + len,
+    })
+}
+
+// Request frame: count-capped validation before decode.
+pub fn decode_request_frame(frame: &[u8]) -> Result<FrameDecode, Classified> {
+    let len = frame_payload(frame)?;
+    let fields = decode_request_payload(&frame[4..4 + len])?;
+    Ok(FrameDecode {
+        fields,
+        consumed: 4 + len,
+    })
+}
+
+// id_of_payload: id for the error frame when validation
+// failed; "0" when the id field is absent, over the
+// 256-byte bound, or truncated.
+pub fn id_of_payload(payload: &[u8]) -> Vec<u8> {
+    if payload.len() < 4 {
+        return b"0".to_vec();
+    }
+    let id_len = u32_at(payload, 0);
+    if id_len > MAX_REQUEST_ID_BYTES || 4 + id_len > payload.len() {
+        return b"0".to_vec();
+    }
+    payload[4..4 + id_len].to_vec()
+}
+
+// Reply frame field builders: [id, "ok", payload...] and
+// [id, "err", kind, bounded message].
+pub fn ok_reply(id: &[u8], payload: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    out.push(id.to_vec());
+    out.push(b"ok".to_vec());
+    let mut i: usize = 0;
+    while i < payload.len() {
+        out.push(payload[i].clone());
+        i += 1;
+    }
+    out
+}
+
+pub fn err_reply(id: &[u8], error: &Classified) -> Vec<Vec<u8>> {
+    vec![
+        id.to_vec(),
+        b"err".to_vec(),
+        error_kind_label(&error.kind).as_bytes().to_vec(),
+        bounded_wire_message(&error.message),
+    ]
+}
+
+// ---- cell codec: N / I<decimal> / T<text> ----
+
+#[derive(Drop)]
+pub enum Cell {
+    Null,
+    Int(i64),
+    Text(Vec<u8>),
+}
+
+pub fn cell_to_field(cell: &Cell) -> Vec<u8> {
+    match cell {
+        Cell::Null => b"N".to_vec(),
+        Cell::Int(i) => format!("I{}", i).into_bytes(),
+        Cell::Text(s) => concat2(b"T", s),
+    }
+}
+
+// Int64.of_string_opt grammar: optional sign, optional
+// 0x/0o/0b prefix, digits with underscores between them.
+// Overflow or any other shape is None.
+fn parse_ocaml_i64(text: &[u8]) -> Option<i64> {
+    let mut i: usize = 0;
+    let mut negative = false;
+    if i < text.len() && (text[i] == b'+' || text[i] == b'-') {
+        negative = text[i] == b'-';
+        i += 1;
+    }
+    let mut radix: u64 = 10;
+    if i + 1 < text.len() && text[i] == b'0' {
+        match text[i + 1] {
+            b'x' | b'X' => {
+                radix = 16;
+                i += 2;
+            }
+            b'o' | b'O' => {
+                radix = 8;
+                i += 2;
+            }
+            b'b' | b'B' => {
+                radix = 2;
+                i += 2;
+            }
+            _ => {}
+        }
+    }
+    // Magnitude limit: 2^63 for negative, 2^63-1 positive.
+    let limit: u64 = if negative {
+        9223372036854775808
+    } else {
+        9223372036854775807
+    };
+    let mut magnitude: u64 = 0;
+    let mut digits: usize = 0;
+    let mut prev_underscore = true; // rejects leading '_'
+    while i < text.len() {
+        let c = text[i];
+        if c == b'_' {
+            if prev_underscore {
+                return None;
+            }
+            prev_underscore = true;
+            i += 1;
+            continue;
+        }
+        let digit: u64 = match c {
+            b'0'..=b'9' => (c - b'0') as u64,
+            b'a'..=b'f' => (c - b'a') as u64 + 10,
+            b'A'..=b'F' => (c - b'A') as u64 + 10,
+            _ => return None,
+        };
+        if digit >= radix {
+            return None;
+        }
+        magnitude = magnitude.checked_mul(radix)?.checked_add(digit)?;
+        if magnitude > limit {
+            return None;
+        }
+        digits += 1;
+        prev_underscore = false;
+        i += 1;
+    }
+    if digits == 0 || prev_underscore {
+        return None;
+    }
+    if negative {
+        if magnitude == 9223372036854775808 {
+            Some(i64::MIN)
+        } else {
+            Some(-(magnitude as i64))
+        }
+    } else {
+        Some(magnitude as i64)
+    }
+}
+
+pub fn cell_of_field(field: &[u8]) -> Result<Cell, Classified> {
+    if field == b"N" {
+        return Ok(Cell::Null);
+    }
+    if field.len() > 1 && field[0] == b'I' {
+        return match parse_ocaml_i64(&field[1..]) {
+            Some(i) => Ok(Cell::Int(i)),
+            None => Err(other(&concat2(b"bad int cell: ", &bounded_echo(field)))),
+        };
+    }
+    if !field.is_empty() && field[0] == b'T' {
+        return Ok(Cell::Text(field[1..].to_vec()));
+    }
+    Err(other(&concat2(b"bad cell field: ", &bounded_echo(field))))
+}
+
+pub fn cells_of_fields(fields: &[Vec<u8>]) -> Result<Vec<Cell>, Classified> {
+    let mut out: Vec<Cell> = Vec::new();
+    let mut i: usize = 0;
+    while i < fields.len() {
+        out.push(cell_of_field(&fields[i])?);
+        i += 1;
+    }
+    Ok(out)
+}
+
+// ---- op name table ----
+//
+// One row per client-visible op. Flags transcribe the
+// OCaml classification lists (see header). [dispatch] is
+// the handle_client routing: true when a greeted frame
+// with this op goes to dispatch (including the list-op
+// streaming branch), false for gate-handled ops
+// (hello/close/shutdown) -- anything not in the table is
+// "unknown op". [apply_op] marks the 46 apply_op_db ops
+// (also the batch sub-op surface via batchable).
+
+#[derive(Drop)]
+pub struct OpInfo {
+    pub name: &'static str,
+    pub apply_op: bool,
+    pub batchable: bool,
+    pub write: bool,
+    pub read: bool,
+    pub group_write: bool,
+    pub snapshot_read: bool,
+    pub fts_helper: bool,
+    pub dispatch: bool,
+}
+
+const fn op(
+    name: &'static str,
+    apply_op: bool,
+    batchable: bool,
+    write: bool,
+    read: bool,
+    group_write: bool,
+    snapshot_read: bool,
+    fts_helper: bool,
+    dispatch: bool,
+) -> OpInfo {
+    OpInfo {
+        name,
+        apply_op,
+        batchable,
+        write,
+        read,
+        group_write,
+        snapshot_read,
+        fts_helper,
+        dispatch,
+    }
+}
+
+// Column order: apply_op, batchable, write, read,
+// group_write, snapshot_read, fts_helper, dispatch.
+pub const OP_TABLE: &[OpInfo] = &[
+    // Gate-handled (handle_client, never dispatched).
+    op("hello", false, false, false, false, false, false, false, false),
+    op("close", false, false, false, false, false, false, false, false),
+    op("shutdown", false, false, false, false, false, false, false, false),
+    // Dispatch-only: transactions, batch, idem.
+    op("begin", false, false, false, false, false, false, false, true),
+    op("commit", false, false, false, false, false, false, false, true),
+    op("rollback", false, false, false, false, false, false, false, true),
+    op("savepoint", false, false, false, false, false, false, false, true),
+    op("rollback_to", false, false, false, false, false, false, false, true),
+    op("release", false, false, false, false, false, false, false, true),
+    op("batch", false, false, false, false, false, false, false, true),
+    op("idem", false, false, false, false, false, false, false, true),
+    // apply_op_db, in OCaml match order.
+    op("ping", true, true, false, false, false, false, false, true),
+    op("commit_stats", true, true, false, true, false, false, false, true),
+    op("identify", true, true, false, true, false, false, false, true),
+    op("kv_scan", true, true, false, true, false, true, false, true),
+    op("kv_get", true, true, false, true, false, true, false, true),
+    op("kv_set", true, true, true, false, true, false, false, true),
+    op("kv_delete", true, true, true, false, true, false, false, true),
+    op("create_table", true, true, true, false, true, false, false, true),
+    op("row_put", true, true, true, false, true, false, false, true),
+    op("row_list", true, true, false, true, false, true, false, true),
+    op("row_get", true, true, false, true, false, true, false, true),
+    op("row_get_many", true, true, false, true, false, true, false, true),
+    op("row_exists_many", true, true, false, true, false, true, false, true),
+    op("lookup_many", true, true, false, true, false, true, false, true),
+    op("list_key_hashes", true, true, false, true, false, true, false, true),
+    op("row_delete", true, true, true, false, true, false, false, true),
+    op("row_replace", true, true, true, false, true, false, false, true),
+    op("row_delete_keys", true, true, true, false, true, false, false, true),
+    op("lease_acquire", true, true, true, false, false, false, false, true),
+    op("lease_renew", true, true, true, false, false, false, false, true),
+    op("lease_release", true, true, true, false, false, false, false, true),
+    op("lease_get", true, true, false, true, false, true, false, true),
+    op("claim", true, true, true, false, false, false, false, true),
+    op("claim_release", true, true, true, false, false, false, false, true),
+    op("claim_append", true, true, true, false, false, false, false, true),
+    op("claim_get", true, true, false, true, false, true, false, true),
+    op("fts_create", true, true, true, false, false, false, false, true),
+    op("fts_drop", true, true, true, false, false, false, false, true),
+    op("fts_list", true, true, false, true, false, true, false, true),
+    op("fts_search", true, true, false, true, false, false, true, true),
+    op("fts_bm25", true, true, false, true, false, false, true, true),
+    op("fts_snippet", true, true, false, true, false, false, true, true),
+    op("fts_highlight", true, true, false, true, false, false, true, true),
+    op("fts_stats", true, true, false, true, false, false, true, true),
+    // Lifecycle: dispatched, not batchable. attach/detach
+    // are neither write nor read in the OCaml lists;
+    // save_schema is a write op.
+    op("attach", true, false, false, false, false, false, false, true),
+    op("detach", true, false, false, false, false, false, false, true),
+    op("attached", true, true, false, true, false, false, false, true),
+    op("save_schema", true, false, true, false, false, false, false, true),
+    op("create_table_qualified", true, true, true, false, true, false, false, true),
+    op("row_put_qualified", true, true, true, false, true, false, false, true),
+    op("row_list_qualified", true, true, false, true, false, true, false, true),
+    op("row_get_qualified", true, true, false, true, false, true, false, true),
+    op("row_replace_qualified", true, true, true, false, true, false, false, true),
+    op("row_delete_keys_qualified", true, true, true, false, true, false, false, true),
+    op("row_delete_qualified", true, true, true, false, true, false, false, true),
+    op("stats", true, true, false, true, false, true, false, true),
+    // Streaming list ops (phase 219): read ops, routed by
+    // the list branch, not batchable, not in apply_op_db.
+    op("row_list_stream", false, false, false, true, false, false, false, true),
+    op("row_list_qualified_stream", false, false, false, true, false, false, false, true),
+];
+
+// Helper-process frame ops (fts_helper_hook). Not client
+// ops: a client sending one gets "unknown op".
+pub const HELPER_OPS: &[&str] = &[
+    "fts_refresh",
+    "fts_prewarm",
+    "fts_build_begin",
+    "fts_build_wait",
+];
+
+pub fn op_info(name: &[u8]) -> Option<&'static OpInfo> {
+    let mut i: usize = 0;
+    while i < OP_TABLE.len() {
+        if OP_TABLE[i].name.as_bytes() == name {
+            return Some(&OP_TABLE[i]);
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn is_batchable(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.batchable,
+        None => false,
+    }
+}
+
+pub fn is_write_op(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.write,
+        None => false,
+    }
+}
+
+pub fn is_read_op(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.read,
+        None => false,
+    }
+}
+
+pub fn is_group_write_op(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.group_write,
+        None => false,
+    }
+}
+
+pub fn is_snapshot_read_op(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.snapshot_read,
+        None => false,
+    }
+}
+
+pub fn is_fts_helper_op(name: &[u8]) -> bool {
+    match op_info(name) {
+        Some(info) => info.fts_helper,
+        None => false,
+    }
+}
+
+// apply_idem's wrap rule: write ops and batch only.
+pub fn idem_wrappable(name: &[u8]) -> bool {
+    is_write_op(name) || name == b"batch"
+}
+
+// ---- hello gate / per-frame routing (handle_client) ----
+
+#[derive(Drop)]
+pub struct Session {
+    pub greeted: bool,
+    // srv.allow_shutdown: only a daemon process may be
+    // shut down over the socket (phase 191).
+    pub allow_shutdown: bool,
+}
+
+impl Session {
+    pub fn new(allow_shutdown: bool) -> Session {
+        Session {
+            greeted: false,
+            allow_shutdown,
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct GateDecision {
+    // True: route [id, op, args...] to dispatch (the list
+    // ops take the streaming branch there; a malformed
+    // list shape falls through to the ordinary dispatch
+    // error). [reply] is empty in that case.
+    pub dispatch: bool,
+    // Reply frame fields when not dispatching.
+    pub reply: Vec<Vec<u8>>,
+    // Keep the connection open for another frame.
+    pub keep: bool,
+    // Acked shutdown: caller unlinks the socket and exits
+    // the daemon process after writing [reply].
+    pub shutdown: bool,
+}
+
+fn gate_reply(reply: Vec<Vec<u8>>, keep: bool, shutdown: bool) -> GateDecision {
+    GateDecision {
+        dispatch: false,
+        reply,
+        keep,
+        shutdown,
+    }
+}
+
+fn gate_err(id: &[u8], error: Classified) -> GateDecision {
+    gate_reply(err_reply(id, &error), true, false)
+}
+
+// One decoded request frame through the gate. Check order
+// is handle_client's: malformed shape, id bound, hello,
+// already-greeted, close, shutdown, dispatch routing,
+// unknown op.
+pub fn gate_request(session: &mut Session, fields: &[Vec<u8>]) -> GateDecision {
+    if fields.len() < 2 {
+        return gate_reply(
+            vec![
+                b"0".to_vec(),
+                b"err".to_vec(),
+                b"other".to_vec(),
+                b"malformed request frame".to_vec(),
+            ],
+            true,
+            false,
+        );
+    }
+    let id = &fields[0];
+    let op = &fields[1];
+    let args = &fields[2..];
+    // Phase 306: over-long ids refuse with reply id "0";
+    // the connection stays usable, greeted or not.
+    if id.len() > MAX_REQUEST_ID_BYTES {
+        return gate_err(b"0", other(b"request id over size bound"));
+    }
+    if !session.greeted {
+        if op.as_slice() == b"hello" {
+            if args.len() == 1 && args[0].as_slice() == b"1" {
+                session.greeted = true;
+                return gate_reply(
+                    ok_reply(id, &[b"duck-daemon/1".to_vec(), b"proto=1".to_vec()]),
+                    true,
+                    false,
+                );
+            }
+            return gate_err(
+                id,
+                classified(
+                    ErrorKind::Unsupported,
+                    b"unsupported protocol version (want 1)",
+                ),
+            );
+        }
+        return gate_err(
+            id,
+            classified(ErrorKind::Unsupported, b"hello required before other ops"),
+        );
+    }
+    if op.as_slice() == b"hello" {
+        return gate_err(id, other(b"already greeted"));
+    }
+    if op.as_slice() == b"close" && args.is_empty() {
+        return gate_reply(ok_reply(id, &[]), false, false);
+    }
+    if op.as_slice() == b"shutdown" && args.is_empty() {
+        if session.allow_shutdown {
+            return gate_reply(
+                ok_reply(id, &[b"shutting down".to_vec()]),
+                false,
+                true,
+            );
+        }
+        return gate_err(
+            id,
+            other(
+                b"shutdown is only enabled for a daemon process \
+                  (ococ duck serve), not an in-process server",
+            ),
+        );
+    }
+    match op_info(op) {
+        Some(info) if info.dispatch => GateDecision {
+            dispatch: true,
+            reply: Vec::new(),
+            keep: true,
+            shutdown: false,
+        },
+        _ => gate_err(
+            id,
+            other(&concat2(b"unknown op: ", &bounded_echo(op))),
+        ),
+    }
+}
+
+// ---- synthetic self-test harness (shard-local main) ----
+
+#[derive(Drop)]
+struct Checks {
+    pass: usize,
+    fail: usize,
+}
+
+impl Checks {
+    fn check(&mut self, name: &str, ok: bool) {
+        if ok {
+            self.pass += 1;
+        } else {
+            self.fail += 1;
+            eprintln!("FAIL {}", name);
+        }
+    }
+}
+
+fn fields(list: &[&[u8]]) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < list.len() {
+        out.push(list[i].to_vec());
+        i += 1;
+    }
+    out
+}
+
+fn err_message(result: &Result<Vec<Vec<u8>>, Classified>) -> Vec<u8> {
+    match result {
+        Ok(_) => Vec::new(),
+        Err(e) => e.message.clone(),
+    }
+}
+
+fn selftest() -> usize {
+    let mut c = Checks { pass: 0, fail: 0 };
+
+    // Exact wire bytes: [id=1, hello, 1].
+    let hello = fields(&[b"1", b"hello", b"1"]);
+    let frame = encode_frame(&hello);
+    let mut want: Vec<u8> = Vec::new();
+    want.extend_from_slice(&[0, 0, 0, 19]);
+    want.extend_from_slice(&[0, 0, 0, 1, b'1']);
+    want.extend_from_slice(&[0, 0, 0, 5]);
+    want.extend_from_slice(b"hello");
+    want.extend_from_slice(&[0, 0, 0, 1, b'1']);
+    c.check("encode hello exact bytes", frame == want);
+    c.check("empty frame", encode_frame(&[]) == vec![0u8, 0, 0, 0]);
+    c.check(
+        "empty field frame",
+        encode_frame(&fields(&[b""])) == vec![0u8, 0, 0, 4, 0, 0, 0, 0],
+    );
+
+    // Roundtrip: binary-safe fields, no separator/escape.
+    let binary = fields(&[
+        b"42",
+        b"kv_set",
+        b"ke\x00y\n",
+        b"\xff\xfe\x00\x01",
+        b"",
+        b"a,b|c\td",
+    ]);
+    match decode_request_frame(&encode_frame(&binary)) {
+        Ok(d) => {
+            c.check("binary roundtrip fields", d.fields == binary);
+            c.check(
+                "binary roundtrip consumed",
+                d.consumed == encode_frame(&binary).len(),
+            );
+        }
+        Err(_) => c.check("binary roundtrip", false),
+    }
+    // Concatenated frames: trailing bytes are the next frame.
+    let mut two = encode_frame(&hello);
+    two.extend_from_slice(&encode_frame(&fields(&[b"2", b"ping"])));
+    match decode_frame(&two) {
+        Ok(d) => {
+            c.check("concat first fields", d.fields == hello);
+            match decode_frame(&two[d.consumed..]) {
+                Ok(d2) => c.check(
+                    "concat second fields",
+                    d2.fields == fields(&[b"2", b"ping"]),
+                ),
+                Err(_) => c.check("concat second", false),
+            }
+        }
+        Err(_) => c.check("concat first", false),
+    }
+    // Large field roundtrip (100000 bytes of pattern).
+    let mut big: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < 100000 {
+        big.push((i % 251) as u8);
+        i += 1;
+    }
+    let big_fields = vec![b"7".to_vec(), b"kv_set".to_vec(), big];
+    match decode_request_frame(&encode_frame(&big_fields)) {
+        Ok(d) => c.check("large field roundtrip", d.fields == big_fields),
+        Err(_) => c.check("large field roundtrip", false),
+    }
+
+    // Malformed frames, exact OCaml messages.
+    c.check(
+        "truncated frame header",
+        err_message(&decode_frame(&[0u8, 0, 1]).map(|d| d.fields))
+            == b"truncated frame header".to_vec(),
+    );
+    let mut over: Vec<u8> = Vec::new();
+    put_u32(&mut over, MAX_FRAME_BYTES + 1);
+    c.check(
+        "frame over size bound before payload",
+        err_message(&decode_frame(&over).map(|d| d.fields))
+            == b"frame over size bound".to_vec(),
+    );
+    let mut short: Vec<u8> = Vec::new();
+    put_u32(&mut short, 10);
+    short.extend_from_slice(b"abc");
+    c.check(
+        "truncated frame payload",
+        err_message(&decode_frame(&short).map(|d| d.fields))
+            == b"truncated frame payload".to_vec(),
+    );
+    c.check(
+        "truncated field header",
+        err_message(&decode_payload(&[0u8, 0])) == b"truncated frame field header".to_vec(),
+    );
+    let mut field_over: Vec<u8> = Vec::new();
+    put_u32(&mut field_over, MAX_FIELD_BYTES + 1);
+    c.check(
+        "field over size bound",
+        err_message(&decode_payload(&field_over)) == b"frame field over size bound".to_vec(),
+    );
+    let mut field_short: Vec<u8> = Vec::new();
+    put_u32(&mut field_short, 5);
+    field_short.extend_from_slice(b"ab");
+    c.check(
+        "truncated field",
+        err_message(&decode_payload(&field_short)) == b"truncated frame field".to_vec(),
+    );
+    c.check(
+        "empty payload decodes empty",
+        match decode_payload(&[]) {
+            Ok(f) => f.is_empty(),
+            Err(_) => false,
+        },
+    );
+
+    // Phase-306 field-count bound: exactly 1M empty fields
+    // validates; 1M+1 refuses; the count bound is checked
+    // before the trailing bytes are examined.
+    let mut million: Vec<u8> = Vec::new();
+    let mut k: usize = 0;
+    while k < MAX_REQUEST_FIELDS {
+        million.extend_from_slice(&[0u8, 0, 0, 0]);
+        k += 1;
+    }
+    c.check(
+        "1M fields validates",
+        validate_payload_fields(&million).is_ok(),
+    );
+    let mut over_count = million.clone();
+    over_count.extend_from_slice(&[0u8, 0, 0, 0]);
+    match validate_payload_fields(&over_count) {
+        Err(e) => c.check(
+            "1M+1 fields refused",
+            e.message == b"frame field count over bound".to_vec(),
+        ),
+        Ok(()) => c.check("1M+1 fields refused", false),
+    }
+    let mut over_then_garbage = million;
+    over_then_garbage.extend_from_slice(&[0u8, 0]);
+    match validate_payload_fields(&over_then_garbage) {
+        Err(e) => c.check(
+            "count bound precedes header check",
+            e.message == b"frame field count over bound".to_vec(),
+        ),
+        Ok(()) => c.check("count bound precedes header check", false),
+    }
+
+    // Bounded echo / wire message truncation shapes.
+    let long_op = vec![b'x'; 200];
+    let echoed = bounded_echo(&long_op);
+    c.check(
+        "bounded_echo truncates at 128 with suffix",
+        echoed.len() == 128 + "...(200 bytes)".len()
+            && echoed[128..] == *b"...(200 bytes)",
+    );
+    c.check(
+        "bounded_echo at bound untouched",
+        bounded_echo(&vec![b'y'; 128]) == vec![b'y'; 128],
+    );
+    let long_msg = vec![b'z'; 9000];
+    let wired = bounded_wire_message(&long_msg);
+    c.check(
+        "bounded_wire_message truncates at 8192",
+        wired.len() == 8192 + "...(9000 bytes)".len()
+            && wired[8192..] == *b"...(9000 bytes)",
+    );
+
+    // id_of_payload.
+    c.check("id_of_payload short", id_of_payload(&[0u8, 0]) == b"0".to_vec());
+    c.check(
+        "id_of_payload normal",
+        id_of_payload(&encode_fields(&fields(&[b"99", b"ping"]))) == b"99".to_vec(),
+    );
+    let long_id = vec![b'9'; MAX_REQUEST_ID_BYTES + 1];
+    c.check(
+        "id_of_payload over bound",
+        id_of_payload(&encode_fields(&vec![long_id, b"ping".to_vec()]))
+            == b"0".to_vec(),
+    );
+
+    // Hello gate flow.
+    let mut s = Session::new(false);
+    let d = gate_request(&mut s, &fields(&[b"1", b"ping"]));
+    c.check(
+        "op before hello refused unsupported",
+        !d.dispatch
+            && d.keep
+            && d.reply
+                == fields(&[b"1", b"err", b"unsupported", b"hello required before other ops"]),
+    );
+    let d = gate_request(&mut s, &fields(&[b"1", b"hello", b"2"]));
+    c.check(
+        "hello wrong version refused",
+        d.reply
+            == fields(&[
+                b"1",
+                b"err",
+                b"unsupported",
+                b"unsupported protocol version (want 1)",
+            ])
+            && !s.greeted,
+    );
+    let d = gate_request(&mut s, &fields(&[b"1", b"hello"]));
+    c.check("hello missing version refused", !s.greeted && !d.dispatch);
+    let d = gate_request(&mut s, &hello);
+    c.check(
+        "hello 1 greeting exact",
+        d.reply == fields(&[b"1", b"ok", b"duck-daemon/1", b"proto=1"]) && s.greeted,
+    );
+    let d = gate_request(&mut s, &hello);
+    c.check(
+        "second hello already greeted",
+        d.reply == fields(&[b"1", b"err", b"other", b"already greeted"]),
+    );
+    let d = gate_request(&mut s, &fields(&[b"2", b"ping"]));
+    c.check("ping dispatches", d.dispatch && d.keep);
+    let d = gate_request(&mut s, &fields(&[b"3", b"bogus_op"]));
+    c.check(
+        "unknown op echo",
+        d.reply == fields(&[b"3", b"err", b"other", b"unknown op: bogus_op"]),
+    );
+    let d = gate_request(&mut s, &vec![b"4".to_vec(), long_op.clone()]);
+    c.check(
+        "unknown op echo truncated",
+        d.reply.len() == 4
+            && d.reply[3].len() == "unknown op: ".len() + 128 + "...(200 bytes)".len(),
+    );
+    let d = gate_request(&mut s, &fields(&[b"5", b"fts_refresh", b"x"]));
+    c.check("helper op is unknown to clients", !d.dispatch);
+    let d = gate_request(&mut s, &fields(&[b"6", b"close", b"extra"]));
+    c.check("close with args is unknown op", !d.dispatch && d.keep);
+    let d = gate_request(&mut s, &fields(&[b"7", b"shutdown"]));
+    c.check(
+        "shutdown refused in-process",
+        d.keep
+            && !d.shutdown
+            && d.reply[3]
+                == b"shutdown is only enabled for a daemon process \
+                    (ococ duck serve), not an in-process server"
+                    .to_vec(),
+    );
+    let d = gate_request(&mut s, &fields(&[b"8", b"close"]));
+    c.check(
+        "close acks and drops",
+        d.reply == fields(&[b"8", b"ok"]) && !d.keep,
+    );
+
+    // Shutdown allowed shape.
+    let mut s2 = Session::new(true);
+    let _ = gate_request(&mut s2, &hello);
+    let d = gate_request(&mut s2, &fields(&[b"9", b"shutdown"]));
+    c.check(
+        "shutdown acked for daemon",
+        d.reply == fields(&[b"9", b"ok", b"shutting down"]) && d.shutdown && !d.keep,
+    );
+
+    // Malformed request frames and id bound.
+    let mut s3 = Session::new(false);
+    let d = gate_request(&mut s3, &[]);
+    c.check(
+        "empty request malformed",
+        d.reply
+            == fields(&[b"0", b"err", b"other", b"malformed request frame"])
+            && d.keep,
+    );
+    let d = gate_request(&mut s3, &fields(&[b"only-id"]));
+    c.check("id-only request malformed", d.reply[3] == b"malformed request frame".to_vec());
+    let d = gate_request(
+        &mut s3,
+        &vec![vec![b'9'; MAX_REQUEST_ID_BYTES + 1], b"hello".to_vec(), b"1".to_vec()],
+    );
+    c.check(
+        "over-long id refused with id 0, still ungreeted",
+        d.reply == fields(&[b"0", b"err", b"other", b"request id over size bound"])
+            && d.keep
+            && !s3.greeted,
+    );
+    let max_id = vec![b'9'; MAX_REQUEST_ID_BYTES];
+    let d = gate_request(
+        &mut s3,
+        &vec![max_id.clone(), b"hello".to_vec(), b"1".to_vec()],
+    );
+    c.check(
+        "256-byte id accepted and echoed",
+        s3.greeted && d.reply[0] == max_id && d.reply[1] == b"ok".to_vec(),
+    );
+
+    // Dispatch routing spot checks.
+    let mut s4 = Session::new(false);
+    let _ = gate_request(&mut s4, &hello);
+    let routed = [
+        "batch", "begin", "commit", "rollback", "savepoint", "rollback_to",
+        "release", "idem", "attach", "detach", "save_schema", "kv_get",
+        "row_list", "row_list_stream", "row_list_qualified_stream",
+        "commit_stats", "attached",
+    ];
+    let mut all_routed = true;
+    let mut ri: usize = 0;
+    while ri < routed.len() {
+        let d = gate_request(
+            &mut s4,
+            &vec![b"1".to_vec(), routed[ri].as_bytes().to_vec()],
+        );
+        if !d.dispatch {
+            all_routed = false;
+        }
+        ri += 1;
+    }
+    c.check("dispatch routing set", all_routed);
+
+    // Op table: counts pin the OCaml classification lists,
+    // names unique.
+    let mut counts = [0usize; 8];
+    let mut unique = true;
+    let mut a: usize = 0;
+    while a < OP_TABLE.len() {
+        let info = &OP_TABLE[a];
+        if info.apply_op { counts[0] += 1; }
+        if info.batchable { counts[1] += 1; }
+        if info.write { counts[2] += 1; }
+        if info.read { counts[3] += 1; }
+        if info.group_write { counts[4] += 1; }
+        if info.snapshot_read { counts[5] += 1; }
+        if info.fts_helper { counts[6] += 1; }
+        if info.dispatch { counts[7] += 1; }
+        let mut b: usize = a + 1;
+        while b < OP_TABLE.len() {
+            if OP_TABLE[b].name == info.name {
+                unique = false;
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+    c.check("op table size 59", OP_TABLE.len() == 59);
+    c.check("op names unique", unique);
+    c.check(
+        "op counts apply/batchable/write/read/group/snapshot/helper/dispatch",
+        counts == [46, 43, 21, 24, 12, 14, 5, 56],
+    );
+    c.check(
+        "fts_search flags",
+        is_batchable(b"fts_search")
+            && is_read_op(b"fts_search")
+            && is_fts_helper_op(b"fts_search")
+            && !is_write_op(b"fts_search")
+            && !is_snapshot_read_op(b"fts_search"),
+    );
+    c.check(
+        "kv_set group write",
+        is_write_op(b"kv_set") && is_group_write_op(b"kv_set") && idem_wrappable(b"kv_set"),
+    );
+    c.check(
+        "save_schema write not batchable",
+        is_write_op(b"save_schema") && !is_batchable(b"save_schema"),
+    );
+    c.check(
+        "attach neither write nor read nor batchable",
+        !is_write_op(b"attach") && !is_read_op(b"attach") && !is_batchable(b"attach"),
+    );
+    c.check(
+        "identify read not snapshot",
+        is_read_op(b"identify") && !is_snapshot_read_op(b"identify"),
+    );
+    c.check(
+        "ping neither read nor write",
+        !is_read_op(b"ping") && !is_write_op(b"ping") && is_batchable(b"ping"),
+    );
+    c.check("idem wraps batch", idem_wrappable(b"batch"));
+    c.check("idem does not wrap reads", !idem_wrappable(b"kv_get"));
+    c.check("unknown op no flags", op_info(b"nope").is_none() && !is_write_op(b"nope"));
+
+    // Cell codec.
+    c.check("cell null", cell_to_field(&Cell::Null) == b"N".to_vec());
+    c.check("cell int", cell_to_field(&Cell::Int(-42)) == b"I-42".to_vec());
+    c.check(
+        "cell text binary",
+        cell_to_field(&Cell::Text(b"a\x00b".to_vec())) == b"Ta\x00b".to_vec(),
+    );
+    match cell_of_field(b"N") {
+        Ok(Cell::Null) => c.check("decode N", true),
+        _ => c.check("decode N", false),
+    }
+    match cell_of_field(b"I-9223372036854775808") {
+        Ok(Cell::Int(i)) => c.check("decode i64 min", i == i64::MIN),
+        _ => c.check("decode i64 min", false),
+    }
+    match cell_of_field(b"I0x10") {
+        Ok(Cell::Int(i)) => c.check("decode OCaml hex int", i == 16),
+        _ => c.check("decode OCaml hex int", false),
+    }
+    match cell_of_field(b"T") {
+        Ok(Cell::Text(t)) => c.check("decode empty text", t.is_empty()),
+        _ => c.check("decode empty text", false),
+    }
+    let bad_cells: &[&[u8]] = &[
+        b"", b"X", b"I", b"I12x", b"N1", b"I9223372036854775808", b"I 5", b"I+",
+    ];
+    let mut all_bad = true;
+    let mut bi: usize = 0;
+    while bi < bad_cells.len() {
+        if cell_of_field(bad_cells[bi]).is_ok() {
+            all_bad = false;
+        }
+        bi += 1;
+    }
+    c.check("bad cells refused", all_bad);
+    match cell_of_field(b"I12x") {
+        Err(e) => c.check(
+            "bad int message",
+            e.message == b"bad int cell: I12x".to_vec(),
+        ),
+        Ok(_) => c.check("bad int message", false),
+    }
+    match cell_of_field(b"Xy") {
+        Err(e) => c.check(
+            "bad cell message",
+            e.message == b"bad cell field: Xy".to_vec(),
+        ),
+        Ok(_) => c.check("bad cell message", false),
+    }
+
+    // Error kind labels, all seven.
+    let labels = [
+        error_kind_label(&ErrorKind::Corrupt),
+        error_kind_label(&ErrorKind::IncompleteTail),
+        error_kind_label(&ErrorKind::LockTimeout),
+        error_kind_label(&ErrorKind::Io),
+        error_kind_label(&ErrorKind::Unsupported),
+        error_kind_label(&ErrorKind::Other),
+        error_kind_label(&ErrorKind::OutOfMemory),
+    ];
+    c.check(
+        "error kind labels",
+        labels
+            == [
+                "corrupt",
+                "incomplete-tail",
+                "lock-timeout",
+                "io",
+                "unsupported",
+                "other",
+                "out-of-memory",
+            ],
+    );
+    c.check("proto version 1", PROTO_VERSION == 1);
+
+    println!(
+        "s3_serve selftest: {} passed, {} failed",
+        c.pass, c.fail
+    );
+    c.fail
+}
+
+pub fn main() {
+    let args: Vec<String> = match std::env::try_args() {
+        Ok(it) => it.collect(),
+        Err(_) => {
+            eprintln!("Error: arguments are not UTF-8");
+            std::process::exit(1)
+        }
+    };
+    if args.len() < 2 || args[1] == "selftest" {
+        if selftest() > 0 {
+            std::process::exit(1);
+        }
+    } else {
+        eprintln!("usage: serve [selftest]");
+        std::process::exit(1);
+    }
+}

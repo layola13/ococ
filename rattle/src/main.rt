@@ -1,0 +1,265 @@
+pub mod backend;
+pub mod cli;
+pub mod client;
+pub mod convert;
+pub mod db_format;
+pub mod domain;
+pub mod fts;
+pub mod geopoly;
+pub mod lookup;
+pub mod reader;
+pub mod sealed;
+pub mod serve;
+pub mod store;
+pub mod tokenizer;
+
+// duck-rattle R1 first slice: read-only DUCKDB7 header/directory
+// inspection, byte-compatible with the OCaml duck-db format
+// (lib/duck_db.ml emit_directory_pieces). No writes, no journal
+// replay yet: table/row counts come from the directory frame,
+// exactly where OCaml load reads them from.
+
+#[derive(Drop)]
+struct Reader {
+    data: Vec<u8>,
+    pos: usize,
+}
+
+impl Reader {
+    fn remaining(&self) -> usize {
+        self.data.len() - self.pos
+    }
+    fn byte(&mut self) -> Option<u8> {
+        if self.pos >= self.data.len() {
+            return None;
+        }
+        let b = self.data[self.pos];
+        self.pos += 1;
+        Some(b)
+    }
+    fn bytes(&mut self, n: usize) -> Option<Vec<u8>> {
+        if self.remaining() < n {
+            return None;
+        }
+        let mut out: Vec<u8> = Vec::new();
+        let mut i: usize = 0;
+        while i < n {
+            out.push(self.data[self.pos + i]);
+            i += 1;
+        }
+        self.pos += n;
+        Some(out)
+    }
+    fn u32be(&mut self) -> Option<u32> {
+        let b = self.bytes(4)?;
+        Some(
+            ((b[0] as u32) << 24)
+                | ((b[1] as u32) << 16)
+                | ((b[2] as u32) << 8)
+                | (b[3] as u32),
+        )
+    }
+    fn u64be(&mut self) -> Option<u64> {
+        let hi = self.u32be()? as u64;
+        let lo = self.u32be()? as u64;
+        Some((hi << 32) | lo)
+    }
+    fn text(&mut self) -> Option<String> {
+        let n = self.u32be()? as usize;
+        let b = self.bytes(n)?;
+        match String::from_utf8(b) {
+            Ok(s) => Some(s),
+            Err(_) => None,
+        }
+    }
+    fn skip(&mut self, n: usize) -> Option<()> {
+        if self.remaining() < n {
+            return None;
+        }
+        self.pos += n;
+        Some(())
+    }
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("Error: {}", msg);
+    std::process::exit(1)
+}
+
+fn info(path: &str) {
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(_) => fail("load: cannot read file"),
+    };
+    let mut r = Reader { data, pos: 0 };
+    let magic = match r.bytes(8) {
+        Some(m) => m,
+        None => fail("corrupt: file shorter than magic"),
+    };
+    if magic != b"DUCKDB7\n".to_vec() {
+        if magic == b"DUCKDB8\n".to_vec() {
+            fail("sealed DUCKDB8 file: unseal first (not in R1 slice)");
+        }
+        fail("corrupt: bad magic (expected DUCKDB7)");
+    }
+    println!("format DUCKDB7");
+    // Header frame: u32be len + payload ('H' + u32be schema
+    // [+ u32be user_version]) + 8-byte lane64 trailer.
+    let hlen = match r.u32be() {
+        Some(n) => n as usize,
+        None => fail("corrupt: truncated header frame"),
+    };
+    let hpayload = match r.bytes(hlen) {
+        Some(p) => p,
+        None => fail("corrupt: truncated header payload"),
+    };
+    if hpayload.len() < 5 || hpayload[0] != b'H' {
+        fail("corrupt: bad header frame");
+    }
+    let schema = ((hpayload[1] as u32) << 24)
+        | ((hpayload[2] as u32) << 16)
+        | ((hpayload[3] as u32) << 8)
+        | (hpayload[4] as u32);
+    println!("schema_version {}", schema);
+    if hpayload.len() >= 9 {
+        let uv = ((hpayload[5] as u32) << 24)
+            | ((hpayload[6] as u32) << 16)
+            | ((hpayload[7] as u32) << 8)
+            | (hpayload[8] as u32);
+        println!("user_version {}", uv);
+    }
+    if r.skip(8).is_none() {
+        fail("corrupt: truncated header trailer");
+    }
+    // Directory frame: u32be len + payload + 8-byte trailer.
+    // Payload: 'G', u64be snapshot_end, u32be table count; per
+    // table name, u32be columns, column names, u32be row count,
+    // u32be segment count; per segment u64be offset, u32be
+    // payload length, u32be rows, u32be chunk count, then
+    // chunk_count * 8 checksum bytes. Then u32be index count;
+    // per index table, column, u64be offset, u32be length.
+    let dlen = match r.u32be() {
+        Some(n) => n as usize,
+        None => fail("corrupt: truncated directory frame"),
+    };
+    let dpayload = match r.bytes(dlen) {
+        Some(p) => p,
+        None => fail("corrupt: truncated directory payload"),
+    };
+    let mut d = Reader {
+        data: dpayload,
+        pos: 0,
+    };
+    if d.byte() != Some(b'G') {
+        fail("corrupt: bad directory frame");
+    }
+    let snapshot_end = match d.u64be() {
+        Some(n) => n,
+        None => fail("corrupt: truncated directory"),
+    };
+    println!("snapshot_end {}", snapshot_end);
+    let tables = match d.u32be() {
+        Some(n) => n,
+        None => fail("corrupt: truncated directory"),
+    };
+    println!("tables {}", tables);
+    let mut total_rows: u64 = 0;
+    let mut ti: u32 = 0;
+    while ti < tables {
+        let name = match d.text() {
+            Some(s) => s,
+            None => fail("corrupt: truncated table name"),
+        };
+        let cols = match d.u32be() {
+            Some(n) => n,
+            None => fail("corrupt: truncated columns"),
+        };
+        let mut colnames = String::new();
+        let mut ci: u32 = 0;
+        while ci < cols {
+            let c = match d.text() {
+                Some(s) => s,
+                None => fail("corrupt: truncated column name"),
+            };
+            if ci > 0 {
+                colnames.push_str(",");
+            }
+            colnames.push_str(&c);
+            ci += 1;
+        }
+        let rows = match d.u32be() {
+            Some(n) => n,
+            None => fail("corrupt: truncated row count"),
+        };
+        let segs = match d.u32be() {
+            Some(n) => n,
+            None => fail("corrupt: truncated segment count"),
+        };
+        let mut si: u32 = 0;
+        while si < segs {
+            if d.u64be().is_none() || d.u32be().is_none() || d.u32be().is_none() {
+                fail("corrupt: truncated segment entry");
+            }
+            let chunks = match d.u32be() {
+                Some(n) => n as usize,
+                None => fail("corrupt: truncated chunk count"),
+            };
+            if d.skip(chunks * 8).is_none() {
+                fail("corrupt: truncated chunk table");
+            }
+            si += 1;
+        }
+        println!("table {} columns {} rows {} segments {}", name, colnames, rows, segs);
+        total_rows += rows as u64;
+        ti += 1;
+    }
+    let indexes = match d.u32be() {
+        Some(n) => n,
+        None => fail("corrupt: truncated index count"),
+    };
+    println!("indexes {}", indexes);
+    let mut ii: u32 = 0;
+    while ii < indexes {
+        let t = match d.text() {
+            Some(s) => s,
+            None => fail("corrupt: truncated index table"),
+        };
+        let c = match d.text() {
+            Some(s) => s,
+            None => fail("corrupt: truncated index column"),
+        };
+        if d.u64be().is_none() || d.u32be().is_none() {
+            fail("corrupt: truncated index entry");
+        }
+        println!("index {} {}", t, c);
+        ii += 1;
+    }
+    println!("total_rows {}", total_rows);
+}
+
+pub fn main() {
+    let args: Vec<String> = match std::env::try_args() {
+        Ok(it) => it.collect(),
+        Err(_) => fail("arguments are not UTF-8"),
+    };
+    if args.len() < 2 {
+        println!("duck-rattle: Rattle port of duck-db (R1 slice)");
+        println!("usage: duck-rattle [--help|--version|info <db>]");
+        return;
+    }
+    let cmd = &args[1];
+    if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        println!("duck-rattle: Rattle port of duck-db (R1 slice)");
+        println!("usage: duck-rattle [--help|--version|info <db>]");
+        println!("  info <db>   read-only DUCKDB7 header/directory summary");
+    } else if cmd == "--version" || cmd == "-V" || cmd == "version" {
+        println!("duck-rattle 0.1.0-r1 (rattle 3237c1496, precompiled std .rti)");
+    } else if cmd == "info" {
+        if args.len() < 3 {
+            fail("usage: duck-rattle info <db>");
+        }
+        info(&args[2]);
+    } else {
+        fail("unknown command (try --help)");
+    }
+}

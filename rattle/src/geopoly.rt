@@ -1,0 +1,845 @@
+// S7 copy batch 1: direct translation of
+// lib/duck_geopoly.ml (837 lines, phase 216 sqlite
+// geopoly semantics; no local geopoly oracle, pinned
+// by test_duck_phase216 synthetic fixtures).
+//
+// Translated: polygon/value types, float32 rounding,
+// binary form parse/emit (flag byte + 3-byte BE count
+// + float32 coords, emit little-endian), GeoJSON
+// lenient parser (sqlite grammar: no leading +, no
+// leading zero, no bare fraction/trailing dot,
+// trailing comma ok, extra coords discarded, ring
+// must close after float32 rounding), numeric
+// coercion (sqlite3_value_double/int64/int incl.
+// prefix parse and saturation), %g / %!g rendering,
+// to_json/to_svg, signed area (float32 edge products,
+// double sum), bbox/bbox_coords, point_beneath_line,
+// contains_point (2 inside / 1 boundary / 0 outside),
+// ccw, xform, sine approximation + regular, and the
+// geopoly_* SQL wrappers (None = NULL) for area /
+// blob / json / svg / bbox / group_bbox /
+// contains_point / ccw / xform / regular / debug.
+//
+// Gaps: overlap sweep-line classification and within
+// (duck_geopoly.ml lines 517-703: segment/event merge
+// sorts + mask sweep) -- next batch; geopoly_overlap
+// / geopoly_within are deliberately absent rather
+// than stubbed, so no caller can read a fake code.
+
+#[derive(Drop)]
+pub enum Value {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(String),
+    Blob(Vec<u8>),
+}
+
+pub type Polygon = Vec<(f64, f64)>;
+
+// float32 rounding: coordinates and the intermediate
+// products sqlite computes in [float].
+pub fn f32(f: f64) -> f64 {
+    (f as f32) as f64
+}
+
+pub fn vertex_count(p: &Polygon) -> usize {
+    p.len()
+}
+
+// ---- binary form ----
+
+pub fn parse_blob(s: &[u8]) -> Option<Polygon> {
+    let n = s.len();
+    if n < 4 + 24 {
+        return None;
+    }
+    let flag = s[0];
+    let count = ((s[1] as usize) << 16) | ((s[2] as usize) << 8) | (s[3] as usize);
+    if (flag != 0 && flag != 1) || 4 + 8 * count != n {
+        return None;
+    }
+    let coord = |i: usize| -> f64 {
+        let pos = 4 + 4 * i;
+        let bits: u32 = if flag == 1 {
+            (s[pos] as u32)
+                | ((s[pos + 1] as u32) << 8)
+                | ((s[pos + 2] as u32) << 16)
+                | ((s[pos + 3] as u32) << 24)
+        } else {
+            (s[pos + 3] as u32)
+                | ((s[pos + 2] as u32) << 8)
+                | ((s[pos + 1] as u32) << 16)
+                | ((s[pos] as u32) << 24)
+        };
+        f32::from_bits(bits) as f64
+    };
+    let mut out: Polygon = Vec::new();
+    let mut i = 0usize;
+    while i < count {
+        out.push((coord(2 * i), coord(2 * i + 1)));
+        i += 1;
+    }
+    Some(out)
+}
+
+pub fn to_blob(p: &Polygon) -> Vec<u8> {
+    let n = p.len();
+    let mut buf: Vec<u8> = Vec::new();
+    buf.push(1u8);
+    buf.push(((n >> 16) & 0xff) as u8);
+    buf.push(((n >> 8) & 0xff) as u8);
+    buf.push((n & 0xff) as u8);
+    for &(x, y) in p.iter() {
+        for f in [x, y] {
+            let bits = (f32(f) as f32).to_bits();
+            let mut k = 0u32;
+            while k < 4 {
+                buf.push(((bits >> (8 * k)) & 0xff) as u8);
+                k += 1;
+            }
+        }
+    }
+    buf
+}
+
+// ---- GeoJSON form ----
+
+pub fn is_space(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' || c == 0x0b || c == 0x0c
+}
+
+#[derive(Drop)]
+struct JsonParser {
+    s: Vec<u8>,
+    pos: usize,
+}
+
+impl JsonParser {
+    fn peek(&self) -> u8 {
+        if self.pos < self.s.len() {
+            self.s[self.pos]
+        } else {
+            0
+        }
+    }
+    fn skip_space(&mut self) -> u8 {
+        while self.pos < self.s.len() && is_space(self.s[self.pos]) {
+            self.pos += 1;
+        }
+        self.peek()
+    }
+    // One JSON number, sqlite's grammar; on success
+    // the float32 value, pos past the number.
+    fn parse_number(&mut self) -> Option<f64> {
+        self.skip_space();
+        let n = self.s.len();
+        let start = self.pos;
+        let mut i = start;
+        let at = |j: usize, s: &Vec<u8>| -> u8 {
+            if j < s.len() {
+                s[j]
+            } else {
+                0
+            }
+        };
+        if at(i, &self.s) == b'-' {
+            i += 1;
+        }
+        // a leading zero may not be followed by a digit
+        if at(i, &self.s) == b'0'
+            && at(i + 1, &self.s) >= b'0'
+            && at(i + 1, &self.s) <= b'9'
+        {
+            return None;
+        }
+        let mut seen_dp = false;
+        let mut seen_e = false;
+        let mut bad = false;
+        let mut stop = false;
+        while !stop && !bad {
+            let c = at(i, &self.s);
+            if c >= b'0' && c <= b'9' {
+                i += 1;
+            } else if c == b'.' {
+                if i == start || at(i - 1, &self.s) == b'-' || seen_dp {
+                    bad = true;
+                } else {
+                    seen_dp = true;
+                    i += 1;
+                }
+            } else if c == b'e' || c == b'E' {
+                if i == start || at(i - 1, &self.s) < b'0' || seen_e {
+                    bad = true;
+                } else {
+                    seen_dp = true;
+                    seen_e = true;
+                    i += 1;
+                    if at(i, &self.s) == b'+' || at(i, &self.s) == b'-' {
+                        i += 1;
+                    }
+                    if at(i, &self.s) < b'0' || at(i, &self.s) > b'9' {
+                        bad = true;
+                    }
+                }
+            } else {
+                stop = true;
+            }
+        }
+        let _ = n;
+        if bad || i == start || at(i - 1, &self.s) < b'0' {
+            return None;
+        }
+        let text = String::from_utf8(self.s[start..i].to_vec()).ok()?;
+        match text.parse::<f64>() {
+            Ok(f) => {
+                self.pos = i;
+                Some(f32(f))
+            }
+            Err(_) => None,
+        }
+    }
+}
+
+pub fn parse_json(s: &str) -> Option<Polygon> {
+    let mut p = JsonParser {
+        s: s.as_bytes().to_vec(),
+        pos: 0,
+    };
+    if p.skip_space() != b'[' {
+        return None;
+    }
+    p.pos += 1;
+    let mut vertexes: Polygon = Vec::new();
+    let mut failed = false;
+    let mut more = true;
+    while more && !failed {
+        if p.skip_space() != b'[' {
+            more = false;
+        } else {
+            p.pos += 1;
+            let mut coords: Vec<f64> = Vec::new();
+            let mut count = 0usize;
+            let mut vertex_done = false;
+            while !vertex_done && !failed {
+                match p.parse_number() {
+                    None => vertex_done = true,
+                    Some(v) => {
+                        count += 1;
+                        if count <= 2 {
+                            coords.push(v);
+                        }
+                        let c = p.skip_space();
+                        p.pos += 1;
+                        if c == b',' {
+                            // continue with next coordinate
+                        } else if c == b']' && count >= 2 {
+                            vertex_done = true;
+                        } else {
+                            failed = true;
+                        }
+                    }
+                }
+            }
+            if !failed {
+                if coords.len() == 2 {
+                    vertexes.push((coords[0], coords[1]));
+                }
+                if p.skip_space() == b',' {
+                    p.pos += 1;
+                    // trailing comma before ] accepted
+                    if p.skip_space() == b']' {
+                        more = false;
+                    }
+                } else {
+                    more = false;
+                }
+            }
+        }
+    }
+    if failed {
+        return None;
+    }
+    if p.skip_space() != b']' {
+        return None;
+    }
+    p.pos += 1;
+    if p.skip_space() != 0 {
+        return None;
+    }
+    if vertexes.len() < 4 {
+        return None;
+    }
+    let first = vertexes[0];
+    let last = vertexes[vertexes.len() - 1];
+    if first != last {
+        return None;
+    }
+    vertexes.pop();
+    Some(vertexes)
+}
+
+pub fn parse_value(v: &Value) -> Option<Polygon> {
+    match v {
+        Value::Blob(s) => parse_blob(s),
+        Value::Text(s) => parse_json(s),
+        Value::Null | Value::Int(_) | Value::Float(_) => None,
+    }
+}
+
+// ---- numeric coercion (sqlite3_value_double/int) ----
+
+// Numeric prefix parse: leading whitespace, sign,
+// digits/fraction/exponent prefix; no digits is 0.
+pub fn double_of_text(s: &[u8]) -> f64 {
+    let n = s.len();
+    let mut i = 0usize;
+    while i < n && is_space(s[i]) {
+        i += 1;
+    }
+    let start = i;
+    if i < n && (s[i] == b'+' || s[i] == b'-') {
+        i += 1;
+    }
+    let mut digits = 0usize;
+    while i < n && s[i] >= b'0' && s[i] <= b'9' {
+        i += 1;
+        digits += 1;
+    }
+    if i < n && s[i] == b'.' {
+        i += 1;
+        while i < n && s[i] >= b'0' && s[i] <= b'9' {
+            i += 1;
+            digits += 1;
+        }
+    }
+    if digits == 0 {
+        return 0.0;
+    }
+    if i < n && (s[i] == b'e' || s[i] == b'E') {
+        let mut j = i + 1;
+        if j < n && (s[j] == b'+' || s[j] == b'-') {
+            j += 1;
+        }
+        let mut exp_digits = 0usize;
+        while j < n && s[j] >= b'0' && s[j] <= b'9' {
+            j += 1;
+            exp_digits += 1;
+        }
+        if exp_digits > 0 {
+            i = j;
+        }
+    }
+    match String::from_utf8(s[start..i].to_vec()) {
+        Ok(text) => text.parse::<f64>().unwrap_or(0.0),
+        Err(_) => 0.0,
+    }
+}
+
+pub fn value_double(v: &Value) -> f64 {
+    match v {
+        Value::Null => 0.0,
+        Value::Int(i) => *i as f64,
+        Value::Float(f) => {
+            if f.is_nan() {
+                0.0
+            } else {
+                *f
+            }
+        }
+        Value::Text(s) => double_of_text(s.as_bytes()),
+        Value::Blob(s) => double_of_text(s),
+    }
+}
+
+pub fn value_int64(v: &Value) -> i64 {
+    match v {
+        Value::Null => 0,
+        Value::Int(i) => *i,
+        Value::Float(f) => {
+            if f.is_nan() {
+                0
+            } else if *f >= 9223372036854775808.0 {
+                i64::MAX
+            } else if *f < -9223372036854775808.0 {
+                i64::MIN
+            } else {
+                *f as i64
+            }
+        }
+        Value::Text(s) => int64_of_text(s.as_bytes()),
+        Value::Blob(s) => int64_of_text(s),
+    }
+}
+
+// Integer prefix: whitespace, sign, digits only,
+// saturating as the OCaml code does (note its quirk:
+// a saturated negative reads Int64.min_int).
+fn int64_of_text(s: &[u8]) -> i64 {
+    let n = s.len();
+    let mut i = 0usize;
+    while i < n && is_space(s[i]) {
+        i += 1;
+    }
+    let mut neg = false;
+    if i < n && (s[i] == b'+' || s[i] == b'-') {
+        neg = s[i] == b'-';
+        i += 1;
+    }
+    let mut acc: i64 = 0;
+    let mut any = false;
+    while i < n && s[i] >= b'0' && s[i] <= b'9' {
+        any = true;
+        let d = (s[i] - 48) as i64;
+        acc = if acc > 922337203685477580
+            || (acc == 922337203685477580 && d > 7)
+        {
+            i64::MAX
+        } else {
+            acc * 10 + d
+        };
+        i += 1;
+    }
+    if !any {
+        0
+    } else if neg {
+        if acc == i64::MAX {
+            i64::MIN
+        } else {
+            -acc
+        }
+    } else {
+        acc
+    }
+}
+
+// sqlite3_value_int: the int64 truncated to 32 bits.
+// (Masked by hand: the Rattle cast chain
+// (x as i32) as i64 was observed to keep the full
+// i64 in this build, 2027-01-02 S7 test.)
+pub fn value_int(v: &Value) -> i64 {
+    let lo = value_int64(v) & 0xffffffff;
+    if lo >= 0x80000000 {
+        lo - 0x100000000
+    } else {
+        lo
+    }
+}
+
+// ---- rendering ----
+
+// C printf %.6g (OCaml Printf.sprintf "%.6g"):
+// 6 significant digits, trailing zeros stripped,
+// scientific when exponent < -4 or >= 6, exponent
+// at least two digits. Implemented by hand: Rattle
+// std format has no %g.
+pub fn render_g(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".to_string();
+    }
+    if f == f64::INFINITY {
+        return "Inf".to_string();
+    }
+    if f == f64::NEG_INFINITY {
+        return "-Inf".to_string();
+    }
+    let f = if f == 0.0 { 0.0 } else { f };
+    if f == 0.0 {
+        return "0".to_string();
+    }
+    let neg = f < 0.0;
+    let a = f.abs();
+    // Decimal exponent via formatting in scientific
+    // with enough digits, then decide the %g shape.
+    // format!("{:e}") gives like 1.23456789e5 / 1e-5.
+    let sci = format!("{:.5e}", a); // 6 sig digits, rounded
+    let epos = sci.find('e').unwrap();
+    let exp: i64 = sci[epos + 1..].parse().unwrap_or(0);
+    let body = if exp < -4 || exp >= 6 {
+        // scientific: trim mantissa zeros/dot
+        let mant = trim_zeros(&sci[..epos]);
+        let sign = if exp < 0 { "-" } else { "+" };
+        let eabs = exp.abs();
+        if eabs < 10 {
+            format!("{}e{}0{}", mant, sign, eabs)
+        } else {
+            format!("{}e{}{}", mant, sign, eabs)
+        }
+    } else if exp >= 0 {
+        let decimals = (5 - exp) as usize;
+        trim_zeros(&format!("{:.*}", decimals, a))
+    } else {
+        let decimals = (5 - exp) as usize;
+        trim_zeros(&format!("{:.*}", decimals, a))
+    };
+    if neg {
+        format!("-{}", body)
+    } else {
+        body
+    }
+}
+
+fn trim_zeros(s: &str) -> String {
+    if !s.contains('.') {
+        return s.to_string();
+    }
+    let mut out = s.to_string();
+    while out.ends_with('0') {
+        out.pop();
+    }
+    if out.ends_with('.') {
+        out.pop();
+    }
+    out
+}
+
+// sqlite printf %!g: 6 significant digits, always a
+// decimal point, -0 renders as 0.0, Inf as Inf.
+pub fn render_g_alt(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".to_string();
+    }
+    if f == f64::INFINITY {
+        return "Inf".to_string();
+    }
+    if f == f64::NEG_INFINITY {
+        return "-Inf".to_string();
+    }
+    let f = if f == 0.0 { 0.0 } else { f };
+    let s = render_g(f);
+    if let Some(i) = s.find('e') {
+        let mantissa = &s[..i];
+        let rest = &s[i..];
+        if mantissa.contains('.') {
+            s.clone()
+        } else {
+            format!("{}.0{}", mantissa, rest)
+        }
+    } else if s.contains('.') {
+        s
+    } else {
+        format!("{}.0", s)
+    }
+}
+
+pub fn to_json(p: &Polygon) -> String {
+    let mut buf = String::new();
+    buf.push('[');
+    for &(x, y) in p.iter() {
+        buf.push_str(&format!("[{},{}],", render_g_alt(x), render_g_alt(y)));
+    }
+    let (x, y) = p[0];
+    buf.push_str(&format!("[{},{}]]", render_g_alt(x), render_g_alt(y)));
+    buf
+}
+
+pub fn to_svg(p: &Polygon, attrs: &[Option<String>]) -> String {
+    let mut buf = String::new();
+    buf.push_str("<polyline points=");
+    let mut sep = '\'';
+    for &(x, y) in p.iter() {
+        buf.push_str(&format!("{}{},{}", sep, render_g(x), render_g(y)));
+        sep = ' ';
+    }
+    let (x, y) = p[0];
+    buf.push_str(&format!(" {},{}'", render_g(x), render_g(y)));
+    for attr in attrs.iter() {
+        if let Some(attr) = attr {
+            if !attr.is_empty() {
+                buf.push_str(&format!(" {}", attr));
+            }
+        }
+    }
+    buf.push_str("></polyline>");
+    buf
+}
+
+// ---- geometry ----
+
+// Signed area; the edge products are float32 in
+// sqlite, the sum is double. Extreme spans can
+// overflow the float32 intermediates exactly as
+// sqlite's do.
+pub fn area(p: &Polygon) -> f64 {
+    let n = p.len();
+    let mut acc = 0.0f64;
+    let mut i = 0usize;
+    while i < n {
+        let (x0, y0) = p[i];
+        let (x1, y1) = p[(i + 1) % n];
+        let term = f32(f32(x0 - x1) * f32(y0 + y1)) * 0.5;
+        acc += term;
+        i += 1;
+    }
+    acc
+}
+
+// (mnx, mxx, mny, mxy); note the else-if chain: a
+// new min does not also test max (same in OCaml).
+pub fn bbox_coords(p: &Polygon) -> (f64, f64, f64, f64) {
+    let mut mnx = p[0].0;
+    let mut mxx = p[0].0;
+    let mut mny = p[0].1;
+    let mut mxy = p[0].1;
+    for &(x, y) in p.iter() {
+        if x < mnx {
+            mnx = x;
+        } else if x > mxx {
+            mxx = x;
+        }
+        if y < mny {
+            mny = y;
+        } else if y > mxy {
+            mxy = y;
+        }
+    }
+    (mnx, mxx, mny, mxy)
+}
+
+pub fn bbox_of_coords(c: (f64, f64, f64, f64)) -> Polygon {
+    let (mnx, mxx, mny, mxy) = c;
+    vec![(mnx, mny), (mxx, mny), (mxx, mxy), (mnx, mxy)]
+}
+
+pub fn bbox(p: &Polygon) -> Polygon {
+    bbox_of_coords(bbox_coords(p))
+}
+
+// +2 on the segment, +1 beneath it, 0 otherwise;
+// the left-most end is not part of the segment.
+pub fn point_beneath_line(
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+) -> i64 {
+    if x0 == x1 && y0 == y1 {
+        2
+    } else if x1 < x2 {
+        if x0 <= x1 || x0 > x2 {
+            0
+        } else {
+            let y = y1 + ((y2 - y1) * (x0 - x1) / (x2 - x1));
+            if y0 == y {
+                2
+            } else if y0 < y {
+                1
+            } else {
+                0
+            }
+        }
+    } else if x1 > x2 {
+        if x0 <= x2 || x0 > x1 {
+            0
+        } else {
+            let y = y1 + ((y2 - y1) * (x0 - x1) / (x2 - x1));
+            if y0 == y {
+                2
+            } else if y0 < y {
+                1
+            } else {
+                0
+            }
+        }
+    } else if x0 != x1 {
+        0
+    } else if (y0 < y1 && y0 < y2) || (y0 > y1 && y0 > y2) {
+        0
+    } else {
+        2
+    }
+}
+
+// 2 inside, 1 on the boundary, 0 outside.
+pub fn contains_point(p: &Polygon, x0: f64, y0: f64) -> i64 {
+    let n = p.len();
+    let mut cnt: i64 = 0;
+    let mut v: i64 = 0;
+    let mut i = 0usize;
+    while i < n - 1 && v != 2 {
+        let (x1, y1) = p[i];
+        let (x2, y2) = p[i + 1];
+        v = point_beneath_line(x0, y0, x1, y1, x2, y2);
+        if v != 2 {
+            cnt += v;
+        }
+        i += 1;
+    }
+    if v != 2 {
+        let (x1, y1) = p[n - 1];
+        let (x2, y2) = p[0];
+        v = point_beneath_line(x0, y0, x1, y1, x2, y2);
+    }
+    if v == 2 {
+        1
+    } else if (v + cnt) & 1 == 0 {
+        0
+    } else {
+        2
+    }
+}
+
+pub fn ccw(p: &Polygon) -> Polygon {
+    if area(p) < 0.0 {
+        let n = p.len();
+        let mut out: Polygon = Vec::new();
+        let mut i = 0usize;
+        while i < n {
+            if i == 0 {
+                out.push(p[0]);
+            } else {
+                out.push(p[n - i]);
+            }
+            i += 1;
+        }
+        out
+    } else {
+        p.clone()
+    }
+}
+
+pub fn xform(p: &Polygon, m: (f64, f64, f64, f64, f64, f64)) -> Polygon {
+    let (a, b, c, d, e, f) = m;
+    p.iter()
+        .map(|&(x0, y0)| {
+            (
+                f32(a * x0 + b * y0 + e),
+                f32(c * x0 + d * y0 + f),
+            )
+        })
+        .collect()
+}
+
+// sqlite's sine approximation, used by
+// geopoly_regular; angles in [-pi/2, 2pi].
+pub const PI: f64 = 3.1415926535897932385;
+
+pub fn sine(r: f64) -> f64 {
+    if r >= 1.5 * PI {
+        sine(r - 2.0 * PI)
+    } else if r >= 0.5 * PI {
+        -sine(r - PI)
+    } else {
+        let r2 = r * r;
+        let r3 = r2 * r;
+        let r5 = r3 * r2;
+        0.9996949 * r - 0.1656700 * r3 + 0.0075134 * r5
+    }
+}
+
+pub fn regular(x: f64, y: f64, r: f64, n: i64) -> Option<Polygon> {
+    if n < 3 || r <= 0.0 {
+        return None;
+    }
+    let n = if n > 1000 { 1000 } else { n };
+    let mut out: Polygon = Vec::new();
+    let mut i: i64 = 0;
+    while i < n {
+        let angle = 2.0 * PI * (i as f64) / (n as f64);
+        out.push((
+            f32(x - r * sine(angle - 0.5 * PI)),
+            f32(y + r * sine(angle)),
+        ));
+        i += 1;
+    }
+    Some(out)
+}
+
+// ---- SQL function wrappers (None = NULL) ----
+
+pub fn geopoly_area(v: &Value) -> Option<f64> {
+    let p = parse_value(v)?;
+    let a = area(&p);
+    // sqlite3_result_double of NaN is NULL
+    if a.is_nan() {
+        None
+    } else {
+        Some(a)
+    }
+}
+
+pub fn geopoly_blob(v: &Value) -> Option<Vec<u8>> {
+    parse_value(v).map(|p| to_blob(&p))
+}
+
+pub fn geopoly_json(v: &Value) -> Option<String> {
+    parse_value(v).map(|p| to_json(&p))
+}
+
+pub fn geopoly_svg(v: &Value, attrs: &[Option<String>]) -> Option<String> {
+    parse_value(v).map(|p| to_svg(&p, attrs))
+}
+
+pub fn geopoly_bbox(v: &Value) -> Option<Vec<u8>> {
+    parse_value(v).map(|p| to_blob(&bbox(&p)))
+}
+
+// Aggregate: invalid TEXT/other inputs are skipped,
+// but an invalid BLOB contributes a zero bounding
+// box. No contributing input at all is NULL.
+pub fn geopoly_group_bbox(values: &[Value]) -> Option<Vec<u8>> {
+    let mut acc: Option<(f64, f64, f64, f64)> = None;
+    for v in values.iter() {
+        let coords = match parse_value(v) {
+            Some(p) => Some(bbox_coords(&p)),
+            None => match v {
+                Value::Blob(_) => Some((0.0, 0.0, 0.0, 0.0)),
+                _ => None,
+            },
+        };
+        if let Some((mnx, mxx, mny, mxy)) = coords {
+            acc = Some(match acc {
+                None => (mnx, mxx, mny, mxy),
+                Some((a, b, c, d)) => (
+                    a.min(mnx),
+                    b.max(mxx),
+                    c.min(mny),
+                    d.max(mxy),
+                ),
+            });
+        }
+    }
+    acc.map(|coords| to_blob(&bbox_of_coords(coords)))
+}
+
+pub fn geopoly_contains_point(v: &Value, x: &Value, y: &Value) -> Option<i64> {
+    parse_value(v).map(|p| contains_point(&p, value_double(x), value_double(y)))
+}
+
+pub fn geopoly_ccw(v: &Value) -> Option<Vec<u8>> {
+    parse_value(v).map(|p| to_blob(&ccw(&p)))
+}
+
+pub fn geopoly_xform(v: &Value, params: &[Value]) -> Option<Vec<u8>> {
+    let p = parse_value(v)?;
+    if params.len() != 6 {
+        return None;
+    }
+    Some(to_blob(&xform(
+        &p,
+        (
+            value_double(&params[0]),
+            value_double(&params[1]),
+            value_double(&params[2]),
+            value_double(&params[3]),
+            value_double(&params[4]),
+            value_double(&params[5]),
+        ),
+    )))
+}
+
+pub fn geopoly_regular(x: &Value, y: &Value, r: &Value, n: &Value) -> Option<Vec<u8>> {
+    regular(
+        value_double(x),
+        value_double(y),
+        value_double(r),
+        value_int(n),
+    )
+    .map(|p| to_blob(&p))
+}
+
+// geopoly_debug: a no-op returning NULL in normal
+// builds.
+pub fn geopoly_debug(_v: &Value) {}

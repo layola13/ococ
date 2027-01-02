@@ -1,0 +1,373 @@
+// S6 sealed, copy batch 1: direct translation of
+// lib/duck_sealed.ml (2939 lines) envelope-header slice.
+//
+// Translated in this batch:
+//   - mode enum None_mode/Machine/User_key/Machine_user_key,
+//     mode_to_string / mode_of_string ("none", "machine",
+//     "user-key", "machine+user-key"), mode_byte 0/1/2/3,
+//     mode_of_byte (b & 3), terminator_flag 4 (phase 217),
+//     journal_flag 8 and journal bounds (phase 201).
+//   - DUCKDB8 envelope header parse (parse_header) and emit
+//     (the header prefix of seal_bytes_internal /
+//     seal_stream): magic "DUCKDB8\n" (8), mode byte (bits
+//     outside 0b111 refuse), iters u32be at 9, salt 16 at
+//     13, verifier nonce 12 at 29, tag 16 at 41, verifier
+//     ciphertext length u32be at 57 (<= 4096), ciphertext
+//     at 61; header_len = 61 + vlen. Encrypted modes refuse
+//     iters == 0 or iters > max_iters (2_000_000); default
+//     iters 120_000; none mode writes iters 0, zero
+//     nonce/tag, vlen 0. Every parse failure is the one
+//     unified refusal (key_error_message), exactly as
+//     OCaml: wrong factor / tamper / truncation are
+//     indistinguishable. Here that is None; the caller
+//     classifies it corrupt with key_error_message().
+//   - factor material domain separation (derive_key's
+//     material step): "duck-machine\0" ^ machine,
+//     "duck-user-key\0" ^ passphrase,
+//     "duck-machine+user-key\0" ^ machine ^ "\0" ^
+//     passphrase; missing factor -> None.
+//   - is_sealed_bytes, get_u32be, verifier_plain
+//     "DUCKDB8-VERIFY-OK", terminator_magic "DUCKDB8-END".
+//
+// NOT translated yet (later S6 batches): seal/unseal of
+// base records and journal frames, streaming seal/unseal,
+// attach_mount sessions, config_of_env / key files,
+// machine_code() lookup, compaction thresholds in use.
+//
+// Crypto gaps (verified 2027-01-02 against std source at
+// rattle 3237c1496, library/std + library/core: no AES,
+// no GCM, no SHA-256, no HMAC, no PBKDF2, no MD5, no
+// zlib, no CSPRNG bytes API found; ffi/ has only
+// c_string/os_string/views):
+//   - AES-256-GCM encrypt/decrypt (OCaml: libcrypto stub
+//     ocaml_duck_aes_gcm_encrypt/decrypt) -- MISSING.
+//   - PBKDF2-HMAC-SHA256 key derivation
+//     (ocaml_duck_pbkdf2 -> PKCS5_PBKDF2_HMAC with
+//     EVP_sha256, duck_stubs.c) -- MISSING, so
+//     derive_key stops at factor material.
+//   - SHA-256 / HMAC -- MISSING (no direct use in
+//     duck_sealed.ml itself; needed inside PBKDF2).
+//     OCaml dlopens libcrypto/libz lazily on first
+//     sealed use (phase 220, ~1.35MiB RSS tax avoided);
+//     any FFI fallback should keep that shape.
+//   - MD5 (journal payload prefix + terminator checksum,
+//     ocaml_duck_md5_*) -- MISSING.
+//   - zlib-1 compress/uncompress (segment frames) --
+//     MISSING.
+//   - random_bytes (salt/nonce, ocaml_duck_random_bytes)
+//     -- MISSING.
+// No algorithm is implemented here, mirroring OCaml
+// ("no algorithm is implemented here"); the fallback
+// (FFI to libcrypto/libz vs pure Rattle) is a phase-4
+// decision per docs/RATTLE-PORT.md, not improvised.
+
+#[derive(Drop)]
+pub struct SealedHeader {
+    pub mode: SealedMode,
+    pub iters: u32,
+    pub salt: Vec<u8>,
+    // Verifier (nonce, tag, ciphertext); has_verifier is
+    // false iff vlen == 0 (OCaml h_verifier = None).
+    pub has_verifier: bool,
+    pub verifier_nonce: Vec<u8>,
+    pub verifier_tag: Vec<u8>,
+    pub verifier_ct: Vec<u8>,
+    pub header_len: usize,
+    pub terminator: bool,
+}
+
+#[derive(Drop)]
+pub enum SealedMode {
+    NoneMode,
+    Machine,
+    UserKey,
+    MachineUserKey,
+}
+
+pub fn sealed_magic8() -> &'static str {
+    "DUCKDB8\n"
+}
+
+pub fn sealed_verifier_plain() -> &'static str {
+    "DUCKDB8-VERIFY-OK"
+}
+
+pub fn sealed_terminator_magic() -> &'static str {
+    "DUCKDB8-END"
+}
+
+pub fn sealed_default_iters() -> u32 {
+    120000
+}
+
+pub fn sealed_max_iters() -> u32 {
+    2000000
+}
+
+pub fn sealed_terminator_flag() -> u8 {
+    4
+}
+
+pub fn sealed_journal_flag() -> u8 {
+    8
+}
+
+pub fn sealed_journal_header_len() -> usize {
+    21
+}
+
+pub fn sealed_journal_payload_prefix() -> usize {
+    28
+}
+
+pub fn sealed_key_error_message() -> &'static str {
+    "file is not a database (incorrect key, passphrase, or machine binding)"
+}
+
+pub fn sealed_mode_to_string(mode: &SealedMode) -> &'static str {
+    match mode {
+        SealedMode::NoneMode => "none",
+        SealedMode::Machine => "machine",
+        SealedMode::UserKey => "user-key",
+        SealedMode::MachineUserKey => "machine+user-key",
+    }
+}
+
+pub fn sealed_mode_of_string(s: &str) -> Option<SealedMode> {
+    if s == "none" {
+        Some(SealedMode::NoneMode)
+    } else if s == "machine" {
+        Some(SealedMode::Machine)
+    } else if s == "user-key" {
+        Some(SealedMode::UserKey)
+    } else if s == "machine+user-key" {
+        Some(SealedMode::MachineUserKey)
+    } else {
+        None
+    }
+}
+
+pub fn sealed_mode_byte(mode: &SealedMode) -> u8 {
+    match mode {
+        SealedMode::NoneMode => 0,
+        SealedMode::Machine => 1,
+        SealedMode::UserKey => 2,
+        SealedMode::MachineUserKey => 3,
+    }
+}
+
+// OCaml mode_of_byte always returns Some (b land 3).
+pub fn sealed_mode_of_byte(b: u8) -> SealedMode {
+    match b & 3 {
+        0 => SealedMode::NoneMode,
+        1 => SealedMode::Machine,
+        2 => SealedMode::UserKey,
+        _ => SealedMode::MachineUserKey,
+    }
+}
+
+pub fn sealed_is_sealed_bytes(data: &[u8]) -> bool {
+    if data.len() < 8 {
+        return false;
+    }
+    let magic = b"DUCKDB8\n";
+    let mut i: usize = 0;
+    while i < 8 {
+        if data[i] != magic[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn sealed_get_u32be(data: &[u8], pos: usize) -> u32 {
+    ((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | (data[pos + 3] as u32)
+}
+
+fn sealed_put_u32be(out: &mut Vec<u8>, n: u32) {
+    out.push(((n >> 24) & 0xff) as u8);
+    out.push(((n >> 16) & 0xff) as u8);
+    out.push(((n >> 8) & 0xff) as u8);
+    out.push((n & 0xff) as u8);
+}
+
+fn sealed_slice(data: &[u8], pos: usize, n: usize) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < n {
+        out.push(data[pos + i]);
+        i += 1;
+    }
+    out
+}
+
+// parse_header: None is OCaml key_error (unified refusal).
+pub fn sealed_parse_header(data: &[u8]) -> Option<SealedHeader> {
+    if !sealed_is_sealed_bytes(data) {
+        return None;
+    }
+    if data.len() < 61 {
+        return None;
+    }
+    if data[8] & !7u8 != 0 {
+        return None;
+    }
+    let mode = sealed_mode_of_byte(data[8]);
+    let iters = sealed_get_u32be(data, 9);
+    let vlen = sealed_get_u32be(data, 57) as usize;
+    if vlen > 4096 || data.len() < 61 + vlen {
+        return None;
+    }
+    match mode {
+        SealedMode::NoneMode => {}
+        _ => {
+            if iters == 0 || iters > sealed_max_iters() {
+                return None;
+            }
+        }
+    }
+    let has_verifier = vlen != 0;
+    Some(SealedHeader {
+        mode,
+        iters,
+        salt: sealed_slice(data, 13, 16),
+        has_verifier,
+        verifier_nonce: if has_verifier {
+            sealed_slice(data, 29, 12)
+        } else {
+            Vec::new()
+        },
+        verifier_tag: if has_verifier {
+            sealed_slice(data, 41, 16)
+        } else {
+            Vec::new()
+        },
+        verifier_ct: if has_verifier {
+            sealed_slice(data, 61, vlen)
+        } else {
+            Vec::new()
+        },
+        header_len: 61 + vlen,
+        terminator: data[8] & sealed_terminator_flag() != 0,
+    })
+}
+
+// Header emit, the prefix seal_bytes_internal writes.
+// Caller supplies salt/nonce/tag/verifier ciphertext
+// (random_bytes + AES-256-GCM are std gaps, see header
+// comment); none mode passes empty nonce/tag/ct and the
+// zero fields are written here, iters forced to 0.
+// Returns None on shape mismatch (salt != 16, or
+// encrypted mode with nonce != 12 / tag != 16 / ct empty
+// or > 4096), which OCaml cannot produce.
+pub fn sealed_build_header(
+    mode: &SealedMode,
+    iters: u32,
+    salt: &[u8],
+    nonce: &[u8],
+    tag: &[u8],
+    verifier_ct: &[u8],
+    terminator: bool,
+) -> Option<Vec<u8>> {
+    if salt.len() != 16 {
+        return None;
+    }
+    let encrypted = match mode {
+        SealedMode::NoneMode => false,
+        _ => true,
+    };
+    if encrypted
+        && (nonce.len() != 12
+            || tag.len() != 16
+            || verifier_ct.is_empty()
+            || verifier_ct.len() > 4096)
+    {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let magic = b"DUCKDB8\n";
+    let mut i: usize = 0;
+    while i < 8 {
+        out.push(magic[i]);
+        i += 1;
+    }
+    let mut mode_byte = sealed_mode_byte(mode);
+    if terminator {
+        mode_byte |= sealed_terminator_flag();
+    }
+    out.push(mode_byte);
+    sealed_put_u32be(
+        &mut out,
+        if encrypted { iters } else { 0 },
+    );
+    i = 0;
+    while i < 16 {
+        out.push(salt[i]);
+        i += 1;
+    }
+    if encrypted {
+        i = 0;
+        while i < 12 {
+            out.push(nonce[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 16 {
+            out.push(tag[i]);
+            i += 1;
+        }
+        sealed_put_u32be(&mut out, verifier_ct.len() as u32);
+        i = 0;
+        while i < verifier_ct.len() {
+            out.push(verifier_ct[i]);
+            i += 1;
+        }
+    } else {
+        i = 0;
+        while i < 28 {
+            out.push(0);
+            i += 1;
+        }
+        sealed_put_u32be(&mut out, 0);
+    }
+    Some(out)
+}
+
+// derive_key's factor-material step, byte-exact.
+// None when a factor the mode needs was not supplied
+// (and always for none mode, as in OCaml). The PBKDF2
+// step after this is a std crypto gap: no key is
+// derived here and none must be improvised.
+pub fn sealed_factor_material(
+    mode: &SealedMode,
+    passphrase: Option<&str>,
+    machine_id: Option<&str>,
+) -> Option<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::new();
+    match mode {
+        SealedMode::NoneMode => return None,
+        SealedMode::Machine => {
+            let m = machine_id?;
+            out.extend_from_slice(b"duck-machine\0");
+            out.extend_from_slice(m.as_bytes());
+        }
+        SealedMode::UserKey => {
+            let p = passphrase?;
+            out.extend_from_slice(b"duck-user-key\0");
+            out.extend_from_slice(p.as_bytes());
+        }
+        SealedMode::MachineUserKey => {
+            let m = machine_id?;
+            let p = passphrase?;
+            out.extend_from_slice(b"duck-machine+user-key\0");
+            out.extend_from_slice(m.as_bytes());
+            out.push(0);
+            out.extend_from_slice(p.as_bytes());
+        }
+    }
+    Some(out)
+}

@@ -1,0 +1,203 @@
+# Rattle port of duck-db (duck-rattle)
+
+User direction (2027-01-02, main chat): the OCaml branch is
+paused (duck-db pushed at phase362 `4d25ab8`); refactor the
+current duck work with Rattle + precompiled std (`.rti`), then
+continue. Method (user, same day): first copy the original
+OCaml duck-db with 8 parallel threads, shard by module; after
+the copy, fix and improve; when complete, compare Rattle vs
+OCaml compile speed and the generated binary vs sqlite.
+
+Copy phase rule: semantic / format / protocol equivalence
+first, no improvements, no redesign. The OCaml implementation
+is the reference and the differential oracle; it is read-only
+on this branch.
+
+## Invariants (unchanged from duck-db)
+
+- Independent duck binary / daemon; ococ keeps calling it the
+  way it calls sqlite. No sqlite fallback, ever.
+- DUCKDB7 plaintext format and DUCKDB8 sealed envelope stay
+  byte-compatible; daemon frame protocol stays compatible
+  (hello version, op set, error classes).
+- API surface keeps tracking sqlite semantics as closely as
+  the OCaml version does, including its documented deviations
+  (docs/DUCK-DB.md) until the fix/improve phase re-judges them.
+- Encryption default on, machine-code mode by default in
+  OCOC; basic compression / basic encryption only.
+- PIE kept; fsync before ack; RSS budget gates unchanged
+  (hot tree Pss < 40MiB gate, reader/daemon routing).
+- Two true blockers unchanged and not cleared by the port:
+  real opencode.db body differential, Windows/macOS CI run.
+  No full-superiority-over-sqlite claim.
+
+## Toolchain (R1, measured 2027-01-02)
+
+- Compiler: community prebuilt Rattle, upstream
+  anthropics/rattle commit `3237c1496`, binary SHA-256
+  `f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0`
+  (verified against the tutorial value), at
+  `~/workspace/local-tools/rattle-3237c1496/rattle`.
+  Research preview, compiler itself unverified.
+- std source: same commit, `rattle/library/`, at
+  `~/workspace/rattle-src/` (7 crates core/os/global/access/
+  alloc/heap/std, ~206k lines).
+- Precompiled std: `~/workspace/local-tools/rattle-stdlib-prebuilt/`
+  (28 files `.rti/.rtc/.rtg/.rts`, 33MiB), built once in
+  9.16s wall, 166.5MiB peak child RSS. Every build after
+  that passes `.rti` roots only; passing std source roots
+  recompiles all of std and is forbidden in build scripts.
+- Bench (tutorial section 4): output `9227465 299999995`
+  verified; build 75/26/19ms over 3 trials, ~29MiB peak;
+  run 328ms. Binary is static-pie, 85KiB unstripped.
+- First slice build (`rattle/build.sh`): 398ms cold,
+  36.4MiB peak, 154KiB static-pie binary.
+
+## Inventory (OCaml reference, phase362)
+
+| module | lines | shard |
+|---|---:|---|
+| lib/duck_db.ml | 31987 | S1 core format/engine |
+| lib/sqlite_store.ml | 12441 | S5 ococ store integration |
+| lib/duck_fts.ml | 10344 | S2 FTS |
+| lib/duck_serve.ml | 7872 | S3 daemon serve |
+| lib/duck_domain.ml | 6762 | S4 domain ops |
+| lib/duck_stubs.c | 4201 | S1 (C hot paths, re-judge in Rattle) |
+| lib/duck_sealed.ml | 2939 | S6 sealed |
+| lib/duck_client.ml | 2448 | S7 client |
+| lib/duck_tokenizer.ml | 2085 | S6 tokenizer |
+| lib/duck_cli.ml | 1260 | S7 CLI |
+| lib/duck_geopoly.ml | 837 | S7 geopoly |
+| lib/duck_backend.ml | 644 | S5 backend |
+| bin/duck_reader_main.ml | 584 | S8 reader main |
+| lib/duck_lookup.ml | 236 | S7 lookup |
+| bin/duck_main.ml | 115 | S8 duck main |
+| lib/duck_convert.ml | 94 | S7 convert |
+| total | 84849 | 345 test_duck files as oracle corpus |
+
+## Eight shards (copy phase, disjoint files)
+
+Each shard writes only its own files under `rattle/src/`,
+with its own synthetic tests under `rattle/test/`. No shard
+commits; the coordinator integrates, wires modules into
+`main.rt`, builds, and commits locally. Copy = direct
+translation of the OCaml semantics, including error strings
+and documented deviations, unless the Rattle std cannot
+express it (then record the gap here, do not redesign).
+
+- S1 core: `duck_db.ml` + `duck_stubs.c` ->
+  `rattle/src/db_*.rt` (format frames, directory, segments,
+  journal, kv/table engine, indexes, compaction, recovery).
+  Largest shard; lands in sub-slices (format read, format
+  write, engine ops, journal/recovery, indexes).
+- S2 FTS: `duck_fts.ml` -> `rattle/src/fts.rt` (inverted
+  index, phrase/prefix/boolean, bm25, packed sidecar).
+- S3 serve: `duck_serve.ml` -> `rattle/src/serve.rt`
+  (daemon protocol, group commit, checkpoint, helper
+  delegation, connection bounds).
+- S4 domain: `duck_domain.ml` -> `rattle/src/domain.rt`
+  (33-table domain ops, FK dispatch, sync_rows).
+- S5 store: `sqlite_store.ml` + `duck_backend.ml` ->
+  `rattle/src/store.rt`, `rattle/src/backend.rt` (ococ
+  integration seam, routing reader vs daemon).
+- S6 sealed+tokenizer: `duck_sealed.ml` +
+  `duck_tokenizer.ml` -> `rattle/src/sealed.rt`,
+  `rattle/src/tokenizer.rt` (DUCKDB8, AES-256-GCM, machine
+  key, FTS tokenization incl. CJK deviation).
+- S7 client/cli/misc: `duck_client.ml`, `duck_cli.ml`,
+  `duck_geopoly.ml`, `duck_lookup.ml`, `duck_convert.ml`
+  -> `rattle/src/client.rt`, `cli.rt`, `geopoly.rt`,
+  `lookup.rt`, `convert.rt`.
+- S8 mains/reader/harness: `bin/duck_main.ml`,
+  `bin/duck_reader_main.ml` -> `rattle/src/main.rt`
+  (exists, R1 slice), `rattle/src/reader.rt`; owns the
+  differential harness porting `test/test_duck_*.ml`
+  checks to synthetic Rattle-side tests.
+
+## Order
+
+1. R1 (done): toolchain, precompiled std, bench, this plan,
+   first slice `info` (DUCKDB7 header/directory, counts
+   match OCaml dump oracle on a synthetic file).
+2. Copy batch 1: each shard lands its first compilable
+   sub-slice with synthetic tests (types + core entry points
+   translated, gaps listed).
+3. Copy batches until the whole surface builds as one
+   `duck-rattle` binary and passes the differential corpus
+   against OCaml duck and the sqlite oracle.
+4. Fix/improve phase: only after the copy is complete.
+   Re-judge documented deviations, C-stub hot paths (Rattle
+   native vs FFI), proof mode (`--unproved` today; verdict
+   path later).
+5. Final comparison: Rattle vs OCaml compile speed (full
+   and incremental, same change), generated binary vs
+   sqlite item by item on the existing harness口径
+   (bulk import, point ops, FTS, concurrency ack, reload,
+   RSS/Pss, file size), wins/losses listed, no stable-
+   superiority claim on fluctuating numbers.
+
+## Differential acceptance per slice
+
+- Synthetic data only. OCaml duck generates the fixture;
+  Rattle side must read/produce byte-identical format or
+  identical observable results (counts, rows, error class).
+- Where the OCaml tests already pin a deviation from
+  sqlite, the copy pins the same deviation and cites the
+  phase; deviations are re-judged only in phase 4.
+- Budget gates re-measured per integrated batch; PIE and
+  ack-before-fsync checked, not assumed.
+
+## Risks / std gaps (record as found)
+
+- Rattle is a research preview; the prebuilt compiler is
+  unverified. `--unproved` builds carry no theorem cover.
+- std is Linux x86-64 only in this preview (env consts);
+  Windows/macOS shapes from the OCaml port (drive-path
+  identity, AF_UNIX, mmap guard) have no Rattle std
+  counterpart yet and stay listed, not silently dropped.
+- Explicit `Drop` derives are required on owned structs
+  (found in R1 slice); ownership/linearity friction vs
+  OCaml GC code is expected in every shard.
+- Crypto (AES-256-GCM), zlib, mmap, unix sockets, fsync
+  ordering, signal handling: std coverage to be verified
+  shard by shard (S6/S3 first); gaps recorded here with
+  the fallback chosen (FFI vs pure Rattle) in phase 4,
+  not improvised during the copy.
+
+## Batch 1 status (2027-01-02)
+
+All 8 shards landed first sub-slices in parallel, disjoint
+files, each with synthetic tests; coordinator re-ran all 9
+test scripts green and wired all 14 modules into
+`rattle/src/main.rt` (`pub mod ...;`): integrated build
+132ms wall, 67.4MiB peak, `info` output unchanged.
+Rattle source so far ~10.2k lines vs 84,849 OCaml lines
+(~12% by lines; first slices are types/tables/codecs, the
+engine/IO bodies are the bulk still to copy).
+
+- S1 db_format.rt 907: cells, lane64, frames, header/
+  directory emit+parse; OCaml-file differential ok.
+- S2 fts.rt 2175: index build, query grammar, bm25;
+  44 checks, hand-computed scores match.
+- S3 serve.rt 1316: frame codec, hello gate, 59-op table;
+  66 checks; daemon reply frames byte-identical to OCaml.
+- S4 domain.rt 1112: 33 tables/271 columns, 428 op
+  signatures, sync classify; phase358 shape matches.
+- S5 store.rt 420 + backend.rt 376: routing decision
+  table, --db handling, 33/42/38 declaration tables;
+  275 checks.
+- S6 sealed.rt 373 + tokenizer.rt 431: DUCKDB8 header,
+  modes, tokenizer + lenq4; 51 checks. Std crypto gap:
+  no AES-256-GCM/SHA-256/HMAC/PBKDF2/MD5/zlib/CSPRNG.
+- S7 cli/client/geopoly/lookup/convert 2448: command
+  table, request/reply codecs, geopoly core, pure-Rattle
+  MD5; 71 checks.
+- S8 reader.rt 991: reader/duck-main arg parsing, format
+ 判定, greet state machine; 35 checks byte-identical
+  vs OCaml oracle where covered.
+
+Next batches: S1 engine/journal/index bodies first (the
+critical path every other shard waits on), then S3
+dispatch/socket loop, S4 op bodies, S5 store dispatch,
+S2 sidecar/manager, S6 crypto FFI decision, S7 IO/state,
+S8 serve loop integration.

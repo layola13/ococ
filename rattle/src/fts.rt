@@ -1,0 +1,2175 @@
+// S2 FTS shard, copy batch 1: direct translation of
+// lib/duck_fts.ml (10344 lines, phase362) core slice.
+// Semantic equivalence first, no improvements
+// (docs/RATTLE-PORT.md). OCaml is the oracle, read-only.
+//
+// Translated in this batch:
+// - constants: registry/tok_registry names, sidecar
+//   suffix/magic DUCKFTS6, tokenizer_version,
+//   max_sidecar_bytes (values only; no sidecar I/O yet)
+// - tokenizer type + unicode61 options record shape,
+//   default (rd1) / legacy (rd2) options,
+//   string_of_tokenizer / registry_string_of_tokenizer
+// - ascii tokenizer exactly (tokenize_spans_ascii:
+//   ASCII alnum or byte >= 0x80 is a token byte, A-Z
+//   folds, everything else separates)
+// - is_cjk ranges, token_len_class, doc_len_units
+//   (phase 278 quarter-token units), cjk_len_applies
+// - leaf/query types, never_term, leaves_of_word
+//   (zero-token -> Term never_term, multi-token ->
+//   phrase, CJK word -> implicit AND leaves)
+// - query lexer/parser skeleton at FTS5 shape:
+//   implicit AND, term*, "phrase"[*], AND/OR/NOT
+//   (binary NOT only), parentheses (group joins only
+//   via explicit operator), NEAR(leaves[, n]) default
+//   10, column filters name: / {a b}: / -name: /
+//   -{a b}: / -"name":, initial-token ^term/^"phrase",
+//   nesting cap 512, OCaml error strings
+//   ("fts syntax error: ..." / "empty fts query")
+// - in-memory inverted index build: term -> postings
+//   (did, column, positions), multi-column docs,
+//   doc length in quarter units, add_doc/remove_doc,
+//   tokens_with_prefix
+// - leaf evaluation: weighted tf (column weight inside
+//   saturation, missing weight = 1.0), df, idf =
+//   max(1e-6, ln((N - df + 0.5)/(df + 0.5))), phrase
+//   occurrences (same column, consecutive), prefix
+//   leaves, initial-token and column-filter kept
+//   occurrences counting for tf and df alike
+// - structural bm25: contrib = idf * tf * 2.2 /
+//   (tf + 1.2 * (0.25 + 0.75 * doc_len / avg_len))
+//   (k1 1.2, b 0.75), score = -contrib (sqlite-signed,
+//   lower is better), And/Or/Not structural scoring
+//   (NOT right side never contributes, non-matching
+//   OR branch contributes nothing), NEAR participating
+//   tf (FTS5 distance), avg_len floor 1.0, limit <= 0
+//   and empty corpus -> no hits, sort by (score, ord),
+//   bad weight / no such column errors
+//
+// Gaps (later batches, not redesigned here):
+// - unicode61/porter/trigram tokenization proper:
+//   Duck_tokenizer tables (S6 tokenizer shard) plus
+//   CJK unigram/bigram emission and porter stemming.
+//   Until S6 lands, tokenize_with falls back to the
+//   ascii tokenizer for every tokenizer kind, so
+//   non-ASCII folding, diacritics, CJK substring and
+//   stemming do NOT yet match OCaml. ASCII corpora
+//   under unicode61 tokenize identically (underscore
+//   separates, case folds) except tokenchars /
+//   categories options.
+// - tokenizer spec parsing (tokenizer_of_string),
+//   registry tables _duck_fts/_duck_fts_tok, manager,
+//   sync/incremental diff vs source rows, doc keys
+//   (lane128 digest), fingerprint, trust stat
+// - sidecar persistence DUCKFTS6 encode/decode, lazy
+//   postings, packed sidecar + helper delegation
+//   (packed_*), demote/idle, stats/refresh/create/drop
+// - snippet/highlight marks rendering (occurrences
+//   are computed; mark accumulation is not ported)
+// - posting_cell packed encoding, scratch pooling,
+//   top-k heap, C grouping/encode fast paths
+//   (performance shapes; semantics above match)
+// - doc row cells: hits carry (score, ord, did);
+//   row fetch by ordinal is S1/S5 integration
+
+use std::collections::HashMap;
+
+pub const REGISTRY: &str = "_duck_fts";
+pub const TOK_REGISTRY: &str = "_duck_fts_tok";
+pub const SIDECAR_SUFFIX: &str = ".ftsidx";
+pub const SIDECAR_MAGIC: &str = "DUCKFTS6\n";
+pub const TOKENIZER_VERSION: &str =
+    "tok5-unicode61rd1-cjkbigram-lane128-lenq4";
+pub const MAX_SIDECAR_BYTES: usize = 256 * 1024 * 1024;
+pub const NEVER_TERM: &str = "\0";
+
+// ---- tokenizer type (duck_fts.ml:350) ----
+
+#[derive(Drop, Clone)]
+pub struct Unicode61Options {
+    pub remove_diacritics: i64,
+    pub categories: Option<Vec<String>>,
+    // (is_tokenchars, chars) in argument order
+    pub overrides: Vec<(bool, String)>,
+}
+
+#[derive(Drop, Clone)]
+pub enum Tokenizer {
+    Unicode61,
+    Porter,
+    Unicode61Opts(bool, Unicode61Options),
+    Ascii,
+    // (case_sensitive, remove_diacritics)
+    Trigram(bool, i64),
+}
+
+pub fn default_u61_options() -> Unicode61Options {
+    Unicode61Options {
+        remove_diacritics: 1,
+        categories: None,
+        overrides: Vec::new(),
+    }
+}
+
+pub fn legacy_u61_options() -> Unicode61Options {
+    Unicode61Options {
+        remove_diacritics: 2,
+        categories: None,
+        overrides: Vec::new(),
+    }
+}
+
+pub fn legacy_unicode61() -> Tokenizer {
+    Tokenizer::Unicode61Opts(false, legacy_u61_options())
+}
+
+pub fn legacy_porter() -> Tokenizer {
+    Tokenizer::Unicode61Opts(true, legacy_u61_options())
+}
+
+pub fn string_of_tokenizer(t: &Tokenizer) -> String {
+    match t {
+        Tokenizer::Unicode61 => "unicode61".to_string(),
+        Tokenizer::Porter => "porter".to_string(),
+        Tokenizer::Unicode61Opts(porter, opts) => {
+            let mut s = if *porter {
+                "porter unicode61".to_string()
+            } else {
+                "unicode61".to_string()
+            };
+            s.push_str(" remove_diacritics ");
+            s.push_str(&format!("{}", opts.remove_diacritics));
+            if let Some(entries) = &opts.categories {
+                s.push_str(" categories '");
+                s.push_str(&entries.join(" "));
+                s.push('\'');
+            }
+            for (is_tokenchars, chars) in &opts.overrides {
+                s.push_str(if *is_tokenchars {
+                    " tokenchars '"
+                } else {
+                    " separators '"
+                });
+                s.push_str(chars);
+                s.push('\'');
+            }
+            s
+        }
+        Tokenizer::Ascii => "ascii".to_string(),
+        Tokenizer::Trigram(case_sensitive, rd) => {
+            let mut s = "trigram".to_string();
+            if *case_sensitive {
+                s.push_str(" case_sensitive 1");
+            }
+            if *rd > 0 {
+                s.push_str(" remove_diacritics ");
+                s.push_str(&format!("{}", rd));
+            }
+            s
+        }
+    }
+}
+
+pub fn registry_string_of_tokenizer(t: &Tokenizer) -> String {
+    match t {
+        Tokenizer::Unicode61 => {
+            "unicode61 remove_diacritics 1".to_string()
+        }
+        Tokenizer::Porter => {
+            "porter unicode61 remove_diacritics 1".to_string()
+        }
+        _ => string_of_tokenizer(t),
+    }
+}
+
+// ---- CJK classification / doc length ----
+
+pub fn is_cjk(cp: i64) -> bool {
+    (cp >= 0x1100 && cp <= 0x11ff)
+        || (cp >= 0x2e80 && cp <= 0x303e)
+        || (cp >= 0x3040 && cp <= 0x30ff)
+        || (cp >= 0x3105 && cp <= 0x312f)
+        || (cp >= 0x3130 && cp <= 0x318f)
+        || (cp >= 0x31a0 && cp <= 0x31bf)
+        || (cp >= 0x31f0 && cp <= 0x31ff)
+        || (cp >= 0x3400 && cp <= 0x4dbf)
+        || (cp >= 0x4e00 && cp <= 0x9fff)
+        || (cp >= 0xa960 && cp <= 0xa97f)
+        || (cp >= 0xac00 && cp <= 0xd7a3)
+        || (cp >= 0xd7b0 && cp <= 0xd7fb)
+        || (cp >= 0xf900 && cp <= 0xfaff)
+        || (cp >= 0xff66 && cp <= 0xff9d)
+        || (cp >= 0x20000 && cp <= 0x2a6df)
+        || (cp >= 0x2a700 && cp <= 0x2ceaf)
+        || (cp >= 0x2f800 && cp <= 0x2fa1f)
+}
+
+// Minimal UTF-8 decode: (codepoint, byte length);
+// (-1, 1) on an invalid lead/continuation shape.
+pub fn utf8_decode(bytes: &[u8], i: usize) -> (i64, usize) {
+    if i >= bytes.len() {
+        return (-1, 1);
+    }
+    let b0 = bytes[i] as i64;
+    if b0 < 0x80 {
+        return (b0, 1);
+    }
+    let (mut cp, len): (i64, usize) = if b0 >= 0xc2 && b0 <= 0xdf {
+        (b0 & 0x1f, 2)
+    } else if b0 >= 0xe0 && b0 <= 0xef {
+        (b0 & 0x0f, 3)
+    } else if b0 >= 0xf0 && b0 <= 0xf4 {
+        (b0 & 0x07, 4)
+    } else {
+        return (-1, 1);
+    };
+    if i + len > bytes.len() {
+        return (-1, 1);
+    }
+    let mut k: usize = 1;
+    while k < len {
+        let b = bytes[i + k] as i64;
+        if b < 0x80 || b > 0xbf {
+            return (-1, 1);
+        }
+        cp = (cp << 6) | (b & 0x3f);
+        k += 1;
+    }
+    (cp, len)
+}
+
+#[derive(Drop, Clone, Copy, PartialEq)]
+pub enum TokenLenClass {
+    Word,
+    CjkUni,
+    CjkBi,
+}
+
+pub fn token_len_class(token: &str) -> TokenLenClass {
+    let bytes = token.as_bytes();
+    let n = bytes.len();
+    if n == 0 || bytes[0] < 128 {
+        return TokenLenClass::Word;
+    }
+    let mut i: usize = 0;
+    let mut count: i64 = 0;
+    while i < n {
+        let (cp, len) = utf8_decode(bytes, i);
+        if cp < 0 || !is_cjk(cp) {
+            return TokenLenClass::Word;
+        }
+        i += len;
+        count += 1;
+    }
+    if count == 1 {
+        TokenLenClass::CjkUni
+    } else if count == 2 {
+        TokenLenClass::CjkBi
+    } else {
+        TokenLenClass::Word
+    }
+}
+
+pub fn cjk_len_applies(t: &Tokenizer) -> bool {
+    match t {
+        Tokenizer::Unicode61
+        | Tokenizer::Porter
+        | Tokenizer::Unicode61Opts(_, _) => true,
+        Tokenizer::Ascii | Tokenizer::Trigram(_, _) => false,
+    }
+}
+
+// Phase 278: quarter-token units. Word = 4; a maximal
+// CJK unigram/bigram segment = 4 (bigrams uncounted).
+pub fn doc_len_units(t: &Tokenizer, tokens: &Vec<String>) -> i64 {
+    if !cjk_len_applies(t) {
+        return 4 * tokens.len() as i64;
+    }
+    let mut units: i64 = 0;
+    let mut seg: i64 = 0;
+    for token in tokens {
+        match token_len_class(token) {
+            TokenLenClass::Word => {
+                if seg > 0 {
+                    units += 4;
+                    seg = 0;
+                }
+                units += 4;
+            }
+            TokenLenClass::CjkUni => seg += 1,
+            TokenLenClass::CjkBi => {}
+        }
+    }
+    if seg > 0 {
+        units += 4;
+    }
+    units
+}
+
+// ---- tokenization (ascii exact; others S6 gap) ----
+
+// (token, lo, hi) byte spans, duck_fts.ml:1097.
+pub fn tokenize_spans_ascii(text: &str) -> Vec<(String, usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut tokens: Vec<(String, usize, usize)> = Vec::new();
+    let mut buf: Vec<u8> = Vec::new();
+    let mut lo: usize = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let code = bytes[i];
+        if (code >= 0x30 && code <= 0x39)
+            || (code >= 0x41 && code <= 0x5a)
+            || (code >= 0x61 && code <= 0x7a)
+            || code >= 0x80
+        {
+            if buf.is_empty() {
+                lo = i;
+            }
+            buf.push(if code >= 0x41 && code <= 0x5a {
+                code + 32
+            } else {
+                code
+            });
+        } else if !buf.is_empty() {
+            let tok = String::from_utf8(buf.clone())
+                .unwrap_or_default();
+            tokens.push((tok, lo, i));
+            buf.clear();
+        }
+        i += 1;
+    }
+    if !buf.is_empty() {
+        let tok = String::from_utf8(buf).unwrap_or_default();
+        tokens.push((tok, lo, bytes.len()));
+    }
+    tokens
+}
+
+pub fn tokenize_with(t: &Tokenizer, text: &str) -> Vec<String> {
+    // GAP: unicode61/porter/trigram proper is S6
+    // (Duck_tokenizer). Ascii shape stands in for all
+    // kinds in this batch; see file header.
+    let _ = t;
+    tokenize_spans_ascii(text)
+        .into_iter()
+        .map(|(tok, _, _)| tok)
+        .collect()
+}
+
+// ---- query types (duck_fts.ml:1405) ----
+
+#[derive(Drop, Clone)]
+pub enum Leaf {
+    Term(String),
+    Prefix(String),
+    // (tokens, last token is prefix)
+    Phrase(Vec<String>, bool),
+}
+
+#[derive(Drop)]
+pub enum Query {
+    // (leaf, initial-token ^)
+    Leaf(Leaf, bool),
+    And(Vec<Query>),
+    Or(Vec<Query>),
+    Not(Box<Query>, Box<Query>),
+    Near(Vec<Leaf>, i64),
+    // (exclude, column names, sub)
+    Filtered(bool, Vec<String>, Box<Query>),
+}
+
+fn syntax_error(message: &str) -> String {
+    format!("fts syntax error: {}", message)
+}
+
+pub fn leaves_of_word(t: &Tokenizer, word: &str) -> Vec<Leaf> {
+    let bytes = word.as_bytes();
+    let prefix = bytes.len() > 1 && bytes[bytes.len() - 1] == b'*';
+    let bare = if prefix {
+        &word[..word.len() - 1]
+    } else {
+        word
+    };
+    let tokens = tokenize_with(t, bare);
+    if tokens.is_empty() {
+        return vec![Leaf::Term(NEVER_TERM.to_string())];
+    }
+    if tokens.len() == 1 {
+        let single = tokens[0].clone();
+        return vec![if prefix {
+            Leaf::Prefix(single)
+        } else {
+            Leaf::Term(single)
+        }];
+    }
+    // CJK word under unicode61 family: implicit AND of
+    // the unigram/bigram expansion (documented
+    // divergence); otherwise one phrase leaf.
+    let bb = bare.as_bytes();
+    let mut i: usize = 0;
+    let mut has_cjk = false;
+    while i < bb.len() {
+        let (cp, len) = utf8_decode(bb, i);
+        if cp >= 0 && is_cjk(cp) {
+            has_cjk = true;
+            break;
+        }
+        i += len;
+    }
+    if has_cjk && cjk_len_applies(t) {
+        let mut out: Vec<Leaf> = Vec::new();
+        let n = tokens.len();
+        for (idx, tok) in tokens.into_iter().enumerate() {
+            if idx + 1 == n && prefix {
+                out.push(Leaf::Prefix(tok));
+            } else {
+                out.push(Leaf::Term(tok));
+            }
+        }
+        out
+    } else {
+        vec![Leaf::Phrase(tokens, prefix)]
+    }
+}
+
+// ---- query lexer (duck_fts.ml:1494, skeleton) ----
+
+#[derive(Drop)]
+enum Token {
+    Primary(Query),
+    Filter(bool, Vec<String>),
+    And,
+    Or,
+    Not,
+    LParen,
+    RParen,
+}
+
+fn is_space(c: u8) -> bool {
+    c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
+}
+
+#[derive(Drop)]
+struct Lexer {
+    query: String,
+    tokenizer: Tokenizer,
+}
+
+impl Lexer {
+    fn bytes(&self) -> &[u8] {
+        self.query.as_bytes()
+    }
+    fn skip_ws(&self, mut i: usize) -> usize {
+        let b = self.bytes();
+        while i < b.len() && is_space(b[i]) {
+            i += 1;
+        }
+        i
+    }
+    // word scan: stops at space ( ) " : { } ^ (and
+    // caller-specific stops handled by checks after)
+    fn scan_word(&self, i: usize) -> usize {
+        let b = self.bytes();
+        let mut k = i;
+        while k < b.len()
+            && !is_space(b[k])
+            && b[k] != b'('
+            && b[k] != b')'
+            && b[k] != b'"'
+            && b[k] != b':'
+            && b[k] != b'{'
+            && b[k] != b'}'
+            && b[k] != b'^'
+        {
+            k += 1;
+        }
+        k
+    }
+    // phrase at quote i: (leaf, inner, star, past)
+    fn lex_phrase(
+        &self,
+        i: usize,
+    ) -> Result<(Leaf, String, bool, usize), String> {
+        let b = self.bytes();
+        let mut j = i + 1;
+        while j < b.len() && b[j] != b'"' {
+            j += 1;
+        }
+        if j >= b.len() {
+            return Err("unterminated fts phrase".to_string());
+        }
+        let inner = self.query[i + 1..j].to_string();
+        let tokens = tokenize_with(&self.tokenizer, &inner);
+        let star = j + 1 < b.len() && b[j + 1] == b'*';
+        let leaf = if tokens.is_empty() {
+            Leaf::Term(NEVER_TERM.to_string())
+        } else {
+            Leaf::Phrase(tokens, star)
+        };
+        Ok((leaf, inner, star, if star { j + 2 } else { j + 1 }))
+    }
+    // NEAR group, i just past '('
+    fn lex_near(&self, start: usize) -> Result<(Query, usize), String> {
+        let b = self.bytes().to_vec();
+        let n = b.len();
+        let mut leaves: Vec<Leaf> = Vec::new();
+        let mut dropped = false;
+        let mut i = start;
+        loop {
+            i = self.skip_ws(i);
+            if i >= n {
+                return Err("unterminated NEAR group".to_string());
+            }
+            if b[i] == b')' {
+                if leaves.is_empty() && !dropped {
+                    return Err("empty NEAR group".to_string());
+                }
+                if leaves.is_empty() {
+                    leaves.push(Leaf::Term(NEVER_TERM.to_string()));
+                }
+                return Ok((Query::Near(leaves, 10), i + 1));
+            }
+            if b[i] == b',' {
+                // distance
+                let mut j = self.skip_ws(i + 1);
+                let dstart = j;
+                while j < n && b[j] >= b'0' && b[j] <= b'9' {
+                    j += 1;
+                }
+                if j == dstart {
+                    return Err(
+                        "NEAR distance must be an integer".to_string()
+                    );
+                }
+                let d: i64 = match self.query[dstart..j].parse() {
+                    Ok(v) => v,
+                    Err(_) => {
+                        return Err(
+                            "NEAR distance out of range".to_string()
+                        )
+                    }
+                };
+                let j = self.skip_ws(j);
+                if j < n && b[j] == b')' {
+                    if leaves.is_empty() && !dropped {
+                        return Err("empty NEAR group".to_string());
+                    }
+                    if leaves.is_empty() {
+                        leaves.push(Leaf::Term(NEVER_TERM.to_string()));
+                    }
+                    return Ok((Query::Near(leaves, d), j + 1));
+                }
+                return Err(
+                    "expected ) after NEAR distance".to_string()
+                );
+            }
+            if b[i] == b'"' {
+                let (leaf, _, _, j) = self.lex_phrase(i)?;
+                match &leaf {
+                    Leaf::Term(term) if term == NEVER_TERM => {
+                        dropped = true;
+                    }
+                    _ => leaves.push(leaf),
+                }
+                i = j;
+                continue;
+            }
+            // bare word: also stops at ',' and '(' etc.
+            let mut j = i;
+            while j < n
+                && !is_space(b[j])
+                && b[j] != b')'
+                && b[j] != b','
+                && b[j] != b'('
+                && b[j] != b'"'
+                && b[j] != b':'
+                && b[j] != b'{'
+                && b[j] != b'}'
+                && b[j] != b'^'
+            {
+                j += 1;
+            }
+            if j == i {
+                return Err("bad NEAR group".to_string());
+            }
+            let word = self.query[i..j].to_string();
+            if word == "AND" || word == "OR" || word == "NOT"
+                || word == "NEAR"
+            {
+                return Err(format!("operator in NEAR group: {}", word));
+            }
+            let word_leaves = leaves_of_word(&self.tokenizer, &word);
+            if word_leaves.len() == 1 {
+                if let Leaf::Term(term) = &word_leaves[0] {
+                    if term == NEVER_TERM {
+                        dropped = true;
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            for leaf in word_leaves {
+                leaves.push(leaf);
+            }
+            i = j;
+        }
+    }
+    // {title body}: starting at '{'
+    fn lex_column_set(
+        &self,
+        start: usize,
+    ) -> Result<(Vec<String>, usize), String> {
+        let b = self.bytes().to_vec();
+        let n = b.len();
+        let mut names: Vec<String> = Vec::new();
+        let mut i = start + 1;
+        loop {
+            i = self.skip_ws(i);
+            if i >= n {
+                return Err("unterminated column set".to_string());
+            }
+            if b[i] == b'}' {
+                if names.is_empty() {
+                    return Err("empty column set".to_string());
+                }
+                let j = self.skip_ws(i + 1);
+                if j < n && b[j] == b':' {
+                    return Ok((names, j + 1));
+                }
+                return Err("expected : after column set".to_string());
+            }
+            if b[i] == b'"' {
+                let mut j = i + 1;
+                while j < n && b[j] != b'"' {
+                    j += 1;
+                }
+                if j >= n {
+                    return Err(
+                        "unterminated quoted column name".to_string()
+                    );
+                }
+                let name = self.query[i + 1..j].to_string();
+                if name.is_empty() {
+                    return Err("empty column name".to_string());
+                }
+                names.push(name);
+                i = j + 1;
+                continue;
+            }
+            let mut j = i;
+            while j < n
+                && !is_space(b[j])
+                && b[j] != b'}'
+                && b[j] != b'{'
+                && b[j] != b':'
+                && b[j] != b'"'
+                && b[j] != b'('
+                && b[j] != b')'
+                && b[j] != b','
+                && b[j] != b'^'
+            {
+                j += 1;
+            }
+            if j == i {
+                return Err("bad column set".to_string());
+            }
+            names.push(self.query[i..j].to_string());
+            i = j;
+        }
+    }
+    fn lex(&self) -> Result<Vec<Token>, String> {
+        let b = self.bytes().to_vec();
+        let n = b.len();
+        let mut acc: Vec<Token> = Vec::new();
+        let mut after_filter = false;
+        let mut i: usize = 0;
+        loop {
+            i = self.skip_ws(i);
+            if i >= n {
+                return Ok(acc);
+            }
+            let c = b[i];
+            if c == b'(' {
+                acc.push(Token::LParen);
+                after_filter = false;
+                i += 1;
+            } else if c == b')' {
+                acc.push(Token::RParen);
+                after_filter = false;
+                i += 1;
+            } else if c == b'{' {
+                let (names, j) = self.lex_column_set(i)?;
+                acc.push(Token::Filter(false, names));
+                after_filter = true;
+                i = j;
+            } else if c == b'-' {
+                // exclusion column filter (phase 213)
+                let j = self.skip_ws(i + 1);
+                if j < n && b[j] == b'{' {
+                    let (names, k) = self.lex_column_set(j)?;
+                    acc.push(Token::Filter(true, names));
+                    after_filter = true;
+                    i = k;
+                } else if j < n && b[j] == b'"' {
+                    let mut k = j + 1;
+                    while k < n && b[k] != b'"' {
+                        k += 1;
+                    }
+                    if k >= n {
+                        return Err(
+                            "unterminated quoted column name"
+                                .to_string(),
+                        );
+                    }
+                    let name = self.query[j + 1..k].to_string();
+                    let m = self.skip_ws(k + 1);
+                    if name.is_empty() {
+                        return Err("empty column name".to_string());
+                    }
+                    if m < n && b[m] == b':' {
+                        acc.push(Token::Filter(true, vec![name]));
+                        after_filter = true;
+                        i = m + 1;
+                    } else {
+                        return Err("expected : after -column".to_string());
+                    }
+                } else {
+                    let k = self.scan_word(j);
+                    let word = self.query[j..k].to_string();
+                    let m = self.skip_ws(k);
+                    if word.is_empty() {
+                        return Err("unexpected -".to_string());
+                    }
+                    if word == "AND" || word == "OR" || word == "NOT" {
+                        return Err(format!("unexpected {}", word));
+                    }
+                    if m < n && b[m] == b':' {
+                        acc.push(Token::Filter(true, vec![word]));
+                        after_filter = true;
+                        i = m + 1;
+                    } else {
+                        return Err("expected : after -column".to_string());
+                    }
+                }
+            } else if c == b'}' || c == b':' {
+                return Err(
+                    "unexpected column filter punctuation".to_string()
+                );
+            } else if c == b'^' {
+                let j = self.skip_ws(i + 1);
+                if j >= n {
+                    return Err("unexpected end after ^".to_string());
+                }
+                if b[j] == b'"' {
+                    let (leaf, _, _, k) = self.lex_phrase(j)?;
+                    let m = self.skip_ws(k);
+                    if m < n && b[m] == b':' {
+                        return Err("unexpected : after ^phrase".to_string());
+                    }
+                    acc.push(Token::Primary(Query::Leaf(leaf, true)));
+                    after_filter = false;
+                    i = k;
+                } else if b[j] == b'(' || b[j] == b')' || b[j] == b'{'
+                    || b[j] == b'}' || b[j] == b':' || b[j] == b'^'
+                {
+                    return Err("unexpected punctuation after ^".to_string());
+                } else {
+                    let k = self.scan_word(j);
+                    let word = self.query[j..k].to_string();
+                    let m = self.skip_ws(k);
+                    if word == "AND" || word == "OR" || word == "NOT" {
+                        return Err(format!("unexpected {} after ^", word));
+                    }
+                    if m < n && b[m] == b':' {
+                        return Err("unexpected : after ^term".to_string());
+                    }
+                    if word == "NEAR" && m < n && b[m] == b'(' {
+                        return Err("unexpected ( after ^NEAR".to_string());
+                    }
+                    let wb = word.as_bytes();
+                    let prefix = wb.len() > 1 && wb[wb.len() - 1] == b'*';
+                    let bare = if prefix {
+                        &word[..word.len() - 1]
+                    } else {
+                        &word[..]
+                    };
+                    let tokens = tokenize_with(&self.tokenizer, bare);
+                    let leaf = if tokens.is_empty() {
+                        Leaf::Term(NEVER_TERM.to_string())
+                    } else if tokens.len() == 1 {
+                        if prefix {
+                            Leaf::Prefix(tokens[0].clone())
+                        } else {
+                            Leaf::Term(tokens[0].clone())
+                        }
+                    } else {
+                        Leaf::Phrase(tokens, prefix)
+                    };
+                    acc.push(Token::Primary(Query::Leaf(leaf, true)));
+                    after_filter = false;
+                    i = k;
+                }
+            } else if c == b'"' {
+                let (leaf, inner, star, j) = self.lex_phrase(i)?;
+                let k = self.skip_ws(j);
+                if !star && k < n && b[k] == b':' {
+                    if after_filter {
+                        return Err(
+                            "column filter target cannot be filtered"
+                                .to_string(),
+                        );
+                    }
+                    acc.push(Token::Filter(false, vec![inner]));
+                    after_filter = true;
+                    i = k + 1;
+                } else {
+                    acc.push(Token::Primary(Query::Leaf(leaf, false)));
+                    after_filter = false;
+                    i = j;
+                }
+            } else {
+                let j = self.scan_word(i);
+                let word = self.query[i..j].to_string();
+                let k = self.skip_ws(j);
+                if k < n && b[k] == b':' {
+                    if word == "AND" || word == "OR" || word == "NOT" {
+                        return Err(format!("unexpected {}", word));
+                    }
+                    if after_filter {
+                        return Err(
+                            "column filter target cannot be filtered"
+                                .to_string(),
+                        );
+                    }
+                    acc.push(Token::Filter(false, vec![word]));
+                    after_filter = true;
+                    i = k + 1;
+                } else if word == "AND" {
+                    acc.push(Token::And);
+                    after_filter = false;
+                    i = j;
+                } else if word == "OR" {
+                    acc.push(Token::Or);
+                    after_filter = false;
+                    i = j;
+                } else if word == "NOT" {
+                    acc.push(Token::Not);
+                    after_filter = false;
+                    i = j;
+                } else if word == "NEAR" {
+                    if k < n && b[k] == b'(' {
+                        let (near, j2) = self.lex_near(k + 1)?;
+                        acc.push(Token::Primary(near));
+                        after_filter = false;
+                        i = j2;
+                    } else {
+                        // bare NEAR is an ordinary term
+                        let tokens =
+                            tokenize_with(&self.tokenizer, "near");
+                        let leaf = if tokens.is_empty() {
+                            Leaf::Term(NEVER_TERM.to_string())
+                        } else if tokens.len() == 1 {
+                            Leaf::Term(tokens[0].clone())
+                        } else {
+                            Leaf::Phrase(tokens, false)
+                        };
+                        acc.push(Token::Primary(Query::Leaf(leaf, false)));
+                        after_filter = false;
+                        i = j;
+                    }
+                } else {
+                    let leaves = leaves_of_word(&self.tokenizer, &word);
+                    if leaves.len() == 1 {
+                        let leaf = leaves.into_iter().next().unwrap();
+                        acc.push(Token::Primary(Query::Leaf(leaf, false)));
+                    } else if !leaves.is_empty() {
+                        let parts: Vec<Query> = leaves
+                            .into_iter()
+                            .map(|l| Query::Leaf(l, false))
+                            .collect();
+                        acc.push(Token::Primary(Query::And(parts)));
+                    }
+                    after_filter = false;
+                    i = j;
+                }
+            }
+        }
+    }
+}
+
+// ---- query parser (duck_fts.ml:1868) ----
+// Precedence OR < AND < NOT (left-assoc), implicit AND
+// only between phrase-ish primaries.
+
+#[derive(Drop)]
+struct Parser {
+    toks: Vec<Option<Token>>,
+    pos: usize,
+    depth: i64,
+}
+
+impl Parser {
+    fn peek_kind(&self) -> i64 {
+        // 0 none 1 primary 2 filter 3 and 4 or 5 not 6 ( 7 )
+        if self.pos >= self.toks.len() {
+            return 0;
+        }
+        match &self.toks[self.pos] {
+            None => 0,
+            Some(Token::Primary(_)) => 1,
+            Some(Token::Filter(_, _)) => 2,
+            Some(Token::And) => 3,
+            Some(Token::Or) => 4,
+            Some(Token::Not) => 5,
+            Some(Token::LParen) => 6,
+            Some(Token::RParen) => 7,
+        }
+    }
+    fn bump(&mut self) -> Option<Token> {
+        if self.pos >= self.toks.len() {
+            return None;
+        }
+        let t = self.toks[self.pos].take();
+        self.pos += 1;
+        t
+    }
+    fn parse_or(&mut self) -> Result<Query, String> {
+        let first = self.parse_and()?;
+        let mut parts: Vec<Query> = vec![first];
+        while self.peek_kind() == 4 {
+            self.bump();
+            parts.push(self.parse_and()?);
+        }
+        if parts.len() == 1 {
+            Ok(parts.into_iter().next().unwrap())
+        } else {
+            Ok(Query::Or(parts))
+        }
+    }
+    fn parse_and(&mut self) -> Result<Query, String> {
+        let first = self.parse_not()?;
+        let mut parts: Vec<Query> = vec![first];
+        while self.peek_kind() == 3 {
+            self.bump();
+            parts.push(self.parse_not()?);
+        }
+        if parts.len() == 1 {
+            Ok(parts.into_iter().next().unwrap())
+        } else {
+            Ok(Query::And(parts))
+        }
+    }
+    fn parse_not(&mut self) -> Result<Query, String> {
+        let mut lhs = self.parse_unary()?;
+        while self.peek_kind() == 5 {
+            self.bump();
+            let rhs = self.parse_unary()?;
+            lhs = Query::Not(Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
+    }
+    fn parse_unary(&mut self) -> Result<Query, String> {
+        let (q, phraseish) = self.parse_primary()?;
+        if !phraseish {
+            return Ok(q);
+        }
+        let mut parts: Vec<Query> = vec![q];
+        while self.peek_kind() == 1 || self.peek_kind() == 2 {
+            let (next, next_phraseish) = self.parse_primary()?;
+            if !next_phraseish {
+                return Err(syntax_error(
+                    "parenthesized group needs an operator",
+                ));
+            }
+            parts.push(next);
+        }
+        if parts.len() == 1 {
+            Ok(parts.into_iter().next().unwrap())
+        } else {
+            Ok(Query::And(parts))
+        }
+    }
+    // (query, phraseish)
+    fn parse_primary(&mut self) -> Result<(Query, bool), String> {
+        match self.peek_kind() {
+            1 => match self.bump() {
+                Some(Token::Primary(q)) => Ok((q, true)),
+                _ => Err(syntax_error("unexpected end of query")),
+            },
+            2 => {
+                let (exclude, names) = match self.bump() {
+                    Some(Token::Filter(e, ns)) => (e, ns),
+                    _ => {
+                        return Err(syntax_error(
+                            "unexpected end of query",
+                        ))
+                    }
+                };
+                self.depth += 1;
+                if self.depth > 512 {
+                    return Err(syntax_error("fts query nesting too deep"));
+                }
+                if self.peek_kind() == 2 {
+                    return Err(syntax_error(
+                        "column filter target cannot be filtered",
+                    ));
+                }
+                let result = self.parse_primary();
+                self.depth -= 1;
+                let (q, phraseish) = result?;
+                Ok((
+                    Query::Filtered(exclude, names, Box::new(q)),
+                    phraseish,
+                ))
+            }
+            6 => {
+                self.bump();
+                self.depth += 1;
+                if self.depth > 512 {
+                    return Err(syntax_error("fts query nesting too deep"));
+                }
+                let result = self.parse_or();
+                self.depth -= 1;
+                let q = result?;
+                if self.peek_kind() == 7 {
+                    self.bump();
+                    Ok((q, false))
+                } else {
+                    Err(syntax_error("expected )"))
+                }
+            }
+            3 => Err(syntax_error("unexpected AND")),
+            4 => Err(syntax_error("unexpected OR")),
+            5 => Err(syntax_error("unexpected NOT")),
+            7 => Err(syntax_error("unexpected )")),
+            _ => Err(syntax_error("unexpected end of query")),
+        }
+    }
+}
+
+pub fn parse_query(
+    tokenizer: &Tokenizer,
+    query: &str,
+) -> Result<Query, String> {
+    let lexer = Lexer {
+        query: query.to_string(),
+        tokenizer: tokenizer.clone(),
+    };
+    let toks = match lexer.lex() {
+        Ok(t) => t,
+        Err(message) => return Err(syntax_error(&message)),
+    };
+    if toks.is_empty() {
+        return Err("empty fts query".to_string());
+    }
+    let mut parser = Parser {
+        toks: toks.into_iter().map(Some).collect(),
+        pos: 0,
+        depth: 0,
+    };
+    let q = parser.parse_or()?;
+    if parser.pos < parser.toks.len() {
+        return Err(syntax_error("unexpected trailing input"));
+    }
+    Ok(q)
+}
+
+// ---- posting index ----
+
+#[derive(Drop, Clone)]
+pub struct Posting {
+    pub did: u32,
+    pub col: u32,
+    pub positions: Vec<u32>,
+}
+
+#[derive(Drop)]
+pub struct Doc {
+    pub key: String,
+    pub did: u32,
+    pub ord: u32,
+    // quarter-token units (doc_len_units)
+    pub len: i64,
+    // distinct terms, first-seen order
+    pub terms: Vec<String>,
+}
+
+#[derive(Drop)]
+pub struct Index {
+    pub name: String,
+    pub table: String,
+    pub columns: Vec<String>,
+    pub tokenizer: Tokenizer,
+    // did -> doc, None for removed docs
+    pub docs: Vec<Option<Doc>>,
+    pub postings: HashMap<String, Vec<Posting>>,
+    pub next_did: u32,
+    pub total_len: i64,
+    pub n_docs: i64,
+}
+
+pub fn empty_index(
+    name: &str,
+    table: &str,
+    columns: Vec<String>,
+    tokenizer: Tokenizer,
+) -> Index {
+    Index {
+        name: name.to_string(),
+        table: table.to_string(),
+        columns,
+        tokenizer,
+        docs: Vec::new(),
+        postings: HashMap::new(),
+        next_did: 0,
+        total_len: 0,
+        n_docs: 0,
+    }
+}
+
+// Add one doc: column_texts[i] is indexed column i's
+// text (missing columns count as empty, extra ignored
+// by the caller's column list shape in OCaml; here
+// texts beyond columns are still indexed under their
+// position so weights/filters see them -- callers
+// pass exactly columns.len() texts).
+pub fn add_doc(
+    idx: &mut Index,
+    key: &str,
+    ord: u32,
+    column_texts: &Vec<String>,
+) -> u32 {
+    let did = idx.next_did;
+    idx.next_did += 1;
+    let mut all_tokens: Vec<String> = Vec::new();
+    let mut terms: Vec<String> = Vec::new();
+    for (col, text) in column_texts.iter().enumerate() {
+        let tokens = tokenize_with(&idx.tokenizer, text);
+        // group positions per distinct term in this col
+        let mut col_terms: Vec<String> = Vec::new();
+        let mut col_positions: Vec<Vec<u32>> = Vec::new();
+        for (pos, tok) in tokens.iter().enumerate() {
+            let mut found: Option<usize> = None;
+            for (k, t) in col_terms.iter().enumerate() {
+                if t == tok {
+                    found = Some(k);
+                    break;
+                }
+            }
+            match found {
+                Some(k) => col_positions[k].push(pos as u32),
+                None => {
+                    col_terms.push(tok.clone());
+                    col_positions.push(vec![pos as u32]);
+                }
+            }
+            if !terms.contains(tok) {
+                terms.push(tok.clone());
+            }
+        }
+        for (k, tok) in col_terms.into_iter().enumerate() {
+            let positions = col_positions[k].clone();
+            idx.postings
+                .entry(tok)
+                .or_insert_with(Vec::new)
+                .push(Posting {
+                    did,
+                    col: col as u32,
+                    positions,
+                });
+        }
+        for tok in tokens {
+            all_tokens.push(tok);
+        }
+    }
+    let len = doc_len_units(&idx.tokenizer, &all_tokens);
+    idx.total_len += len;
+    idx.n_docs += 1;
+    while (idx.docs.len() as u32) <= did {
+        idx.docs.push(None);
+    }
+    idx.docs[did as usize] = Some(Doc {
+        key: key.to_string(),
+        did,
+        ord,
+        len,
+        terms,
+    });
+    did
+}
+
+pub fn remove_doc(idx: &mut Index, did: u32) -> bool {
+    if (did as usize) >= idx.docs.len() {
+        return false;
+    }
+    let doc = match idx.docs[did as usize].take() {
+        Some(d) => d,
+        None => return false,
+    };
+    idx.total_len -= doc.len;
+    idx.n_docs -= 1;
+    for term in &doc.terms {
+        if let Some(entries) = idx.postings.get_mut(term) {
+            entries.retain(|e| e.did != did);
+        }
+    }
+    true
+}
+
+pub fn postings_of<'a>(
+    idx: &'a Index,
+    token: &str,
+) -> Option<&'a Vec<Posting>> {
+    idx.postings.get(token)
+}
+
+pub fn tokens_with_prefix(idx: &Index, prefix: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for token in idx.postings.keys() {
+        if token.len() >= prefix.len()
+            && token.starts_with(prefix)
+        {
+            out.push(token.clone());
+        }
+    }
+    out
+}
+
+// document frequency of a plain term (docs, any column)
+pub fn df_of(idx: &Index, token: &str) -> i64 {
+    match idx.postings.get(token) {
+        None => 0,
+        Some(entries) => {
+            let mut seen: Vec<u32> = Vec::new();
+            for e in entries {
+                if !seen.contains(&e.did) {
+                    seen.push(e.did);
+                }
+            }
+            seen.len() as i64
+        }
+    }
+}
+
+// ---- leaf evaluation / bm25 ----
+
+#[derive(Drop, Clone, Copy)]
+pub struct Occ {
+    pub col: u32,
+    pub start: u32,
+    pub len: u32,
+}
+
+#[derive(Drop)]
+struct LeafSlot {
+    leaf: Leaf,
+    filter: Option<Vec<u32>>,
+    initial: bool,
+}
+
+#[derive(Drop)]
+struct LeafInfo {
+    tf: Vec<f64>,
+    present: Vec<bool>,
+    doc_ids: Vec<u32>,
+    idf: f64,
+    occ: Vec<Vec<Occ>>,
+}
+
+#[derive(Drop)]
+enum AQuery {
+    Leaf(usize),
+    And(Vec<AQuery>),
+    Or(Vec<AQuery>),
+    Not(Box<AQuery>, Box<AQuery>),
+    Near(Vec<usize>, i64),
+}
+
+fn weight_of(weights: &Vec<f64>, col: u32) -> f64 {
+    if (col as usize) < weights.len() {
+        weights[col as usize]
+    } else {
+        1.0
+    }
+}
+
+fn col_kept(filter: &Option<Vec<u32>>, col: u32) -> bool {
+    match filter {
+        None => true,
+        Some(cols) => cols.contains(&col),
+    }
+}
+
+// Kept occurrences of a leaf per did: (did, occ).
+// Filter/initial already applied, as in leaf_info
+// (kept occurrences drive tf and df alike).
+fn leaf_occurrences(
+    idx: &Index,
+    slot: &LeafSlot,
+) -> Vec<(u32, Occ)> {
+    let mut out: Vec<(u32, Occ)> = Vec::new();
+    let mut push_entry = |out: &mut Vec<(u32, Occ)>,
+                          did: u32,
+                          col: u32,
+                          start: u32,
+                          len: u32| {
+        if col_kept(&slot.filter, col)
+            && (!slot.initial || start == 0)
+        {
+            out.push((did, Occ { col, start, len }));
+        }
+    };
+    match &slot.leaf {
+        Leaf::Term(token) => {
+            if let Some(entries) = idx.postings.get(token) {
+                for e in entries {
+                    for pos in &e.positions {
+                        push_entry(&mut out, e.did, e.col, *pos, 1);
+                    }
+                }
+            }
+        }
+        Leaf::Prefix(prefix) => {
+            for token in tokens_with_prefix(idx, prefix) {
+                if let Some(entries) = idx.postings.get(&token) {
+                    for e in entries {
+                        for pos in &e.positions {
+                            push_entry(
+                                &mut out, e.did, e.col, *pos, 1,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        Leaf::Phrase(tokens, prefix_last) => {
+            if tokens.len() == 1 && *prefix_last {
+                // Phrase ([only], true) = Prefix only
+                for token in tokens_with_prefix(idx, &tokens[0]) {
+                    if let Some(entries) = idx.postings.get(&token) {
+                        for e in entries {
+                            for pos in &e.positions {
+                                push_entry(
+                                    &mut out, e.did, e.col, *pos, 1,
+                                );
+                            }
+                        }
+                    }
+                }
+            } else if !tokens.is_empty() {
+                if let Some(entries) = idx.postings.get(&tokens[0]) {
+                    for e in entries {
+                        for start in &e.positions {
+                            let mut ok = true;
+                            let mut j: usize = 1;
+                            while j < tokens.len() {
+                                let want = start + j as u32;
+                                let is_last = j + 1 == tokens.len();
+                                let hit = if is_last && *prefix_last {
+                                    has_pos_prefix(
+                                        idx, &tokens[j], e.did,
+                                        e.col, want,
+                                    )
+                                } else {
+                                    has_pos(
+                                        idx, &tokens[j], e.did,
+                                        e.col, want,
+                                    )
+                                };
+                                if !hit {
+                                    ok = false;
+                                    break;
+                                }
+                                j += 1;
+                            }
+                            if ok {
+                                push_entry(
+                                    &mut out,
+                                    e.did,
+                                    e.col,
+                                    *start,
+                                    tokens.len() as u32,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn has_pos(
+    idx: &Index,
+    token: &str,
+    did: u32,
+    col: u32,
+    pos: u32,
+) -> bool {
+    match idx.postings.get(token) {
+        None => false,
+        Some(entries) => entries.iter().any(|e| {
+            e.did == did && e.col == col && e.positions.contains(&pos)
+        }),
+    }
+}
+
+fn has_pos_prefix(
+    idx: &Index,
+    prefix: &str,
+    did: u32,
+    col: u32,
+    pos: u32,
+) -> bool {
+    for token in tokens_with_prefix(idx, prefix) {
+        if has_pos(idx, &token, did, col, pos) {
+            return true;
+        }
+    }
+    false
+}
+
+fn leaf_info(
+    idx: &Index,
+    n_docs: i64,
+    weights: &Vec<f64>,
+    slot: &LeafSlot,
+) -> LeafInfo {
+    let size = idx.next_did as usize;
+    let mut tf: Vec<f64> = vec![0.0; size];
+    let mut present: Vec<bool> = vec![false; size];
+    let mut occ: Vec<Vec<Occ>> = Vec::new();
+    let mut k: usize = 0;
+    while k < size {
+        occ.push(Vec::new());
+        k += 1;
+    }
+    let mut doc_ids: Vec<u32> = Vec::new();
+    for (did, o) in leaf_occurrences(idx, slot) {
+        let d = did as usize;
+        if d >= size {
+            continue;
+        }
+        if !present[d] {
+            present[d] = true;
+            doc_ids.push(did);
+        }
+        tf[d] += weight_of(weights, o.col);
+        occ[d].push(o);
+    }
+    let df = doc_ids.len() as f64;
+    let raw = ((n_docs as f64 - df + 0.5) / (df + 0.5)).ln();
+    let idf = if raw > 1e-6 { raw } else { 1e-6 };
+    LeafInfo {
+        tf,
+        present,
+        doc_ids,
+        idf,
+        occ,
+    }
+}
+
+fn bm25_contrib(idf: f64, f: f64, doc_len: i64, avg_len: f64) -> f64 {
+    idf * f * 2.2
+        / (f + 1.2 * (0.25 + 0.75 * doc_len as f64 / avg_len))
+}
+
+// NEAR participating tf per leaf, None when no
+// combination matches (duck_fts.ml:7665). Distance:
+// max_start - (min_start + min_len) <= distance,
+// one column; the same occurrence may serve
+// repeated leaves.
+fn near_participating_tf(
+    infos: &Vec<LeafInfo>,
+    ids: &Vec<usize>,
+    weights: &Vec<f64>,
+    did: u32,
+    distance: i64,
+) -> Option<Vec<f64>> {
+    let d = did as usize;
+    let mut per_leaf: Vec<Vec<Occ>> = Vec::new();
+    for id in ids {
+        let occs = if d < infos[*id].occ.len() {
+            infos[*id].occ[d].clone()
+        } else {
+            Vec::new()
+        };
+        if occs.is_empty() {
+            return None;
+        }
+        per_leaf.push(occs);
+    }
+    let mut participating: Vec<Vec<Occ>> =
+        vec![Vec::new(); per_leaf.len()];
+    let mut matched = false;
+    fn go(
+        per_leaf: &Vec<Vec<Occ>>,
+        at: usize,
+        col: i64,
+        min_start: i64,
+        min_len: i64,
+        max_start: i64,
+        chosen: &mut Vec<Occ>,
+        participating: &mut Vec<Vec<Occ>>,
+        matched: &mut bool,
+        distance: i64,
+    ) {
+        if at >= per_leaf.len() {
+            if max_start - (min_start + min_len) <= distance {
+                *matched = true;
+                for (i, occ) in chosen.iter().enumerate() {
+                    let already = participating[i].iter().any(|o| {
+                        o.col == occ.col
+                            && o.start == occ.start
+                            && o.len == occ.len
+                    });
+                    if !already {
+                        participating[i].push(*occ);
+                    }
+                }
+            }
+            return;
+        }
+        for occ in &per_leaf[at] {
+            if col < 0 || occ.col as i64 == col {
+                let col2 = if col < 0 { occ.col as i64 } else { col };
+                let start = occ.start as i64;
+                let (min_start2, min_len2) = if start < min_start {
+                    (start, occ.len as i64)
+                } else if start == min_start {
+                    (min_start, min_len.max(occ.len as i64))
+                } else {
+                    (min_start, min_len)
+                };
+                chosen.push(*occ);
+                go(
+                    per_leaf,
+                    at + 1,
+                    col2,
+                    min_start2,
+                    min_len2,
+                    max_start.max(start),
+                    chosen,
+                    participating,
+                    matched,
+                    distance,
+                );
+                chosen.pop();
+            }
+        }
+    }
+    let mut chosen: Vec<Occ> = Vec::new();
+    go(
+        &per_leaf,
+        0,
+        -1,
+        i64::MAX,
+        0,
+        i64::MIN,
+        &mut chosen,
+        &mut participating,
+        &mut matched,
+        distance,
+    );
+    if !matched {
+        return None;
+    }
+    let mut tfs: Vec<f64> = Vec::new();
+    for set in &participating {
+        let mut acc = 0.0;
+        for occ in set {
+            acc += weight_of(weights, occ.col);
+        }
+        tfs.push(acc);
+    }
+    Some(tfs)
+}
+
+// Positive contribution, or NaN for no match.
+fn eval_query(
+    q: &AQuery,
+    infos: &Vec<LeafInfo>,
+    weights: &Vec<f64>,
+    did: u32,
+    doc_len: i64,
+    avg_len: f64,
+) -> f64 {
+    match q {
+        AQuery::Leaf(id) => {
+            let info = &infos[*id];
+            if !info.present[did as usize] {
+                f64::NAN
+            } else {
+                bm25_contrib(
+                    info.idf,
+                    info.tf[did as usize],
+                    doc_len,
+                    avg_len,
+                )
+            }
+        }
+        AQuery::And(parts) => {
+            let mut acc = 0.0;
+            for part in parts {
+                let c =
+                    eval_query(part, infos, weights, did, doc_len, avg_len);
+                if c.is_nan() {
+                    return f64::NAN;
+                }
+                acc += c;
+            }
+            acc
+        }
+        AQuery::Or(parts) => {
+            let mut matched = false;
+            let mut acc = 0.0;
+            for part in parts {
+                let c =
+                    eval_query(part, infos, weights, did, doc_len, avg_len);
+                if !c.is_nan() {
+                    matched = true;
+                    acc += c;
+                }
+            }
+            if matched {
+                acc
+            } else {
+                f64::NAN
+            }
+        }
+        AQuery::Not(lhs, rhs) => {
+            let l =
+                eval_query(lhs, infos, weights, did, doc_len, avg_len);
+            if l.is_nan() {
+                return f64::NAN;
+            }
+            let r =
+                eval_query(rhs, infos, weights, did, doc_len, avg_len);
+            if r.is_nan() {
+                l
+            } else {
+                f64::NAN
+            }
+        }
+        AQuery::Near(ids, distance) => {
+            match near_participating_tf(
+                infos, ids, weights, did, *distance,
+            ) {
+                None => f64::NAN,
+                Some(tfs) => {
+                    let mut acc = 0.0;
+                    for (k, id) in ids.iter().enumerate() {
+                        acc += bm25_contrib(
+                            infos[*id].idf,
+                            tfs[k],
+                            doc_len,
+                            avg_len,
+                        );
+                    }
+                    acc
+                }
+            }
+        }
+    }
+}
+
+#[derive(Drop, Clone, Copy, PartialEq)]
+pub struct Hit {
+    // sqlite-signed: negative, lower is better
+    pub score: f64,
+    pub ord: u32,
+    pub did: u32,
+}
+
+fn lower_ascii(s: &str) -> String {
+    s.to_lowercase()
+}
+
+// evaluate_index_gen without marks (duck_fts.ml:7733).
+pub fn evaluate_index(
+    idx: &Index,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Result<Vec<Hit>, String> {
+    for w in weights {
+        if w.is_nan() || w.is_infinite() {
+            return Err("bad fts weight: not finite".to_string());
+        }
+    }
+    let parsed = parse_query(&idx.tokenizer, query)?;
+    // column filter names: case-insensitive; not a
+    // table column is an error, a table column that
+    // is not indexed matches nothing
+    fn validate(
+        q: &Query,
+        table_columns: &Vec<String>,
+    ) -> Result<(), String> {
+        match q {
+            Query::Leaf(_, _) | Query::Near(_, _) => Ok(()),
+            Query::And(parts) | Query::Or(parts) => {
+                for part in parts {
+                    validate(part, table_columns)?;
+                }
+                Ok(())
+            }
+            Query::Not(lhs, rhs) => {
+                validate(lhs, table_columns)?;
+                validate(rhs, table_columns)
+            }
+            Query::Filtered(_, names, sub) => {
+                for name in names {
+                    let known = table_columns
+                        .iter()
+                        .any(|c| lower_ascii(c) == lower_ascii(name));
+                    if !known {
+                        return Err(format!("no such column: {}", name));
+                    }
+                }
+                validate(sub, table_columns)
+            }
+        }
+    }
+    validate(&parsed, table_columns)?;
+    let n_docs = idx.n_docs;
+    if n_docs == 0 {
+        return Ok(Vec::new());
+    }
+    let avg = idx.total_len as f64 / n_docs as f64;
+    let avg_len = if avg <= 0.0 { 1.0 } else { avg };
+    // number the leaves; positive = not under NOT rhs
+    let mut leaves: Vec<LeafSlot> = Vec::new();
+    let mut positive: Vec<usize> = Vec::new();
+    fn cols_of(idx: &Index, names: &Vec<String>) -> Vec<u32> {
+        let mut cols: Vec<u32> = Vec::new();
+        for name in names {
+            for (i, column) in idx.columns.iter().enumerate() {
+                if lower_ascii(column) == lower_ascii(name) {
+                    if !cols.contains(&(i as u32)) {
+                        cols.push(i as u32);
+                    }
+                    break;
+                }
+            }
+        }
+        cols.sort_unstable();
+        cols
+    }
+    fn annotate(
+        idx: &Index,
+        q: Query,
+        under_not: bool,
+        filter: &Option<Vec<u32>>,
+        leaves: &mut Vec<LeafSlot>,
+        positive: &mut Vec<usize>,
+    ) -> AQuery {
+        match q {
+            Query::Leaf(leaf, initial) => {
+                let id = leaves.len();
+                leaves.push(LeafSlot {
+                    leaf,
+                    filter: filter.clone(),
+                    initial,
+                });
+                if !under_not {
+                    positive.push(id);
+                }
+                AQuery::Leaf(id)
+            }
+            Query::And(parts) => AQuery::And(
+                parts
+                    .into_iter()
+                    .map(|p| {
+                        annotate(
+                            idx, p, under_not, filter, leaves, positive,
+                        )
+                    })
+                    .collect(),
+            ),
+            Query::Or(parts) => AQuery::Or(
+                parts
+                    .into_iter()
+                    .map(|p| {
+                        annotate(
+                            idx, p, under_not, filter, leaves, positive,
+                        )
+                    })
+                    .collect(),
+            ),
+            Query::Not(lhs, rhs) => AQuery::Not(
+                Box::new(annotate(
+                    idx, *lhs, under_not, filter, leaves, positive,
+                )),
+                Box::new(annotate(
+                    idx, *rhs, true, filter, leaves, positive,
+                )),
+            ),
+            Query::Near(near_leaves, distance) => {
+                let mut ids: Vec<usize> = Vec::new();
+                for leaf in near_leaves {
+                    let id = leaves.len();
+                    leaves.push(LeafSlot {
+                        leaf,
+                        filter: filter.clone(),
+                        initial: false,
+                    });
+                    if !under_not {
+                        positive.push(id);
+                    }
+                    ids.push(id);
+                }
+                AQuery::Near(ids, distance)
+            }
+            Query::Filtered(exclude, names, sub) => {
+                let named = cols_of(idx, &names);
+                let cols: Vec<u32> = if exclude {
+                    (0..idx.columns.len() as u32)
+                        .filter(|c| !named.contains(c))
+                        .collect()
+                } else {
+                    named
+                };
+                let filter2 = match filter {
+                    None => Some(cols),
+                    Some(current) => Some(
+                        current
+                            .iter()
+                            .cloned()
+                            .filter(|c| cols.contains(c))
+                            .collect(),
+                    ),
+                };
+                annotate(
+                    idx, *sub, under_not, &filter2, leaves, positive,
+                )
+            }
+        }
+    }
+    let annotated = annotate(
+        idx,
+        parsed,
+        false,
+        &None,
+        &mut leaves,
+        &mut positive,
+    );
+    if limit <= 0 {
+        return Ok(Vec::new());
+    }
+    let infos: Vec<LeafInfo> = leaves
+        .iter()
+        .map(|slot| leaf_info(idx, n_docs, weights, slot))
+        .collect();
+    // candidate union over positive leaves
+    let mut cand: Vec<u32> = Vec::new();
+    for id in &positive {
+        for did in &infos[*id].doc_ids {
+            if !cand.contains(did) {
+                cand.push(*did);
+            }
+        }
+    }
+    let mut hits: Vec<Hit> = Vec::new();
+    for did in cand {
+        let doc = match idx.docs.get(did as usize) {
+            Some(Some(doc)) => doc,
+            _ => continue,
+        };
+        let contrib =
+            eval_query(&annotated, &infos, weights, did, doc.len, avg_len);
+        if !contrib.is_nan() {
+            hits.push(Hit {
+                score: -contrib,
+                ord: doc.ord,
+                did,
+            });
+        }
+    }
+    hits.sort_unstable_by(|a, b| {
+        if a.score < b.score {
+            core::cmp::Ordering::Less
+        } else if a.score > b.score {
+            core::cmp::Ordering::Greater
+        } else {
+            a.ord.cmp(&b.ord)
+        }
+    });
+    hits.truncate(limit as usize);
+    Ok(hits)
+}
+
+pub fn search_weighted(
+    idx: &Index,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Result<Vec<Hit>, String> {
+    evaluate_index(idx, table_columns, query, limit, weights)
+}
+
+pub fn search(
+    idx: &Index,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+) -> Result<Vec<Hit>, String> {
+    evaluate_index(idx, table_columns, query, limit, &Vec::new())
+}
+
+// ---- synthetic self-test (batch 1) ----
+// Hand-computed expectations: 5 docs, single column.
+//   d0 "alpha beta beta"        len 12 units
+//   d1 "alpha gamma"            len 8
+//   d2 "beta gamma gamma gamma" len 16
+//   d3 "delta"                  len 4
+//   d4 "epsilon zeta"           len 8
+// total_len 48, avg_len 9.6, N 5.
+// df(alpha)=df(beta)=df(gamma)=2
+//   idf = ln((5-2+.5)/2.5) = ln 1.4 = 0.336472237
+// df(delta)=1, idf = ln(4.5/1.5) = ln 3 = 1.098612289
+// score = -(idf * tf * 2.2 /
+//           (tf + 1.2*(0.25 + 0.75*len/9.6)))
+
+fn check(name: &str, ok: bool, fails: &mut i64) {
+    if ok {
+        println!("ok {}", name);
+    } else {
+        println!("FAIL {}", name);
+        *fails += 1;
+    }
+}
+
+fn hit_ords(hits: &Vec<Hit>) -> Vec<u32> {
+    hits.iter().map(|h| h.ord).collect()
+}
+
+fn approx(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.000000001
+}
+
+pub fn selftest() -> i64 {
+    let mut fails: i64 = 0;
+    let cols = vec!["body".to_string()];
+    let mut idx = empty_index(
+        "ft",
+        "docs",
+        cols.clone(),
+        Tokenizer::Unicode61,
+    );
+    add_doc(&mut idx, "k0", 0, &vec!["alpha beta beta".to_string()]);
+    add_doc(&mut idx, "k1", 1, &vec!["alpha gamma".to_string()]);
+    add_doc(
+        &mut idx,
+        "k2",
+        2,
+        &vec!["beta gamma gamma gamma".to_string()],
+    );
+    add_doc(&mut idx, "k3", 3, &vec!["delta".to_string()]);
+    add_doc(&mut idx, "k4", 4, &vec!["epsilon zeta".to_string()]);
+    check("n_docs", idx.n_docs == 5, &mut fails);
+    check("total_len", idx.total_len == 48, &mut fails);
+    check("terms", idx.postings.len() == 6, &mut fails);
+    check("df alpha", df_of(&idx, "alpha") == 2, &mut fails);
+    check("df gamma", df_of(&idx, "gamma") == 2, &mut fails);
+    let beta_post = postings_of(&idx, "beta").unwrap();
+    check(
+        "beta postings",
+        beta_post.len() == 2
+            && beta_post[0].did == 0
+            && beta_post[0].positions == vec![1, 2]
+            && beta_post[1].did == 2
+            && beta_post[1].positions == vec![0],
+        &mut fails,
+    );
+    // simple term query + bm25 order/scores
+    let hits = search(&idx, &cols, "alpha", 10).unwrap();
+    check("alpha ords", hit_ords(&hits) == vec![1, 0], &mut fails);
+    check(
+        "alpha scores",
+        approx(hits[0].score, -0.361092156)
+            && approx(hits[1].score, -0.305253163),
+        &mut fails,
+    );
+    println!(
+        "alpha hits {} {:.9} {} {:.9}",
+        hits[0].ord, hits[0].score, hits[1].ord, hits[1].score
+    );
+    let hits = search(&idx, &cols, "beta", 10).unwrap();
+    check("beta ords", hit_ords(&hits) == vec![0, 2], &mut fails);
+    check(
+        "beta scores",
+        approx(hits[0].score, -0.432256304)
+            && approx(hits[1].score, -0.264371043),
+        &mut fails,
+    );
+    let hits = search(&idx, &cols, "gamma", 10).unwrap();
+    check("gamma ords", hit_ords(&hits) == vec![2, 1], &mut fails);
+    check(
+        "gamma scores",
+        approx(hits[0].score, -0.462649325)
+            && approx(hits[1].score, -0.361092156),
+        &mut fails,
+    );
+    let hits = search(&idx, &cols, "delta", 10).unwrap();
+    check(
+        "delta score",
+        hits.len() == 1 && approx(hits[0].score, -1.442953454),
+        &mut fails,
+    );
+    // case folding + limit + absent term
+    let hits = search(&idx, &cols, "ALPHA", 1).unwrap();
+    check("case+limit", hit_ords(&hits) == vec![1], &mut fails);
+    let hits = search(&idx, &cols, "omega", 10).unwrap();
+    check("absent", hits.is_empty(), &mut fails);
+    let hits = search(&idx, &cols, "alpha", 0).unwrap();
+    check("limit0", hits.is_empty(), &mut fails);
+    // phrase / prefix / boolean / near / initial
+    let hits = search(&idx, &cols, "\"beta gamma\"", 10).unwrap();
+    check(
+        "phrase",
+        hit_ords(&hits) == vec![2]
+            && approx(hits[0].score, -0.863195370),
+        &mut fails,
+    );
+    let hits = search(&idx, &cols, "\"gamma beta\"", 10).unwrap();
+    check("phrase none", hits.is_empty(), &mut fails);
+    let hits = search(&idx, &cols, "gam*", 10).unwrap();
+    check("prefix", hit_ords(&hits) == vec![2, 1], &mut fails);
+    let hits = search(&idx, &cols, "\"beta gam\"*", 10).unwrap();
+    check("prefix phrase", hit_ords(&hits) == vec![2], &mut fails);
+    let hits = search(&idx, &cols, "alpha beta", 10).unwrap();
+    check("implicit and", hit_ords(&hits) == vec![0], &mut fails);
+    let hits = search(&idx, &cols, "alpha AND beta", 10).unwrap();
+    check("and", hit_ords(&hits) == vec![0], &mut fails);
+    let hits = search(&idx, &cols, "alpha OR delta", 10).unwrap();
+    check("or", hit_ords(&hits) == vec![3, 1, 0], &mut fails);
+    let hits = search(&idx, &cols, "alpha NOT beta", 10).unwrap();
+    check("not", hit_ords(&hits) == vec![1], &mut fails);
+    let hits =
+        search(&idx, &cols, "(alpha OR delta) AND gamma", 10).unwrap();
+    check("parens", hit_ords(&hits) == vec![1], &mut fails);
+    let hits = search(&idx, &cols, "NEAR(alpha beta, 0)", 10).unwrap();
+    check("near0", hit_ords(&hits) == vec![0], &mut fails);
+    let hits = search(&idx, &cols, "NEAR(beta delta, 10)", 10).unwrap();
+    check("near none", hits.is_empty(), &mut fails);
+    let hits = search(&idx, &cols, "^beta", 10).unwrap();
+    check("initial", hit_ords(&hits) == vec![2], &mut fails);
+    let hits = search(&idx, &cols, "foo_bar", 10).unwrap();
+    check("zero phrase", hits.is_empty(), &mut fails);
+    // syntax errors, OCaml strings
+    check(
+        "err leading NOT",
+        search(&idx, &cols, "NOT alpha", 10)
+            == Err("fts syntax error: unexpected NOT".to_string()),
+        &mut fails,
+    );
+    check(
+        "err empty",
+        search(&idx, &cols, "  ", 10)
+            == Err("empty fts query".to_string()),
+        &mut fails,
+    );
+    check(
+        "err paren",
+        search(&idx, &cols, "(alpha", 10)
+            == Err("fts syntax error: expected )".to_string()),
+        &mut fails,
+    );
+    check(
+        "err phrase",
+        search(&idx, &cols, "\"alpha", 10)
+            == Err(
+                "fts syntax error: unterminated fts phrase".to_string()
+            ),
+        &mut fails,
+    );
+    check(
+        "err group join",
+        search(&idx, &cols, "alpha (beta OR gamma)", 10)
+            == Err(
+                "fts syntax error: unexpected trailing input"
+                    .to_string()
+            )
+            && search(&idx, &cols, "alpha body: (beta)", 10)
+                == Err(
+                    "fts syntax error: parenthesized group needs an operator"
+                        .to_string()
+                ),
+        &mut fails,
+    );
+    check(
+        "err bad weight",
+        search_weighted(&idx, &cols, "alpha", 10, &vec![f64::NAN])
+            .is_err(),
+        &mut fails,
+    );
+    // multi-column + filter + weights
+    let cols2 = vec!["title".to_string(), "body".to_string()];
+    let mut idx2 = empty_index(
+        "ft2",
+        "docs",
+        cols2.clone(),
+        Tokenizer::Unicode61,
+    );
+    add_doc(
+        &mut idx2,
+        "a",
+        0,
+        &vec!["alpha".to_string(), "beta".to_string()],
+    );
+    add_doc(
+        &mut idx2,
+        "b",
+        1,
+        &vec!["beta".to_string(), "alpha alpha".to_string()],
+    );
+    let hits = search(&idx2, &cols2, "title: alpha", 10).unwrap();
+    check("filter title", hit_ords(&hits) == vec![0], &mut fails);
+    let hits = search(&idx2, &cols2, "{title body}: alpha", 10).unwrap();
+    check("filter set", hits.len() == 2, &mut fails);
+    let hits = search(&idx2, &cols2, "-title: alpha", 10).unwrap();
+    check("filter exclude", hit_ords(&hits) == vec![1], &mut fails);
+    check(
+        "err no such column",
+        search(&idx2, &cols2, "nope: alpha", 10)
+            == Err("no such column: nope".to_string()),
+        &mut fails,
+    );
+    // phrase never crosses a column boundary
+    let hits = search(&idx2, &cols2, "\"alpha beta\"", 10).unwrap();
+    check("phrase no cross col", hits.is_empty(), &mut fails);
+    // remove_doc updates postings/df/length
+    check("remove", remove_doc(&mut idx, 0), &mut fails);
+    check(
+        "after remove",
+        idx.n_docs == 4
+            && idx.total_len == 36
+            && df_of(&idx, "alpha") == 1
+            && df_of(&idx, "beta") == 1,
+        &mut fails,
+    );
+    let hits = search(&idx, &cols, "alpha", 10).unwrap();
+    check("search after remove", hit_ords(&hits) == vec![1], &mut fails);
+    // tokenizer strings
+    check(
+        "tokenizer strings",
+        string_of_tokenizer(&Tokenizer::Unicode61) == "unicode61"
+            && registry_string_of_tokenizer(&Tokenizer::Porter)
+                == "porter unicode61 remove_diacritics 1"
+            && string_of_tokenizer(&legacy_unicode61())
+                == "unicode61 remove_diacritics 2",
+        &mut fails,
+    );
+    println!("fts selftest fails {}", fails);
+    fails
+}
+
+pub fn main() {
+    if selftest() != 0 {
+        std::process::exit(1);
+    }
+    println!("fts selftest ok");
+}

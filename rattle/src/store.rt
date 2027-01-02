@@ -1,0 +1,420 @@
+// S5 store shard, batch 1: direct translation of the
+// routing / declaration surface of lib/sqlite_store.ml
+// (12441 lines, phase362) plus the Duck_client switch and
+// reader-route classification it dispatches through
+// (lib/duck_client.ml socket / snapshot_op /
+// reader_call_locked, phases 182-228). Semantic
+// equivalence first; no redesign (docs/RATTLE-PORT.md).
+// Expects crate-root wiring: mod backend; mod store;
+//
+// Translated in this batch:
+//   - error type + error_to_string verbatim, and
+//     backend_removed_error (phase 175 raw-SQL escape
+//     hatch refusal, exec/query stub semantics).
+//   - full_tables: the 33 schema tables in
+//     Sqlite_store.full_tables order (note: this order
+//     differs from Duck_backend.init_tables order, which
+//     backend.rt pins separately).
+//   - schema index declarations: all 38 CREATE [UNIQUE]
+//     INDEX statements from schema_sql (the canonical
+//     33-table DDL reference kept since phase 175) as a
+//     declaration table -- name, table, columns, unique,
+//     partial WHERE clause verbatim where present.
+//   - Daemon switch resolution (Duck_client.socket,
+//     phase 192 flip): OPENCODE_DUCK_DAEMON=off ->
+//     embedded; unset/empty/auto -> auto daemon
+//     (default); anything else is an explicit socket
+//     path taken verbatim (untrimmed original -- the
+//     trim/lowercase only classifies). The phase-191
+//     OPENCODE_DUCK_DAEMON_DEFAULT switch is inert and
+//     deliberately not read.
+//   - snapshot_op whitelist verbatim (phase 228): the
+//     whole pure-snapshot-read classification --
+//     row_get with exactly one key pair ("1" marker),
+//     row_list with exactly [table], stats with [].
+//     Everything else (writes, transactions, FTS ops
+//     fts_search/fts_create/fts_snippet/fts_highlight/
+//     fts_drop/fts_list/fts_stats, identify, qualified/
+//     attached ops, multi-key row_get, domain ops)
+//     stays on the full daemon.
+//   - route decision table (reader snapshot vs daemon
+//     vs embedded) with the OCaml route-record reason
+//     strings verbatim: explicit socket never routes to
+//     reader; non-file (:memory:) store never routes;
+//     OPENCODE_DUCK_READER=off, sealed (DUCKDB8) file,
+//     missing duck-reader, spawn/handshake failure all
+//     fall back to the daemon (reads stay correct, only
+//     the peak differs); a warm worker already at the
+//     current generation serves without re-checking
+//     env/sealed (ensure_reader_locked first branch);
+//     a classified reader answer (incl. errors) is the
+//     answer, transport crash restarts once then falls
+//     back, "no such table: " falls back so schema init
+//     happens daemon-side.
+//   - auto_socket derivation (phase 190): [<duck
+//     file>.sock], >100 chars refused, :memory: refused,
+//     both "(no embedded fallback)" verbatim. The
+//     validate_write_path headroom check is S1 surface
+//     and is a gap below.
+//
+// Gaps (not in this batch, later S5 batches):
+//   - Every domain family body (session/message/part/
+//     asset/blob/instruction/job/project/workspace/
+//     space/permission/machine/event/account/artifact/
+//     automation/credential/env_secret/kv dispatch,
+//     save_session classification, daemon composites):
+//     needs S1 engine, S3 serve protocol, S4 domain ops
+//     and S7 client call layer; only their routing
+//     classification is pinned here.
+//   - open_store side effects: env_error refusal is in
+//     backend.rt, but mkdir_p, maybe_import_legacy
+//     stock import (one-way read-only, skipped under a
+//     daemon socket, phase 189), SIGPIPE ignore, and
+//     the store record (saved_messages / stamp caches)
+//     land with the family bodies.
+//   - schema_sql full DDL text (33 CREATE TABLE bodies
+//     with column order/defaults/FKs): only the table
+//     list and index declarations are tabled here; the
+//     column shapes are S4 domain surface, the DDL
+//     reference string itself is import/export
+//     interoperation checked in a later batch.
+//   - Reader worker lifecycle (spawn/reload/generation
+//     token/write_generation, route log file) and
+//     daemon spawn/identify/stop: S7 client / S8
+//     reader surface; this batch pins only the decision
+//     each lifecycle state produces.
+//   - fold_rows streaming route: same decision table
+//     as row_list (reader_fold_locked shares
+//     ensure_reader_locked); the streaming fold itself
+//     is S7. Its reason strings differ ("missing table
+//     fold; ...", "reader worker lost during fold; ...")
+//     and are recorded in route_reason_fold below.
+
+use crate::backend;
+
+// ---- error surface (sqlite_store.ml head) ----
+
+#[derive(Drop)]
+pub enum StoreError {
+    SqliteError(String),
+    NotFound(String),
+    DecodeError(String),
+    Invalid(String),
+}
+
+pub fn error_to_string(e: &StoreError) -> String {
+    match e {
+        StoreError::SqliteError(m) => m.clone(),
+        StoreError::NotFound(id) => format!("not found: {}", id),
+        StoreError::DecodeError(m) => m.clone(),
+        StoreError::Invalid(m) => m.clone(),
+    }
+}
+
+// Phase 175: raw SQL exec/query has no engine left; the
+// stubs answer this error instead of spawning sqlite3.
+pub fn backend_removed_error() -> StoreError {
+    StoreError::SqliteError(format!(
+        "sqlite backend removed: raw SQL exec/query is no longer available; use duck (the default) -- {}",
+        backend::REMOVED_SQLITE_GUIDANCE
+    ))
+}
+
+// ---- schema declarations ----
+
+// Sqlite_store.full_tables verbatim order (33 tables).
+pub const FULL_TABLES: &[&str] = &[
+    "account_state",
+    "account",
+    "control_account",
+    "artifact",
+    "automation",
+    "blob_v2",
+    "codemode_repl_blob_ref",
+    "codemode_repl_blob",
+    "codemode_repl_session",
+    "credential",
+    "env_secret",
+    "event_sequence",
+    "event",
+    "job",
+    "kv",
+    "machine",
+    "permission",
+    "project_directory",
+    "project",
+    "blob_ref_v2",
+    "instruction_blob",
+    "instruction_entry",
+    "instruction_state",
+    "blob_ref",
+    "blob",
+    "session_asset",
+    "session_inbox",
+    "session_message",
+    "session_part",
+    "session_v2",
+    "space",
+    "workspace",
+    "worktree",
+];
+
+#[derive(Drop)]
+pub struct SchemaIndex {
+    pub name: &'static str,
+    pub table: &'static str,
+    pub columns: &'static [&'static str],
+    pub unique: bool,
+    // Partial-index WHERE clause verbatim from schema_sql.
+    pub partial_where: Option<&'static str>,
+}
+
+// All 38 index declarations from schema_sql, in DDL order.
+pub const SCHEMA_INDEXES: &[SchemaIndex] = &[
+    SchemaIndex { name: "artifact_project_idx", table: "artifact", columns: &["project_id", "time_updated"], unique: false, partial_where: None },
+    SchemaIndex { name: "artifact_session_idx", table: "artifact", columns: &["session_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "automation_project_idx", table: "automation", columns: &["project_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "automation_session_idx", table: "automation", columns: &["session_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "automation_active_idx", table: "automation", columns: &["next_due_at"], unique: false, partial_where: Some("\"automation\".\"status\" = 'active'") },
+    SchemaIndex { name: "blob_v2_hash_idx", table: "blob_v2", columns: &["hash"], unique: false, partial_where: None },
+    SchemaIndex { name: "blob_v2_session_hash_idx", table: "blob_v2", columns: &["session_id", "hash"], unique: false, partial_where: None },
+    SchemaIndex { name: "blob_v2_session_idx", table: "blob_v2", columns: &["session_id", "time_created"], unique: false, partial_where: Some("\"blob_v2\".\"session_id\" is not null") },
+    SchemaIndex { name: "codemode_repl_blob_ref_hash_idx", table: "codemode_repl_blob_ref", columns: &["hash"], unique: false, partial_where: None },
+    SchemaIndex { name: "env_secret_scope_key_name_idx", table: "env_secret", columns: &["scope_key", "name"], unique: true, partial_where: None },
+    SchemaIndex { name: "event_aggregate_seq_idx", table: "event", columns: &["aggregate_id", "seq"], unique: true, partial_where: None },
+    SchemaIndex { name: "event_aggregate_type_seq_idx", table: "event", columns: &["aggregate_id", "type", "seq"], unique: false, partial_where: None },
+    SchemaIndex { name: "job_session_idx", table: "job", columns: &["session_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "job_child_session_idx", table: "job", columns: &["child_session_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "job_id_idx", table: "job", columns: &["id"], unique: false, partial_where: None },
+    SchemaIndex { name: "machine_key_idx", table: "machine", columns: &["key"], unique: true, partial_where: None },
+    SchemaIndex { name: "permission_project_action_resource_idx", table: "permission", columns: &["project_id", "action", "resource"], unique: true, partial_where: None },
+    SchemaIndex { name: "blob_ref_v2_blob_idx", table: "blob_ref_v2", columns: &["blob_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "blob_ref_v2_session_seq_idx", table: "blob_ref_v2", columns: &["session_id", "seq"], unique: false, partial_where: None },
+    SchemaIndex { name: "blob_ref_hash_idx", table: "blob_ref", columns: &["hash"], unique: false, partial_where: None },
+    SchemaIndex { name: "blob_ref_session_seq_idx", table: "blob_ref", columns: &["session_id", "seq"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_asset_session_seq_idx", table: "session_asset", columns: &["session_id", "seq", "position"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_asset_session_key_idx", table: "session_asset", columns: &["session_id", "key"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_asset_blob_idx", table: "session_asset", columns: &["blob_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_inbox_session_delivery_seq_idx", table: "session_inbox", columns: &["session_id", "delivery", "enqueued_seq"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_inbox_session_enqueued_seq_idx", table: "session_inbox", columns: &["session_id", "enqueued_seq"], unique: true, partial_where: None },
+    SchemaIndex { name: "session_message_session_seq_idx", table: "session_message", columns: &["session_id", "seq"], unique: true, partial_where: None },
+    SchemaIndex { name: "session_message_session_type_seq_idx", table: "session_message", columns: &["session_id", "type", "seq"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_message_session_time_created_id_idx", table: "session_message", columns: &["session_id", "time_created", "id"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_message_time_created_idx", table: "session_message", columns: &["time_created"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_part_session_message_idx", table: "session_part", columns: &["session_id", "message_id", "ordinal"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_v2_project_idx", table: "session_v2", columns: &["project_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_v2_workspace_idx", table: "session_v2", columns: &["workspace_id"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_v2_parent_time_updated_idx", table: "session_v2", columns: &["parent_id", "time_updated"], unique: false, partial_where: None },
+    SchemaIndex { name: "session_v2_time_suspended_idx", table: "session_v2", columns: &["time_suspended"], unique: false, partial_where: Some("\"session_v2\".\"time_suspended\" is not null") },
+    SchemaIndex { name: "space_revision_idx", table: "space", columns: &["space", "revision"], unique: false, partial_where: None },
+    SchemaIndex { name: "space_live_idx", table: "space", columns: &["space", "revision"], unique: false, partial_where: Some("\"space\".\"value\" is not null") },
+    SchemaIndex { name: "space_tombstone_idx", table: "space", columns: &["space", "revision", "value"], unique: false, partial_where: Some("\"space\".\"value\" is null") },
+];
+
+// ---- daemon switch (Duck_client.socket, phase 192) ----
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum DaemonSwitch {
+    // OPENCODE_DUCK_DAEMON=off: embedded escape hatch.
+    Embedded,
+    // Unset/empty/auto: auto-start daemon is the default.
+    Auto,
+    // Explicit socket path, verbatim (unreachable is an
+    // explicit error; no spawn, no fallback, no reader).
+    ExplicitSocket(String),
+}
+
+pub fn daemon_switch_of(raw: Option<&str>) -> DaemonSwitch {
+    match raw {
+        None => DaemonSwitch::Auto,
+        Some(sock) => {
+            let keyword = sock.trim().to_ascii_lowercase();
+            if keyword == "off" {
+                DaemonSwitch::Embedded
+            } else if keyword.is_empty() || keyword == "auto" {
+                DaemonSwitch::Auto
+            } else {
+                DaemonSwitch::ExplicitSocket(sock.to_string())
+            }
+        }
+    }
+}
+
+// auto_socket derivation with file_of already resolved:
+// None file (:memory:) and >100-char socket paths are
+// explicit errors, never an embedded fallback.
+pub fn auto_socket_of(duck_file: Option<&str>) -> Result<(String, String), String> {
+    match duck_file {
+        None => Err(
+            "OPENCODE_DUCK_DAEMON=auto needs a file-backed store (no embedded fallback)"
+                .to_string(),
+        ),
+        Some(file) => {
+            let sock = format!("{}.sock", file);
+            if sock.len() > 100 {
+                Err(format!(
+                    "auto daemon socket path too long for a unix socket: {} (no embedded fallback)",
+                    sock
+                ))
+            } else {
+                Ok((file.to_string(), sock))
+            }
+        }
+    }
+}
+
+// ---- reader-vs-daemon route decision (phase 228) ----
+
+// The whole pure-snapshot-read whitelist, verbatim.
+pub fn snapshot_op(op: &str, args: &[&str]) -> bool {
+    if op == "row_get" {
+        args.len() >= 2 && args[1] == "1"
+    } else if op == "row_list" {
+        args.len() == 1
+    } else if op == "stats" {
+        args.is_empty()
+    } else {
+        false
+    }
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum Route {
+    // Slim duck-reader worker serves the snapshot read.
+    Reader,
+    // Full daemon serves it (write, FTS, sealed, domain,
+    // or a reader fallback -- see the reason string).
+    Daemon,
+    // OPENCODE_DUCK_DAEMON=off: embedded Duck_backend.
+    Embedded,
+}
+
+// Inputs the OCaml classification reads, made explicit so
+// the decision is a pure table (lifecycle stays S7/S8).
+#[derive(Drop)]
+pub struct RouteInputs {
+    pub switch: DaemonSwitch,
+    // Duck_backend.file_of(db_path) is Some.
+    pub file_backed: bool,
+    // File magic is DUCKDB8 (checked before spawn).
+    pub sealed: bool,
+    // OPENCODE_DUCK_READER=off.
+    pub reader_env_off: bool,
+    // resolve_reader_exe found a duck-reader.
+    pub reader_exe_found: bool,
+    // Live worker already at the current file generation.
+    pub warm_worker_current: bool,
+    // Spawn + handshake succeeded (cold path only).
+    pub reader_spawn_ok: bool,
+}
+
+// Decide one op. Returns the route plus the route-record
+// reason string the OCaml code records for fallbacks
+// (None where OCaml records nothing on this path; the
+// reader-success record embeds pid/exe/generation and is
+// formatted by the lifecycle owner, S7).
+pub fn route_decision(inputs: &RouteInputs, op: &str, args: &[&str]) -> (Route, Option<&'static str>) {
+    match &inputs.switch {
+        DaemonSwitch::Embedded => return (Route::Embedded, None),
+        DaemonSwitch::ExplicitSocket(_) => {
+            // Explicit sockets never route: the local file
+            // is not proof the pinned daemon serves it.
+            // (OCaml records the reason only for snapshot
+            // ops on a file-backed store.)
+            if snapshot_op(op, args) && inputs.file_backed {
+                return (
+                    Route::Daemon,
+                    Some("daemon (explicit socket never routes to reader)"),
+                );
+            }
+            return (Route::Daemon, None);
+        }
+        DaemonSwitch::Auto => {}
+    }
+    if !snapshot_op(op, args) {
+        // Writes, transactions, FTS, sealed-domain and
+        // qualified ops, identify, multi-key reads: the
+        // daemon, no reader consultation at all.
+        return (Route::Daemon, None);
+    }
+    if !inputs.file_backed {
+        // :memory: store: nothing for a reader to open.
+        return (Route::Daemon, None);
+    }
+    if inputs.warm_worker_current {
+        // ensure_reader_locked first branch: same file,
+        // same generation, alive -- env/sealed not
+        // re-checked on this path.
+        return (Route::Reader, None);
+    }
+    if inputs.reader_env_off {
+        return (Route::Daemon, Some("daemon (OPENCODE_DUCK_READER=off)"));
+    }
+    if inputs.sealed {
+        return (
+            Route::Daemon,
+            Some("daemon (sealed file never routes to reader)"),
+        );
+    }
+    if !inputs.reader_exe_found {
+        return (
+            Route::Daemon,
+            Some("daemon (duck-reader not found; fallback)"),
+        );
+    }
+    if !inputs.reader_spawn_ok {
+        // Spawn/handshake failure: reason embeds the
+        // failure detail in OCaml; the decision is the
+        // daemon fallback either way.
+        return (Route::Daemon, Some("daemon (reader spawn/handshake failed; fallback)"));
+    }
+    (Route::Reader, None)
+}
+
+// Post-answer classification for a reader attempt
+// (reader_call_locked): a classified answer stands, a
+// transport crash restarts once then falls back, and a
+// missing table falls back so schema init runs
+// daemon-side. [attempt] is 1 for the first try, 2 for
+// the restart.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum ReaderOutcome {
+    Answered,
+    RestartOnce,
+    FallbackDaemon,
+}
+
+pub fn reader_outcome(
+    attempt: u32,
+    transport_crash: bool,
+    error_message: Option<&str>,
+) -> (ReaderOutcome, Option<&'static str>) {
+    if transport_crash {
+        if attempt <= 1 {
+            return (
+                ReaderOutcome::RestartOnce,
+                Some("reader worker lost (crash or idle exit); restarting once"),
+            );
+        }
+        return (
+            ReaderOutcome::FallbackDaemon,
+            Some("daemon (reader worker crashed twice; fallback)"),
+        );
+    }
+    match error_message {
+        Some(m) if m.starts_with("no such table: ") => (
+            ReaderOutcome::FallbackDaemon,
+            Some("daemon (missing table; schema init is daemon-side, reader retries at next generation)"),
+        ),
+        _ => (ReaderOutcome::Answered, None),
+    }
+}
+
+// fold_rows variants of the two fallback reasons above
+// (reader_fold_locked); decision table is identical.
+pub const FOLD_MISSING_TABLE_REASON: &str =
+    "daemon (missing table fold; schema init is daemon-side, reader retries at next generation)";
+pub const FOLD_WORKER_LOST_REASON: &str =
+    "reader worker lost during fold; restarting once";
+pub const FOLD_CRASHED_TWICE_REASON: &str =
+    "daemon (reader worker crashed twice during fold; fallback)";

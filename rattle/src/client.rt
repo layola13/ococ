@@ -1,0 +1,706 @@
+// S7 copy batch 1: direct translation of
+// lib/duck_client.ml (2448 lines) -- first sub-slice:
+// the pure request-construction / reply-decoding /
+// error-classification skeleton. No socket IO yet.
+//
+// Translated:
+// - classified error kinds + kind strings (the
+//   Duck_db.classified_error shape every client call
+//   returns; S1 owns the canonical type, this mirrors
+//   it until integration) and the Cell type with the
+//   Duck_serve cell field codec (N / I<dec> / T<text>,
+//   bad-field messages; bounded_echo truncation is
+//   S3's, see gap note).
+// - OPENCODE_DUCK_DAEMON resolution (phase 192 flip:
+//   off = embedded, unset/empty/auto = auto, explicit
+//   socket as-is), auto_socket derivation + guards
+//   (:memory: refusal, >100 byte socket refusal,
+//   messages verbatim; validate_write_path is S1),
+//   auto timeout default/cap shape.
+// - Request constructors: row_list / row_get /
+//   row_get_many / row_replace / row_put /
+//   row_delete_keys op+args, batch_fields, lookup_args
+//   (row_exists_many / lookup_many), list_key_hashes
+//   args, create_table args, begin/commit/rollback.
+// - Reply decoders: rows_of_payload, row_get decode,
+//   row_get_many decode, batch reply split,
+//   count_of_payload, exists/lookup/list_key_hashes
+//   decodes -- malformed messages verbatim
+//   ("malformed row_list reply" etc.).
+// - Routing/retry classification: snapshot_op
+//   whitelist (phase 228), with_client_locked error
+//   handling as a pure decision (idle-close retry
+//   once, io/oom drop cache, no retry otherwise),
+//   missing-table creation trigger (exact
+//   "no such table: X" message), connect result
+//   mapping (Wrong_db/Connect_failed pass through).
+//
+// Gaps (later batches):
+// - All IO/state: cached connection + mutex, connect/
+//   hello/identify (S3 Duck_serve), ensure_auto spawn
+//   + spawn lock + wait_ready polling, daemon exe
+//   resolution, reader worker routing/generation
+//   tokens, with_txn execution, fold_rows streaming,
+//   FTS helpers (fts_search/bm25/snippet/highlight/
+//   create/drop/list/stats payloads), attach/detach/
+//   qualified ops, embedded twins. Their op names and
+//   arg shapes land with the transport batch.
+// - bounded_echo in bad-cell messages (S3): here the
+//   field is echoed whole; S3's bound must be applied
+//   at integration so a huge bad field cannot flood
+//   the error string.
+
+#[derive(Drop)]
+pub enum ErrorKind {
+    CorruptFile,
+    IncompleteTail,
+    LockTimeout,
+    IoError,
+    UnsupportedFile,
+    OtherError,
+    OutOfMemoryError,
+}
+
+#[derive(Drop)]
+pub struct ClassifiedError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+pub fn error_kind_to_string(kind: &ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::CorruptFile => "corrupt",
+        ErrorKind::IncompleteTail => "incomplete-tail",
+        ErrorKind::LockTimeout => "lock-timeout",
+        ErrorKind::IoError => "io",
+        ErrorKind::UnsupportedFile => "unsupported",
+        ErrorKind::OtherError => "other",
+        ErrorKind::OutOfMemoryError => "out-of-memory",
+    }
+}
+
+pub fn classified(kind: ErrorKind, message: String) -> ClassifiedError {
+    ClassifiedError { kind, message }
+}
+
+pub fn other_error(message: &str) -> ClassifiedError {
+    classified(ErrorKind::OtherError, message.to_string())
+}
+
+pub type CallResult = Result<Vec<String>, ClassifiedError>;
+
+// ---- cells (Duck_db.cell + Duck_serve field codec) ----
+
+#[derive(Drop)]
+pub enum Cell {
+    Null,
+    Int(i64),
+    Text(String),
+}
+
+pub fn cell_to_field(cell: &Cell) -> String {
+    match cell {
+        Cell::Null => "N".to_string(),
+        Cell::Int(i) => format!("I{}", i),
+        Cell::Text(s) => format!("T{}", s),
+    }
+}
+
+pub fn cell_of_field(f: &str) -> Result<Cell, ClassifiedError> {
+    if f == "N" {
+        Ok(Cell::Null)
+    } else if f.len() > 1 && f.starts_with('I') {
+        match parse_int64(&f[1..]) {
+            Some(i) => Ok(Cell::Int(i)),
+            None => Err(other_error(&format!("bad int cell: {}", f))),
+        }
+    } else if f.starts_with('T') {
+        Ok(Cell::Text(f[1..].to_string()))
+    } else {
+        Err(other_error(&format!("bad cell field: {}", f)))
+    }
+}
+
+pub fn cells_of_fields(fields: &[String]) -> Result<Vec<Cell>, ClassifiedError> {
+    let mut out: Vec<Cell> = Vec::new();
+    for f in fields.iter() {
+        out.push(cell_of_field(f)?);
+    }
+    Ok(out)
+}
+
+// OCaml Int64.of_string_opt / int_of_string_opt
+// decimal shape (sign + digits; OCaml also takes
+// 0x/0o/0b and '_' -- daemon payloads are produced
+// by string_of_int so decimal is the live shape;
+// cli::parse_ocaml_int covers the full grammar).
+pub fn parse_int64(s: &str) -> Option<i64> {
+    crate::cli::parse_ocaml_int(s)
+}
+
+// ---- daemon switch resolution (phase 192) ----
+
+pub const AUTO_VALUE: &str = "auto";
+pub const OFF_VALUE: &str = "off";
+
+// socket(): read per call in OCaml; here the env
+// value is passed in. None = embedded (off);
+// Some("auto") = auto-start; Some(path) = explicit.
+pub fn resolve_socket(env_value: Option<&str>) -> Option<String> {
+    match env_value {
+        Some(sock) => {
+            let lowered = sock.trim().to_lowercase();
+            if lowered == "off" {
+                None
+            } else if lowered.is_empty() || lowered == "auto" {
+                Some(AUTO_VALUE.to_string())
+            } else {
+                Some(sock.to_string())
+            }
+        }
+        None => Some(AUTO_VALUE.to_string()),
+    }
+}
+
+pub fn socket_from_env() -> Option<String> {
+    match std::env::var("OPENCODE_DUCK_DAEMON") {
+        Ok(v) => resolve_socket(Some(&v)),
+        Err(_) => resolve_socket(None),
+    }
+}
+
+pub fn is_auto(sock: &str) -> bool {
+    sock == AUTO_VALUE
+}
+
+// auto_socket: [<duck file>.sock] beside the file.
+// file is None for a :memory: store (Duck_backend.
+// file_of, S5). validate_write_path (S1) still runs
+// after this in OCaml; its error gets the same
+// " (no embedded fallback)" suffix -- see
+// with_no_fallback_suffix.
+pub fn auto_socket(file: Option<&str>) -> Result<(String, String), ClassifiedError> {
+    match file {
+        None => Err(other_error(
+            "OPENCODE_DUCK_DAEMON=auto needs a file-backed store (no embedded fallback)",
+        )),
+        Some(file) => {
+            let sock = format!("{}.sock", file);
+            if sock.len() > 100 {
+                Err(other_error(&format!(
+                    "auto daemon socket path too long for a unix socket: {} (no embedded fallback)",
+                    sock
+                )))
+            } else {
+                Ok((file.to_string(), sock))
+            }
+        }
+    }
+}
+
+pub fn with_no_fallback_suffix(mut e: ClassifiedError) -> ClassifiedError {
+    e.message.push_str(" (no embedded fallback)");
+    e
+}
+
+// Explicit socket length guard (phase 193, sun_path
+// bound): same classified shape, no fallback.
+pub fn explicit_socket_guard(sock: &str) -> Result<String, ClassifiedError> {
+    if sock.len() > 100 {
+        Err(other_error(&format!(
+            "daemon socket path too long for a unix socket: {} (no embedded fallback)",
+            sock
+        )))
+    } else {
+        Ok(sock.to_string())
+    }
+}
+
+// OPENCODE_DUCK_DAEMON_AUTO_TIMEOUT_MS, default 5000,
+// capped at 600_000 (Duck_db.env_ms_capped, S1: the
+// exact invalid-value rule lives there; here a
+// parseable non-negative value is capped, anything
+// else falls back to the default).
+pub fn auto_timeout_ms(env_value: Option<&str>) -> i64 {
+    match env_value {
+        Some(v) => match parse_int64(v.trim()) {
+            Some(n) if n >= 0 => {
+                if n > 600_000 {
+                    600_000
+                } else {
+                    n
+                }
+            }
+            _ => 5000,
+        },
+        None => 5000,
+    }
+}
+
+// ---- connect / retry classification ----
+
+// Duck_serve.connect_result mapping in connect():
+// Connected -> Ok, Wrong_db / Connect_failed -> the
+// classified error untouched.
+#[derive(Drop)]
+pub enum ConnectOutcome {
+    Connected,
+    WrongDb(ClassifiedError),
+    ConnectFailed(ClassifiedError),
+}
+
+pub fn connect_error(outcome: ConnectOutcome) -> Option<ClassifiedError> {
+    match outcome {
+        ConnectOutcome::Connected => None,
+        ConnectOutcome::WrongDb(e) => Some(e),
+        ConnectOutcome::ConnectFailed(e) => Some(e),
+    }
+}
+
+// Exact idle-close frame message (Duck_serve): the
+// request was never read, so one retry on a fresh
+// connection cannot double-apply a write.
+pub const IDLE_CLOSE_MESSAGE: &str =
+    "daemon idle-close (request not processed; safe to retry)";
+
+#[derive(Drop)]
+pub enum ErrorAction {
+    // Idle-close, not yet retried: drop cache, retry once.
+    RetryOnce,
+    // Io / out-of-memory: drop the cached connection,
+    // surface the error, never retry (a write may be
+    // durable with its ack lost).
+    DropAndSurface,
+    // Everything else: surface, keep the connection.
+    Surface,
+}
+
+pub fn classify_call_error(e: &ClassifiedError, already_retried: bool) -> ErrorAction {
+    match e.kind {
+        ErrorKind::IoError => {
+            if e.message == IDLE_CLOSE_MESSAGE && !already_retried {
+                ErrorAction::RetryOnce
+            } else {
+                ErrorAction::DropAndSurface
+            }
+        }
+        ErrorKind::OutOfMemoryError => ErrorAction::DropAndSurface,
+        _ => ErrorAction::Surface,
+    }
+}
+
+// Client-side exception mapping in with_client_locked.
+pub fn client_oom_error() -> ClassifiedError {
+    classified(
+        ErrorKind::OutOfMemoryError,
+        "out of memory in client call".to_string(),
+    )
+}
+
+pub fn client_stack_error() -> ClassifiedError {
+    other_error("stack overflow in client call")
+}
+
+pub fn connection_lost_error(sock: &str, os_message: &str) -> ClassifiedError {
+    classified(
+        ErrorKind::IoError,
+        format!(
+            "daemon at {} connection lost: {} (no embedded fallback)",
+            sock, os_message
+        ),
+    )
+}
+
+// Missing-table creation parity: only the exact
+// no-such-table refusal triggers create_table;
+// corrupt/io kinds pass through.
+pub fn is_no_such_table(e: &ClassifiedError, table: &str) -> bool {
+    e.message == format!("no such table: {}", table)
+}
+
+// ---- snapshot-read routing whitelist (phase 228) ----
+
+// Pure snapshot reads ride the slim reader: row_get
+// with exactly one key pair, row_list, stats.
+// identify deliberately does NOT route.
+pub fn snapshot_op(op: &str, args: &[String]) -> bool {
+    match op {
+        "row_get" => args.len() >= 2 && args[1] == "1",
+        "row_list" => args.len() == 1,
+        "stats" => args.is_empty(),
+        _ => false,
+    }
+}
+
+// ---- request constructors ----
+
+#[derive(Drop)]
+pub struct Request {
+    pub op: String,
+    pub args: Vec<String>,
+}
+
+fn request(op: &str, args: Vec<String>) -> Request {
+    Request {
+        op: op.to_string(),
+        args,
+    }
+}
+
+pub fn create_table_request(table: &str, columns: &[String]) -> Request {
+    let mut args = vec![table.to_string()];
+    args.extend(columns.iter().cloned());
+    request("create_table", args)
+}
+
+pub fn row_list_request(table: &str) -> Request {
+    request("row_list", vec![table.to_string()])
+}
+
+pub fn row_get_request(table: &str, pairs: &[(String, Cell)]) -> Request {
+    let mut args = vec![table.to_string(), pairs.len().to_string()];
+    for (col, cell) in pairs.iter() {
+        args.push(col.clone());
+        args.push(cell_to_field(cell));
+    }
+    request("row_get", args)
+}
+
+pub fn row_get_many_request(
+    table: &str,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Request {
+    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    args.extend(key_cols.iter().cloned());
+    args.push(tuples.len().to_string());
+    for tuple in tuples.iter() {
+        for cell in tuple.iter() {
+            args.push(cell_to_field(cell));
+        }
+    }
+    request("row_get_many", args)
+}
+
+// (op, args) pairs for batch application.
+pub fn replace_op(table: &str, key_cols: &[String], cells: &[Cell]) -> Request {
+    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    args.extend(key_cols.iter().cloned());
+    for cell in cells.iter() {
+        args.push(cell_to_field(cell));
+    }
+    request("row_replace", args)
+}
+
+pub fn put_op(table: &str, cells: &[Cell]) -> Request {
+    let mut args = vec![table.to_string()];
+    for cell in cells.iter() {
+        args.push(cell_to_field(cell));
+    }
+    request("row_put", args)
+}
+
+pub fn delete_keys_op(table: &str, pairs: &[(String, Cell)]) -> Request {
+    let mut args = vec![table.to_string(), pairs.len().to_string()];
+    for (col, cell) in pairs.iter() {
+        args.push(col.clone());
+        args.push(cell_to_field(cell));
+    }
+    request("row_delete_keys", args)
+}
+
+// batch_fields: [nops; (op; nargs; args...)...]
+pub fn batch_fields(ops: &[Request]) -> Vec<String> {
+    let mut out = vec![ops.len().to_string()];
+    for op in ops.iter() {
+        out.push(op.op.clone());
+        out.push(op.args.len().to_string());
+        out.extend(op.args.iter().cloned());
+    }
+    out
+}
+
+pub fn batch_request(ops: &[Request]) -> Request {
+    request("batch", batch_fields(ops))
+}
+
+pub fn begin_request() -> Request {
+    request("begin", vec!["immediate".to_string()])
+}
+
+pub fn commit_request() -> Request {
+    request("commit", Vec::new())
+}
+
+pub fn rollback_request() -> Request {
+    request("rollback", Vec::new())
+}
+
+// lookup_args shared by row_exists_many / lookup_many.
+pub fn lookup_args(
+    table: &str,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Vec<String> {
+    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    args.extend(key_cols.iter().cloned());
+    args.push(tuples.len().to_string());
+    for tuple in tuples.iter() {
+        for cell in tuple.iter() {
+            args.push(cell_to_field(cell));
+        }
+    }
+    args
+}
+
+pub fn exists_many_request(
+    table: &str,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Request {
+    request("row_exists_many", lookup_args(table, key_cols, tuples))
+}
+
+pub fn lookup_many_request(
+    table: &str,
+    key_cols: &[String],
+    tuples: &[Vec<Cell>],
+) -> Request {
+    request("lookup_many", lookup_args(table, key_cols, tuples))
+}
+
+pub fn list_key_hashes_request(
+    table: &str,
+    key_cols: &[String],
+    offset: i64,
+    limit: i64,
+) -> Request {
+    let mut args = vec![table.to_string(), key_cols.len().to_string()];
+    args.extend(key_cols.iter().cloned());
+    args.push(offset.to_string());
+    args.push(limit.to_string());
+    request("list_key_hashes", args)
+}
+
+// ---- reply decoders ----
+
+fn malformed(what: &str) -> ClassifiedError {
+    other_error(&format!("malformed {} reply", what))
+}
+
+// rows_of_payload: [n; ncols; n*ncols cell fields]
+pub fn rows_of_payload(payload: &[String]) -> Result<Vec<Vec<Cell>>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed("row_list"));
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    match (n, ncols) {
+        (Some(n), Some(ncols))
+            if n >= 0
+                && ncols >= 0
+                && payload.len() - 2 == (n as usize) * (ncols as usize) =>
+        {
+            let mut rows: Vec<Vec<Cell>> = Vec::new();
+            let mut i = 0usize;
+            while i < n as usize {
+                let start = 2 + i * (ncols as usize);
+                rows.push(cells_of_fields(
+                    &payload[start..start + ncols as usize],
+                )?);
+                i += 1;
+            }
+            Ok(rows)
+        }
+        _ => Err(malformed("row_list")),
+    }
+}
+
+// row_get decode: ["0"] absent; ["1"; ncols; cells...]
+pub fn row_get_of_payload(
+    payload: &[String],
+) -> Result<Option<Vec<Cell>>, ClassifiedError> {
+    if payload.len() == 1 && payload[0] == "0" {
+        return Ok(None);
+    }
+    if payload.len() >= 2 && payload[0] == "1" {
+        if let Some(ncols) = parse_int64(&payload[1]) {
+            if ncols >= 0 && payload.len() - 2 == ncols as usize {
+                return Ok(Some(cells_of_fields(&payload[2..])?));
+            }
+        }
+    }
+    Err(malformed("row_get"))
+}
+
+// row_get_many decode: [n; ncols; ("0" | "1" cells)...]
+pub fn row_get_many_of_payload(
+    payload: &[String],
+    tuples: usize,
+) -> Result<Vec<Option<Vec<Cell>>>, ClassifiedError> {
+    if payload.len() < 2 {
+        return Err(malformed("row_get_many"));
+    }
+    let n = parse_int64(&payload[0]);
+    let ncols = parse_int64(&payload[1]);
+    let (n, ncols) = match (n, ncols) {
+        (Some(n), Some(ncols)) if n == tuples as i64 && ncols >= 0 => (n, ncols),
+        _ => return Err(malformed("row_get_many")),
+    };
+    let mut out: Vec<Option<Vec<Cell>>> = Vec::new();
+    let mut pos = 2usize;
+    let mut k = 0i64;
+    while k < n {
+        if pos >= payload.len() {
+            return Err(malformed("row_get_many"));
+        }
+        if payload[pos] == "0" {
+            out.push(None);
+            pos += 1;
+        } else if payload[pos] == "1" {
+            pos += 1;
+            if payload.len() - pos < ncols as usize {
+                return Err(malformed("row_get_many"));
+            }
+            out.push(Some(cells_of_fields(
+                &payload[pos..pos + ncols as usize],
+            )?));
+            pos += ncols as usize;
+        } else {
+            return Err(malformed("row_get_many"));
+        }
+        k += 1;
+    }
+    if pos != payload.len() {
+        return Err(malformed("row_get_many"));
+    }
+    Ok(out)
+}
+
+// apply_ops batch reply: [n; (len; payload...)...]
+pub fn batch_of_payload(
+    payload: &[String],
+    ops: usize,
+) -> Result<Vec<Vec<String>>, ClassifiedError> {
+    if payload.is_empty() || parse_int64(&payload[0]) != Some(ops as i64) {
+        return Err(malformed("batch"));
+    }
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut pos = 1usize;
+    while pos < payload.len() {
+        match parse_int64(&payload[pos]) {
+            Some(len) if len >= 0 && payload.len() - pos - 1 >= len as usize => {
+                out.push(payload[pos + 1..pos + 1 + len as usize].to_vec());
+                pos += 1 + len as usize;
+            }
+            _ => return Err(malformed("batch")),
+        }
+    }
+    Ok(out)
+}
+
+pub fn count_of_payload(payload: &[String]) -> Option<i64> {
+    if payload.len() == 1 {
+        parse_int64(&payload[0])
+    } else {
+        None
+    }
+}
+
+// apply_count: exactly one sub-payload holding a count.
+pub fn apply_count_of_payloads(
+    payloads: &[Vec<String>],
+) -> Result<i64, ClassifiedError> {
+    if payloads.len() == 1 {
+        if let Some(n) = count_of_payload(&payloads[0]) {
+            return Ok(n);
+        }
+    }
+    Err(malformed("delete"))
+}
+
+// exists_many decode: [n; "0"/"1" flags...]
+pub fn exists_of_payload(
+    payload: &[String],
+    tuples: usize,
+) -> Result<Vec<bool>, ClassifiedError> {
+    if payload.is_empty()
+        || parse_int64(&payload[0]) != Some(tuples as i64)
+        || payload.len() - 1 != tuples
+        || !payload[1..].iter().all(|f| f == "0" || f == "1")
+    {
+        return Err(other_error("malformed lookup reply"));
+    }
+    Ok(payload[1..].iter().map(|f| f == "1").collect())
+}
+
+// lookup_many decode: [n; ("0" | "1" hash)...]
+pub fn lookup_of_payload(
+    payload: &[String],
+    tuples: usize,
+) -> Result<Vec<Option<String>>, ClassifiedError> {
+    if payload.is_empty() || parse_int64(&payload[0]) != Some(tuples as i64) {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let mut out: Vec<Option<String>> = Vec::new();
+    let mut pos = 1usize;
+    let mut k = 0usize;
+    while k < tuples {
+        if pos >= payload.len() {
+            return Err(other_error("malformed lookup reply"));
+        }
+        if payload[pos] == "0" {
+            out.push(None);
+            pos += 1;
+        } else if payload[pos] == "1" {
+            if pos + 1 >= payload.len() {
+                return Err(other_error("malformed lookup reply"));
+            }
+            out.push(Some(payload[pos + 1].clone()));
+            pos += 2;
+        } else {
+            return Err(other_error("malformed lookup reply"));
+        }
+        k += 1;
+    }
+    if pos != payload.len() {
+        return Err(other_error("malformed lookup reply"));
+    }
+    Ok(out)
+}
+
+// list_key_hashes decode:
+// [total; returned; nkeys; (key fields...; hash)...]
+pub fn list_key_hashes_of_payload(
+    payload: &[String],
+    key_cols: usize,
+) -> Result<(i64, Vec<(Vec<Cell>, String)>), ClassifiedError> {
+    if payload.len() < 3 {
+        return Err(other_error("malformed lookup reply"));
+    }
+    let total = parse_int64(&payload[0]);
+    let returned = parse_int64(&payload[1]);
+    let nkeys = parse_int64(&payload[2]);
+    let (total, returned) = match (total, returned, nkeys) {
+        (Some(t), Some(r), Some(k))
+            if t >= 0
+                && r >= 0
+                && k == key_cols as i64
+                && payload.len() - 3 == (r as usize) * (key_cols + 1) =>
+        {
+            (t, r)
+        }
+        _ => return Err(other_error("malformed lookup reply")),
+    };
+    let mut out: Vec<(Vec<Cell>, String)> = Vec::new();
+    let mut pos = 3usize;
+    let mut i = 0i64;
+    while i < returned {
+        let key_cells = cells_of_fields(&payload[pos..pos + key_cols])?;
+        let hash = payload[pos + key_cols].clone();
+        out.push((key_cells, hash));
+        pos += key_cols + 1;
+        i += 1;
+    }
+    Ok((total, out))
+}
