@@ -31,3 +31,4 @@ application/octet-stream.
 Retrigger: chat-search gate seed race on first run.
 Second retrigger: same chat-search gate race.
 Third retrigger: same chat-search gate race.
+Gate hardening: seed visibility poll + keyword reopen retry.

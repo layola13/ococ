@@ -25,7 +25,7 @@ let fail = "";
 // Poll for expected text instead of fixed sleeps: under CI
 // load the search panel data can land seconds after the
 // click, and a fixed 800ms read false-fails all scopes.
-async function waitText(needle, ms = 20000) {
+async function waitText(needle, ms = 45000) {
   try {
     await page.waitForFunction(
       (n) => (document.body.textContent || "").includes(n),
@@ -48,7 +48,18 @@ catch (e) { console.log("BODY:", (await page.evaluate(() => document.body.textCo
 await openBtn.click();
 await page.waitForTimeout(600);
 await page.locator("[data-testid='chat-search-input']").fill("cat");
-if (!(await waitText("searchseed cat photo"))) fail += "keyword result missing\n";
+if (!(await waitText("searchseed cat photo", 15000))) {
+  // Rows snapshot can lag the seeded message while the turn
+  // streams; reopen the panel to re-snapshot (same remedy as
+  // waitMedia below) before declaring the keyword missing.
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(800);
+  try { await openBtn.waitFor({ timeout: 15000 }); await openBtn.click(); }
+  catch (e) { await page.keyboard.press("Control+Shift+F"); }
+  await page.waitForTimeout(800);
+  await page.locator("[data-testid='chat-search-input']").fill("cat");
+  if (!(await waitText("searchseed cat photo"))) fail += "keyword result missing\n";
+}
 // Media scopes browse with an empty term (needle filtering is
 // covered by the keyword check above); retry by reopening the
 // panel, whose rows snapshot can lag the seeded attachments
@@ -190,6 +201,16 @@ def main():
         st, _ = api(f"/api/session/{sid}", method="PATCH", basic=True,
                     body={"title": "searchseed session"})
         print("title patch", st)
+        # Poll until the seeded message is visible through the
+        # API before driving the browser: under CI load the
+        # prompt turn can still be streaming and the search
+        # panel snapshot then reads empty (275 gate race).
+        for _ in range(60):
+            st, msgs = api(f"/api/session/{sid}/message", basic=True)
+            if "searchseed cat photo" in json.dumps(msgs):
+                break
+            time.sleep(1)
+        print("seed visible", st)
         time.sleep(2)
 
         js = os.path.join(tmp, "js"); os.makedirs(js)
