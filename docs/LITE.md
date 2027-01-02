@@ -31,3 +31,12 @@ platform:
   (`ococ16`/`ococ10`) never load them.
 
 Use the full build for plugins (cxu, swarm, savm-safe, ...).
+
+## No catalog download by default (user order, 2027-01-02)
+
+Lite never downloads/refreshes the models.dev catalog in the
+background by default: the bundled `catalog.bin` snapshot and any
+existing cache serve the catalog. A refresh transient (+40 MB,
+60 s delayed) spiked lite16 idle RSS from 28 MB to 83 MB.
+`OPENCODE_MODELS_FETCH=1` opts back in;
+`OPENCODE_DISABLE_MODELS_FETCH=1` still forces it off.

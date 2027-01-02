@@ -2609,13 +2609,15 @@ let catalog_fetch_of (paths : Platform.Paths.t) =
         Option.value (env_nonempty "OPENCODE_MODELS_URL")
           ~default:Models_catalog.default_source;
       file = env_nonempty "OPENCODE_MODELS_PATH";
-      (* --mem 64 and below: no models.dev download (a refresh is
-         an 11 MB body plus its decode, +40 MB transient) unless
-         OPENCODE_MODELS_FETCH=1; the bundled snapshot / existing
-         cache serve the catalog *)
+      (* Lite build (user order 2027-01-02): no models.dev
+         download by default -- a refresh is an 11 MB body plus
+         its decode, +40 MB transient, and the 60 s delayed
+         background refresh spiked lite16 idle RSS 28 -> 83 MB.
+         The bundled catalog.bin snapshot / existing cache serve
+         the catalog; OPENCODE_MODELS_FETCH=1 opts back in. *)
       fetch_enabled =
         (not (truthy_env "OPENCODE_DISABLE_MODELS_FETCH"))
-        && ((not (Gc_policy.tight ())) || truthy_env "OPENCODE_MODELS_FETCH");
+        && truthy_env "OPENCODE_MODELS_FETCH";
     }
   in
   let key =
