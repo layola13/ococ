@@ -29,3 +29,5 @@ Residuals: real-device unverified; lite idle RSS above tier names
 under the PIE caliber; serve schema/text-derived,
 not dual-serve diffed, clone 2.5.1 text against
 the 2.6.6 baseline.
+
+Retrigger: chat-search gate failed on first run (same flake as 0.1.266).
