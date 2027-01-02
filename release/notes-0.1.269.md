@@ -38,3 +38,5 @@ have no IDNA/punycode handling; the compressible
 content-type list is not modeled and brotli is absent;
 machine file read still sends only content-type and
 disposition, not the full download header set.
+
+<!-- retrigger: chat-search gate race -->
