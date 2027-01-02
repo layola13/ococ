@@ -7401,11 +7401,51 @@ let paint_find_lines ~color ~theme ~find ~message_id ~part_id lines =
         in
         map_tail paint_line lines
 
+(* Harness <background-result ...> XML is model-facing input
+   (session/background-result.ts); the synthetic notice itself
+   renders only its heading (SessionNoticeMessageV2). When the
+   model reproduces the XML in its own text despite the system
+   prompt forbidding it, the bare tag lines must not show in
+   the waterfall (user screenshot 2027-01-02): strip opening
+   tags carrying attributes and closing tags at render, keep
+   the body so its markdown renders. A bare mention without
+   attributes (prose/code) stays. Render-only: history and
+   prompt shape untouched. *)
+let strip_background_result_tags text =
+  let n = String.length text in
+  let open_prefix = "<background-result " in
+  let close_tag = "</background-result>" in
+  let buf = Buffer.create n in
+  let rec go i =
+    if i >= n then ()
+    else if
+      i + String.length open_prefix <= n
+      && String.sub text i (String.length open_prefix) = open_prefix
+    then (
+      match String.index_from_opt text i '>' with
+      | Some j -> go (j + 1)
+      | None -> Buffer.add_substring buf text i (n - i))
+    else if
+      i + String.length close_tag <= n
+      && String.sub text i (String.length close_tag) = close_tag
+    then go (i + String.length close_tag)
+    else (
+      Buffer.add_char buf text.[i];
+      go (i + 1))
+  in
+  go 0;
+  Buffer.contents buf
+
 let text_part_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(mode = Rendered) ?find ?message_id ?part_id ?session_label
     ?(session_link_targets = false) ?file_link
     ?(file_link_targets = false) ~width text =
-  let text = js_trim text in
+  let text =
+    js_trim
+      (match mode with
+       | Rendered -> strip_background_result_tags text
+       | Source -> text)
+  in
   if text = "" then []
   else
     let lines =
@@ -7535,7 +7575,12 @@ let reasoning_part_lines ?(color = true) ?(theme = Tui_theme.default)
     ~width (part : Message.assistant_content) =
   match part with
   | Message.Reasoning { text; time_created; time_completed; _ } ->
-      let content = reasoning_content text in
+      let content =
+        reasoning_content
+          (match markdown with
+           | Rendered -> strip_background_result_tags text
+           | Source -> text)
+      in
       if content = "" then []
       else
         let done_ = time_completed <> None || message_completed <> None in
