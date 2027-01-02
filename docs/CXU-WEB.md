@@ -2517,3 +2517,29 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   - 真 sshd/真机未验（本机无 sshd，mock 替身 + 真
     ssh 客户端负例）；浏览器真机未验（本节令不跑
     Chromium）。
+
+### 10.11 Explorer Monaco 语言映射 + 主题跟随（2027-01-02，用户令）
+
+- 此前三处代码面（Explorer 编辑器、右面板文件、Settings 文件）
+  各带一份约 15 扩展名的 `languageForPath` 副本，其余一律
+  plaintext 无高亮；编辑器未传 theme，用 Monaco 默认浅色 `vs`，
+  不跟随 cxu-web 深色外观。
+- 现共享 `plugins/cxu/web/src/components/monacoLanguage.ts`
+  一份映射（文件名 + 扩展名，67 个语言 id 全部实证为 Monaco
+  0.55 内置 id 或下条自注册 id）：ml/mli/c/h/cpp/hpp/toml/sql/
+  php/rb/swift/kt/scala/lua/pl/r/jl/ex/clj/vue/svelte/scss/less/
+  dockerfile/makefile/cmake/ini/env/diff 等全覆盖。
+- Monaco 本体无 ocaml/haskell/erlang/toml/vue/svelte/cmake/
+  makefile/diff tokenizer（实证 basic-languages 清单）：.ml/.mli
+  走 Monaco 自己注册的 fsharp（最接近的 ML tokenizer），
+  vue/svelte/astro 走 html，toml/diff/makefile/cmake/haskell/
+  erlang 在 `monacoSupport.ts` 注册轻量 Monarch tokenizer。
+- 主题：`useMonacoEditorTheme` 按 MUI palette.mode 选 vs-dark/vs
+  为 base defineTheme `cxu-editor`，editor 背景/前景/行号/光标
+  取当前 palette，自定义主题插件切换时编辑器跟随；三处代码面
+  共用（MonacoEditor 包装 + WorkspaceCodeEditor）。
+- 验证：`bun scripts/check-monaco-language.ts` 55 例映射 +
+  6 个 Monarch 用 Monaco 自带 compiler 编译过；tsc 触及文件
+  无新错（全仓既有 6 错不变）；单文件重建
+  assets/index.html 20,895,093 B（+14,941 B，gzip 5,592,408 B）。
+  真浏览器/真机未验（重型测试走 GitHub Actions boot gate）。

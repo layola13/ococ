@@ -51,6 +51,7 @@ import type {
 } from "../state/codexClient";
 import { isApprovalServerRequest } from "../serverRequests";
 import { TerminalConsole } from "./TerminalConsole";
+import { languageForPath } from "./monacoLanguage";
 
 const MonacoEditor = lazy(async () => {
   const module = await import("./MonacoEditor");
@@ -1549,36 +1550,6 @@ function FilesTab({
   }
 }
 
-function languageForPath(path: string): string {
-  const extension = path.split(".").pop()?.toLowerCase();
-  switch (extension) {
-    case "ts":
-    case "tsx":
-      return "typescript";
-    case "js":
-    case "jsx":
-      return "javascript";
-    case "json":
-      return "json";
-    case "md":
-      return "markdown";
-    case "css":
-      return "css";
-    case "html":
-      return "html";
-    case "py":
-      return "python";
-    case "rs":
-      return "rust";
-    case "toml":
-      return "toml";
-    case "yaml":
-    case "yml":
-      return "yaml";
-    default:
-      return "plaintext";
-  }
-}
 
 function prettyJson(value: unknown): string {
   if (typeof value === "string") {

@@ -3,8 +3,11 @@ import { Box, Typography } from "@mui/material";
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
 import "./monacoSetup";
+import { languageForPath } from "./monacoLanguage";
+import { registerExtraMonacoLanguages, useMonacoEditorTheme } from "./monacoSupport";
 
 loader.config({ monaco });
+registerExtraMonacoLanguages();
 
 export type EditorReveal = {
   line: number;
@@ -26,6 +29,7 @@ export function WorkspaceCodeEditor({
    * match and scroll it into view once per nonce. */
   reveal?: EditorReveal | null;
 }) {
+  const theme = useMonacoEditorTheme();
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const appliedRevealRef = useRef<string>("");
   const applyReveal = () => {
@@ -62,6 +66,7 @@ export function WorkspaceCodeEditor({
   return (
     <Box sx={{ height: "100%", minHeight: 0, overflow: "hidden", position: "relative" }}>
       <Editor
+        theme={theme}
         height="100%"
         path={path}
         language={languageForPath(path)}
@@ -105,41 +110,3 @@ export function WorkspacePlainTextViewer({ path, content }: { path: string; cont
   );
 }
 
-function languageForPath(path: string): string {
-  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  switch (extension) {
-    case "ts":
-    case "tsx":
-      return "typescript";
-    case "js":
-    case "jsx":
-    case "mjs":
-    case "cjs":
-      return "javascript";
-    case "json":
-      return "json";
-    case "md":
-      return "markdown";
-    case "css":
-      return "css";
-    case "html":
-      return "html";
-    case "yml":
-    case "yaml":
-      return "yaml";
-    case "sh":
-      return "shell";
-    case "py":
-      return "python";
-    case "rs":
-      return "rust";
-    case "go":
-      return "go";
-    case "java":
-      return "java";
-    case "xml":
-      return "xml";
-    default:
-      return "plaintext";
-  }
-}

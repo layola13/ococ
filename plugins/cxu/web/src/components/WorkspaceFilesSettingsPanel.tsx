@@ -8,6 +8,7 @@ import { Group as PanelGroup, Panel } from "react-resizable-panels";
 import { ResizeHandle } from "./ResizeHandle";
 import type { FsDirectoryEntry } from "../state/codexClient";
 import type { TranslateFn } from "../i18n";
+import { languageForPath } from "./monacoLanguage";
 
 const MonacoEditor = lazy(async () => {
   const module = await import("./MonacoEditor");
@@ -193,33 +194,3 @@ export function WorkspaceFilesSettingsPanel({
   }
 }
 
-function languageForPath(path: string): string {
-  const extension = path.split(".").pop()?.toLowerCase();
-  switch (extension) {
-    case "ts":
-    case "tsx":
-      return "typescript";
-    case "js":
-    case "jsx":
-      return "javascript";
-    case "json":
-      return "json";
-    case "md":
-      return "markdown";
-    case "css":
-      return "css";
-    case "html":
-      return "html";
-    case "py":
-      return "python";
-    case "rs":
-      return "rust";
-    case "toml":
-      return "toml";
-    case "yaml":
-    case "yml":
-      return "yaml";
-    default:
-      return "plaintext";
-  }
-}
