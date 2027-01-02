@@ -3902,65 +3902,288 @@ let parse_iso_date text =
       else None
   | _ -> None
 
+(* Date.parse for the HTTP-date forms (IMF-fixdate, RFC850,
+   asctime) plus the ISO forms above (par806/par807). The
+   original feeds If-Modified-Since / If-Range straight to
+   Date.parse, so this follows the JS engine, not strict
+   IMF-fixdate: month and zone names are case-insensitive
+   (a month token matches on its first three letters), the
+   weekday word and the seconds are optional, two-digit
+   years pivot at 49/50, named US zones and numeric offsets
+   shift the instant, a missing zone is local time, an
+   unknown zone word or extra token is NaN, out-of-range
+   day/hour/minute are NaN while in-range overflow days
+   normalize (30 Feb -> 2 Mar), 24:00:00 is the next
+   midnight, and a seconds field above 59 reads as :00.
+   Other Date.parse prose forms (slash dates etc.) are not
+   covered. *)
 let parse_http_date text =
   let months =
     [
-      ("Jan", 0); ("Feb", 1); ("Mar", 2); ("Apr", 3); ("May", 4);
-      ("Jun", 5); ("Jul", 6); ("Aug", 7); ("Sep", 8); ("Oct", 9);
-      ("Nov", 10); ("Dec", 11);
+      ("jan", 1); ("feb", 2); ("mar", 3); ("apr", 4); ("may", 5);
+      ("jun", 6); ("jul", 7); ("aug", 8); ("sep", 9); ("oct", 10);
+      ("nov", 11); ("dec", 12);
     ]
   in
-  let parts =
-    String.split_on_char ' ' (Http_server.trim text)
-    |> List.filter (fun part -> part <> "")
+  let is_digit c = c >= '0' && c <= '9' in
+  let is_alpha c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
   in
-  let to_epoch day month year time =
-    match String.split_on_char ':' time with
-    | [ h; m; sec ] -> (
-        match
-          ( int_of_string_opt day,
-            List.assoc_opt month months,
-            int_of_string_opt year,
-            int_of_string_opt h,
-            int_of_string_opt m,
-            int_of_string_opt sec )
-        with
-        | Some d, Some mon, Some y, Some hh, Some mm, Some ss ->
-            let y = if y < 100 then y + 1900 else y in
-            let tm =
-              {
-                Unix.tm_sec = ss;
-                tm_min = mm;
-                tm_hour = hh;
-                tm_mday = d;
-                tm_mon = mon;
-                tm_year = y - 1900;
-                tm_wday = 0;
-                tm_yday = 0;
-                tm_isdst = false;
-              }
-            in
-            (* mktime is local; correct by the local offset *)
-            let local, _ = Unix.mktime tm in
-            let utc_tm = Unix.gmtime local in
-            let as_utc, _ =
-              Unix.mktime { utc_tm with Unix.tm_isdst = false }
-            in
-            Some (local +. (local -. as_utc))
+  let digits_value s =
+    if s <> "" && String.for_all is_digit s then int_of_string_opt s
+    else None
+  in
+  let month_of token =
+    if String.length token >= 3 && String.for_all is_alpha token then
+      List.assoc_opt
+        (String.lowercase_ascii (String.sub token 0 3))
+        months
+    else None
+  in
+  let year_of token =
+    match digits_value token with
+    | Some year when String.length token <= 2 ->
+        Some (if year <= 49 then 2000 + year else 1900 + year)
+    | other -> other
+  in
+  let day_of token =
+    match digits_value token with
+    | Some day when day >= 1 && day <= 31 -> Some day
+    | _ -> None
+  in
+  (* (hour, minute, second, fraction) *)
+  let time_of token =
+    let int_part s =
+      match digits_value s with
+      | Some value when String.length s <= 2 -> Some value
+      | _ -> None
+    in
+    match String.split_on_char ':' token with
+    | [ h; m ] -> (
+        match (int_part h, int_part m) with
+        | Some hour, Some minute -> Some (hour, minute, 0, 0.)
+        | _ -> None)
+    | [ h; m; s ] -> (
+        let second, fraction =
+          match String.split_on_char '.' s with
+          | [ sec ] -> (int_part sec, Some 0.)
+          | [ sec; frac ] when frac <> "" && String.for_all is_digit frac ->
+              let millis =
+                String.sub (frac ^ "000") 0 3 |> int_of_string
+              in
+              (int_part sec, Some (float_of_int millis /. 1000.))
+          | _ -> (None, None)
+        in
+        match (int_part h, int_part m, second, fraction) with
+        | Some hour, Some minute, Some second, Some fraction ->
+            Some (hour, minute, (if second > 59 then 0 else second), fraction)
         | _ -> None)
     | _ -> None
   in
-  match parts with
-  | [ _weekday; day; month; year; time; _zone ] ->
-      to_epoch day month year time
-  | [ _weekday; rest; time; _zone ]
-    when String.contains rest '-' -> (
-      match String.split_on_char '-' rest with
-      | [ day; month; year ] -> to_epoch day month year time
-      | _ -> None)
-  | [ _weekday; month; day; time; year ] ->
-      to_epoch day month year time
-  | _ -> parse_iso_date text
+  (* Zone offset seconds east of UTC; [None] inside [Some]
+     means no zone word, i.e. local time. *)
+  let offset_of token =
+    let upper = String.uppercase_ascii token in
+    let named =
+      [
+        ("EST", -5 * 3600); ("EDT", -4 * 3600); ("CST", -6 * 3600);
+        ("CDT", -5 * 3600); ("MST", -7 * 3600); ("MDT", -6 * 3600);
+        ("PST", -8 * 3600); ("PDT", -7 * 3600);
+      ]
+    in
+    let numeric s =
+      (* [+-]HH, [+-]HHMM, [+-]HH:MM; minutes normalize. *)
+      let n = String.length s in
+      if n < 3 || (s.[0] <> '+' && s.[0] <> '-') then None
+      else
+        let sign = if s.[0] = '-' then -1 else 1 in
+        let rest = String.sub s 1 (n - 1) in
+        let hours_minutes =
+          match String.split_on_char ':' rest with
+          | [ h ] when String.length h = 2 ->
+              Option.map (fun h -> (h, 0)) (digits_value h)
+          | [ h ] when String.length h = 4 ->
+              Option.bind
+                (digits_value (String.sub h 0 2))
+                (fun hh ->
+                  Option.map
+                    (fun mm -> (hh, mm))
+                    (digits_value (String.sub h 2 2)))
+          | [ h; m ] when String.length h = 2 && String.length m = 2 ->
+              Option.bind (digits_value h) (fun hh ->
+                  Option.map (fun mm -> (hh, mm)) (digits_value m))
+          | _ -> None
+        in
+        Option.map
+          (fun (hh, mm) -> sign * ((hh * 3600) + (mm * 60)))
+          hours_minutes
+    in
+    match List.assoc_opt upper named with
+    | Some offset -> Some offset
+    | None -> (
+        let prefixes = [ "GMT"; "UTC"; "UT"; "Z" ] in
+        let rec strip = function
+          | [] -> None
+          | prefix :: rest ->
+              let plen = String.length prefix in
+              if
+                String.length upper >= plen
+                && String.sub upper 0 plen = prefix
+              then
+                if String.length upper = plen then Some 0
+                else numeric (String.sub upper plen (String.length upper - plen))
+              else strip rest
+        in
+        match strip prefixes with
+        | Some _ as offset -> offset
+        | None -> numeric upper)
+  in
+  let days_from_civil year month day =
+    let year = if month <= 2 then year - 1 else year in
+    let era = if year >= 0 then year else year - 399 in
+    let era = era / 400 in
+    let yoe = year - (era * 400) in
+    let mp = (month + 9) mod 12 in
+    let doy = ((153 * mp) + 2) / 5 + day - 1 in
+    let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+    (era * 146097) + doe - 719468
+  in
+  let epoch ~year ~month ~day ~time ~zone =
+    let hour, minute, second, fraction = time in
+    if
+      minute > 59 || hour > 24
+      || (hour = 24 && (minute <> 0 || second <> 0 || fraction <> 0.))
+    then None
+    else
+      let seconds_of_day = (hour * 3600) + (minute * 60) + second in
+      match zone with
+      | Some offset ->
+          (* Overflow days (30 Feb) normalize through the
+             day count, like the engine. *)
+          let days = days_from_civil year month 1 + (day - 1) in
+          Some
+            (float_of_int ((days * 86400) + seconds_of_day - offset)
+            +. fraction)
+      | None ->
+          let tm =
+            {
+              Unix.tm_sec = second;
+              tm_min = minute;
+              tm_hour = hour;
+              tm_mday = day;
+              tm_mon = month - 1;
+              tm_year = year - 1900;
+              tm_wday = 0;
+              tm_yday = 0;
+              tm_isdst = false;
+            }
+          in
+          let local, _ = Unix.mktime tm in
+          Some (local +. fraction)
+  in
+  (* [zone] is [Some offset] / [None] for local; the outer
+     option is parse success. *)
+  let finish ~year ~month ~day ~time ~zone_token =
+    match (year, month, day, time) with
+    | Some year, Some month, Some day, Some time -> (
+        match zone_token with
+        | None -> epoch ~year ~month ~day ~time ~zone:None
+        | Some token -> (
+            match offset_of token with
+            | Some offset ->
+                epoch ~year ~month ~day ~time ~zone:(Some offset)
+            | None -> None))
+    | _ -> None
+  in
+  let midnight = (0, 0, 0, 0.) in
+  let dashed token =
+    match String.split_on_char '-' token with
+    | [ day; month; year ] -> Some (day_of day, month_of month, year_of year)
+    | _ -> None
+  in
+  let tokens =
+    String.split_on_char ' ' text
+    |> List.concat_map (String.split_on_char ',')
+    |> List.concat_map (String.split_on_char '\t')
+    |> List.filter (fun token -> token <> "")
+  in
+  let parsed =
+    match tokens with
+    (* day month year [time [zone]] *)
+    | [ day; month; year ] when month_of month <> None && day_of day <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(Some midnight) ~zone_token:None
+    | [ day; month; year; time ]
+      when month_of month <> None && day_of day <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:None
+    | [ day; month; year; time; zone ]
+      when month_of month <> None && day_of day <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:(Some zone)
+    (* weekday day month year time [zone] *)
+    | [ _weekday; day; month; year; time ]
+      when month_of month <> None && day_of day <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:None
+    | [ _weekday; day; month; year; time; zone ]
+      when month_of month <> None && day_of day <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:(Some zone)
+    (* day-month-year time [zone], optional weekday *)
+    | [ date; time ] when dashed date <> None -> (
+        match dashed date with
+        | Some (day, month, year) ->
+            finish ~year ~month ~day ~time:(time_of time) ~zone_token:None
+        | None -> None)
+    | [ date; time; zone ] when dashed date <> None -> (
+        match dashed date with
+        | Some (day, month, year) ->
+            finish ~year ~month ~day ~time:(time_of time)
+              ~zone_token:(Some zone)
+        | None -> None)
+    | [ _weekday; date; time ] when dashed date <> None -> (
+        match dashed date with
+        | Some (day, month, year) ->
+            finish ~year ~month ~day ~time:(time_of time) ~zone_token:None
+        | None -> None)
+    | [ _weekday; date; time; zone ] when dashed date <> None -> (
+        match dashed date with
+        | Some (day, month, year) ->
+            finish ~year ~month ~day ~time:(time_of time)
+              ~zone_token:(Some zone)
+        | None -> None)
+    (* asctime: weekday month day time year [zone];
+       also weekday month day year time [zone] *)
+    | [ _weekday; month; day; time; year ]
+      when month_of month <> None && time_of time <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:None
+    | [ _weekday; month; day; time; year; zone ]
+      when month_of month <> None && time_of time <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:(Some zone)
+    | [ _weekday; month; day; year; time ]
+      when month_of month <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:None
+    | [ _weekday; month; day; year; time; zone ]
+      when month_of month <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:(Some zone)
+    (* month day year [time [zone]] *)
+    | [ month; day; year ] when month_of month <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(Some midnight) ~zone_token:None
+    | [ month; day; year; time ] when month_of month <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:None
+    | [ month; day; year; time; zone ] when month_of month <> None ->
+        finish ~year:(year_of year) ~month:(month_of month)
+          ~day:(day_of day) ~time:(time_of time) ~zone_token:(Some zone)
+    | _ -> None
+  in
+  match parsed with Some _ as value -> value | None -> parse_iso_date text
 
 (* handlers/fs.ts serveFile: ETag/Last-Modified validators, 304,
    single-range 206/416 (server/src/range.ts). *)
