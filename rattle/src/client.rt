@@ -3779,7 +3779,7 @@ fn put_cell_field(out: &mut Vec<u8>, cell: &Cell) {
     }
 }
 
-fn encode_put_into(
+fn encode_put_append(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
@@ -3789,7 +3789,6 @@ fn encode_put_into(
     for cell in cells.iter() {
         payload_len += 4 + cell_field_len(cell);
     }
-    out.clear();
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
     put_u32(out, id.len());
@@ -3801,7 +3800,7 @@ fn encode_put_into(
     }
 }
 
-fn encode_replace_into(
+fn encode_replace_append(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
@@ -3816,7 +3815,6 @@ fn encode_replace_into(
     for cell in cells.iter() {
         payload_len += 4 + cell_field_len(cell);
     }
-    out.clear();
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
     put_u32(out, id.len());
@@ -3835,7 +3833,7 @@ fn encode_replace_into(
     }
 }
 
-fn encode_delete_keys_into(
+fn encode_delete_keys_append(
     out: &mut Vec<u8>,
     id: &[u8],
     table: &str,
@@ -3846,7 +3844,6 @@ fn encode_delete_keys_into(
     for (col, cell) in pairs.iter() {
         payload_len += 4 + col.len() + 4 + cell_field_len(cell);
     }
-    out.clear();
     out.reserve(payload_len + 4);
     put_u32(out, payload_len);
     put_u32(out, id.len());
@@ -3861,6 +3858,40 @@ fn encode_delete_keys_into(
         put_field_str(out, col);
         put_cell_field(out, cell);
     }
+}
+
+// Clearing wrappers: the single-op wire calls own
+// the whole wbuf; the batch/pipeline encoders below
+// append frame after frame into one wbuf instead.
+fn encode_put_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    cells: &[Cell],
+) {
+    out.clear();
+    encode_put_append(out, id, table, cells);
+}
+
+fn encode_replace_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    key_cols: &[String],
+    cells: &[Cell],
+) {
+    out.clear();
+    encode_replace_append(out, id, table, key_cols, cells);
+}
+
+fn encode_delete_keys_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    table: &str,
+    pairs: &[(String, Cell)],
+) {
+    out.clear();
+    encode_delete_keys_append(out, id, table, pairs);
 }
 
 // One direct exchange: probe, encode, write, ack
@@ -3950,6 +3981,532 @@ pub fn wire_call_delete_keys_count(
         Ok(inner) => inner,
         Err(e) => Err(e),
     }
+}
+
+
+// ---- bulk apply: batch frame + pipelined acks ----
+// (perf batch 9, S7 IPC design knife)
+//
+// The update/delete gap vs sqlite in-process is not
+// client encode (batch 7 direct frames) but the
+// per-op round trip: one write syscall, daemon
+// conn-thread wakeup, group-commit enqueue/lead,
+// apply, journal append + fsync, ack write, client
+// wakeup -- 200 commits for 200 single puts
+// (commit_stats delta, synthetic 20k corpus, tmpfs:
+// seq put x200 ~8.4-9.3ms, seq ping x200 ~6.6-8.0ms
+// through a Python client, so turnaround dominates
+// the tmpfs fsync; on a real disk the fsync term
+// dominates instead). Two shapes cut it without
+// touching ack-before-fsync or order:
+//
+// 1. Batch frame (apply_batch_direct_exec): N typed
+//    ops in ONE existing "batch" frame, one write,
+//    one ack, daemon applies atomically and fsyncs
+//    once before the ack (commit_stats delta for
+//    200 puts: 1 commit). Frame bytes are identical
+//    to batch_request over put_op/replace_op/
+//    delete_keys_op Requests -- no new op, no proto
+//    change, old daemons accept it. Measured x200:
+//    put ~1.0-1.5ms, delete ~2.9ms (delete apply
+//    itself is the remaining term). This is the
+//    shape for callers holding an op list
+//    (apply_ops); semantics are the batch's
+//    (all-or-nothing), never a silent split.
+//
+// 2. Pipelined acks (apply_pipeline_exec): window
+//    of W ordinary single-op frames concatenated
+//    into one write_all, then W acks read in id
+//    order. Frame bytes are identical to W
+//    sequential wire_call_put/replace/delete_keys
+//    frames (ids consecutive). Each op is still its
+//    own group-write: the daemon conn thread
+//    enqueues, waits for the fsync covering that
+//    op, acks, then reads the next frame, so ack i
+//    still follows fsync i and acks stay in order;
+//    pipelining removes only the client turnaround
+//    between ops (measured put x200 ~6.1-7.1ms,
+//    delete ~7.7-8.1ms; commit_stats delta still
+//    200 commits / max_batch 1 -- it does NOT
+//    coalesce fsyncs on one connection). It is NOT
+//    atomic: ops after a failing op in the same
+//    window were already sent and may have applied.
+//    Callers needing atomicity use the batch frame;
+//    callers with independent ops (the update/
+//    delete sweep shape) use the pipeline.
+//
+// Serve-side requirement for fsync coalescing of
+// pipelined frames (not landed here, coordinator
+// owns serve.rt): the conn thread would have to
+// read ahead and enqueue later same-conn group
+// writes before waiting on earlier acks, preserving
+// per-conn order and ack-after-fsync per op. Until
+// then the pipeline win is turnaround only, stated
+// plainly; the batch frame already gets the one-
+// fsync shape today with no serve change.
+#[derive(Drop)]
+pub enum DirectApplyOp<'a> {
+    Put {
+        table: &'a str,
+        cells: &'a [Cell],
+    },
+    Replace {
+        table: &'a str,
+        key_cols: &'a [String],
+        cells: &'a [Cell],
+    },
+    DeleteKeys {
+        table: &'a str,
+        pairs: &'a [(String, Cell)],
+    },
+}
+
+// Pipeline window bounds: ops per write_all and
+// encoded bytes per write_all (a single op larger
+// than the byte bound still rides alone). The
+// window is also the ack-lost unknown set bound
+// and the wbuf growth bound per exchange.
+pub const PIPELINE_WINDOW_OPS: usize = 64;
+pub const PIPELINE_WINDOW_BYTES: usize = 256 * 1024;
+
+fn direct_op_name(op: &DirectApplyOp) -> &'static str {
+    match op {
+        DirectApplyOp::Put { .. } => "row_put",
+        DirectApplyOp::Replace { .. } => "row_replace",
+        DirectApplyOp::DeleteKeys { .. } => "row_delete_keys",
+    }
+}
+
+// Arg-field count + encoded arg bytes of one op in
+// batch shape (op name field excluded): mirrors
+// put_op/replace_op/delete_keys_op args exactly.
+fn direct_op_args_shape(op: &DirectApplyOp) -> (usize, usize) {
+    match op {
+        DirectApplyOp::Put { table, cells } => {
+            let mut bytes = 4 + table.len();
+            for cell in cells.iter() {
+                bytes += 4 + cell_field_len(cell);
+            }
+            (1 + cells.len(), bytes)
+        }
+        DirectApplyOp::Replace {
+            table,
+            key_cols,
+            cells,
+        } => {
+            let mut bytes = 4 + table.len()
+                + 4
+                + decimal_len(key_cols.len() as u64);
+            for col in key_cols.iter() {
+                bytes += 4 + col.len();
+            }
+            for cell in cells.iter() {
+                bytes += 4 + cell_field_len(cell);
+            }
+            (2 + key_cols.len() + cells.len(), bytes)
+        }
+        DirectApplyOp::DeleteKeys { table, pairs } => {
+            let mut bytes = 4 + table.len()
+                + 4
+                + decimal_len(pairs.len() as u64);
+            for (col, cell) in pairs.iter() {
+                bytes += 4 + col.len() + 4 + cell_field_len(cell);
+            }
+            (2 + 2 * pairs.len(), bytes)
+        }
+    }
+}
+
+fn put_direct_op_args(out: &mut Vec<u8>, op: &DirectApplyOp) {
+    match op {
+        DirectApplyOp::Put { table, cells } => {
+            put_field_str(out, table);
+            for cell in cells.iter() {
+                put_cell_field(out, cell);
+            }
+        }
+        DirectApplyOp::Replace {
+            table,
+            key_cols,
+            cells,
+        } => {
+            put_field_str(out, table);
+            let mut num = [0u8; 20];
+            let nlen =
+                decimal_into(&mut num, key_cols.len() as u64);
+            put_u32(out, nlen);
+            out.extend_from_slice(&num[..nlen]);
+            for col in key_cols.iter() {
+                put_field_str(out, col);
+            }
+            for cell in cells.iter() {
+                put_cell_field(out, cell);
+            }
+        }
+        DirectApplyOp::DeleteKeys { table, pairs } => {
+            put_field_str(out, table);
+            let mut num = [0u8; 20];
+            let nlen = decimal_into(&mut num, pairs.len() as u64);
+            put_u32(out, nlen);
+            out.extend_from_slice(&num[..nlen]);
+            for (col, cell) in pairs.iter() {
+                put_field_str(out, col);
+                put_cell_field(out, cell);
+            }
+        }
+    }
+}
+
+// One "batch" frame straight from typed ops:
+// [id, "batch", nops, (op, nargs, args...)...],
+// byte-identical to encode_batch_into over the
+// Requests put_op/replace_op/delete_keys_op build
+// (pinned by the synthetic harness frame compare).
+fn encode_direct_batch_into(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    ops: &[DirectApplyOp],
+) {
+    let mut payload_len =
+        8 + id.len() + 5 + 4 + decimal_len(ops.len() as u64);
+    for op in ops.iter() {
+        let (nargs, arg_bytes) = direct_op_args_shape(op);
+        payload_len += 4
+            + direct_op_name(op).len()
+            + 4
+            + decimal_len(nargs as u64)
+            + arg_bytes;
+    }
+    out.clear();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "batch");
+    let mut num = [0u8; 20];
+    let nlen = decimal_into(&mut num, ops.len() as u64);
+    put_u32(out, nlen);
+    out.extend_from_slice(&num[..nlen]);
+    for op in ops.iter() {
+        put_field_str(out, direct_op_name(op));
+        let (nargs, _) = direct_op_args_shape(op);
+        let nlen = decimal_into(&mut num, nargs as u64);
+        put_u32(out, nlen);
+        out.extend_from_slice(&num[..nlen]);
+        put_direct_op_args(out, op);
+    }
+}
+
+// Batch ack counted in place: payload is
+// [nops; (len; sub...)...] with put/replace sub
+// empty (count 1, apply_ops_exec's count) and
+// delete_keys sub [count]. Anything else -- wrong
+// nops, missing/extra sub-payloads, a sub shape
+// that does not match its op -- is
+// malformed("batch"), stricter than the legacy
+// batch_of_payload (which never checked the sub
+// count); this is a new API, so the strict shape
+// is the contract. The nested Result mirrors
+// read_reply_count: inner Err = daemon acked ok
+// (the write landed, note it) but the ack shape
+// is malformed; outer Err = transport/err/idle.
+fn read_reply_batch_count(
+    client: &mut WireClient,
+    id: &[u8],
+    ops: &[DirectApplyOp],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    let reply = scan_reply(client, id)?;
+    let mut total: i64 = 0;
+    let mut ok_shape = reply.count >= 3;
+    if ok_shape {
+        let nops = match std::str::from_utf8(
+            &client.rbuf[reply.head[2].0..reply.head[2].1],
+        ) {
+            Ok(s) => parse_int64(s),
+            Err(_) => None,
+        };
+        ok_shape = nops == Some(ops.len() as i64);
+    }
+    let mut pos = if reply.count > 2 {
+        reply.head[2].1
+    } else {
+        reply.end
+    };
+    let mut idx = 0usize;
+    while ok_shape && idx < ops.len() {
+        // Sub-payload length field.
+        if pos + 4 > reply.end {
+            ok_shape = false;
+            break;
+        }
+        let flen = u32_at(&client.rbuf, pos);
+        if pos + 4 + flen > reply.end {
+            ok_shape = false;
+            break;
+        }
+        let sub_len = match std::str::from_utf8(
+            &client.rbuf[pos + 4..pos + 4 + flen],
+        ) {
+            Ok(s) => parse_int64(s),
+            Err(_) => None,
+        };
+        pos += 4 + flen;
+        match (sub_len, &ops[idx]) {
+            (Some(0), DirectApplyOp::Put { .. })
+            | (Some(0), DirectApplyOp::Replace { .. }) => {
+                total += 1;
+            }
+            (Some(1), DirectApplyOp::DeleteKeys { .. }) => {
+                if pos + 4 > reply.end {
+                    ok_shape = false;
+                    break;
+                }
+                let clen = u32_at(&client.rbuf, pos);
+                if pos + 4 + clen > reply.end {
+                    ok_shape = false;
+                    break;
+                }
+                match std::str::from_utf8(
+                    &client.rbuf[pos + 4..pos + 4 + clen],
+                ) {
+                    Ok(s) => match parse_int64(s) {
+                        Some(n) => total += n,
+                        None => ok_shape = false,
+                    },
+                    Err(_) => ok_shape = false,
+                }
+                pos += 4 + clen;
+            }
+            _ => ok_shape = false,
+        }
+        idx += 1;
+    }
+    if ok_shape && pos != reply.end {
+        ok_shape = false;
+    }
+    consume_frame(client, reply.end);
+    if ok_shape {
+        Ok(Ok(total))
+    } else {
+        Ok(Err(malformed("batch")))
+    }
+}
+
+// Nested Result as read_reply_count: outer Ok =
+// daemon acked ok (write landed; caller notes it
+// even when the inner count shape is malformed).
+pub fn wire_call_direct_batch(
+    client: &mut WireClient,
+    ops: &[DirectApplyOp],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        encode_direct_batch_into(out, id, ops)
+    };
+    let mut read = |client: &mut WireClient, id: &[u8]| {
+        read_reply_batch_count(client, id, ops)
+    };
+    wire_call_direct(client, &mut encode, &mut read)
+}
+
+// Encoded frame size estimate for window planning:
+// exact for put/replace/delete frame shapes
+// (id rendered at its current digit width; ids
+// only grow, so a window planned at the first id
+// can exceed the byte bound by a few bytes when
+// ids cross a power of ten -- the bound is a
+// planning cap, not a wire limit).
+fn direct_frame_bytes(id_len: usize, op: &DirectApplyOp) -> usize {
+    let (_, arg_bytes) = direct_op_args_shape(op);
+    4 + 4 + id_len + 4 + direct_op_name(op).len() + arg_bytes
+}
+
+// Ops in the next pipeline window starting at
+// `start`: at most PIPELINE_WINDOW_OPS ops and
+// PIPELINE_WINDOW_BYTES encoded bytes, always at
+// least one op (an oversize op rides alone, as it
+// would sequentially). Pure; pinned in harness.
+pub fn pipeline_window_len(
+    ops: &[DirectApplyOp],
+    start: usize,
+    first_id: i64,
+) -> usize {
+    let mut n = 0usize;
+    let mut bytes = 0usize;
+    while start + n < ops.len() && n < PIPELINE_WINDOW_OPS {
+        let id_len =
+            decimal_len((first_id + n as i64) as u64);
+        let frame = direct_frame_bytes(id_len, &ops[start + n]);
+        if n > 0 && bytes + frame > PIPELINE_WINDOW_BYTES {
+            break;
+        }
+        bytes += frame;
+        n += 1;
+    }
+    n
+}
+
+fn encode_direct_frame_append(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    op: &DirectApplyOp,
+) {
+    match op {
+        DirectApplyOp::Put { table, cells } => {
+            encode_put_append(out, id, table, cells)
+        }
+        DirectApplyOp::Replace {
+            table,
+            key_cols,
+            cells,
+        } => encode_replace_append(
+            out, id, table, key_cols, cells,
+        ),
+        DirectApplyOp::DeleteKeys { table, pairs } => {
+            encode_delete_keys_append(out, id, table, pairs)
+        }
+    }
+}
+
+// Per-op pipeline outcome. results.len() == ops
+// len on every Ok outcome: acked ops carry their
+// count (put/replace 1, delete_keys the acked
+// count) or the daemon's classified error; ops
+// after a daemon error in an earlier window were
+// not sent and carry the not-sent error; ops from
+// ack_lost_from on were sent but their acks never
+// arrived (transport failure mid-window) -- their
+// outcome is UNKNOWN (any prefix may be durable),
+// each carries an io error saying so, and the
+// connection has been dropped. Outer Err from
+// apply_pipeline_exec means failure before any
+// frame was acked (connect/resolve, or idle-close
+// proven unapplied and already retried once).
+#[derive(Drop)]
+pub struct PipelineOutcome {
+    pub results: Vec<Result<i64, ClassifiedError>>,
+    pub ack_lost_from: Option<usize>,
+    // Connection was dropped after this call
+    // (ack-lost, io/oom result, or idle-close
+    // between windows); the next call reconnects.
+    pub conn_dropped: bool,
+}
+
+fn ack_lost_error() -> ClassifiedError {
+    io_classified(
+        "pipeline ack lost; op outcome unknown (connection dropped)"
+            .to_string(),
+    )
+}
+
+fn not_sent_error() -> ClassifiedError {
+    other_error(
+        "pipeline stopped after earlier op error; op not sent",
+    )
+}
+
+// One window exchange on an established client:
+// probe once, one write_all of the concatenated
+// frames, then acks in id order. Returns
+// Ok(outcome-so-far) once any ack arrived or the
+// failure is ack-lost shaped; Err only for the
+// pre-ack idle-close shapes with_client_core may
+// retry (probe hit, write failed into a pending
+// idle-close, idle-close as the first reply --
+// in all three the daemon never applied these
+// frames, the same guarantee the single-op retry
+// already relies on).
+fn wire_pipeline_window(
+    client: &mut WireClient,
+    ops: &[DirectApplyOp],
+    base: usize,
+    results: &mut Vec<Result<i64, ClassifiedError>>,
+) -> Result<Option<usize>, ClassifiedError> {
+    if probe_idle_close(client) {
+        return Err(idle_close_error());
+    }
+    let first_id = client.next_id;
+    client.wbuf.clear();
+    let mut ids: Vec<([u8; 20], usize)> =
+        Vec::with_capacity(ops.len());
+    for op in ops.iter() {
+        let mut id_buf = [0u8; 20];
+        let id_len =
+            decimal_into(&mut id_buf, client.next_id as u64);
+        client.next_id += 1;
+        encode_direct_frame_append(
+            &mut client.wbuf,
+            &id_buf[..id_len],
+            op,
+        );
+        ids.push((id_buf, id_len));
+    }
+    if let Err(e) = client.stream.write_all(&client.wbuf) {
+        if pending_idle_close(client) {
+            // Restore ids: nothing was applied, the
+            // retry re-encodes from the same base.
+            client.next_id = first_id;
+            return Err(idle_close_error());
+        }
+        // Partial write possible: any prefix may be
+        // durable. Whole window is ack-lost.
+        let mut i = 0usize;
+        while i < ops.len() {
+            results.push(Err(ack_lost_error()));
+            i += 1;
+        }
+        return Ok(Some(base));
+    }
+    if client.wbuf.capacity() > 262144 {
+        client.wbuf = Vec::new();
+    }
+    let mut i = 0usize;
+    while i < ops.len() {
+        let (id_buf, id_len) = ids[i];
+        let ack = match &ops[i] {
+            DirectApplyOp::DeleteKeys { .. } => {
+                match read_reply_count(
+                    client,
+                    &id_buf[..id_len],
+                ) {
+                    Ok(inner) => inner,
+                    Err(e) => Err(e),
+                }
+            }
+            _ => match read_reply_unit(client, &id_buf[..id_len])
+            {
+                Ok(()) => Ok(1),
+                Err(e) => Err(e),
+            },
+        };
+        match ack {
+            Ok(n) => results.push(Ok(n)),
+            Err(e) => {
+                if i == 0
+                    && matches!(e.kind, ErrorKind::IoError)
+                    && e.message == IDLE_CLOSE_MESSAGE
+                {
+                    client.next_id = first_id;
+                    return Err(e);
+                }
+                // Any other ack error (daemon
+                // classified err frame, malformed
+                // count, or transport failure):
+                // record it for this op and keep
+                // reading the window. Later ops were
+                // already sent; if the connection is
+                // dead their reads fail in turn, each
+                // op carrying its own io error, and
+                // if it was a daemon err frame the
+                // following acks still arrive in
+                // order. The executor drops the
+                // connection afterwards if any result
+                // is io/oom-shaped.
+                results.push(Err(e));
+            }
+        }
+        i += 1;
+    }
+    Ok(None)
 }
 
 // call_stream_body: chunk frames folded row by row;
@@ -6059,6 +6616,198 @@ pub fn apply_delete_keys_count_exec(
         Err(e) => Err(e),
     }
 }
+
+
+// Bulk apply executors (perf batch 9): see the
+// DirectApplyOp section for the design and the
+// measured composition. Both ride with_client_core
+// (resolve/cache/idle-close-retry-once/classify)
+// exactly as the single-op direct executors do,
+// and note a write on any acked-ok outcome.
+
+// Atomic bulk: empty ops never reach the daemon;
+// one op rides the plain direct frame (count 1 /
+// acked delete count, as apply_put_exec et al.);
+// many ops ride one "batch" frame (one write, one
+// ack, one daemon fsync, all-or-nothing). Count
+// is apply_ops_exec's embedded count: put/replace
+// 1 each plus delete_keys counts.
+pub fn apply_batch_direct_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOp],
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 {
+        return match &ops[0] {
+            DirectApplyOp::Put { table, cells } => {
+                apply_put_exec(exec, file, sock, table, cells)
+                    .map(|()| 1)
+            }
+            DirectApplyOp::Replace {
+                table,
+                key_cols,
+                cells,
+            } => apply_replace_exec(
+                exec, file, sock, table, key_cols, cells,
+            )
+            .map(|()| 1),
+            DirectApplyOp::DeleteKeys { table, pairs } => {
+                apply_delete_keys_count_exec(
+                    exec, file, sock, table, pairs,
+                )
+            }
+        };
+    }
+    let mut f = |client: &mut WireClient| {
+        wire_call_direct_batch(client, ops)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    match result {
+        Ok(inner) => inner,
+        Err(e) => Err(e),
+    }
+}
+
+// Pipelined bulk: windows of PIPELINE_WINDOW_OPS /
+// PIPELINE_WINDOW_BYTES, one write_all + in-order
+// acks per window, windows sequential. NOT atomic
+// (see DirectApplyOp section): within a window,
+// ops after a failing op were already sent; after
+// a window containing a daemon error, later
+// windows are not sent (not-sent errors). Empty
+// ops never reach the daemon. A write is noted
+// when any op acked ok or any ack was lost (a
+// prefix may be durable; the reader must not serve
+// a stale snapshot).
+pub fn apply_pipeline_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[DirectApplyOp],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(PipelineOutcome {
+            results: Vec::new(),
+            ack_lost_from: None,
+            conn_dropped: false,
+        });
+    }
+    let mut f = |client: &mut WireClient| {
+        let mut results: Vec<Result<i64, ClassifiedError>> =
+            Vec::with_capacity(ops.len());
+        let mut ack_lost_from: Option<usize> = None;
+        let mut conn_dropped = false;
+        let mut start = 0usize;
+        let mut stopped = false;
+        while start < ops.len() {
+            if stopped {
+                results.push(Err(not_sent_error()));
+                start += 1;
+                continue;
+            }
+            let wlen =
+                pipeline_window_len(ops, start, client.next_id);
+            let before = results.len();
+            match wire_pipeline_window(
+                client,
+                &ops[start..start + wlen],
+                start,
+                &mut results,
+            ) {
+                Ok(lost) => {
+                    if lost.is_some() {
+                        ack_lost_from = lost;
+                        stopped = true;
+                    } else if results[before..]
+                        .iter()
+                        .any(|r| r.is_err())
+                    {
+                        stopped = true;
+                    }
+                    start += wlen;
+                }
+                Err(e) => {
+                    // Pre-ack idle-close: retryable
+                    // only when nothing in this call
+                    // was acked or sent-and-lost yet.
+                    // Later windows failing this way
+                    // were proven unapplied too (probe
+                    // hit before the write, or
+                    // idle-close as first reply), so
+                    // they are not-sent, never
+                    // ack-lost -- but the connection
+                    // is dead and must drop, and the
+                    // retry must never resend the
+                    // windows that already acked.
+                    if before == 0 {
+                        return Err(e);
+                    }
+                    let mut i = 0usize;
+                    while i < wlen {
+                        results.push(Err(not_sent_error()));
+                        i += 1;
+                    }
+                    conn_dropped = true;
+                    stopped = true;
+                    start += wlen;
+                }
+            }
+        }
+        Ok(PipelineOutcome {
+            results,
+            ack_lost_from,
+            conn_dropped,
+        })
+    };
+    let mut result = with_client_core(exec, file, sock, &mut f);
+    if let Ok(outcome) = &result {
+        // A malformed count ack also means the
+        // write landed (daemon acked ok, shape
+        // rejected locally), as in the single-op
+        // direct path.
+        let any_ok = outcome.results.iter().any(|r| {
+            r.is_ok()
+                || match r {
+                    Err(e) => {
+                        e.message == "malformed delete reply"
+                    }
+                    Ok(_) => false,
+                }
+        });
+        if any_ok || outcome.ack_lost_from.is_some() {
+            note_write(&mut exec.session);
+        }
+        // io/oom-shaped results mean the connection
+        // state is unknown; drop it so the next call
+        // reconnects instead of reading a desynced
+        // stream. Daemon classified errors keep it.
+        let poisoned = outcome.conn_dropped
+            || outcome.ack_lost_from.is_some()
+            || outcome.results.iter().any(|r| match r {
+                Err(e) => matches!(
+                    e.kind,
+                    ErrorKind::IoError
+                        | ErrorKind::OutOfMemoryError
+                ),
+                Ok(_) => false,
+            });
+        if poisoned {
+            drop_conn(exec);
+            if let Ok(outcome) = &mut result {
+                outcome.conn_dropped = true;
+            }
+        }
+    }
+    result
+}
+
 
 // fk parent pre-check: single-key read on the
 // parent's first column.

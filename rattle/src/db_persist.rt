@@ -4837,6 +4837,7 @@ fn deserialize_segmented_shell(
     // Real journal frames (offset, payload length) for
     // the deferred-digest manifest below.
     let mut journal_frames: Vec<(usize, usize)> = Vec::new();
+    let mut key_cache: Option<ReplayKeyCache> = None;
     while rel < tail.len() {
         if tail.len() - rel < 4 {
             torn = true;
@@ -4881,6 +4882,7 @@ fn deserialize_segmented_shell(
         }
         let applied = replay_frame_ops(
             &mut pdb,
+            &mut key_cache,
             payload,
             snapshot_end + rel + 4,
         )?;
@@ -4889,6 +4891,7 @@ fn deserialize_segmented_shell(
         pdb.journal_base_real_frames += 1;
         rel += 4 + len + trailer;
     }
+    replay_key_flush(&mut pdb, &mut key_cache, false);
     pdb.base_len = snapshot_end + rel;
     pdb.base_torn = torn;
     pdb.base_torn_bytes = if torn { file_size - pdb.base_len } else { 0 };
@@ -5309,13 +5312,517 @@ fn skip_wide_cell(
     }
 }
 
+// ---- keyed tail replay fast path (batch 9 S5) ----
+//
+// A journal tail of keyed ('B'/'E') frames against a
+// large materialized table was quadratic three ways
+// through the engine replay: keyed_batch_classified
+// rebuilds the declared-index cache after every
+// changed batch (build_index_cache is itself a
+// per-row linear search over distinct keys), scans
+// the cache linearly per entry, and full-scans the
+// table per entry to resolve the row position. A
+// 1001-frame single-entry tail over 20k rows did not
+// finish in 120s; one 1001-entry frame took ~3s.
+//
+// This path keeps the exact engine semantics
+// (decode, check order, error strings, prepare-
+// against-pre-batch-state, changed-only apply and
+// index invalidation, Ok(1) per op) but resolves
+// keys through a hash map built once per tail walk
+// and reused across consecutive keyed frames on the
+// same (table, column): key -> live-row count +
+// position list. Deletes mark rows dead in place
+// (positions stay stable for later frames) and the
+// table compacts once when the cache flushes: at
+// the end of the tail walk, before a non-keyed op
+// on the cached table, before a keyed op on another
+// (table, column), or before the recover walk's
+// per-frame checkpoint. An undo log being active
+// falls back to the engine replay (flush first),
+// so undo inverses and index-cache touches keep
+// their exact form. The cache lives only inside
+// one tail walk; nothing is persisted.
+
+#[derive(Drop)]
+struct ReplayKeySlot {
+    key: Cell,
+    hash: u64,
+    count: usize,
+    // Head row position with this key, -1 = none.
+    head: i64,
+}
+
+#[derive(Drop)]
+struct ReplayKeyCache {
+    table: Vec<u8>,
+    column: Vec<u8>,
+    col: usize,
+    slots: Vec<Option<ReplayKeySlot>>,
+    occupied: usize,
+    // Per row position: next position with the same
+    // key, -1 = end. Sized to the table at build;
+    // rows never insert while the cache lives (a
+    // same-table insert flushes first).
+    next: Vec<i64>,
+    dead: Vec<bool>,
+    dead_count: usize,
+}
+
+fn replay_key_mix(mut x: u64) -> u64 {
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ceb9fe1a85ec53);
+    x ^= x >> 33;
+    x
+}
+
+fn replay_key_hash(cell: &Cell) -> u64 {
+    match cell {
+        Cell::Null => replay_key_mix(0x243f6a8885a308d3),
+        Cell::Int(v) => {
+            replay_key_mix((*v as u64) ^ 0x9e3779b97f4a7c15)
+        }
+        Cell::Text(s) => replay_key_mix(
+            lane64(s) ^ ((s.len() as u64) << 1) ^ 0x517cc1b727220a95,
+        ),
+    }
+}
+
+// Slot index of key, or None. Count-0 slots stay as
+// tombstones so probe chains survive unlinks.
+fn replay_key_find(
+    cache: &ReplayKeyCache,
+    key: &Cell,
+    hash: u64,
+) -> Option<usize> {
+    let mask = cache.slots.len() - 1;
+    let mut i = (hash as usize) & mask;
+    loop {
+        match &cache.slots[i] {
+            None => return None,
+            Some(slot) => {
+                if slot.hash == hash && &slot.key == key {
+                    return Some(i);
+                }
+            }
+        }
+        i = (i + 1) & mask;
+    }
+}
+
+fn replay_key_rehash(cache: &mut ReplayKeyCache, cap: usize) {
+    let mut slots: Vec<Option<ReplayKeySlot>> = Vec::new();
+    let mut i: usize = 0;
+    while i < cap {
+        slots.push(None);
+        i += 1;
+    }
+    let mask = cap - 1;
+    let mut occupied: usize = 0;
+    let mut j: usize = 0;
+    while j < cache.slots.len() {
+        if let Some(slot) = cache.slots[j].take() {
+            if slot.count > 0 {
+                let mut k = (slot.hash as usize) & mask;
+                while slots[k].is_some() {
+                    k = (k + 1) & mask;
+                }
+                slots[k] = Some(slot);
+                occupied += 1;
+            }
+        }
+        j += 1;
+    }
+    cache.slots = slots;
+    cache.occupied = occupied;
+}
+
+// Add row position pos under key (key cloned only
+// when the slot is new).
+fn replay_key_link(
+    cache: &mut ReplayKeyCache,
+    key: &Cell,
+    pos: usize,
+) {
+    let hash = replay_key_hash(key);
+    if let Some(si) = replay_key_find(cache, key, hash) {
+        let slot = cache.slots[si].as_mut().unwrap();
+        cache.next[pos] = slot.head;
+        slot.head = pos as i64;
+        slot.count += 1;
+        return;
+    }
+    if (cache.occupied + 1) * 10 > cache.slots.len() * 7 {
+        let cap = cache.slots.len() * 2;
+        replay_key_rehash(cache, cap);
+    }
+    let mask = cache.slots.len() - 1;
+    let mut i = (hash as usize) & mask;
+    while cache.slots[i].is_some() {
+        i = (i + 1) & mask;
+    }
+    cache.next[pos] = -1;
+    cache.slots[i] = Some(ReplayKeySlot {
+        key: key.clone(),
+        hash,
+        count: 1,
+        head: pos as i64,
+    });
+    cache.occupied += 1;
+}
+
+// Remove row position pos from key's list. The slot
+// must exist with pos linked (callers resolve first).
+fn replay_key_unlink(
+    cache: &mut ReplayKeyCache,
+    key: &Cell,
+    pos: usize,
+) {
+    let hash = replay_key_hash(key);
+    let si = replay_key_find(cache, key, hash).unwrap();
+    let slot = cache.slots[si].as_mut().unwrap();
+    slot.count -= 1;
+    if slot.head == pos as i64 {
+        slot.head = cache.next[pos];
+    } else {
+        let mut prev = slot.head;
+        while prev >= 0 && cache.next[prev as usize] != pos as i64 {
+            prev = cache.next[prev as usize];
+        }
+        if prev >= 0 {
+            cache.next[prev as usize] = cache.next[pos];
+        }
+    }
+    cache.next[pos] = -1;
+}
+
+fn replay_key_build(
+    pdb: &PersistDb,
+    ti: usize,
+    table: &[u8],
+    column: &[u8],
+    col: usize,
+) -> ReplayKeyCache {
+    let rows = &pdb.db.tables[ti].rows;
+    let mut cap: usize = 16;
+    while cap < rows.len() * 2 {
+        cap *= 2;
+    }
+    let mut slots: Vec<Option<ReplayKeySlot>> = Vec::new();
+    let mut i: usize = 0;
+    while i < cap {
+        slots.push(None);
+        i += 1;
+    }
+    let mut cache = ReplayKeyCache {
+        table: table.to_vec(),
+        column: column.to_vec(),
+        col,
+        slots,
+        occupied: 0,
+        next: vec![-1; rows.len()],
+        dead: vec![false; rows.len()],
+        dead_count: 0,
+    };
+    let mut pos: usize = 0;
+    while pos < rows.len() {
+        if col < rows[pos].len() {
+            let key = rows[pos][col].clone();
+            replay_key_link(&mut cache, &key, pos);
+        }
+        pos += 1;
+    }
+    cache
+}
+
+// Compact dead rows out of the cached table. With
+// keep, the cache rebuilds over the compacted rows
+// (recover checkpoint form); without, it drops.
+fn replay_key_flush(
+    pdb: &mut PersistDb,
+    cache: &mut Option<ReplayKeyCache>,
+    keep: bool,
+) {
+    let mut c = match cache.take() {
+        Some(c) => c,
+        None => return,
+    };
+    if c.dead_count > 0 {
+        if let Some(ti) = find_table(&pdb.db, &c.table) {
+            let rows = &mut pdb.db.tables[ti].rows;
+            let mut w: usize = 0;
+            let mut r: usize = 0;
+            while r < rows.len() {
+                if !c.dead[r] {
+                    if w != r {
+                        rows[w] = std::mem::take(&mut rows[r]);
+                    }
+                    w += 1;
+                }
+                r += 1;
+            }
+            rows.truncate(w);
+        }
+        if keep {
+            if let Some(ti) = find_table(&pdb.db, &c.table) {
+                let table = c.table.clone();
+                let column = c.column.clone();
+                let col = c.col;
+                c = replay_key_build(pdb, ti, &table, &column, col);
+                *cache = Some(c);
+            }
+            return;
+        }
+    } else if keep {
+        *cache = Some(c);
+    }
+}
+
+// One 'B'/'E' op through the key cache. The caller
+// materialized the table already (engine order);
+// decode and every check below mirror
+// decode_op_payload + apply_journal_op +
+// keyed_batch_classified(journal_it=false), with
+// errors wrapped exactly as the generic replay
+// wraps apply_op errors.
+fn replay_keyed_op(
+    pdb: &mut PersistDb,
+    cache: &mut Option<ReplayKeyCache>,
+    payload: &[u8],
+) -> Result<usize, ClassifiedError> {
+    let is_delete = payload[0] == b'E';
+    let mut cur =
+        Cursor::with_limit(payload.to_vec(), 1, payload.len());
+    let name = cur.get_str().map_err(corrupt_db)?;
+    let key_column = cur.get_str().map_err(corrupt_db)?;
+    let n = cur.get_u32().map_err(corrupt_db)?;
+    if n > MAX_ROWS {
+        return Err(corrupt_db("keyed batch over row bound"));
+    }
+    // Entries as (key, Option<new row>), decode order.
+    let mut entries: Vec<(Cell, Option<Vec<Cell>>)> = Vec::new();
+    let mut i: u32 = 0;
+    while i < n {
+        let key = cur.get_cell().map_err(corrupt_db)?;
+        if is_delete {
+            entries.push((key, None));
+        } else {
+            let n_cols = cur.get_u32().map_err(corrupt_db)? as usize;
+            let row = cur.get_row(n_cols).map_err(corrupt_db)?;
+            entries.push((key, Some(row)));
+        }
+        i += 1;
+    }
+    if cur.pos != payload.len() {
+        return Err(corrupt_db("trailing bytes in log record"));
+    }
+    let ti = match find_table(&pdb.db, &name) {
+        Some(ti) => ti,
+        None => {
+            return Err(corrupt_db(&format!(
+                "log op on unknown table: {}",
+                name_string(&name)
+            )))
+        }
+    };
+    if !is_delete {
+        // apply_journal_op width-checks every entry
+        // before keyed_batch_classified runs.
+        let width = pdb.db.tables[ti].columns.len();
+        let mut e: usize = 0;
+        while e < entries.len() {
+            if let Some(row) = &entries[e].1 {
+                if row.len() != width {
+                    return Err(corrupt_db(
+                        "log row column count mismatch",
+                    ));
+                }
+            }
+            e += 1;
+        }
+    }
+    let col = match column_index_of(
+        &pdb.db.tables[ti].columns,
+        &key_column,
+    ) {
+        Some(c) => c,
+        None => {
+            return Err(corrupt_db(&format!(
+                "no such column: {}.{}",
+                name_string(&name),
+                name_string(&key_column)
+            )))
+        }
+    };
+    if crate::db_engine::find_index(&pdb.db, &name, &key_column)
+        .is_none()
+    {
+        return Err(corrupt_db(&format!(
+            "no declared index on {}.{} (create_index first; keyed update never scans)",
+            name_string(&name),
+            name_string(&key_column)
+        )));
+    }
+    // Duplicate keys in the batch (engine: O(m^2)
+    // scan, same message; here a temp probe table).
+    if entries.len() > 1 {
+        let mut cap: usize = 16;
+        while cap < entries.len() * 2 {
+            cap *= 2;
+        }
+        let mut seen: Vec<Option<usize>> = Vec::new();
+        let mut s: usize = 0;
+        while s < cap {
+            seen.push(None);
+            s += 1;
+        }
+        let mask = cap - 1;
+        let mut e: usize = 0;
+        while e < entries.len() {
+            let hash = replay_key_hash(&entries[e].0);
+            let mut k = (hash as usize) & mask;
+            loop {
+                match seen[k] {
+                    None => {
+                        seen[k] = Some(e);
+                        break;
+                    }
+                    Some(prev) => {
+                        if entries[prev].0 == entries[e].0 {
+                            return Err(corrupt_db(&format!(
+                                "duplicate key in keyed batch on {}",
+                                name_string(&name)
+                            )));
+                        }
+                    }
+                }
+                k = (k + 1) & mask;
+            }
+            e += 1;
+        }
+    }
+    // Ensure the cache covers this (table, column);
+    // a switch flushes the old table's dead rows.
+    let cache_ok = match cache {
+        Some(c) => c.table == name && c.column == key_column,
+        None => false,
+    };
+    if !cache_ok {
+        replay_key_flush(pdb, cache, false);
+        *cache = Some(replay_key_build(
+            pdb, ti, &name, &key_column, col,
+        ));
+    }
+    // Prepare: resolve every key against the
+    // pre-batch state before writing anything.
+    // (pos, changed, entry index)
+    let mut prepared: Vec<(usize, bool, usize)> = Vec::new();
+    {
+        let c = cache.as_ref().unwrap();
+        let mut e: usize = 0;
+        while e < entries.len() {
+            let key = &entries[e].0;
+            let hash = replay_key_hash(key);
+            let (count, head) =
+                match replay_key_find(c, key, hash) {
+                    Some(si) => {
+                        let slot = c.slots[si].as_ref().unwrap();
+                        (slot.count, slot.head)
+                    }
+                    None => (0, -1),
+                };
+            if count == 0 {
+                return Err(corrupt_db(&format!(
+                    "keyed update: no row in {} for key",
+                    name_string(&name)
+                )));
+            }
+            if count > 1 {
+                return Err(corrupt_db(&format!(
+                    "keyed update: key matches {} rows in {} (key column is not unique)",
+                    count,
+                    name_string(&name)
+                )));
+            }
+            let pos = head as usize;
+            let changed = match &entries[e].1 {
+                None => true,
+                Some(new_row) => {
+                    if new_row.len()
+                        != pdb.db.tables[ti].columns.len()
+                    {
+                        return Err(corrupt_db(
+                            "keyed update: column count mismatch",
+                        ));
+                    }
+                    if let Err(err) =
+                        crate::db_engine::check_cells_classified(
+                            new_row,
+                        )
+                    {
+                        return Err(corrupt_db(&err.message));
+                    }
+                    *new_row != pdb.db.tables[ti].rows[pos]
+                }
+            };
+            prepared.push((pos, changed, e));
+            e += 1;
+        }
+    }
+    // Apply changed entries by position; deletes mark
+    // dead (compaction deferred to flush), updates
+    // write in place and re-link on a key change.
+    let mut any_changed = false;
+    let mut p: usize = 0;
+    while p < prepared.len() {
+        let (pos, changed, e) = prepared[p];
+        if changed {
+            any_changed = true;
+            let key = entries[e].0.clone();
+            match &entries[e].1 {
+                None => {
+                    let c = cache.as_mut().unwrap();
+                    replay_key_unlink(c, &key, pos);
+                    c.dead[pos] = true;
+                    c.dead_count += 1;
+                }
+                Some(new_row) => {
+                    let new_row = new_row.clone();
+                    let old_key =
+                        pdb.db.tables[ti].rows[pos][col].clone();
+                    let new_key = new_row[col].clone();
+                    if old_key != new_key {
+                        let c = cache.as_mut().unwrap();
+                        replay_key_unlink(c, &old_key, pos);
+                        pdb.db.tables[ti].rows[pos] = new_row;
+                        let c = cache.as_mut().unwrap();
+                        replay_key_link(c, &new_key, pos);
+                    } else {
+                        pdb.db.tables[ti].rows[pos] = new_row;
+                    }
+                }
+            }
+        }
+        p += 1;
+    }
+    if any_changed {
+        invalidate_indexes(&mut pdb.db, &name);
+    }
+    Ok(1)
+}
+
 // Apply one verified journal frame during load.
 // 'I' inserts into a lazy table become overlay refs;
-// a batch frame's sub-ops walk in order; everything
-// else materializes its table and applies through
-// the engine replay. Returns ops applied.
+// a batch frame's sub-ops walk in order; keyed
+// 'B'/'E' ops resolve through the tail key cache;
+// everything else materializes its table and
+// applies through the engine replay. Returns ops
+// applied.
 fn replay_frame_ops(
     pdb: &mut PersistDb,
+    cache: &mut Option<ReplayKeyCache>,
     payload: &[u8],
     payload_offset: usize,
 ) -> Result<usize, ClassifiedError> {
@@ -5338,7 +5845,7 @@ fn replay_frame_ops(
             if sub.is_empty() || sub[0] == b'A' {
                 return Err(corrupt_db("nested or empty batch sub-record"));
             }
-            applied += replay_single_op(pdb, sub, payload_offset + pos)?;
+            applied += replay_single_op(pdb, cache, sub, payload_offset + pos)?;
             pos += sub_len;
             i += 1;
         }
@@ -5347,16 +5854,34 @@ fn replay_frame_ops(
         }
         return Ok(applied);
     }
-    replay_single_op(pdb, payload, payload_offset)
+    replay_single_op(pdb, cache, payload, payload_offset)
 }
 
 fn replay_single_op(
     pdb: &mut PersistDb,
+    cache: &mut Option<ReplayKeyCache>,
     payload: &[u8],
     payload_offset: usize,
 ) -> Result<usize, ClassifiedError> {
     if payload.is_empty() {
         return Err(corrupt_db("empty log record"));
+    }
+    // A non-keyed op on the cached table (or a keyed
+    // op under an active undo log, which keeps the
+    // engine form) flushes deferred deletes first so
+    // the engine sees the exact logical rows.
+    if payload[0] != b'B' && payload[0] != b'E' {
+        if let Ok((name, _)) = slice_str(payload, 1) {
+            let hit = match cache {
+                Some(c) => c.table == name,
+                None => false,
+            };
+            if hit {
+                replay_key_flush(pdb, cache, false);
+            }
+        }
+    } else if crate::db_engine::undo_active(&pdb.db) {
+        replay_key_flush(pdb, cache, false);
     }
     if payload[0] == b'I' {
         // Decode the header to find the table; a lazy
@@ -5451,8 +5976,22 @@ fn replay_single_op(
             Err(e) => return Err(corrupt_db(&e.message)),
         }
     }
-    // D/R/K/B/E: materialize the target table, then
-    // engine replay. K on a lazy table only declares.
+    // B/E keyed: materialize, then the key-cache
+    // fast path (engine form under an undo log).
+    if (payload[0] == b'B' || payload[0] == b'E')
+        && !crate::db_engine::undo_active(&pdb.db)
+    {
+        if let Ok((name, _)) = slice_str(payload, 1) {
+            if find_lazy(pdb, name).is_some() {
+                let name_owned = name.to_vec();
+                materialize_table_classified(pdb, &name_owned)?;
+            }
+            return replay_keyed_op(pdb, cache, payload);
+        }
+    }
+    // D/R/K (and B/E fallbacks): materialize the
+    // target table, then engine replay. K on a lazy
+    // table only declares.
     if let Ok((name, _)) = slice_str(payload, 1) {
         if payload[0] != b'K' && find_lazy(pdb, name).is_some() {
             let name_owned = name.to_vec();
@@ -9211,6 +9750,7 @@ pub fn deserialize_v2(
     let mut torn = false;
     let mut first = true;
     let mut seen_header = false;
+    let mut key_cache: Option<ReplayKeyCache> = None;
     while !torn && pos < len {
         if len - pos < 4 {
             torn = true;
@@ -9276,15 +9816,30 @@ pub fn deserialize_v2(
             snapshot_len = pos + 4 + n + 16;
             first = false;
         } else {
-            let applied = match apply_op(&mut pdb.db, payload) {
-                Ok(n) => n,
-                Err(e) => return Err(corrupt_db(&e.message)),
+            // Bare keyed frames take the tail key
+            // cache (batch 9 S5); any other op flushes
+            // deferred deletes before the engine
+            // replay. 'A' batches keep the engine form
+            // here (their I/C sub-ops differ from the
+            // segmented replay shapes).
+            let applied = if (payload[0] == b'B'
+                || payload[0] == b'E')
+                && !crate::db_engine::undo_active(&pdb.db)
+            {
+                replay_keyed_op(&mut pdb, &mut key_cache, payload)?
+            } else {
+                replay_key_flush(&mut pdb, &mut key_cache, false);
+                match apply_op(&mut pdb.db, payload) {
+                    Ok(n) => n,
+                    Err(e) => return Err(corrupt_db(&e.message)),
+                }
             };
             pdb.journal_base_frames += applied;
             pdb.journal_base_real_frames += 1;
         }
         pos += 4 + n + 16;
     }
+    replay_key_flush(&mut pdb, &mut key_cache, false);
     if first {
         return Err(corrupt_db("missing snapshot record"));
     }
@@ -11722,6 +12277,7 @@ fn integrity_check_data(
     let mut journal_frames: usize = 0;
     let mut torn_tail_bytes: usize = 0;
     let mut journal_clean = true;
+    let mut key_cache: Option<ReplayKeyCache> = None;
     let mut pos = snapshot_end;
     while journal_clean && pos < file_size {
         match journal_frame_at(data, format, pos) {
@@ -11756,8 +12312,12 @@ fn integrity_check_data(
                 journal_clean = false;
             }
             JournalFrame::Payload(payload, next) => {
-                match replay_frame_ops(&mut pdb, &payload, pos + 4)
-                {
+                match replay_frame_ops(
+                    &mut pdb,
+                    &mut key_cache,
+                    &payload,
+                    pos + 4,
+                ) {
                     Ok(_) => {
                         journal_frames += 1;
                         pos = next;
@@ -11776,6 +12336,7 @@ fn integrity_check_data(
             }
         }
     }
+    replay_key_flush(&mut pdb, &mut key_cache, false);
     IntegrityReport {
         ok: issues.is_empty(),
         format,
@@ -12132,6 +12693,7 @@ pub fn recover_file(
     // the walk continues at the next frame.
     let mut journal_recovered: usize = 0;
     let mut journal_dropped: usize = 0;
+    let mut key_cache: Option<ReplayKeyCache> = None;
     let mut torn_tail_bytes: usize = 0;
     let mut pos = snapshot_end;
     let mut stop = false;
@@ -12180,6 +12742,12 @@ pub fn recover_file(
                 pos += 4 + len + trailer;
             }
             JournalFrame::Payload(payload, next) => {
+                // Deferred keyed deletes compact before
+                // the checkpoint so a restore can never
+                // resurrect them; the cache rebuilds
+                // over the compacted rows and stays
+                // usable for later frames.
+                replay_key_flush(&mut pdb, &mut key_cache, true);
                 // Checkpoint: tables / indexes / lazy
                 // overlay state a frame can touch.
                 // Index caches are rebuildable and are
@@ -12191,12 +12759,20 @@ pub fn recover_file(
                     pdb.index_frames.clone();
                 let saved_journal = pdb.db.journal.clone();
                 let saved_journal_bytes = pdb.db.journal_bytes;
-                match replay_frame_ops(&mut pdb, &payload, pos + 4)
-                {
+                match replay_frame_ops(
+                    &mut pdb,
+                    &mut key_cache,
+                    &payload,
+                    pos + 4,
+                ) {
                     Ok(_) => {
                         journal_recovered += 1;
                     }
                     Err(e) => {
+                        // Restored tables invalidate the
+                        // key cache (it may reflect the
+                        // dropped frame's partial apply).
+                        key_cache = None;
                         pdb.db.tables = saved_tables;
                         pdb.db.indexes = saved_indexes;
                         let mut k: usize = 0;
@@ -12224,6 +12800,7 @@ pub fn recover_file(
             }
         }
     }
+    replay_key_flush(&mut pdb, &mut key_cache, false);
     // Materialize journal-created lazy tables while
     // their overlay refs still resolve against src,
     // then detach from the source before the rewrite:

@@ -12,6 +12,39 @@ portable C otherwise. Output is byte-identical
 to the pure-Rattle `sealed_pbkdf2_pure` in
 `../src/sealed.rt`; envelope bytes do not change.
 
+Batch 9 S1 adds the second kernel family:
+`duck_c_aes256_gcm_encrypt` /
+`duck_c_aes256_gcm_decrypt` (AES-256-GCM,
+32-byte key, 12-byte nonce, 16-byte tag, no
+AAD), the sealed envelope's record encryption.
+AES-NI + PCLMULQDQ when CPUID leaf 1 advertises
+AES/PCLMULQDQ/SSSE3/SSE4.1/OSXSAVE and XCR0 has
+XMM state (4-block interleaved CTR, 4-block
+aggregated GHASH), portable C otherwise
+(T-table AES, 4-bit Shoup GHASH table for
+inputs >= 64 bytes, bitwise below). GHASH runs
+in the bit-reflected domain: rev128 of a block
+is its per-byte bit reversal, and the product
+is ordinary carryless mod x^128+x^7+x^2+x+1.
+CPU features are probed once and cached (the
+kernel is called per sealed record, many of
+them small). `sealed.rt` calls it from
+`sealed_gcm_encrypt_ctx` / `_decrypt_ctx`, so
+every record path (bytes, stream, journal,
+verifier, one-shot public entry points) goes
+through it; the context keeps the raw key and
+the `DUCK_RATTLE_C` decision, and skips building
+the pure GHASH tables when C is enabled.
+Decrypt verifies the tag before writing any
+plaintext and returns 1 on mismatch; any
+nonzero return falls back to the pure-Rattle
+body, which re-decides refusals. Ciphertext
+and tag bytes are identical either way;
+envelope bytes do not change.
+`-DDUCK_FORCE_PORTABLE` (test-only, never set
+by build.sh) forces the portable AES-GCM path
+for differential testing on an AES-NI machine.
+
 ## How Rattle FFI links (probed 2027-01-02)
 
 Declaration is Rust-shaped and accepted in a user
@@ -73,9 +106,10 @@ instead of the `.o` works the same way.
 ## Rollback
 
 `DUCK_RATTLE_C=0` (or `off`/`false`/`no`) at
-runtime makes `sealed_pbkdf2` use the pure-Rattle
-body in the same binary; a nonzero return from
-the C kernel falls back the same way. There is
+runtime makes `sealed_pbkdf2` and the GCM
+context use the pure-Rattle bodies in the same
+binary; a nonzero return from either C kernel
+falls back the same way. There is
 no compile-time off switch: `.rt` files allow
 only `cfg(test)` (`error: outside a .rs file, the
 only condition is cfg(test)`), so the extern call

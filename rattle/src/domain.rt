@@ -95,6 +95,8 @@
 //   shard's test script; the coordinator renames/removes
 //   it when wiring domain into main.rt.
 
+use std::collections::HashMap;
+
 #[derive(Drop)]
 pub struct TableDef {
     pub name: &'static str,
@@ -1316,6 +1318,40 @@ fn hidden_note_deleted(deleted_ids: &mut Vec<u64>, id: u64) {
     }
 }
 
+// Capacity-slack release for a table set (idle_compact):
+// row-header Vec, per-row cell Vec and Text buffers with
+// at least 32B slack. Exact-capacity rows (the clone /
+// collect norm) are untouched, so this neither copies
+// live text nor fragments the allocator in the common
+// case; lengths and contents are unchanged.
+fn shrink_rows(tables: &mut Vec<MemTable>) {
+    let mut ti: usize = 0;
+    while ti < tables.len() {
+        if tables[ti].rows.capacity() > tables[ti].rows.len()
+        {
+            tables[ti].rows.shrink_to_fit();
+        }
+        let mut ri: usize = 0;
+        while ri < tables[ti].rows.len() {
+            let row = &mut tables[ti].rows[ri];
+            if row.capacity() > row.len() {
+                row.shrink_to_fit();
+            }
+            let mut ci: usize = 0;
+            while ci < row.len() {
+                if let Cell::Text(t) = &mut row[ci] {
+                    if t.capacity() >= t.len() + 32 {
+                        t.shrink_to_fit();
+                    }
+                }
+                ci += 1;
+            }
+            ri += 1;
+        }
+        ti += 1;
+    }
+}
+
 fn clone_table(t: &MemTable) -> MemTable {
     let mut rows: Vec<Vec<Cell>> = Vec::new();
     let mut i: usize = 0;
@@ -1892,7 +1928,11 @@ impl MemDb {
                 "evicted shell not empty",
             ));
         }
-        self.tables[ti].rows = evicted.rows;
+        let mut rows = evicted.rows;
+        if rows.capacity() > rows.len() {
+            rows.shrink_to_fit();
+        }
+        self.tables[ti].rows = rows;
         let name = evicted.name.clone();
         let mut i: usize = 0;
         while i < self.evicted_tables.len() {
@@ -2000,47 +2040,115 @@ impl MemDb {
         acc
     }
 
-    // Idle capacity release without eviction: shrink
-    // Vec capacities to lengths (journal, feed, table
-    // row headers, hidden/sm caches). Observable state
-    // unchanged; pair with the allocator release at
-    // the serve idle point.
+    // Idle residency release (batch 8 S6, batch 9 S8):
+    // drop derived caches that duplicate live rows --
+    // sm_index (full session_message row clones) and
+    // built hidden eq indexes (key clones + id lists) --
+    // and shrink Vec capacities to lengths (journal,
+    // feed, table row headers + inner slack, outer
+    // registries, attachments recursively). Observable
+    // state unchanged: sm_index rebuilds on the next
+    // session_message op (linear build, see
+    // build_sm_index_classified), a hidden shell keeps
+    // its (table, column) with scans primed so the next
+    // eq delete on a large table rebuilds at once
+    // instead of re-scanning three times; small tables
+    // keep scanning exactly as an unbuilt shell does.
+    // Feed changes, journal, savepoints and live rows
+    // are observable / only-copy state and stay; pair
+    // with the allocator release at the serve idle
+    // point (freeing alone keeps pages resident).
     pub fn idle_compact(&mut self) {
+        self.sm_index = None;
+        let mut i: usize = 0;
+        while i < self.hidden_indexes.len() {
+            let h = &mut self.hidden_indexes[i];
+            if h.built {
+                h.built = false;
+                h.entries = Vec::new();
+                h.deleted_ids = Vec::new();
+                h.columns = Vec::new();
+                h.next_id = 0;
+                h.stamp = 0;
+                // Prime the adaptive counter: the next
+                // eq delete increments to the build
+                // threshold (3) and rebuilds first-op.
+                h.scans = 2;
+            }
+            i += 1;
+        }
         if self.journal.capacity() > self.journal.len() {
             self.journal.shrink_to_fit();
         }
         if self.changes.capacity() > self.changes.len() {
             self.changes.shrink_to_fit();
         }
-        let mut ti: usize = 0;
-        while ti < self.tables.len() {
-            if self.tables[ti].rows.capacity()
-                > self.tables[ti].rows.len()
-            {
-                self.tables[ti].rows.shrink_to_fit();
-            }
-            ti += 1;
+        shrink_rows(&mut self.tables);
+        if self.tables.capacity() > self.tables.len() {
+            self.tables.shrink_to_fit();
         }
-        let mut i: usize = 0;
-        while i < self.hidden_indexes.len() {
-            let h = &mut self.hidden_indexes[i];
-            if h.entries.capacity() > h.entries.len() {
-                h.entries.shrink_to_fit();
-            }
-            if h.deleted_ids.capacity()
-                > h.deleted_ids.len()
-            {
-                h.deleted_ids.shrink_to_fit();
-            }
-            i += 1;
+        if self.indexes.capacity() > self.indexes.len() {
+            self.indexes.shrink_to_fit();
         }
-        if let Some(sm) = &mut self.sm_index {
-            if sm.by_id.capacity() > sm.by_id.len() {
-                sm.by_id.shrink_to_fit();
+        if self.watched_tables.capacity()
+            > self.watched_tables.len()
+        {
+            self.watched_tables.shrink_to_fit();
+        }
+        if self.table_mutations.capacity()
+            > self.table_mutations.len()
+        {
+            self.table_mutations.shrink_to_fit();
+        }
+        if self.keyed_cache.capacity()
+            > self.keyed_cache.len()
+        {
+            self.keyed_cache.shrink_to_fit();
+        }
+        if self.keyed_snap.capacity() > self.keyed_snap.len()
+        {
+            self.keyed_snap.shrink_to_fit();
+        }
+        if self.snap_stale_tables.capacity()
+            > self.snap_stale_tables.len()
+        {
+            self.snap_stale_tables.shrink_to_fit();
+        }
+        if self.evicted_tables.capacity()
+            > self.evicted_tables.len()
+        {
+            self.evicted_tables.shrink_to_fit();
+        }
+        if self.hidden_indexes.capacity()
+            > self.hidden_indexes.len()
+        {
+            self.hidden_indexes.shrink_to_fit();
+        }
+        // Savepoints are observable rollback state: keep
+        // the clones, release only capacity slack.
+        let mut si: usize = 0;
+        while si < self.savepoints.len() {
+            shrink_rows(&mut self.savepoints[si].tables);
+            if self.savepoints[si].journal.capacity()
+                > self.savepoints[si].journal.len()
+            {
+                self.savepoints[si].journal.shrink_to_fit();
             }
-            if sm.max_seq.capacity() > sm.max_seq.len() {
-                sm.max_seq.shrink_to_fit();
-            }
+            si += 1;
+        }
+        if self.savepoints.capacity() > self.savepoints.len()
+        {
+            self.savepoints.shrink_to_fit();
+        }
+        let mut ai: usize = 0;
+        while ai < self.attachments.len() {
+            self.attachments[ai].db.idle_compact();
+            ai += 1;
+        }
+        if self.attachments.capacity()
+            > self.attachments.len()
+        {
+            self.attachments.shrink_to_fit();
         }
     }
 
@@ -10893,24 +11001,111 @@ impl MemDb {
             Err(_) => Vec::new(),
         }
     }
+    // Linear sm_index rebuild (batch 9 S8): the old
+    // shape cloned every row twice (all_classified,
+    // then cells) and replace/note_seq linear-scanned
+    // by_id/max_seq per row -- O(n^2), measured
+    // 1.23s at 20k rows, which made dropping the
+    // cache at idle (idle_compact) unaffordable on
+    // the first op. This builds straight from the
+    // live rows with position maps: by_id keeps
+    // first-insertion order with the last parseable
+    // row winning, max_seq keeps first-session order
+    // with the max seq, unparseable rows are skipped
+    // -- exactly the replace/note_seq result, and the
+    // same no-table / lazy-fault errors as
+    // session_message_all_classified.
+    fn build_sm_index_classified(
+        &self,
+    ) -> Result<SmIndex, ClassifiedError> {
+        let ti = match self.table_index("session_message") {
+            None => {
+                return Err(other_error(no_such_table(
+                    "session_message",
+                )))
+            }
+            Some(ti) => ti,
+        };
+        self.materialize_classified("session_message")?;
+        let rows = &self.tables[ti].rows;
+        let mut index = SmIndex {
+            by_id: Vec::with_capacity(rows.len()),
+            max_seq: Vec::new(),
+        };
+        let mut id_pos: HashMap<String, usize> =
+            HashMap::new();
+        let mut sess_pos: HashMap<String, usize> =
+            HashMap::new();
+        let mut i: usize = 0;
+        while i < rows.len() {
+            let row = &rows[i];
+            // session_message_row_of_cells shape, in
+            // place: len 7, Text/Text/Text/Int/Int/
+            // Int/Text; anything else is skipped.
+            if row.len() == 7 {
+                let parsed = match (
+                    &row[0], &row[1], &row[3],
+                ) {
+                    (
+                        Cell::Text(id),
+                        Cell::Text(sess),
+                        Cell::Int(seq),
+                    ) if matches!(&row[2], Cell::Text(_))
+                        && matches!(&row[4], Cell::Int(_))
+                        && matches!(&row[5], Cell::Int(_))
+                        && matches!(&row[6], Cell::Text(_)) =>
+                    {
+                        Some((id, sess, *seq))
+                    }
+                    _ => None,
+                };
+                if let Some((id, sess, seq)) = parsed {
+                    match id_pos.get(id) {
+                        Some(&pos) => {
+                            index.by_id[pos].1 =
+                                clone_row(row);
+                        }
+                        None => {
+                            id_pos.insert(
+                                id.clone(),
+                                index.by_id.len(),
+                            );
+                            index.by_id.push((
+                                id.clone(),
+                                clone_row(row),
+                            ));
+                        }
+                    }
+                    match sess_pos.get(sess) {
+                        Some(&pos) => {
+                            if seq > index.max_seq[pos].1 {
+                                index.max_seq[pos].1 = seq;
+                            }
+                        }
+                        None => {
+                            sess_pos.insert(
+                                sess.clone(),
+                                index.max_seq.len(),
+                            );
+                            index
+                                .max_seq
+                                .push((sess.clone(), seq));
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        Ok(index)
+    }
     pub fn session_message_index(&mut self) -> SmIndex {
         if let Some(index) = &self.sm_index {
             return index.clone();
         }
-        let mut index = SmIndex::new();
-        let rows = self.session_message_all();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            index.replace(
-                &rows[i].sm_id,
-                &session_message_cells(&rows[i]),
-            );
-            index.note_seq(
-                &rows[i].sm_session_id,
-                rows[i].sm_seq,
-            );
-            i += 1;
-        }
+        let index = match self.build_sm_index_classified() {
+            Ok(index) => index,
+            Err(_) => SmIndex::new(),
+        };
         self.sm_index = Some(index.clone());
         index
     }
@@ -10920,20 +11115,7 @@ impl MemDb {
         if let Some(index) = &self.sm_index {
             return Ok(index.clone());
         }
-        let rows = self.session_message_all_classified()?;
-        let mut index = SmIndex::new();
-        let mut i: usize = 0;
-        while i < rows.len() {
-            index.replace(
-                &rows[i].sm_id,
-                &session_message_cells(&rows[i]),
-            );
-            index.note_seq(
-                &rows[i].sm_session_id,
-                rows[i].sm_seq,
-            );
-            i += 1;
-        }
+        let index = self.build_sm_index_classified()?;
         self.sm_index = Some(index.clone());
         Ok(index)
     }
@@ -10963,27 +11145,14 @@ impl MemDb {
                 None => None,
             });
         }
-        match self.session_message_all_classified() {
+        match self.build_sm_index_classified() {
             Err(e) => {
                 if cache_empty_on_error {
                     self.sm_index = Some(SmIndex::new());
                 }
                 Err(e)
             }
-            Ok(rows) => {
-                let mut index = SmIndex::new();
-                let mut i: usize = 0;
-                while i < rows.len() {
-                    index.replace(
-                        &rows[i].sm_id,
-                        &session_message_cells(&rows[i]),
-                    );
-                    index.note_seq(
-                        &rows[i].sm_session_id,
-                        rows[i].sm_seq,
-                    );
-                    i += 1;
-                }
+            Ok(index) => {
                 let found = match index.get(id) {
                     Some(cells) => {
                         session_message_row_of_cells(&cells)
@@ -15429,6 +15598,89 @@ pub fn main() {
             "evict pending_refused={} before={} shell={} guard={} restored={} after={} rows_ok={} put_ok={}",
             pending_refused, before, shell_bytes, guard,
             restored, after, rows_ok, put_ok
+        );
+    }
+    // Batch 9 S8 idle_compact: derived caches (sm_index
+    // row clones, built hidden eq index) drop, live rows
+    // and feed stay, first ops rebuild with identical
+    // results (dup id last-wins, eq delete count).
+    {
+        let mut idb = MemDb::new();
+        idb.fk_suspend_depth = 1;
+        let cols: Vec<String> = vec![
+            String::from("id"),
+            String::from("session_id"),
+            String::from("type"),
+            String::from("seq"),
+            String::from("time_created"),
+            String::from("time_updated"),
+            String::from("data"),
+        ];
+        let _ = idb.create_table("session_message", &cols);
+        let mut i: usize = 0;
+        while i < 3000 {
+            let _ = idb.insert_row(
+                "session_message",
+                &vec![
+                    Cell::Text(format!("msg{}", i)),
+                    Cell::Text(format!("sess{}", i % 50)),
+                    Cell::Text(String::from("text")),
+                    Cell::Int((i / 50) as i64),
+                    Cell::Int(i as i64),
+                    Cell::Int(i as i64),
+                    Cell::Text(format!("body{}", i)),
+                ],
+            );
+            i += 1;
+        }
+        let _ = idb.insert_row(
+            "session_message",
+            &vec![
+                Cell::Text(String::from("msg7")),
+                Cell::Text(String::from("sess7")),
+                Cell::Text(String::from("text")),
+                Cell::Int(99),
+                Cell::Int(7),
+                Cell::Int(7),
+                Cell::Text(String::from("dup-wins")),
+            ],
+        );
+        idb.clear_journal();
+        let before_get = idb
+            .session_message_get("msg7")
+            .map(|r| r.sm_data)
+            .unwrap_or_default();
+        let mut k: usize = 0;
+        while k < 3 {
+            let _ = idb.delete_where_eq(
+                "session_message",
+                2,
+                &Cell::Text(format!("nope{}", k)),
+            );
+            idb.clear_journal();
+            k += 1;
+        }
+        let cache_before = idb.cache_residency_bytes();
+        idb.idle_compact();
+        let cache_after = idb.cache_residency_bytes();
+        let rows_kept = idb.row_count("session_message");
+        let after_get = idb
+            .session_message_get("msg7")
+            .map(|r| r.sm_data)
+            .unwrap_or_default();
+        let after_miss =
+            idb.session_message_get("msg2999").is_some();
+        let del_after = idb
+            .delete_where_eq(
+                "session_message",
+                2,
+                &Cell::Text(String::from("nope-after")),
+            )
+            .unwrap_or(999);
+        println!(
+            "idle_compact cache_before={} cache_after={} rows={} dup={}/{} hit={} del_after={}",
+            cache_before, cache_after, rows_kept,
+            before_get, after_get, after_miss, del_after
         );
     }
     println!("domain self-test done");

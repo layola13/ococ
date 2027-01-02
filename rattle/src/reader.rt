@@ -268,8 +268,19 @@
 // move instead of clone, and derived probe state
 // (hidden + declared cached indexes, chunk verdicts)
 // is capped (LRU / wholesale-clear) and idle-evicted
-// past the same 10s bound with release_kept handing
+// past the idle bound with release_kept handing
 // pages back (serve big-op/conn-end/load points too).
+// Batch 9 S8: the bound drops 10s -> 2s (aligned with
+// the serve table-eviction idle point, so an idle3s
+// reading actually sees the release; knob
+// OPENCODE_DUCK_READER_EVICT_IDLE_MS, 0/invalid =
+// never), chunk-verdict cap 8192 -> 2048, and load
+// shrinks snapshot capacity slack before the worker
+// floor is set. First op after eviction re-parses /
+// rebuilds from the immutable snapshot bytes (hidden
+// shell scans stay primed, so no re-count scans and
+// no quadratic rematerialize: build is one streaming
+// pass + sort).
 // Snapshot bytes and materialized logical rows stay
 // resident by design: snapshot semantics serve the
 // loaded generation after the file vanishes/changes
@@ -2911,6 +2922,54 @@ fn persist_migration(
     Ok(())
 }
 
+// Load-time capacity compact (batch 9 S8): release
+// Vec capacity slack the parse/replay path left on
+// the snapshot shape (file bytes, directory, mat
+// row/overlay headers) before the serve worker floor
+// is set, so idle Pss is the live shape, not parse
+// slack. Only large slack shrinks (a shrink copies);
+// exact-capacity shapes -- the norm -- are untouched.
+// Contents, counts and error timing are unchanged.
+fn compact_snapshot(snap: &mut Snapshot) {
+    if snap.data.capacity() > snap.data.len() + 65_536 {
+        snap.data.shrink_to_fit();
+    }
+    if snap.tables.capacity() > snap.tables.len() {
+        snap.tables.shrink_to_fit();
+    }
+    if snap.indexes.capacity() > snap.indexes.len() {
+        snap.indexes.shrink_to_fit();
+    }
+    let mut ti: usize = 0;
+    while ti < snap.tables.len() {
+        if snap.tables[ti].segments.capacity()
+            > snap.tables[ti].segments.len()
+        {
+            snap.tables[ti].segments.shrink_to_fit();
+        }
+        ti += 1;
+    }
+    if let Some(mat) = &mut snap.mat {
+        if mat.capacity() > mat.len() {
+            mat.shrink_to_fit();
+        }
+        let mut mi: usize = 0;
+        while mi < mat.len() {
+            if let Some(rows) = &mut mat[mi].rows {
+                if rows.capacity() > rows.len() {
+                    rows.shrink_to_fit();
+                }
+            }
+            if mat[mi].overlay.capacity()
+                > mat[mi].overlay.len()
+            {
+                mat[mi].overlay.shrink_to_fit();
+            }
+            mi += 1;
+        }
+    }
+}
+
 // load_snapshot: missing = empty; DUCKDB1/2 legacy,
 // DUCKDB3-7 segmented; judgement errors pass through.
 // A schema-0 load migrates and persists (.bak-v0 +
@@ -2939,7 +2998,11 @@ fn load_snapshot(path: &str) -> Result<Loaded, ClassifiedError> {
                 _ => parse_snapshot(data, format, ino)?,
             };
             match snap.migrated_from {
-                None => Ok(Loaded::Snap(snap)),
+                None => {
+                    let mut snap = snap;
+                    compact_snapshot(&mut snap);
+                    Ok(Loaded::Snap(snap))
+                }
                 Some(from_version) => {
                     // Phase 21 persist half, then re-read
                     // the migrated DUCKDB7 file so the
@@ -2959,7 +3022,10 @@ fn load_snapshot(path: &str) -> Result<Loaded, ClassifiedError> {
                             ))
                         }
                     };
-                    Ok(Loaded::Snap(parse_snapshot(data, 7, ino)?))
+                    let mut snap =
+                        parse_snapshot(data, 7, ino)?;
+                    compact_snapshot(&mut snap);
+                    Ok(Loaded::Snap(snap))
                 }
             }
         }
@@ -3230,10 +3296,13 @@ struct CachedIndex {
 // many row-chunk verdicts (cleared wholesale at the
 // cap; re-verifying a 256-byte chunk is one lane64).
 const CACHED_INDEX_MAX: usize = 8;
-const CHUNK_VERDICT_MAX: usize = 8192;
+const CHUNK_VERDICT_MAX: usize = 2048;
 
 #[derive(Drop)]
 struct ProbeCache {
+    // Idle-eviction bound for derived probe state
+    // (batch 9 S8): None = never evict.
+    evict_bound: Option<Duration>,
     indexes: Vec<CachedIndex>,
     // Row-chunk verdicts: absolute chunk start -> chunk
     // length verified at that start (a different length
@@ -3253,6 +3322,7 @@ struct ProbeCache {
 impl ProbeCache {
     fn new() -> ProbeCache {
         ProbeCache {
+            evict_bound: probe_evict_bound(),
             indexes: Vec::new(),
             chunks: HashMap::new(),
             chunks_last_use: Instant::now(),
@@ -3270,7 +3340,10 @@ impl ProbeCache {
     // freeing alone leaves them resident in the
     // allocator, which is why idle Pss never dropped.
     fn evict_idle(&mut self, now: Instant) -> bool {
-        let bound = Duration::from_millis(HIDDEN_IDLE_EVICT_MS);
+        let bound = match self.evict_bound {
+            Some(b) => b,
+            None => return false,
+        };
         let mut freed = false;
         let mut i: usize = 0;
         while i < self.hidden.len() {
@@ -3306,7 +3379,10 @@ impl ProbeCache {
     // Earliest idle-eviction deadline among resident
     // derived probe state, for the serve frame wait.
     fn evict_deadline(&self) -> Option<Instant> {
-        let bound = Duration::from_millis(HIDDEN_IDLE_EVICT_MS);
+        let bound = match self.evict_bound {
+            Some(b) => b,
+            None => return None,
+        };
         let mut out: Option<Instant> = None;
         let mut i: usize = 0;
         while i < self.hidden.len() {
@@ -3368,8 +3444,9 @@ impl ProbeCache {
 // - at most HIDDEN_MAX_BUILT built indexes and
 //   HIDDEN_MAX_ENTRIES entries resident (4 MiB),
 //   least-recently-used built index evicted to fit;
-// - built indexes idle for HIDDEN_IDLE_EVICT_MS are
-//   released (lookup-time check, serve accept poll,
+// - built indexes idle past the probe bound (2s
+//   default) are released (lookup-time check, serve
+//   accept poll,
 //   and a serve frame-wait wakeup); reload builds a
 //   fresh Snapshot, which drops them with it.
 // Building validates exactly what the scan validated
@@ -3387,7 +3464,31 @@ const HIDDEN_BUILD_SCANS: u32 = 1;
 const HIDDEN_MAX_BUILT: usize = 2;
 const HIDDEN_MAX_ENTRIES: usize = 262144;
 const HIDDEN_MAX_SHELLS: usize = 8;
-const HIDDEN_IDLE_EVICT_MS: u64 = 10_000;
+const HIDDEN_IDLE_EVICT_MS: u64 = 2_000;
+
+// Derived-probe idle bound: env knob over the 2s
+// default (batch 9 S8). 0 or unparseable = never
+// evict (the pre-batch-8 residency), positive values
+// cap at a day like the reader idle bound. Read once
+// per snapshot load (ProbeCache::new), never per op.
+fn probe_evict_bound() -> Option<Duration> {
+    match std::env::var("OPENCODE_DUCK_READER_EVICT_IDLE_MS")
+    {
+        Err(_) => {
+            Some(Duration::from_millis(HIDDEN_IDLE_EVICT_MS))
+        }
+        Ok(raw) => match parse_int64_ocaml(raw.trim()) {
+            Some(ms) if ms > 0 => Some(Duration::from_millis(
+                if ms > 86_400_000 {
+                    86_400_000
+                } else {
+                    ms as u64
+                },
+            )),
+            _ => None,
+        },
+    }
+}
 const HIDDEN_SEQ_BITS: u32 = 18;
 
 #[derive(Drop, Clone, PartialEq)]

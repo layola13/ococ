@@ -28,16 +28,10 @@ ln -s "$PWD/src/fts.rt" "$TMP/wrap/fts.rt"
 ln -s "$PWD/src/tokenizer.rt" "$TMP/wrap/tokenizer.rt"
 printf 'pub mod fts;\npub mod tokenizer;\npub fn main() { fts::main(); }\n' \
   > "$TMP/wrap/root.rt"
-"$RATTLE" build --crate-name fts_s2 --output "$TMP/fts_s2" --unproved \
-  --library-crates core,os,global,access,alloc,heap,std \
-  core="$P/core.rti" \
-  os="$P/os.rti,core" \
-  global="$P/global.rti,core" \
-  access="$P/access.rti,core,os" \
-  alloc="$P/alloc.rti,core,global" \
-  heap="$P/heap.rti,core,access,os" \
-  std="$P/std.rti,core,access,alloc,global,heap,os" \
-  fts_s2="$TMP/wrap/root.rt",core,std
+# tokenizer.rt calls the C scan kernel (batch 9
+# S2), so this crate builds through the foreign
+# pipeline like s3/s6.
+bash test/build_foreign.sh fts_s2 "$TMP/wrap/root.rt" "$TMP/fts_s2"
 OUT="$(FTS_S2_TMP="$TMP" "$TMP/fts_s2")"
 echo "$OUT"
 echo "$OUT" | grep -qx "alpha hits 1 -0.361092156 0 -0.305253163"

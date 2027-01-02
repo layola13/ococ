@@ -1601,6 +1601,109 @@ pub fn apply_ops_direct_exec<T: DirectApplyTransport>(
     transport.batch(ops)
 }
 
+// ---- bulk apply dispatch (perf batch 9) ----
+// Multi-op counterpart of the direct dispatch
+// above, for the IPC batch/pipeline shapes in
+// client.rt (apply_batch_direct_exec /
+// apply_pipeline_exec; design + measured
+// composition there). The integration layer
+// implements BulkApplyTransport over one client
+// ExecSession, converting cells and errors as
+// DirectApplyTransport already requires.
+//
+// Mode is the caller's explicit choice, never
+// inferred: Batch is atomic (one "batch" frame,
+// one daemon fsync before the ack, all-or-
+// nothing -- the apply_ops_exec embedded
+// semantics); Pipeline is NOT atomic (windowed
+// single-op frames, each ack after its own fsync,
+// in order; ops after a failing op in a window
+// may already have applied, later windows are
+// not sent). Pipeline exists for independent-op
+// sweeps (update/delete xN) where the round-trip
+// turnaround, not atomicity, is the cost; it does
+// not coalesce fsyncs on one connection today
+// (serve conn thread is serial per connection --
+// read-ahead enqueue is the serve-side follow-up,
+// coordinator-owned).
+//
+// Dispatch rules, semantics unchanged:
+// - empty ops: Ok(0), no executor runs.
+// - exactly one eligible op: the direct executor,
+//   either mode (pipeline of one is the plain
+//   frame; batch of one likewise).
+// - many ops, all direct-eligible (UTF-8 text
+//   cells): Batch -> batch_direct, Pipeline ->
+//   pipeline. Pipeline count is the sum of acked
+//   counts; the first per-op error surfaces (later
+//   acked ops stay applied -- that is the mode's
+//   stated semantics, and why Batch is the
+//   default-shaped choice for composites).
+// - any non-UTF-8 text cell: the legacy batch
+//   transport verbatim, either mode (client
+//   Text(String) cannot carry the frame bytes
+//   losslessly; atomicity is preserved by the
+//   batch frame, pipeline simply does not apply).
+#[derive(Drop, Clone, Copy)]
+pub enum BulkMode {
+    Batch,
+    Pipeline,
+}
+
+pub trait BulkApplyTransport: DirectApplyTransport {
+    fn batch_direct(
+        &mut self,
+        ops: &[ApplyOp],
+    ) -> Result<usize, ClassifiedError>;
+    // Per-op results in op order, same length as
+    // ops: acked counts, daemon errors, not-sent
+    // errors after an earlier failure, io errors
+    // where the ack was lost (outcome unknown).
+    // Outer Err = failure before any ack (nothing
+    // applied as far as the client can prove).
+    fn pipeline(
+        &mut self,
+        ops: &[ApplyOp],
+    ) -> Result<Vec<Result<usize, ClassifiedError>>, ClassifiedError>;
+}
+
+pub fn bulk_direct_eligible(ops: &[ApplyOp]) -> bool {
+    ops.iter().all(|op| direct_apply_eligible(op))
+}
+
+pub fn apply_ops_bulk_exec<T: BulkApplyTransport>(
+    ops: &[ApplyOp],
+    transport: &mut T,
+    mode: BulkMode,
+) -> Result<usize, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 && direct_apply_eligible(&ops[0]) {
+        return apply_ops_direct_exec(ops, transport);
+    }
+    if !bulk_direct_eligible(ops) {
+        return transport.batch(ops);
+    }
+    match mode {
+        BulkMode::Batch => transport.batch_direct(ops),
+        BulkMode::Pipeline => {
+            let results = transport.pipeline(ops)?;
+            if results.len() != ops.len() {
+                return Err(classified(
+                    ErrorKind::Other,
+                    "malformed pipeline reply".to_string(),
+                ));
+            }
+            let mut count: usize = 0;
+            for result in results.into_iter() {
+                count += result?;
+            }
+            Ok(count)
+        }
+    }
+}
+
 // ---- real env / stat reads ----
 
 pub fn env_error_exec(explicit: &ExplicitDuck) -> Option<String> {

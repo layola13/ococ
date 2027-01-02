@@ -2933,7 +2933,203 @@ fn tok_spans_u61_ascii_plain(
     Some(tokens)
 }
 
+// ---- batch 9 S2: C fused column scan ----
+// rattle/c/duck_scan.c scans a whole plain-u61
+// column (no categories/overrides, any rd -- the
+// accepted subset is rd-invariant) in one FFI call
+// and writes flat sink records: four u64 per token
+// [pack8 key, lo|len<<32, span_lo|span_hi<<32,
+// cls|flags<<32], cls 0 word / 1 CJK unigram /
+// 2 CJK bigram, flags bit 0 = token bytes are the
+// folded copy in the arena instead of a text slice
+// (an ASCII word that contained A-Z). Emission,
+// order, spans and the lenq4 accounting are the
+// pure body's exactly (uni+bi superset unchanged);
+// the kernel accepts ASCII plus well-formed CJK
+// codepoints only and refuses everything else
+// (2-byte sequences incl. dropped marks, non-CJK
+// codepoints, invalid UTF-8 forms), and any
+// refusal -- or DUCK_RATTLE_C=0/off/false/no --
+// runs the pure-Rattle body below for the whole
+// column, never a partial result. The env switch
+// is read once per process (a daemon's env cannot
+// change from outside; the seal kernel reads it
+// per call because seals are rare, columns are
+// not). Porter stays the sink's business: word
+// records are pure-ASCII folded words, so a porter
+// sink stems word records and passes uni/bi
+// through, stem_token's rule. A crate containing
+// this file needs duck_scan.o in its --image link
+// (build.sh / test/build_foreign.sh), the same
+// pipeline duck_hot.o already rides.
+unsafe extern "C" {
+    fn duck_c_scan_u61_plain(
+        text: *const u8,
+        text_len: usize,
+        cjk_seg_in: i64,
+        recs: *mut u64,
+        rec_cap: usize,
+        arena: *mut u8,
+        arena_cap: usize,
+        out_count: *mut usize,
+        out_arena_len: *mut usize,
+        out_len_units_delta: *mut i64,
+        out_cjk_seg: *mut i64,
+    ) -> i32;
+}
+
+fn tok_scan_c_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_C") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
+// One scanned column's outcome: records are
+// recs[0..4*count] in emission order (position =
+// record index), folded word bytes are
+// arena[0..arena_len], len_units_delta/cjk_seg
+// are the lenq4 accounting folded over the column
+// from the caller's carried segment.
+#[derive(Drop, Clone, Copy)]
+pub struct TokScanOut {
+    pub count: usize,
+    pub arena_len: usize,
+    pub len_units_delta: i64,
+    pub cjk_seg: i64,
+}
+
+// Decoded view of record i (see the layout above).
+#[derive(Drop, Clone, Copy)]
+pub struct TokScanRec {
+    pub key: u64,
+    pub lo: usize,
+    pub len: usize,
+    pub span_lo: usize,
+    pub span_hi: usize,
+    pub cls: u32,
+    pub arena: bool,
+}
+
+pub fn tok_scan_rec(recs: &[u64], i: usize) -> TokScanRec {
+    let r = &recs[4 * i..4 * i + 4];
+    TokScanRec {
+        key: r[0],
+        lo: (r[1] & 0xffffffff) as usize,
+        len: (r[1] >> 32) as usize,
+        span_lo: (r[2] & 0xffffffff) as usize,
+        span_hi: (r[2] >> 32) as usize,
+        cls: (r[3] & 0xffffffff) as u32,
+        arena: (r[3] >> 32) & 1 == 1,
+    }
+}
+
+// Scan one column into caller-owned buffers, kept
+// at their high-water length across columns (the
+// build sink reuses one pair per column stream, so
+// sizing/zeroing is paid once, not per doc).
+// Capacities are grown to the kernel's sufficient
+// bounds (text_len + 1 records, text_len arena
+// bytes) only when short. None = kernel refused
+// or C disabled: caller runs the pure path.
+pub fn tok_scan_u61_plain_into(
+    text: &[u8],
+    cjk_seg_in: i64,
+    recs: &mut Vec<u64>,
+    arena: &mut Vec<u8>,
+) -> Option<TokScanOut> {
+    if !tok_scan_c_enabled() {
+        return None;
+    }
+    let need_recs = 4 * (text.len() + 1);
+    if recs.len() < need_recs {
+        recs.resize(need_recs, 0);
+    }
+    if arena.len() < text.len() {
+        arena.resize(text.len(), 0);
+    }
+    let mut count: usize = 0;
+    let mut arena_len: usize = 0;
+    let mut units: i64 = 0;
+    let mut seg: i64 = 0;
+    // SAFETY: text/recs/arena pointers are valid
+    // for the lengths passed (empty slices may
+    // dangle; the C side never dereferences a
+    // zero-length span and writes at most rec_cap
+    // records / arena_cap bytes), the four out
+    // pointers are live locals.
+    let rc = unsafe {
+        duck_c_scan_u61_plain(
+            text.as_ptr(),
+            text.len(),
+            cjk_seg_in,
+            recs.as_mut_ptr(),
+            recs.len() / 4,
+            arena.as_mut_ptr(),
+            arena.len(),
+            &mut count,
+            &mut arena_len,
+            &mut units,
+            &mut seg,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    Some(TokScanOut {
+        count,
+        arena_len,
+        len_units_delta: units,
+        cjk_seg: seg,
+    })
+}
+
 pub fn tok_tokenize_spans_u61(
+    opts: &TokU61Options,
+    text: &[u8],
+) -> Vec<(Vec<u8>, usize, usize)> {
+    if opts.categories.is_none()
+        && opts.overrides.is_empty()
+    {
+        // Fused C scan first; refusal (non-CJK
+        // non-ASCII, marks, invalid forms) or
+        // DUCK_RATTLE_C=0 falls through to the
+        // pure body, spans identical either way.
+        let mut recs: Vec<u64> = Vec::new();
+        let mut arena: Vec<u8> = Vec::new();
+        if let Some(out) = tok_scan_u61_plain_into(
+            text, 0, &mut recs, &mut arena,
+        ) {
+            let mut tokens: Vec<(Vec<u8>, usize, usize)> =
+                Vec::with_capacity(out.count);
+            let mut i: usize = 0;
+            while i < out.count {
+                let rec = tok_scan_rec(&recs, i);
+                let bytes = if rec.arena {
+                    arena[rec.lo..rec.lo + rec.len]
+                        .to_vec()
+                } else {
+                    text[rec.lo..rec.lo + rec.len]
+                        .to_vec()
+                };
+                tokens.push((bytes, rec.span_lo, rec.span_hi));
+                i += 1;
+            }
+            return tokens;
+        }
+    }
+    tok_tokenize_spans_u61_pure(opts, text)
+}
+
+fn tok_tokenize_spans_u61_pure(
     opts: &TokU61Options,
     text: &[u8],
 ) -> Vec<(Vec<u8>, usize, usize)> {

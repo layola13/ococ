@@ -11793,7 +11793,22 @@ fn serve_loop_locked(
                     if e.kind()
                         == std::io::ErrorKind::WouldBlock =>
                 {
-                    std::thread::sleep(Duration::from_millis(5));
+                    // Batch 9: poll the listener instead
+                    // of sleeping 5ms -- same cadence
+                    // for eviction/idle-exit/stop ticks,
+                    // but a connect wakes us at once
+                    // (hello floor was the sleep).
+                    use std::os::unix::io::AsRawFd;
+                    let fd = listener.as_raw_fd();
+                    let mut pfd = [0u8; 8];
+                    pfd[0..4]
+                        .copy_from_slice(&fd.to_le_bytes());
+                    pfd[4..6].copy_from_slice(
+                        &1i16.to_le_bytes(),
+                    );
+                    let _ = std::os::linux::poll(
+                        &mut pfd, 1, 5,
+                    );
                 }
                 Err(e)
                     if e.kind()

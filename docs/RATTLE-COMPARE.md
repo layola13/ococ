@@ -856,3 +856,89 @@ s3 gc tail-mult initially failed on full /tmp --
 selftest db is hardcoded /tmp -- green after
 cleaning this line's test products, HEAD src failed
 identically before cleanup).
+
+## Perf batch 9 (2027-01-02, 8 shards, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs,
+coordinator run loadavg ~1.1-1.2 (1m);
+shard A/B ratios are paired interleaved
+medians under concurrent load. Extended
+sqlite对照 as batch7/8 (cjk/cjkpure
+semantic superset, different token volume).
+
+| item | batch8 | batch9 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 65.1 (load) | 56.4 | 62.3 |
+| ext cjk build | 148.7 | **130.1** | 63.4 (2.03, superset) |
+| ext cjkpure build | 126.6 | **111.7** | 51.9 (2.20, superset) |
+| ext trigram build | 254.3 | 258.9 | 266.3 (1.02) |
+| ext porter build | 89.5 | **79.8** | 82.1 (0.93) |
+| ext caps build | 79.4 | **66.7** | 55.7 (1.20) |
+| ext large_vocab/long_doc/rare | 112.1/60.2/71.8 | **90.3/57.2/66.0** | 92.9/48.0/55.5 |
+| reload hello / fold est | ~5.2 / 6.58 | **0.33 / 6.72** | 0.3 open+point |
+| update steady200/steady2 | 10.9/10.1 | 9.3/8.9 | 2.5 in-proc |
+| delete x200 + restore | 30.3 | 27.9 | 1.8 in-proc |
+| concurrent 8x50 kv ack | 37.4 | 33.6 | 84 |
+| seal+unseal 3.65MB | 136.2 | **105.9** | n/a |
+| Pss fts/search/idle3s | 18.5/19.3/16.2MiB | 18.8/19.9/16.9MiB | OCaml ~4MiB+helper |
+| compile full one-shot | 3.22-3.27s | 3.73s (load) | OCaml 87.1s |
+| product size | 4,508,128B | 4,562,256B static-pie | OCaml duck+reader ~11MB |
+
+RT+C second/third kernels: AES-256-GCM
+(AES-NI+PCLMULQDQ dispatch, portable
+fallback; envelope bytes unchanged,
+four-mode on/off cross-differential
+byte-identical, seal shard A/B 0.875x)
+and a fused C column scan for plain-u61
+(`rattle/c/duck_scan.c`, flat 4xu64 sink
+records, refusal/`DUCK_RATTLE_C=0` falls
+back to the pure stream; coordinator
+wired it into `stream_u61_plain`, token
+stream/sidecar identical, s2 oracle
+differential green). Flat scan itself is
+~7ms/20k cjk columns; production cjk
+build fell 148.7 -> 130.1, the remainder
+is sink/postings/sidecar, not scanning.
+
+What else moved: ASCII fast scan routed
+through the memo sink (it had bypassed
+it; caps/large/rare shard B/A 0.78-0.89);
+accept loop polls the listener instead of
+sleeping 5ms (hello 5.21 -> 0.29ms shard
+A/B, same eviction/idle cadence); tail
+replay keyed frames get a walk-scoped key
+cache (1001 single-entry B frames on 20k
+rows: >120s -> 6.6ms, differential-pinned;
+D/R row-equality scans remain); IPC
+batch-frame + pipeline-ack client/backend
+APIs (frame bytes identical, ack-after-
+fsync preserved; serve read-ahead for
+pipeline fsync merging not landed);
+reader/domain idle eviction at 2s and a
+linear sm_index rebuild (1227 -> 9-19ms);
+build pipeline compiles `c/*.c` in
+parallel with bodies/object and resident
+incremental is restored via shadow-source
+kernel stubs (leaf ~35ms under load,
+dev binary kernels refuse to pure Rattle;
+one-shot acceptance build unchanged,
+product sha identical on frozen HEAD).
+
+Still behind, not softened: cjk/cjkpure
+build 2.0-2.2x sqlite (superset volume;
+sink/postings/sidecar remainder);
+caps/long_doc/rare build 1.19-1.20x;
+update/delete vs sqlite in-process (IPC +
+ack-fsync design cost; batch frame is the
+fsync-merging shape); reload fold ~6.7ms;
+idle Pss ~17MiB vs OCaml ~4MiB+helper;
+seal remainder PBKDF2 C + deflate + IO,
+GHASH latency chain next; one-shot
+compile ~3.7s under load with the C
+pipeline. No full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml
+differential green (coordinator run;
+test_s2_fts moved to the foreign
+pipeline for the scan kernel).

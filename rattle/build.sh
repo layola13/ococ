@@ -3,31 +3,66 @@
 # Never pass std source roots: that recompiles ~200k lines of std
 # on every build (see rattle-tutorial.md section 3/4).
 #
-# Batch 8 S9: sealed.rt calls one C hot kernel
-# (c/duck_hot.c, PBKDF2-HMAC-SHA256) through
-# unsafe extern "C". One-shot `rattle build`
-# refuses foreign calls ("needs an --image"; only
-# `link`/`verdict` take --image), so the build is
-# now the multi-step pipeline the compiler's help
-# describes, still against the precompiled std:
+# Batch 8 S9: sealed.rt calls C hot kernels
+# (c/*.c, first duck_hot.c PBKDF2-HMAC-SHA256)
+# through unsafe extern "C". One-shot `rattle
+# build` refuses foreign calls ("needs an
+# --image"; only `link`/`verdict` take --image),
+# so the one-shot build is the multi-step pipeline
+# the compiler's help describes, still against the
+# precompiled std:
 #   bodies -> object (.rts) -> imports (ELF .o
 #   naming the foreign + libc symbols) -> system
-#   linker: cc -static-pie imports.o duck_hot.o
+#   linker: cc -static-pie imports.o c/*.o
 #   -> image -> link --unproved --image image.
-# The product stays a single static-pie binary
-# (file/readelf-verified; it grows by the static
-# libc the image carries). DUCK_RATTLE_C=0 is a
-# RUNTIME rollback to the pure-Rattle PBKDF2 in
-# the same binary (sealed.rt reads it per derive);
-# it does not change what this script links,
-# because .rt files allow only cfg(test), so the
-# extern call cannot be compiled out from here.
-# Resident --incremental/--watch can no longer use
-# the compiler's resident session (that is the
-# one-shot build step); they now re-run this
-# pipeline per stdin line / file change and print
-# ok/failed -- same interface, full-build latency,
-# no 24MB dev binary. See c/README.md.
+# The product stays a single static-pie binary.
+# DUCK_RATTLE_C=0 is a RUNTIME rollback to the
+# pure-Rattle bodies in the same binary; it does
+# not change what this script links, because .rt
+# files allow only cfg(test), so the extern calls
+# cannot be compiled out from here. See c/README.md.
+#
+# Batch 9 S6: that pipeline measured 3.22-3.27s
+# one-shot (batch 8) vs ~1.65s pre-C, and the
+# resident leaf loop degraded to full pipeline
+# per trigger. Two fixes, neither touches the
+# acceptance shape (plain ./build.sh still runs
+# every step on the real sources and links the
+# real C objects; caches stay opt-in, below):
+#   * The C compiles (c/*.c, wildcard -- new
+#     kernels need no script edit) have no
+#     dependency on bodies/object/imports, and
+#     duck_hot.c alone costs ~1.1s of cc time
+#     (immintrin.h), so they now run in parallel
+#     with the rattle steps and are only joined
+#     before the -static-pie image link. A cc
+#     failure prints its log and fails the build;
+#     a rattle-step failure kills the cc jobs.
+#   * Resident --incremental/--watch get the
+#     compiler's resident session back via a
+#     shadow copy of src/ in a temp dir: each
+#     `unsafe extern "C"` block whose fns all
+#     return i32 (the kernel refusal convention:
+#     nonzero = caller runs the pure-Rattle body,
+#     c/README.md) is rewritten to stub fns
+#     returning -1, so the dev binary always
+#     takes the pure-Rattle fallback -- same
+#     results, seal/scan at pure speed -- and
+#     the resident session links it like pre-S9
+#     (~25ms leaf rebuild, ~24MB dev binary,
+#     never ship/accept it). Sync from src/ to
+#     the shadow is mtime-based (bash -nt, no
+#     per-file forks); an edit that preserves an
+#     old mtime needs a touch to be seen, the
+#     same bound as the compiler's own watch.
+#     If an extern block has any other shape
+#     (non-i32 return, non-fn items), the fast
+#     path refuses and resident modes fall back
+#     to re-running the full pipeline per
+#     trigger, saying so on stderr.
+#     DUCK_RATTLE_DEV_PIPELINE=1 forces that
+#     fallback (real C kernels in the product,
+#     full-build latency per trigger).
 #
 # Usage:
 #   ./build.sh [OUT]                 one-shot build (default OUT=duck-rattle)
@@ -36,59 +71,47 @@
 #   ./build.sh --watch [OUT]         resident session: rebuild on file change
 #   ./build-dev.sh [OUT]             shorthand for --watch, OUT in /tmp
 #
-# The resident modes were the compiler-session dev
-# loop (~25ms leaf rebuild, 24MB dev binary) until
-# S9; with a foreign call in the crate that session
-# cannot link, so they now re-run the pipeline
-# above per trigger: same ok/failed interface,
-# full-build latency, and the product is the real
-# one-shot binary. A failed rebuild DELETES OUT
-# until the next successful rebuild (one-shot
-# failures delete OUT too).
-# Parallelism needs no flag: `build` already uses up to one thread per
-# processor by default (--threads 1 measured ~2x slower). Set
-# DUCK_RATTLE_THREADS=N only to cap it on a shared box: S6 (load 4-8,
-# 8 lines building) measured --threads 2 at ~12% less compile CPU and
-# a lower wall median than the 4-thread default, byte-identical; on an
-# idle box the default still wins wall, so the cap stays opt-in.
+# A failed rebuild DELETES OUT until the next
+# successful rebuild (one-shot failures delete
+# OUT too). When stderr is a pipe, resident
+# diagnostics may arrive after the `failed` line.
+# Parallelism: bodies/object take --threads
+# (default nproc; `build` defaulted the same,
+# bodies/object default to 1). Set
+# DUCK_RATTLE_THREADS=N only to cap it on a
+# shared box (S6 batch3: --threads 2 at load 4-8
+# measured ~12% less compile CPU, byte-identical;
+# on an idle box the default wins wall).
 #
-# One-shot full-build composition (S4, 2027-01-02, 101k lines, snapshot
-# sha in CRATE-SPLIT.md): ~2.16s CPU / 1.54s wall at load ~1. Frontend+
-# MIR (bodies step) ~1.34s CPU, codegen (object step) ~1.01s CPU, link
-# ~0.04s, startup+std load ~0.02s (empty crate). No flag presses this
-# without a price, all measured interleaved, medians in CRATE-SPLIT.md:
-# --fuel >=64 / --no-debug-assertions / lower search/macro limits are
-# byte-identical to default and no faster; --fuel 1..16 is slower and
-# bigger; -O3 and --baseline cannot run against the prebuilt std as
-# packaged (missing core.rtb / core.rto beside the .rti); geopoly is
-# dead code but already stripped (removing it: byte-identical, no
-# measurable gain). Two opt-in levers, both default OFF so the plain
-# ./build.sh above is unchanged:
-#   * DUCK_RATTLE_CACHE=1: content-hash cache for repeated identical
-#     one-shot builds (e.g. the test scripts, each rebuilding the same
-#     crate). Key = sha256 of every src/**/*.rt + this script + the
-#     compiler and std artifact contents (memoized by stat fingerprint)
-#     + threads/fuel settings. A hit verifies the stored binary's
-#     sha256, copies it to OUT and says so on stderr -- it does NOT
-#     compile, so never use it for acceptance/release evidence.
-#     Cache dir: ${DUCK_RATTLE_CACHE_DIR:-~/.cache/duck-rattle},
-#     newest 16 entries kept. Resident modes bypass it. S6 made the
-#     hit path fork-lean (one sha256sum per file set, reflink copy):
-#     hit wall median ~284ms -> see CRATE-SPLIT.md S6 at load ~6;
-#     the same hashing is the miss overhead, so misses got cheaper
-#     too. Plain (cache-off) builds never hash anything.
-#   * DUCK_RATTLE_FUEL=0: dev-only. Skips specialization/inlining:
-#     ~26% less compile CPU but a ~2.2x bigger binary of unmeasured
-#     runtime speed -- never ship or accept it, like the resident
-#     product. Other fuel values measured worse than default.
+# Two opt-in levers, both default OFF so plain
+# ./build.sh is a full compile (acceptance /
+# release evidence must use that, never a cache):
+#   * DUCK_RATTLE_CACHE=1: content-hash cache.
+#     One-shot: repeated identical builds hit a
+#     sha-verified stored binary (~0.04s, batch5)
+#     and do NOT compile. On a miss (and in
+#     test/build_foreign.sh, and in resident
+#     pipeline-fallback mode) the C objects are
+#     also cached by content hash (C source +
+#     c/*.h + cc version + flags, sha-verified
+#     on hit), which is where build_foreign's
+#     small test crates win -- cc is most of
+#     their wall. Resident fast path compiles
+#     no C at all. Cache dir:
+#     ${DUCK_RATTLE_CACHE_DIR:-~/.cache/duck-rattle},
+#     newest 16 whole-binary entries kept.
+#   * DUCK_RATTLE_FUEL=0: dev-only. Skips
+#     specialization/inlining: ~26% less compile
+#     CPU but a ~2.2x bigger binary of unmeasured
+#     runtime speed -- never ship or accept it.
 set -eu
 cd "$(dirname "$0")"
 MODE=""
 case "${1:-}" in
   --incremental|--watch)
     MODE="$1"; shift
-    echo "build.sh: $MODE session (Ctrl-C to stop);" \
-         "full pipeline per trigger since S9 (foreign C kernel)" >&2
+    echo "build.sh: $MODE resident dev session (Ctrl-C to stop);" \
+         "product is a dev binary, release/acceptance still needs ./build.sh" >&2
     ;;
   --help|-h)
     echo "usage: $0 [--incremental|--watch] [OUT]" >&2
@@ -99,10 +122,7 @@ RATTLE="${RATTLE:-$HOME/workspace/local-tools/rattle-3237c1496/rattle}"
 P="${RATTLE_STDLIB:-$HOME/workspace/local-tools/rattle-stdlib-prebuilt}"
 CC="${DUCK_RATTLE_CC:-cc}"
 OUT="${1:-duck-rattle}"
-THREADS=()
-# `build` defaulted to one thread per processor;
-# bodies/object default to 1, so pass it explicitly.
-THREADS+=(--threads "${DUCK_RATTLE_THREADS:-$(nproc 2>/dev/null || echo 1)}")
+THREADS=(--threads "${DUCK_RATTLE_THREADS:-$(nproc 2>/dev/null || echo 1)}")
 FUEL=()
 [ -n "${DUCK_RATTLE_FUEL:-}" ] && FUEL+=(--fuel "$DUCK_RATTLE_FUEL")
 LC=(--library-crates core,os,global,access,alloc,heap,std)
@@ -115,14 +135,74 @@ for n in core os global access alloc heap std; do
   RTS+=("$P/$n.rts")
 done
 
-# One full pipeline build into $OUT. On any step
-# failure $OUT is removed (the old one-shot build
-# deleted it too; a stale binary must not pass as
-# this build's product) and the step's stderr is
-# left as-is.
+# --- opt-in content-hash cache dir ---------------------------------------
+CACHE_DIR=""
+if [ "${DUCK_RATTLE_CACHE:-}" = "1" ]; then
+  if command -v sha256sum >/dev/null && command -v stat >/dev/null; then
+    CACHE_DIR="${DUCK_RATTLE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/duck-rattle}"
+    mkdir -p "$CACHE_DIR"
+  else
+    echo "build.sh: DUCK_RATTLE_CACHE=1 but sha256sum/stat missing; building uncached" >&2
+  fi
+fi
+CC_VERSION=""
+[ -n "$CACHE_DIR" ] && CC_VERSION="$("$CC" --version 2>/dev/null | head -n 1)"
+
+# C object cache (opt-in only, see header). Key binds the C
+# source, every c/*.h (conservative: any header may be
+# included), the cc version line and the flags. A hit is
+# sha-verified before use; a corrupt entry is a miss.
+cobj_key() {
+  local hdrs=()
+  shopt -s nullglob; hdrs=(c/*.h); shopt -u nullglob
+  { printf '%s\n-O2 -fPIC\n' "$CC_VERSION"
+    sha256sum "$1" "${hdrs[@]}"
+  } | sha256sum | cut -d' ' -f1
+}
+cobj_fetch() { # $1=c src $2=obj out; 0 on verified hit
+  [ -n "$CACHE_DIR" ] || return 1
+  local key bin sum stored
+  key="$(cobj_key "$1")"
+  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
+  [ -f "$bin" ] && [ -f "$sum" ] || return 1
+  stored="$(sha256sum "$bin")"; stored="${stored%% *}"
+  [ "$stored" = "$(cat "$sum")" ] || return 1
+  cp --reflink=auto "$bin" "$2"
+}
+cobj_store() { # $1=c src $2=obj
+  [ -n "$CACHE_DIR" ] || return 0
+  local key bin sum stored
+  key="$(cobj_key "$1")"
+  bin="$CACHE_DIR/cobj-$key.o"; sum="$CACHE_DIR/cobj-$key.sha"
+  cp --reflink=auto "$2" "$bin.tmp.$$"
+  stored="$(sha256sum "$bin.tmp.$$")"
+  printf '%s\n' "${stored%% *}" > "$sum.tmp.$$"
+  mv -f "$bin.tmp.$$" "$bin"
+  mv -f "$sum.tmp.$$" "$sum"
+}
+
+# One full pipeline build into $OUT. The C compiles
+# run in parallel with bodies/object/imports (no
+# dependency between them) and join before the
+# image link. On any failure $OUT is removed (a
+# stale binary must not pass as this build's
+# product) and the failing step's stderr is shown.
 build_once() {
-  local tmp rc=0
+  local tmp rc=0 crc=0 i s obj
+  local srcs=() objs=() pids=() logs=()
   tmp="$(mktemp -d)"
+  shopt -s nullglob; srcs=(c/*.c); shopt -u nullglob
+  for s in "${srcs[@]}"; do
+    obj="$tmp/$(basename "$s" .c).o"
+    objs+=("$obj")
+    if cobj_fetch "$s" "$obj"; then
+      pids+=(""); logs+=("")
+    else
+      "$CC" -O2 -fPIC -c "$s" -o "$obj" \
+          >"$tmp/cc-$(basename "$s" .c).log" 2>&1 &
+      pids+=("$!"); logs+=("$tmp/cc-$(basename "$s" .c).log")
+    fi
+  done
   "$RATTLE" bodies --crate-name duck_rattle "${THREADS[@]}" \
       "${LC[@]}" "${IFACE[@]}" \
       --output "$tmp/duck.bodies" src/main.rt || rc=$?
@@ -136,11 +216,24 @@ build_once() {
         --output "$tmp/imports.o" \
         "$tmp/duck.rts" "${RTS[@]}" || rc=$?
   fi
+  # Join the C compiles. On a rattle-step failure
+  # kill them instead of waiting out cc; on success
+  # collect each rc and show the log of any failure.
+  for i in "${!srcs[@]}"; do
+    [ -n "${pids[$i]}" ] || continue
+    if [ "$rc" != 0 ]; then
+      kill "${pids[$i]}" 2>/dev/null || true
+      wait "${pids[$i]}" 2>/dev/null || true
+    elif wait "${pids[$i]}"; then
+      cobj_store "${srcs[$i]}" "${objs[$i]}" || true
+    else
+      crc=$?
+      cat "${logs[$i]}" >&2
+    fi
+  done
+  [ "$rc" = 0 ] && rc="$crc"
   if [ "$rc" = 0 ]; then
-    "$CC" -O2 -fPIC -c c/duck_hot.c -o "$tmp/duck_hot.o" || rc=$?
-  fi
-  if [ "$rc" = 0 ]; then
-    "$CC" -static-pie "$tmp/imports.o" "$tmp/duck_hot.o" \
+    "$CC" -static-pie "$tmp/imports.o" "${objs[@]}" \
         -o "$tmp/image" || rc=$?
   fi
   if [ "$rc" = 0 ]; then
@@ -155,58 +248,197 @@ build_once() {
   fi
 }
 
-# Resident modes: same ok/failed-per-trigger
-# interface as the compiler session they replace,
-# at full-pipeline latency (see header).
-if [ "$MODE" = "--incremental" ]; then
-  while :; do
-    if build_once; then echo ok; else echo failed; fi
-    IFS= read -r _line || break
+# --- resident fast path: shadow src + stub kernels -----------------------
+# Rewrite every top-level `unsafe extern "C" { ... }`
+# block whose fns all end `-> i32;` into stub fns
+# returning -1 (kernel refusal -> pure-Rattle
+# fallback at every call site, c/README.md). Any
+# other shape exits nonzero: the caller abandons
+# the fast path for the full pipeline. Param names
+# get a _ prefix so unused-param diagnostics stay
+# quiet; a param shape the prefix rule misses is
+# only a diagnostic, not a failure.
+stub_transform() {
+  awk '
+    BEGIN { inb = 0; insig = 0; bad = 0 }
+    !inb && /^unsafe extern "C" \{[ \t]*$/ { inb = 1; next }
+    inb && /^[ \t]*$/ { print; next }
+    inb && /^[ \t]*\/\// { print; next }
+    inb && !insig && /^[ \t]*(pub )?fn [A-Za-z_][A-Za-z0-9_]*\(/ {
+      sub(/fn /, "unsafe fn ")
+      if ($0 ~ /-> i32;[ \t]*$/) {
+        sub(/-> i32;/, "-> i32 { -1 }"); print; next
+      }
+      if ($0 ~ /;[ \t]*$/) { bad = 1; next }
+      insig = 1; print; next
+    }
+    inb && insig && /-> i32;[ \t]*$/ {
+      sub(/-> i32;/, "-> i32 { -1 }"); insig = 0; print; next
+    }
+    inb && insig && /;[ \t]*$/ { bad = 1; next }
+    inb && insig {
+      if (match($0, /^[ \t]*[a-z_][a-z0-9_]*[ \t]*:/)) {
+        # insert _ before the param name
+        n = match($0, /[a-z_]/)
+        $0 = substr($0, 1, n - 1) "_" substr($0, n)
+      }
+      print; next
+    }
+    inb && /^\}[ \t]*$/ { inb = 0; next }
+    inb { bad = 1; next }
+    { print }
+    END { if (inb || insig || bad) exit 3 }
+  ' "$1"
+}
+
+FAST=1
+[ "${DUCK_RATTLE_DEV_PIPELINE:-}" = "1" ] && FAST=0
+RES_STARTED=0
+SHADOW=""; PRISTINE=""; WORK=""; STAMP=""
+
+# Sync src/**/*.rt into the shadow (pristine copy
+# for change detection, work copy with stubs).
+# mtime-based with bash builtins only: a cmp/sha
+# loop over 17 files measured 29-85ms under load,
+# which would eat the leaf loop it feeds.
+sync_shadow() {
+  local f rel
+  shopt -s globstar nullglob
+  for f in src/**/*.rt; do
+    rel="${f#src/}"
+    if [ ! -e "$PRISTINE/src/$rel" ] || [ "$f" -nt "$PRISTINE/src/$rel" ]; then
+      mkdir -p "$PRISTINE/src/$(dirname "$rel")" "$WORK/src/$(dirname "$rel")"
+      cp "$f" "$PRISTINE/src/$rel" || { shopt -u globstar nullglob; return 1; }
+      if grep -qE '^[[:space:]]*(pub )?unsafe extern "C"' "$f"; then
+        if ! stub_transform "$PRISTINE/src/$rel" > "$WORK/src/$rel.tmp" \
+           || grep -qE '^[[:space:]]*(pub )?unsafe extern "C"' "$WORK/src/$rel.tmp"; then
+          rm -f "$WORK/src/$rel.tmp"
+          shopt -u globstar nullglob
+          return 1
+        fi
+        mv "$WORK/src/$rel.tmp" "$WORK/src/$rel"
+      else
+        cp "$f" "$WORK/src/$rel" || { shopt -u globstar nullglob; return 1; }
+      fi
+    fi
   done
+  for f in "$PRISTINE"/src/**/*.rt; do
+    rel="${f#"$PRISTINE"/src/}"
+    if [ ! -e "src/$rel" ]; then
+      rm -f "$PRISTINE/src/$rel" "$WORK/src/$rel"
+    fi
+  done
+  shopt -u globstar nullglob
+}
+
+stop_resident() {
+  if [ "$RES_STARTED" = 1 ]; then
+    kill "$RES_PID" 2>/dev/null || true
+    wait "$RES_PID" 2>/dev/null || true
+    RES_STARTED=0
+  fi
+  [ -n "$SHADOW" ] && rm -rf "$SHADOW"
+  SHADOW=""; PRISTINE=""; WORK=""
+}
+resident_cleanup() {
+  stop_resident
+  [ -n "$STAMP" ] && rm -f "$STAMP"
+  STAMP=""
+}
+
+start_resident() {
+  local out_abs extra=()
+  SHADOW="$(mktemp -d)"
+  PRISTINE="$SHADOW/pristine"; WORK="$SHADOW/work"
+  mkdir -p "$PRISTINE/src" "$WORK/src"
+  if ! sync_shadow; then
+    rm -rf "$SHADOW"; SHADOW=""; PRISTINE=""; WORK=""
+    return 1
+  fi
+  case "$OUT" in
+    /*) out_abs="$OUT" ;;
+    *) out_abs="$PWD/$OUT" ;;
+  esac
+  [ -n "${DUCK_RATTLE_THREADS:-}" ] && extra+=(--threads "$DUCK_RATTLE_THREADS")
+  [ -n "${DUCK_RATTLE_FUEL:-}" ] && extra+=(--fuel "$DUCK_RATTLE_FUEL")
+  coproc RES { "$RATTLE" build --incremental \
+      --crate-name duck_rattle --output "$out_abs" --unproved \
+      "${extra[@]}" "${LC[@]}" \
+      core="$P/core.rti" \
+      os="$P/os.rti,core" \
+      global="$P/global.rti,core" \
+      access="$P/access.rti,core,os" \
+      alloc="$P/alloc.rti,core,global" \
+      heap="$P/heap.rti,core,access,os" \
+      std="$P/std.rti,core,access,alloc,global,heap,os" \
+      duck_rattle="$WORK/src/main.rt,core,std"; }
+  RES_STARTED=1
+}
+
+# One rebuild trigger, printing ok/failed. Fast
+# path first; an unsupported extern shape (at
+# startup or appearing mid-session) switches this
+# and later triggers to the full pipeline. A
+# resident compiler that dies reports failed for
+# that trigger and pipeline after.
+do_trigger() {
+  local line
+  if [ "$FAST" = 1 ]; then
+    if [ "$RES_STARTED" = 0 ]; then
+      if start_resident; then
+        if IFS= read -r line <&"${RES[0]}"; then echo "$line"; return; fi
+        echo failed; FAST=0; stop_resident; return
+      fi
+      FAST=0
+      echo "build.sh: extern \"C\" shape has no i32-refusal stub;" \
+           "resident falls back to full pipeline per trigger" >&2
+    elif sync_shadow; then
+      if printf '\n' >&"${RES[1]}" \
+         && IFS= read -r line <&"${RES[0]}"; then
+        echo "$line"; return
+      fi
+      echo failed; FAST=0; stop_resident; return
+    else
+      FAST=0; stop_resident
+      echo "build.sh: extern \"C\" shape has no i32-refusal stub;" \
+           "resident falls back to full pipeline per trigger" >&2
+    fi
+  fi
+  if build_once; then echo ok; else echo failed; fi
+}
+
+if [ "$MODE" = "--incremental" ] || [ "$MODE" = "--watch" ]; then
+  trap resident_cleanup EXIT
+  trap 'resident_cleanup; exit 130' INT TERM
+  if [ "$MODE" = "--incremental" ]; then
+    do_trigger
+    while IFS= read -r _line; do
+      do_trigger
+    done
+  else
+    STAMP="$(mktemp)"
+    while :; do
+      touch "$STAMP"
+      do_trigger
+      while [ -z "$(find src c \( -name '*.rt' -o -name '*.c' \
+                      -o -name '*.h' \) -newer "$STAMP" \
+                      -print -quit 2>/dev/null)" ]; do
+        sleep 0.2
+      done
+    done
+  fi
   exit 0
 fi
-if [ "$MODE" = "--watch" ]; then
-  stamp="$(mktemp)"
-  trap 'rm -f "$stamp"' EXIT
-  while :; do
-    if build_once; then echo ok; else echo failed; fi
-    touch "$stamp"
-    while [ -z "$(find src c \( -name '*.rt' -o -name '*.c' \
-                    -o -name '*.h' \) -newer "$stamp" \
-                    -print -quit 2>/dev/null)" ]; do
-      sleep 0.2
-    done
-  done
-fi
 
-# --- opt-in content-hash cache (one-shot only) ---------------------------
-CACHE_DIR=""
-if [ -z "$MODE" ] && [ "${DUCK_RATTLE_CACHE:-}" = "1" ]; then
-  if command -v sha256sum >/dev/null && command -v stat >/dev/null; then
-    CACHE_DIR="${DUCK_RATTLE_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/duck-rattle}"
-  else
-    echo "build.sh: DUCK_RATTLE_CACHE=1 but sha256sum/stat missing; building uncached" >&2
-  fi
-fi
-
+# --- one-shot, with opt-in whole-binary cache ----------------------------
 if [ -z "$CACHE_DIR" ]; then
   build_once
   exit 0
 fi
 
-mkdir -p "$CACHE_DIR"
-# S6: the hit path is fork-bound on a loaded box, not hash-bound --
-# the old per-file `cat` loop cost ~184ms median at load ~6 vs ~20ms
-# for one sha256sum over the same bytes. So: one sha256sum process
-# per file set (its output lines bind path+content), no `cut` forks
-# (bash strips the filename), compiler+std in a single memoized
-# toolchain hash, and reflink copies where the filesystem allows.
-# Key/memo formats changed vs S4: old cache entries simply miss once
-# and age out under the 16-entry cap; nothing stale can hit.
-# Content hash of a file set, memoized in the cache dir under a stat
-# fingerprint (path/size/mtime/inode) so the 107MB compiler binary is
-# hashed once, not per build. A fingerprint collision would need an
-# in-place swap preserving all four; the cache is opt-in dev/test only.
+# S6 (batch4): the hit path is fork-bound on a loaded box, not hash-bound --
+# one sha256sum per file set, no `cut` forks in the key path, compiler+std
+# in a single memoized toolchain hash, reflink copies where allowed.
 memo_hash() {
   local fp memo tmp
   fp="$(stat -c '%n %s %y %i' "$@" | sha256sum)"; fp="${fp%% *}"
@@ -214,7 +446,6 @@ memo_hash() {
   if [ -f "$memo" ]; then cat "$memo"; return; fi
   tmp="$memo.tmp.$$"
   sha256sum "$@" | sha256sum > "$tmp"
-  # Store only the digest, not sha256sum's "hash  -" line.
   read -r fp _ < "$tmp"; printf '%s\n' "$fp" > "$tmp"
   mv -f "$tmp" "$memo"
   cat "$memo"
@@ -233,7 +464,7 @@ SRC_HASH="${SRC_HASH%% *}"
 KEY="$(printf '%s\n%s\nthreads=%s fuel=%s cc=%s\n' "$SRC_HASH" \
         "$(memo_hash "$RATTLE" "${STD_FILES[@]}")" \
         "${DUCK_RATTLE_THREADS:-default}" "${DUCK_RATTLE_FUEL:-default}" \
-        "$("$CC" --version 2>/dev/null | head -n 1)" \
+        "$CC_VERSION" \
         | sha256sum)"
 KEY="${KEY%% *}"
 BIN="$CACHE_DIR/$KEY.bin"

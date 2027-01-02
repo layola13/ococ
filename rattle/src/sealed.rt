@@ -2903,6 +2903,29 @@ unsafe extern "C" {
         iters: u32,
         out: *mut u8,
     ) -> i32;
+    // Batch 9 S1: AES-256-GCM (AES-NI/PCLMULQDQ
+    // dispatch, portable C fallback in the same
+    // kernel). Same rollback contract as PBKDF2:
+    // DUCK_RATTLE_C=0 or any nonzero return uses
+    // the pure-Rattle GCM body below; ciphertext
+    // and tag bytes are identical either way. See
+    // sealed_gcm_encrypt_ctx / _decrypt_ctx.
+    fn duck_c_aes256_gcm_encrypt(
+        key: *const u8,
+        nonce: *const u8,
+        input: *const u8,
+        len: usize,
+        out: *mut u8,
+        tag: *mut u8,
+    ) -> i32;
+    fn duck_c_aes256_gcm_decrypt(
+        key: *const u8,
+        nonce: *const u8,
+        input: *const u8,
+        len: usize,
+        tag: *const u8,
+        out: *mut u8,
+    ) -> i32;
 }
 
 fn sealed_c_enabled() -> bool {
@@ -3643,12 +3666,23 @@ struct SealedGcmCtx {
     rk: [u32; 60],
     h: [u8; 16],
     tables: Option<[Vec<u128>; 4]>,
+    // Batch 9 S1 C kernel: the raw key (first 32
+    // bytes, exactly what the expansion reads) and
+    // the DUCK_RATTLE_C decision, read once here
+    // instead of per record. rk/h stay built so a
+    // C refusal falls back to the pure body in the
+    // same context; GHASH tables are skipped when
+    // C is enabled (the fallback's sealed_ghash
+    // threshold shape still covers that path).
+    key: [u8; 32],
+    c_enabled: bool,
 }
 
 fn sealed_gcm_ctx(key: &[u8], with_tables: bool) -> SealedGcmCtx {
     let rk = sealed_aes256_expand(key);
     let h = sealed_aes256_block(&rk, &[0; 16]);
-    let tables = if with_tables {
+    let c_enabled = sealed_c_enabled();
+    let tables = if with_tables && !c_enabled {
         let hv = sealed_ghash_load(&h);
         let h2 = sealed_ghash_mul(hv, hv);
         let h3 = sealed_ghash_mul(h2, hv);
@@ -3662,7 +3696,15 @@ fn sealed_gcm_ctx(key: &[u8], with_tables: bool) -> SealedGcmCtx {
     } else {
         None
     };
-    SealedGcmCtx { rk, h, tables }
+    let mut key32: [u8; 32] = [0; 32];
+    key32.copy_from_slice(&key[0..32]);
+    SealedGcmCtx {
+        rk,
+        h,
+        tables,
+        key: key32,
+        c_enabled,
+    }
 }
 
 fn sealed_ghash_ctx(ctx: &SealedGcmCtx, ct: &[u8]) -> [u8; 16] {
@@ -4164,6 +4206,39 @@ fn sealed_gcm_encrypt_ctx(
     nonce: &[u8],
     plain: &[u8],
 ) -> (Vec<u8>, Vec<u8>) {
+    // Batch 9 S1: C kernel first when enabled.
+    // Any nonzero return falls back to the pure
+    // body below rather than failing the seal;
+    // both produce identical ct/tag bytes.
+    if ctx.c_enabled && nonce.len() >= 12 {
+        let mut out: Vec<u8> = vec![0; plain.len()];
+        let mut tag: [u8; 16] = [0; 16];
+        // SAFETY: ctx.key is a live 32-byte array,
+        // nonce has at least 12 bytes (checked
+        // above; the kernel reads exactly 12, as
+        // the pure body does), plain/out are valid
+        // for plain.len() (empty slices may dangle;
+        // the kernel never dereferences a
+        // zero-length span), tag is a live 16-byte
+        // buffer. The kernel writes exactly
+        // plain.len() bytes to out and 16 to tag
+        // on success.
+        let rc = unsafe {
+            duck_c_aes256_gcm_encrypt(
+                ctx.key.as_ptr(),
+                nonce.as_ptr(),
+                plain.as_ptr(),
+                plain.len(),
+                out.as_mut_ptr(),
+                tag.as_mut_ptr(),
+            )
+        };
+        if rc == 0 {
+            let mut tag_vec: Vec<u8> = Vec::with_capacity(16);
+            tag_vec.extend_from_slice(&tag);
+            return (out, tag_vec);
+        }
+    }
     let (ct, tag) = sealed_gcm_crypt_ctx(ctx, nonce, plain, true);
     let mut tag_vec: Vec<u8> = Vec::with_capacity(16);
     tag_vec.extend_from_slice(&tag);
@@ -4178,6 +4253,33 @@ fn sealed_gcm_decrypt_ctx(
 ) -> Option<Vec<u8>> {
     if tag.len() != 16 {
         return None;
+    }
+    // Batch 9 S1: C kernel first when enabled.
+    // It verifies the tag before writing any
+    // plaintext. Any nonzero return -- invalid
+    // arguments or tag mismatch -- falls back to
+    // the pure body below, which re-decides the
+    // refusal; a mismatch therefore costs one
+    // extra pure GHASH on a file that is refused
+    // either way, and the pure body stays the
+    // oracle for every refusal.
+    if ctx.c_enabled && nonce.len() >= 12 {
+        let mut out: Vec<u8> = vec![0; ct.len()];
+        // SAFETY: as in sealed_gcm_encrypt_ctx;
+        // tag is exactly 16 bytes (checked above).
+        let rc = unsafe {
+            duck_c_aes256_gcm_decrypt(
+                ctx.key.as_ptr(),
+                nonce.as_ptr(),
+                ct.as_ptr(),
+                ct.len(),
+                tag.as_ptr(),
+                out.as_mut_ptr(),
+            )
+        };
+        if rc == 0 {
+            return Some(out);
+        }
     }
     // GHASH is over the ciphertext: verify the tag
     // directly before decrypting anything (fold over

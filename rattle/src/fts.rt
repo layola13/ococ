@@ -2450,6 +2450,83 @@ impl Postings {
         }
     }
 
+    // Find-or-create in one bucket probe
+    // (batch 9 S3): the fresh-build memo miss
+    // arm used to probe twice -- find_slot_
+    // hashed for existence, then insert_
+    // fresh_hashed re-walking the same chain
+    // -- and on unique-term shapes (row<i>
+    // per doc: caps/rare/large_vocab) both
+    // probes are cache misses into the bucket
+    // array. Load/rehash first (a rehash
+    // would invalidate the probe position),
+    // then one walk: tombstones are stepped
+    // over (remembering the first) because a
+    // live duplicate can sit past one. The
+    // owned term and the capacity-4 entries
+    // Vec materialize only on creation,
+    // exactly insert_fresh_hashed's shape;
+    // slot order is first-seen either way.
+    fn slot_of_fresh(
+        &mut self,
+        token: &[u8],
+        hash: u64,
+    ) -> usize {
+        if (self.slots.len() + self.tombstones + 1) * 2
+            > self.buckets.len()
+        {
+            let want = Self::buckets_for(
+                self.slots.len() + 1,
+            )
+            .max(self.buckets.len() * 2)
+            .max(16);
+            self.rehash(want);
+        }
+        let mask = self.buckets.len() - 1;
+        let tag = hash & 0xffffffff00000000;
+        let mut at = postings_bucket(hash, mask);
+        let mut tomb: Option<usize> = None;
+        loop {
+            let entry = self.buckets[at];
+            if entry == 0 {
+                let put = match tomb {
+                    Some(t) => {
+                        self.tombstones -= 1;
+                        t
+                    }
+                    None => at,
+                };
+                self.buckets[put] = tag
+                    | (self.slots.len() + 1) as u64;
+                let owned = String::from_utf8(
+                    token.to_vec(),
+                )
+                .unwrap_or_default();
+                self.slots.push((
+                    owned,
+                    Vec::with_capacity(4),
+                ));
+                return self.slots.len() - 1;
+            }
+            if entry as u32 == u32::MAX {
+                if tomb.is_none() {
+                    tomb = Some(at);
+                }
+            } else if entry & 0xffffffff00000000
+                == tag
+            {
+                let slot =
+                    (entry as u32 - 1) as usize;
+                if self.slots[slot].0.as_bytes()
+                    == token
+                {
+                    return slot;
+                }
+            }
+            at = (at + 1) & mask;
+        }
+    }
+
     pub fn insert(
         &mut self,
         token: String,
@@ -2584,7 +2661,12 @@ pub struct Index {
     // pay two hash probes per distinct term per
     // doc (the per-column group probe, then
     // insert_group's postings probe) for a
-    // vocabulary of ~75-1171 hot terms; the
+    // vocabulary of ~75-1171 hot terms; batch
+    // 9 S3 routed the ASCII fast scan through
+    // the same sink (it had bypassed the memo
+    // into BuildGroups, which is why caps/
+    // large_vocab/long_doc/rare stayed
+    // 1.17-1.24x sqlite); the
     // memo resolves a repeat token to its slot
     // in one direct-mapped compare and the
     // stamp accumulates its positions in place,
@@ -2603,9 +2685,23 @@ pub struct Index {
     pub build_memo: Vec<(u64, u32, u32)>,
     pub build_stamp: Vec<u32>,
     pub build_pos: Vec<Positions>,
+    // per-slot position count of the last
+    // flushed column (batch 9 S3): a term
+    // repeating past four positions in doc
+    // after doc (long_doc: ~51/doc) otherwise
+    // regrows its Many Vec from five by
+    // doubling on every doc; the Four->Many
+    // transition pre-sizes to the last count
+    pub build_pos_cap: Vec<u32>,
     pub build_touched: Vec<u32>,
     pub build_seq: u32,
     pub build_fast: bool,
+    // C column-scan scratch (batch 9 S2):
+    // flat records + folded-word arena, kept
+    // at high-water length across columns.
+    // Not encoded, not observable.
+    pub scan_recs: Vec<u64>,
+    pub scan_arena: Vec<u8>,
 }
 
 pub fn empty_index(
@@ -2643,9 +2739,12 @@ pub fn empty_index(
         build_memo: Vec::new(),
         build_stamp: Vec::new(),
         build_pos: Vec::new(),
+        build_pos_cap: Vec::new(),
         build_touched: Vec::new(),
         build_seq: 1,
         build_fast: false,
+        scan_recs: Vec::new(),
+        scan_arena: Vec::new(),
     }
 }
 
@@ -3184,22 +3283,66 @@ fn build_slot_of(
     hash: u64,
     owned: Option<String>,
 ) -> usize {
-    if let Some(slot) =
-        idx.postings.find_slot_hashed(bytes, hash)
-    {
-        return slot;
+    let _ = key;
+    match owned {
+        // no owned term in hand: one probe
+        // finds or creates (slot_of_fresh)
+        None => idx.postings.slot_of_fresh(bytes, hash),
+        Some(token) => {
+            if let Some(slot) = idx
+                .postings
+                .find_slot_hashed(bytes, hash)
+            {
+                return slot;
+            }
+            idx.postings.insert_fresh_hashed(
+                token,
+                hash,
+                Vec::with_capacity(4),
+            );
+            idx.postings.len() - 1
+        }
     }
-    let token = match owned {
-        Some(t) => t,
-        None => String::from_utf8(bytes.to_vec())
-            .unwrap_or_default(),
-    };
-    idx.postings.insert_fresh_hashed(
-        token,
-        hash,
-        Vec::with_capacity(4),
-    );
-    idx.postings.len() - 1
+}
+
+// Memo table size (batch 9 S3): 4096 slots
+// thrashed on large_vocab -- 5000 hot terms
+// plus a unique row<i> term streaming
+// through every doc evicted hot entries
+// between reuses, and each eviction paid a
+// postings bucket probe. 16384 entries
+// (256KiB scratch, dropped by shrink_index)
+// hold that vocabulary with room for the
+// unique stream; narrow shapes keep their
+// ~10 hot lines resident either way.
+const BUILD_MEMO_SLOTS: usize = 16384;
+
+fn build_memo_slot(
+    idx: &mut Index,
+    bytes: &[u8],
+    key: u64,
+) -> usize {
+    if idx.build_memo.len() != BUILD_MEMO_SLOTS {
+        idx.build_memo =
+            vec![(0, 0, 0); BUILD_MEMO_SLOTS];
+    }
+    let at = ((key ^ (key >> 32))
+        .wrapping_mul(0x9e3779b97f4a7c15)
+        >> (64 - BUILD_MEMO_SLOTS.trailing_zeros()))
+        as usize
+        & (BUILD_MEMO_SLOTS - 1);
+    let (ekey, elen, eslot) = idx.build_memo[at];
+    if ekey == key
+        && elen as usize == bytes.len()
+        && eslot != 0
+    {
+        return (eslot - 1) as usize;
+    }
+    let hash = hash_key_len(key, bytes.len());
+    let slot = build_slot_of(idx, bytes, key, hash, None);
+    idx.build_memo[at] =
+        (key, bytes.len() as u32, (slot + 1) as u32);
+    slot
 }
 
 fn build_stamp_push(
@@ -3210,11 +3353,32 @@ fn build_stamp_push(
     while idx.build_stamp.len() <= slot {
         idx.build_stamp.push(0);
         idx.build_pos.push(Positions::Empty);
+        idx.build_pos_cap.push(0);
     }
     if idx.build_stamp[slot] != idx.build_seq {
         idx.build_stamp[slot] = idx.build_seq;
         idx.build_touched.push(slot as u32);
         idx.build_pos[slot] = Positions::One(pos);
+    } else if let Positions::Four(q) =
+        &idx.build_pos[slot]
+    {
+        let q = *q;
+        // Four->Many transition: pre-size to
+        // the last column's count for this
+        // slot (build_pos_cap) instead of
+        // Positions::push's vec-of-five that
+        // doubles ~4 times on a long_doc
+        // column, every doc. Contents and
+        // order are push's exact ones; only
+        // capacity differs (not observable).
+        let want = (idx.build_pos_cap[slot] as usize)
+            .max(8);
+        let mut v: Vec<u32> =
+            Vec::with_capacity(want);
+        v.extend_from_slice(&q);
+        v.push(pos);
+        idx.build_pos[slot] =
+            Positions::Many(Box::new(v));
     } else {
         idx.build_pos[slot].push(pos);
     }
@@ -3236,32 +3400,8 @@ fn sink_push_tok<'a>(
 ) {
     let len = tok.as_bytes().len();
     if fast && len <= 8 {
-        if idx.build_memo.len() != 4096 {
-            idx.build_memo = vec![(0, 0, 0); 4096];
-        }
-        let at = ((key ^ (key >> 32))
-            .wrapping_mul(0x9e3779b97f4a7c15)
-            >> 52) as usize
-            & 4095;
-        let (ekey, elen, eslot) = idx.build_memo[at];
-        let slot = if ekey == key
-            && elen as usize == len
-            && eslot != 0
-        {
-            (eslot - 1) as usize
-        } else {
-            let hash = hash_key_len(key, len);
-            let slot = build_slot_of(
-                idx,
-                tok.as_bytes(),
-                key,
-                hash,
-                None,
-            );
-            idx.build_memo[at] =
-                (key, len as u32, (slot + 1) as u32);
-            slot
-        };
+        let slot =
+            build_memo_slot(idx, tok.as_bytes(), key);
         build_stamp_push(idx, slot, pos);
         return;
     }
@@ -3314,37 +3454,39 @@ fn sink_push_bytes<'a>(
     pos: u32,
 ) {
     let key = pack8(bytes);
+    sink_push_bytes_keyed(
+        idx, fast, groups, bytes, key, 0, pos,
+    );
+}
+
+// sink_push_bytes with the pack8 key (and,
+// when nonzero, the postings hash) already
+// in hand -- the ASCII fast scan computes
+// both from the folded text word, and
+// re-deriving them per token was part of
+// the caps/large_vocab gap (batch 9 S3).
+fn sink_push_bytes_keyed<'a>(
+    idx: &mut Index,
+    fast: bool,
+    groups: &mut BuildGroups<'a>,
+    bytes: &[u8],
+    key: u64,
+    hash: u64,
+    pos: u32,
+) {
     if fast && bytes.len() <= 8 {
-        if idx.build_memo.len() != 4096 {
-            idx.build_memo = vec![(0, 0, 0); 4096];
-        }
-        let at = ((key ^ (key >> 32))
-            .wrapping_mul(0x9e3779b97f4a7c15)
-            >> 52) as usize
-            & 4095;
-        let (ekey, elen, eslot) = idx.build_memo[at];
-        let slot = if ekey == key
-            && elen as usize == bytes.len()
-            && eslot != 0
-        {
-            (eslot - 1) as usize
-        } else {
-            let hash = hash_key_len(key, bytes.len());
-            let slot = build_slot_of(
-                idx, bytes, key, hash, None,
-            );
-            idx.build_memo[at] = (
-                key,
-                bytes.len() as u32,
-                (slot + 1) as u32,
-            );
-            slot
-        };
+        let slot = build_memo_slot(idx, bytes, key);
         build_stamp_push(idx, slot, pos);
         return;
     }
-    if groups.push_bytes(bytes, pos) && fast {
-        let hash = postings_hash_packed(key, bytes);
+    let hash = if hash != 0 {
+        hash
+    } else {
+        postings_hash_packed(key, bytes)
+    };
+    if groups.push_bytes_hashed(bytes, pos, key, hash)
+        && fast
+    {
         let _ = build_slot_of(idx, bytes, key, hash, None);
     }
 }
@@ -3368,6 +3510,10 @@ fn flush_build_touched(
             &mut idx.build_pos[slot],
             Positions::Empty,
         );
+        if slot < idx.build_pos_cap.len() {
+            idx.build_pos_cap[slot] =
+                positions.len() as u32;
+        }
         idx.postings.slots_mut()[slot].1.push(
             Posting {
                 did,
@@ -3564,12 +3710,10 @@ fn stem_through_cache(
 // out of A-Z; other bytes unchanged.
 fn fold_word64(w: u64) -> u64 {
     let fold = w | 0x2020202020202020;
-    let alpha = ((fold | 0x8080808080808080)
-        .wrapping_sub(0x6161616161616161)
-        & 0x8080808080808080)
-        & !((fold | 0x8080808080808080)
-            .wrapping_sub(0x7b7b7b7b7b7b7b7b)
-            & 0x8080808080808080);
+    let fh = fold | 0x8080808080808080;
+    let alpha = fh.wrapping_sub(0x6161616161616161)
+        & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+        & 0x8080808080808080;
     let upper_mask =
         alpha & !((w & 0x2020202020202020) << 2);
     w.wrapping_add(upper_mask >> 2)
@@ -4107,6 +4251,78 @@ fn stream_u61_plain<'a>(
     idx: &mut Index,
     fast: bool,
 ) {
+    // Batch 9 S2: fused C column scan first
+    // (plain-u61 subset; refusal or
+    // DUCK_RATTLE_C=0 falls through to the
+    // pure stream below, token stream and
+    // sidecar bytes identical either way).
+    // Buffers are taken out of the index so
+    // the sink can borrow the index mutably;
+    // arena slices go through the bytes sink
+    // (copied only on a new group) so no
+    // group ever borrows the arena, and
+    // groups flush before the next column
+    // scan overwrites it.
+    {
+        let mut recs = std::mem::take(&mut idx.scan_recs);
+        let mut arena =
+            std::mem::take(&mut idx.scan_arena);
+        let scanned = crate::tokenizer::tok_scan_u61_plain_into(
+            text.as_bytes(),
+            *cjk_seg,
+            &mut recs,
+            &mut arena,
+        );
+        if let Some(out) = scanned {
+            let bytes = text.as_bytes();
+            let mut i: usize = 0;
+            while i < out.count {
+                let rec = crate::tokenizer::tok_scan_rec(
+                    &recs, i,
+                );
+                if porter && rec.cls == 0 {
+                    let raw: &[u8] = if rec.arena {
+                        &arena[rec.lo..rec.lo + rec.len]
+                    } else {
+                        &bytes[rec.lo..rec.lo + rec.len]
+                    };
+                    stem_through_cache(
+                        &mut idx.stem_cache,
+                        stem_scratch,
+                        raw,
+                        false,
+                    );
+                    sink_push_bytes(
+                        idx, fast, groups,
+                        stem_scratch, *pos,
+                    );
+                } else if rec.arena {
+                    sink_push_bytes_keyed(
+                        idx, fast, groups,
+                        &arena[rec.lo..rec.lo + rec.len],
+                        rec.key, 0, *pos,
+                    );
+                } else {
+                    sink_push_tok(
+                        idx, fast, groups,
+                        BuildTok::Borrowed(
+                            &bytes[rec.lo..rec.lo + rec.len],
+                        ),
+                        rec.key, *pos,
+                    );
+                }
+                *pos += 1;
+                i += 1;
+            }
+            *len_units += out.len_units_delta;
+            *cjk_seg = out.cjk_seg;
+            idx.scan_recs = recs;
+            idx.scan_arena = arena;
+            return;
+        }
+        idx.scan_recs = recs;
+        idx.scan_arena = arena;
+    }
     let bytes = text.as_bytes();
     let mut word = WordState {
         active: false,
@@ -4652,29 +4868,34 @@ pub fn add_doc_refs(
                         ascii = false;
                         break;
                     }
+                    // leaner ge form (batch 9
+                    // S3): ge(x, n) high bits are
+                    // ((x|H) - n*ONES) & H, and
+                    // alpha = ge61 & !ge7b folds
+                    // the two & H into one at the
+                    // end (exhaustively checked
+                    // over all byte values plus
+                    // random words against the
+                    // previous form)
                     let fold = w | 0x2020202020202020;
-                    let alpha = ((fold
-                        | 0x8080808080808080)
+                    let fh = fold | 0x8080808080808080;
+                    let alpha = fh
                         .wrapping_sub(
                             0x6161616161616161,
                         )
-                        & 0x8080808080808080)
-                        & !((fold | 0x8080808080808080)
-                            .wrapping_sub(
-                                0x7b7b7b7b7b7b7b7b,
-                            )
-                            & 0x8080808080808080);
-                    let digit = ((w
-                        | 0x8080808080808080)
+                        & !fh.wrapping_sub(
+                            0x7b7b7b7b7b7b7b7b,
+                        )
+                        & 0x8080808080808080;
+                    let wh = w | 0x8080808080808080;
+                    let digit = wh
                         .wrapping_sub(
                             0x3030303030303030,
                         )
-                        & 0x8080808080808080)
-                        & !((w | 0x8080808080808080)
-                            .wrapping_sub(
-                                0x3a3a3a3a3a3a3a3a,
-                            )
-                            & 0x8080808080808080);
+                        & !wh.wrapping_sub(
+                            0x3a3a3a3a3a3a3a3a,
+                        )
+                        & 0x8080808080808080;
                     let alnum = alpha | digit;
                     let upper_mask = alpha
                         & !((w & 0x2020202020202020)
@@ -4772,8 +4993,23 @@ pub fn add_doc_refs(
                                 raw_key,
                             )
                         {
-                            groups.push_bytes_hashed(
-                                stem, pos, k, h,
+                            // copy out: the sink
+                            // needs &mut idx, the
+                            // stem borrows its cache
+                            // (stem <= raw <= 64)
+                            let mut stem_buf =
+                                [0u8; 64];
+                            stem_buf[..stem.len()]
+                                .copy_from_slice(stem);
+                            let stem_len = stem.len();
+                            sink_push_bytes_keyed(
+                                idx,
+                                fast,
+                                &mut groups,
+                                &stem_buf[..stem_len],
+                                k,
+                                h,
+                                pos,
                             );
                             porter_pushed = true;
                         }
@@ -4905,29 +5141,66 @@ pub fn add_doc_refs(
                     BuildTok::Borrowed(_) => true,
                     BuildTok::Owned(_) => false,
                 };
+                // Batch 9 S3: the ASCII fast scan
+                // used to push straight into
+                // BuildGroups, bypassing the
+                // batch-8 memo grouping entirely
+                // (only the streamers sank through
+                // it), so caps/large_vocab/
+                // long_doc/rare paid the per-doc
+                // group probe plus an insert_group
+                // postings probe per distinct term
+                // per doc. Sink through the memo
+                // like the streamers: same
+                // first-seen slot order, same
+                // positions, same bytes; with
+                // fast off (incremental add, or
+                // OPENCODE_DUCK_FTS_BUILD_MEMO=off
+                // rollback) the sink is exactly
+                // the old group push. This arm
+                // only runs on pure-ASCII text
+                // (non-ASCII took stream_plain
+                // above), so the ascii=false
+                // abandonment below cannot strand
+                // memo-stamped tokens.
                 if porter_pushed {
                     // pushed in the porter arm
                 } else if fold_tok && fold_hashed {
-                    groups.push_bytes_hashed(
+                    sink_push_bytes_keyed(
+                        idx,
+                        fast,
+                        &mut groups,
                         &fold_buf[..fold_len],
-                        pos,
                         scratch_key,
                         scratch_hash,
+                        pos,
                     );
                 } else if fold_tok {
-                    groups.push_bytes(
+                    sink_push_bytes(
+                        idx,
+                        fast,
+                        &mut groups,
                         &fold_buf[..fold_len],
                         pos,
                     );
                 } else if scratch_tok && scratch_hashed {
-                    groups.push_bytes_hashed(
+                    sink_push_bytes_keyed(
+                        idx,
+                        fast,
+                        &mut groups,
                         &stem_scratch,
-                        pos,
                         scratch_key,
                         scratch_hash,
+                        pos,
                     );
                 } else if scratch_tok {
-                    groups.push_bytes(&stem_scratch, pos);
+                    sink_push_bytes(
+                        idx,
+                        fast,
+                        &mut groups,
+                        &stem_scratch,
+                        pos,
+                    );
                 } else if tok_borrowed {
                     // group key straight from the
                     // text word at the run start:
@@ -4957,9 +5230,16 @@ pub fn add_doc_refs(
                     } else {
                         pack8(tok.as_bytes())
                     };
-                    groups.push_keyed(tok, pos, key);
+                    sink_push_tok(
+                        idx, fast, &mut groups, tok, key,
+                        pos,
+                    );
                 } else {
-                    groups.push(tok, pos);
+                    let key = pack8(tok.as_bytes());
+                    sink_push_tok(
+                        idx, fast, &mut groups, tok, key,
+                        pos,
+                    );
                 }
                 pos += 1;
             }
@@ -5465,6 +5745,7 @@ pub fn remove_doc(idx: &mut Index, did: u32) -> bool {
     idx.build_memo.clear();
     idx.build_stamp.clear();
     idx.build_pos.clear();
+    idx.build_pos_cap.clear();
     idx.build_touched.clear();
     idx.build_seq = 1;
     for term in doc.terms() {
@@ -8529,6 +8810,7 @@ pub fn shrink_index(idx: &mut Index) {
     idx.build_memo = Vec::new();
     idx.build_stamp = Vec::new();
     idx.build_pos = Vec::new();
+    idx.build_pos_cap = Vec::new();
     idx.build_touched = Vec::new();
     idx.build_seq = 1;
     // the stem memo is build scratch; return
