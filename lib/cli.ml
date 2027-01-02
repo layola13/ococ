@@ -20564,102 +20564,11 @@ let dedup_targets targets =
     (fun kept target -> if List.mem target kept then kept else kept @ [ target ])
     [] targets
 
-let plugins_of_ctx ctx =
-  let paths = Platform.Paths.current () in
-  let entries, _diagnostics = Plugin.entries_of_config ctx.config in
-  (* Config documents merge in load order with plugins
-     concatenated (OPENCODE_CONFIG_CONTENT last among user
-     sources), so remove operations apply across documents: an
-     env "-target" drops the file entry, a later add re-adds. *)
-  let operations =
-    entries
-    |> List.filter_map (fun entry ->
-           match Plugin.operation_of_entry entry with
-           | Ok operation -> Some operation
-           | Error _ -> None)
-    |> Plugin.apply_operations
-    |> List.filter_map (function
-         | Plugin.Add { target; _ }
-           when not (Plugin.is_skipped_target target) ->
-             Some target
-         | _ -> None)
-    |> dedup_targets
-  in
-  let info_of_local path =
-    if is_directory path then
-      {
-        Plugin.id = Some (Plugin.package_id path);
-        source = Plugin.Local path;
-        features =
-          Plugin.features_of_entrypoints (Plugin.resolve_entrypoints path);
-        state = Plugin.Active;
-      }
-    else
-      (* a discovered/configured source file is a server plugin *)
-      {
-        Plugin.id = None;
-        source = Plugin.Local path;
-        features = { Plugin.no_features with server = true };
-        state = Plugin.Active;
-      }
-  in
-  let info_of_target target =
-    let resolved =
-      Plugin.resolve_target ~config_directory:paths.config target
-    in
-    if is_directory resolved || Sys.file_exists resolved then
-      info_of_local resolved
-    else
-      {
-        Plugin.id = None;
-        source =
-          Plugin.Package
-            { target; version = None; outdated = false; updating = false };
-        (* config plugin entries are server plugins until the
-           installed package entrypoints say otherwise *)
-        features = { Plugin.no_features with server = true };
-        state = Plugin.Active;
-      }
-  in
-  let discovered =
-    Plugin.discover_in paths.config
-    @ Plugin.discover_in (Filename.concat (Sys.getcwd ()) ".opencode")
-  in
-  let infos =
-    List.map info_of_target operations @ List.map info_of_local discovered
-  in
-  (* server plugin load failures from the wiring inventory, and
-     TUI setup failures, mark the row failed (home/footer.tsx
-     counts failed TUI + failed server) *)
-  let server_failed =
-    match ctx.plugin_wiring with
-    | Some wiring ->
-        List.filter_map
-          (fun (info : Plugin.info) ->
-            match info.state with
-            | Plugin.Failed { error; _ } -> Some (info.id, error)
-            | Plugin.Active -> None)
-          (Plugin_wiring.infos wiring)
-    | None -> []
-  in
-  List.map
-    (fun (info : Plugin.info) ->
-      let failure =
-        match info.id with
-        | Some id -> (
-            match Hashtbl.find_opt tui_plugin_failed id with
-            | Some _ as found -> found
-            | None ->
-                List.find_map
-                  (fun (failed_id, error) ->
-                    if failed_id = Some id then Some error else None)
-                  server_failed)
-        | None -> None
-      in
-      match failure with
-      | Some error -> { info with state = Plugin.failed_state error }
-      | None -> info)
-    infos
+(* Lite (all tiers, user 2027-01-02): no plugins at all.
+   External plugins are never discovered or loaded, including
+   residue in a shared config directory; only the builtin UI
+   feature rows (Tui_feature.builtin_plugin_entries) remain. *)
+let plugins_of_ctx _ctx = []
 
 (* Plugins panel rows (feature-plugins/system/plugins.tsx):
    the same inventory the plugin list command prints. *)
@@ -27976,12 +27885,11 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
           state = Plugin.Active;
         }
     in
-    let external_rows =
-      List.map info_of_target targets
-      @ List.map info_of_local
-          (Plugin.discover_in paths.config
-          @ Plugin.discover_in (Filename.concat directory ".opencode"))
-    in
+    (* Lite (all tiers, user 2027-01-02): no plugins at all;
+       configured/discovered external rows never appear, only
+       builtin rows. *)
+    let external_rows = [] in
+    ignore (info_of_target, info_of_local, targets, paths, directory);
     (* supervisor.ts: pre builtins, package plugins, post builtins;
        a duplicate id becomes a failed row after the active rows *)
     let pre, post = Plugin.builtin_infos_of_operations operations in
@@ -30893,134 +30801,12 @@ let plugin_remove_command args =
    (server) config and the TUI cli config; installed version from
    the npm cache, outdated via the registry dist-tag when the
    target follows latest/a range. *)
-let plugin_inventory ctx paths selected =
-  let entries, _ = Plugin.entries_of_config ctx.config in
-  (* Server entries arrive already merged across config documents
-     in load order (global < project < OPENCODE_CONFIG_CONTENT,
-     plugins concatenated), so a later "-target" remove operation
-     from the env content drops an earlier file entry and a later
-     add re-adds it (config/plugin/source.ts operations). *)
-  let server_targets =
-    entries
-    |> List.filter_map (fun entry ->
-           match Plugin.operation_of_entry entry with
-           | Ok operation -> Some operation
-           | Error _ -> None)
-    |> Plugin.apply_operations
-    |> List.filter_map (function
-         | Plugin.Add { target; _ }
-           when not (Plugin.is_skipped_target target)
-                && plugin_target_kind target <> `Invalid ->
-             Some target
-         | _ -> None)
-    |> dedup_targets
-  in
-  (* TUI entries come from the merged cli config: the
-     OPENCODE_CLI_CONFIG_CONTENT plugins array replaces cli.json's
-     (see cli_config_plugins); "-target" here is only a skipped
-     directive, it does not remove an earlier TUI entry. *)
-  let tui_targets =
-    cli_config_plugins (tui_config_path paths)
-    |> List.filter_map plugin_entry_target
-    |> List.filter (fun target ->
-           not (Plugin.is_skipped_target target)
-           && plugin_target_kind target <> `Invalid)
-    |> dedup_targets
-  in
-  let item runtime target =
-    let dir = plugin_install_dir paths target in
-    let name =
-      match plugin_target_kind target with
-      | `Registry name -> name
-      | _ -> target
-    in
-    let manifest =
-      Filename.concat
-        (Filename.concat (Filename.concat dir "node_modules") name)
-        "package.json"
-    in
-    let version =
-      match (try Some (read_file manifest) with Sys_error _ -> None) with
-      | Some text -> (
-          match Json.parse text with
-          | Ok json -> (
-              match Json.find "version" json with
-              | Some (Json.String version) ->
-                  Some (Plugin.display_version version)
-              | _ -> None)
-          | Error _ -> None)
-      | None -> None
-    in
-    (* npm.check: unpinned/latest registry targets compare the
-       installed version against the registry latest dist-tag;
-       pinned specs and git targets are not outdated. *)
-    let outdated, error =
-      match (plugin_target_kind target, version) with
-      | `Registry name, Some installed
-        when plugin_cache_key target = name ^ "@latest" -> (
-          let encoded =
-            String.concat "%2f" (String.split_on_char '/' name)
-          in
-          let registry_url = "https://registry.npmjs.org/" ^ encoded in
-          let status, output =
-            (* Http_engine (sqrequest, curl fallback); -fsSL =
-               follow redirects, non-2xx fails. *)
-            match
-              Http_engine.request ~method_:"GET" ~url:registry_url
-                ~headers:[] ~body:None ~redirects:20
-                ~curl_argv:(fun _config ->
-                  [ "curl"; "-fsSL"; "--max-time"; "15"; registry_url ])
-                ~deadline:(Unix.gettimeofday () +. 15.0)
-                ()
-            with
-            | Error message -> (Unix.WEXITED 1, message)
-            | Ok collected -> (
-                match collected.engine with
-                | Sqrequest.Curl -> (collected.status, collected.raw)
-                | Sqrequest.Sqrequest _ -> (
-                    match Http_engine.split_head collected.raw with
-                    | Some (code, _headers, body)
-                      when code >= 200 && code < 300 ->
-                        (Unix.WEXITED 0, body)
-                    | Some (code, _headers, _body) ->
-                        ( Unix.WEXITED 22,
-                          Printf.sprintf
-                            "curl: (22) The requested URL returned error: %d"
-                            code )
-                    | None -> (Unix.WEXITED 1, collected.stderr)))
-          in
-          match status with
-          | Unix.WEXITED 0 -> (
-              match Json.parse output with
-              | Ok json -> (
-                  match
-                    Json.find "dist-tags" json
-                    |> Option.map (Json.find "latest")
-                    |> Option.join
-                  with
-                  | Some (Json.String latest) ->
-                      (Plugin.display_version latest <> installed, None)
-                  | _ -> (false, Some "registry response has no latest"))
-              | Error _ -> (false, Some "registry response is not JSON"))
-          | _ ->
-              ( false,
-                Some
-                  (let text = String.trim output in
-                   if text = "" then "registry check failed" else text) ))
-      | _ -> (false, None)
-    in
-    { Plugin.runtime; target; name = target; version; outdated; error }
-  in
-  let items =
-    List.map (item Plugin.Server) server_targets
-    @ List.map (item Plugin.Tui) tui_targets
-  in
+(* Lite (all tiers, user 2027-01-02): no plugins at all, so
+   there is no plugin inventory to check or update. *)
+let plugin_inventory _ctx _paths selected =
   match selected with
-  | None -> Ok items
-  | Some target -> (
-      match List.filter (fun (i : Plugin.inventory_item) -> i.target = target) items with
-      | [] -> Error (Plugin.not_configured target)
-      | items -> Ok items)
+  | None -> Ok []
+  | Some target -> Error (Plugin.not_configured target)
 
 let plugin_check_command args =
   if has_help args then begin
@@ -31783,15 +31569,22 @@ let () =
         else Ok None)
 
 
+(* Lite (all tiers, user 2027-01-02): no plugins at all.
+   list stays (empty inventory); add/check/update/remove fail
+   loudly instead of installing or touching plugin residue. *)
+let plugin_unavailable_command _args =
+  prerr_endline (Lite_stub.unavailable "plugins");
+  1
+
 let plugin_command args =
   parent_dispatch ~help:plugin_help ~command:"opencode plugin"
     ~subs:
       [
         ("list", plugin_list_help, plugin_list_command);
-        ("add", plugin_add_help, plugin_add_command);
-        ("check", plugin_check_help, plugin_check_command);
-        ("update", plugin_update_help, plugin_update_command);
-        ("remove", plugin_remove_help, plugin_remove_command);
+        ("add", plugin_add_help, plugin_unavailable_command);
+        ("check", plugin_check_help, plugin_unavailable_command);
+        ("update", plugin_update_help, plugin_unavailable_command);
+        ("remove", plugin_remove_help, plugin_unavailable_command);
       ]
     args
 
@@ -35589,72 +35382,19 @@ and ocmini_run argv =
   | a0 :: args -> run (Array.of_list (a0 :: "mini" :: args))
 
 and frontend_loop code =
+  (* Lite (all tiers, user 2027-01-02): no plugins at all, so
+     plugin frontends/renderers are never discovered or spawned;
+     a pending frontend switch lands on the builtin TUI with the
+     same session. *)
   match !pending_frontend with
   | None -> code
-  | Some (mode, session_id, descriptor) ->
+  | Some (_mode, session_id, _descriptor) ->
       pending_frontend := None;
-      let code =
-        let renderer_of_descriptor =
-          match descriptor with
-          | Some (Json.Object fields) -> (
-              match List.assoc_opt "frontendRenderer" fields with
-              | Some (Json.String path) -> Some path
-              | _ -> None)
-          | _ -> None
-        in
-        match (mode, descriptor) with
-        | "opencode", _ -> root_command [ "--session"; session_id ]
-        | _, Some descriptor -> (
-            (* Plugin layout mode: waterfall frontend rendered
-               through the plugin's renderer or layout
-               descriptor, same session and slash set. *)
-            match renderer_of_descriptor with
-            | Some renderer_path ->
-                mini_command ~plugin_frontend:true ~renderer_path
-                  [ "--session"; session_id ]
-            | None -> (
-                match Mini.layout_of_json descriptor with
-                | Some layout ->
-                    mini_command ~plugin_frontend:true ~layout
-                      [ "--session"; session_id ]
-                | None -> root_command [ "--session"; session_id ]))
-        | mode, None ->
-            (* Named plugin frontend (mode is the renderer's
-               hello name): discover the installed renderer.
-               A global-session frontend ignores the --session
-               hand-off and resumes its declared conversation. *)
-            let renderer_path =
-              match renderer_of_descriptor with
-              | Some _ as path -> path
-              | None -> (
-                  match Frontend_plugin.discover ~name:mode with
-                  | Some (path, renderer) ->
-                      Frontend_plugin.close renderer;
-                      Some path
-                  | None -> None)
-            in
-            (match renderer_path with
-             | Some renderer_path ->
-                 mini_command ~plugin_frontend:true ~renderer_path
-                   [ "--session"; session_id ]
-             | None -> root_command [ "--session"; session_id ])
-      in
-      frontend_loop code
+      frontend_loop (root_command [ "--session"; session_id ])
 
 and dispatch = function
   | "run" :: rest -> run_command rest
-  | "mini" :: rest ->
-      frontend_loop
-        (if !plugin_frontend_entry then
-           let renderer_path =
-             match Frontend_plugin.discover ~name:"mini" with
-             | Some (path, renderer) ->
-                 Frontend_plugin.close renderer;
-                 Some path
-             | None -> None
-           in
-           mini_command ~plugin_frontend:true ?renderer_path rest
-         else mini_command rest)
+  | "mini" :: rest -> frontend_loop (mini_command rest)
   | "auth" :: rest -> auth_command rest
   | "login" :: rest ->
       auth_login_command ~help:login_help ~command:"opencode login" rest

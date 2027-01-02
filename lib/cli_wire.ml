@@ -765,229 +765,31 @@ let merge_transforms ~agents ~catalog ~commands transforms =
   in
   (agents, catalog, commands, default_model)
 
-(* Load configured/discovered plugins with the seeded state and
-   merge each transform snapshot back in plan order. No plugins
-   planned = no host spawned, registries unchanged. *)
-let plugin_generation_cache : (string * Plugin_wiring.t) option ref =
-  ref None
+(* Lite (all tiers, user 2027-01-02): no plugins at all. The
+   plugin host is not loaded in lite builds: configured or
+   discovered plugins (including residue in a shared config
+   directory installed for the full build) are never planned,
+   installed, spawned or merged. Configured entries are
+   announced once so the cut is loud, not silent. *)
+let load_plugins_warned = ref false
 
-let load_plugins ~install ~config_directories ~config_directory ~entries
-    ~agents ~catalog ~commands =
-  let plan =
-    Plugin_wiring.plan ~config_directories ~config_directory entries
+let load_plugins ~install:_ ~config_directories:_ ~config_directory:_
+    ~entries ~agents ~catalog ~commands =
+  let configured =
+    List.exists
+      (fun entry ->
+        match Plugin.operation_of_entry entry with
+        | Ok (Plugin.Add { target; _ }) ->
+            not (Plugin.is_skipped_target target)
+        | _ -> false)
+      entries
   in
-  (* plugin/module.ts: package specifiers install (Npm.add) and
-     load as installed {directory, name}; local targets resolve
-     in place. An install failure keeps the specifier target so
-     the load reports it failed, never aborting the rest. *)
-  let plan =
-    match install with
-    | None -> plan
-    | Some install ->
-        {
-          plan with
-          items =
-            List.map
-              (fun (item : Plugin_wiring.plan_item) ->
-                if Plugin_wiring.is_local_path item.target then item
-                else
-                  match install item.target with
-                  | Ok (directory, name) ->
-                      Plugin_wiring.installed item ~directory ~name
-                  | Error _ -> item)
-              plan.items;
-        }
-  in
-  if plan.items = [] then begin
-    Server_gap.clear_push_hook Server_gap.default_state;
-    (agents, catalog, commands, None, None)
-  end
-  else
-    (* Feed the seeded registries as the transform registry seed
-       (core/state.ts initial state), so apply_snapshot merges over
-       the real agent/command/provider/model state and later
-       plugins load over the merged registry. *)
-    (* Generation reuse: an unchanged plan+seed reloads against the
-       retained wiring (unchanged target+revision plugins keep
-       running, no host respawn); a changed plan supersedes and
-       disposes the previous generation. The fingerprint covers
-       the full seeded content, not identity only: a config
-       change under the same agent/command/provider/model ids
-       (description, provider settings, model fields) must
-       miss, or reload serves the previous generation's
-       registry snapshot and transform results computed over
-       the old seed. The fingerprint is only ever compared
-       inside this process (generation cache), so Marshal bytes
-       of the seed inputs are a sound, much cheaper hash input
-       than serializing every provider/model to JSON: any
-       content change changes the bytes, and a sharing-only
-       difference can only cause a safe reload, never a stale
-       reuse. If a value ever becomes unmarshalable, fall back
-       to hashing the JSON form record by record. *)
-    let fingerprint_started = Unix.gettimeofday () in
-    let fingerprint =
-      match
-        (try
-           Some
-             (Digest.to_hex
-                (Digest.string
-                   (Marshal.to_string
-                      ( agents.Agent.agents,
-                        agents.default,
-                        catalog,
-                        commands,
-                        List.map
-                          (fun (item : Plugin_wiring.plan_item) ->
-                            (item.target, item.name, item.options))
-                          plan.items )
-                      [])))
-         with Invalid_argument _ -> None)
-      with
-      | Some fingerprint -> fingerprint
-      | None ->
-      let buffer = Buffer.create 4096 in
-      let add_json value =
-        Buffer.add_string buffer
-          (Digest.to_hex (Digest.string (Json.to_string value)));
-        Buffer.add_char buffer '\n'
-      in
-      List.iter
-        (fun (agent : Agent.info) -> add_json (agent_seed_json agent))
-        agents.Agent.agents;
-      (match agents.default with
-       | Some default ->
-           Buffer.add_string buffer "default:";
-           Buffer.add_string buffer default;
-           Buffer.add_char buffer '\n'
-       | None -> ());
-      List.iter
-        (fun (snapshot : Models_catalog.snapshot) ->
-          add_json (Models_catalog.provider_to_json snapshot.provider);
-          List.iter
-            (fun (model : Models_catalog.model_info) ->
-              add_json (Models_catalog.model_to_json model))
-            snapshot.models)
-        catalog;
-      List.iter
-        (fun (name, description) ->
-          Buffer.add_string buffer name;
-          Buffer.add_char buffer '\000';
-          (match description with
-           | Some description ->
-               Buffer.add_char buffer '1';
-               Buffer.add_string buffer description
-           | None -> Buffer.add_char buffer '0');
-          Buffer.add_char buffer '\n')
-        commands;
-      List.iter
-        (fun (item : Plugin_wiring.plan_item) ->
-          Buffer.add_string buffer item.target;
-          Buffer.add_char buffer '\000';
-          Buffer.add_string buffer (Option.value item.name ~default:"");
-          Buffer.add_string buffer
-            (Json.to_string (Json.Object item.options));
-          Buffer.add_char buffer '\n')
-        plan.items;
-      Digest.to_hex (Digest.string (Buffer.contents buffer))
-    in
-    Tui_util.timing_log "plugins.server_fingerprint" fingerprint_started;
-    let wiring_started = Unix.gettimeofday () in
-    let wiring =
-      match !plugin_generation_cache with
-      | Some (cached_fingerprint, previous)
-        when cached_fingerprint = fingerprint ->
-          let wiring = Plugin_wiring.reload previous plan in
-          plugin_generation_cache := Some (fingerprint, wiring);
-          wiring
-      | previous ->
-          (match previous with
-           | Some (_, old) -> Plugin_wiring.dispose old
-           | None -> ());
-          let registry_seed =
-            plugin_seed_thunks ~agents ~catalog ~commands
-          in
-          let wiring = Plugin_wiring.load ~registry_seed plan in
-          Plugin_wiring.retain wiring;
-          plugin_generation_cache := Some (fingerprint, wiring);
-          wiring
-    in
-    Tui_util.timing_log "plugins.server_wiring_load" wiring_started;
-    let merge_started = Unix.gettimeofday () in
-    let agents, catalog, commands, default_model =
-      List.fold_left
-        (fun (agents, catalog, commands, default_model)
-             (plugin : Plugin_wiring.loaded_plugin) ->
-          match plugin.loaded with
-          | None -> (agents, catalog, commands, default_model)
-          | Some loaded ->
-              let agents, catalog, commands, plugin_default =
-                merge_transforms ~agents ~catalog ~commands loaded.transforms
-              in
-              ( agents,
-                catalog,
-                commands,
-                match plugin_default with
-                | Some _ as value -> value
-                | None -> default_model ))
-        (agents, catalog, commands, None) wiring.plugins
-    in
-    Tui_util.timing_log "plugins.server_merge" merge_started;
-    (* Push hook (plugin/host.ts push + push/watcher.ts): when a
-       plugin registered push/send, watcher notifications thread
-       through it; only title/body/attention/data are the hook's to
-       change, skip drops the send. No hook = inline send. *)
-    if Plugin_wiring.has_hook_point wiring ~domain:"push" ~name:"send"
-    then
-      Server_gap.set_push_hook Server_gap.default_state
-        (fun (notification : Push_sender.notification) ->
-          let event =
-            Json.Object
-              [
-                ("id", Json.String notification.id);
-                ("type", Json.String notification.type_);
-                ("sessionID", Json.String notification.session_id);
-                ("directory", Json.String notification.directory);
-                ("time", Json.Number (string_of_int notification.time));
-                ("title", Json.String notification.title);
-                ("body", Json.String notification.body);
-                ("data", notification.data);
-                ("attention", Json.Bool notification.attention);
-                ("skip", Json.Bool false);
-              ]
-          in
-          match
-            Plugin_wiring.trigger wiring ~domain:"push" ~name:"send"
-              event
-          with
-          | Error message -> Error message
-          | Ok edited -> (
-              match Json.find "skip" edited with
-              | Some (Json.Bool true) -> Ok None
-              | _ ->
-                  let string name fallback =
-                    match Json.find name edited with
-                    | Some (Json.String value) -> value
-                    | _ -> fallback
-                  in
-                  Ok
-                    (Some
-                       {
-                         notification with
-                         Push_sender.title =
-                           string "title" notification.title;
-                         body = string "body" notification.body;
-                         attention =
-                           (match Json.find "attention" edited with
-                            | Some (Json.Bool value) -> value
-                            | _ -> notification.attention);
-                         data =
-                           Option.value (Json.find "data" edited)
-                             ~default:notification.data;
-                       })))
-    else Server_gap.clear_push_hook Server_gap.default_state;
-    (agents, catalog, commands, default_model, Some wiring)
-
-(* ---------- worktree start command (project row commands.start) ---------- *)
+  if configured && not !load_plugins_warned then begin
+    load_plugins_warned := true;
+    prerr_endline (Lite_stub.unavailable "plugins")
+  end;
+  Server_gap.clear_push_hook Server_gap.default_state;
+  (agents, catalog, commands, None, None)
 
 let worktree_project ~db ~id ~worktree : Worktree.project =
   let start_command =

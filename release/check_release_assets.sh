@@ -352,6 +352,45 @@ for p in $PLUGIN_NAMES; do
         echo "ok      plugin version: $pkg (VERSION + manifest.json = $VERSION)"
 done
 
+# ---- lite packages carry no plugins (user 2027-01-02) ----
+# Lite (all tiers/platforms) ships no plugin host and no plugin
+# packages: a lite archive must contain no plugin payload at
+# all. Directory mode opens every found lite archive and fails
+# on any plugin-shaped entry; list-file mode cannot open
+# archives and notes the skip.
+for name in $FOUND_NAMES; do
+    [ -n "$name" ] || continue
+    case "$name" in
+        *lite16m*|*lite10m*) ;;
+        *) continue ;;
+    esac
+    if [ "$IS_DIR" -eq 0 ]; then
+        echo "note    lite no-plugins not verified for $name (list-file input has no archive to open)"
+        continue
+    fi
+    case "$name" in
+        *.zip)
+            entries="$(unzip -Z1 "$TARGET/$name" 2>/dev/null || python3 -c 'import sys,zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$TARGET/$name" 2>/dev/null)"
+            ;;
+        *)
+            entries="$(tar -tzf "$TARGET/$name" 2>/dev/null)"
+            ;;
+    esac
+    if [ -z "$entries" ]; then
+        FAIL=1
+        echo "LITE PACKAGE UNREADABLE: $name (not a readable archive)"
+        continue
+    fi
+    bad="$(printf '%s\n' "$entries" | grep -E '(^|/)plugins?(/|$)|-plugin-|(^|/)(cxu|cxu-savmtool|cxu-web|swarm|savm-safe|priten-rule|openairouter|ocmini|axonhub|kilomodel|codex-skin|muse-mode)(/|$)' || true)"
+    if [ -n "$bad" ]; then
+        FAIL=1
+        echo "LITE PACKAGE CONTAINS PLUGIN PAYLOAD: $name"
+        printf '%s\n' "$bad" | sed 's/^/    /'
+    else
+        echo "ok      lite no plugins: $name"
+    fi
+done
+
 # ---- extra files (present but not an expected asset/manifest) ----
 EXTRA=""
 for name in $PRESENT; do
