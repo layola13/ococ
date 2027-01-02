@@ -146,7 +146,7 @@ let () =
        (fun line ->
          let rec find i =
            i + 3 <= String.length line
-           && (String.sub line i 3 = "\u{2588}" || find (i + 1))
+           && (String.sub line i 3 = "\u{2590}" || find (i + 1))
          in
          find 0)
        lines);
