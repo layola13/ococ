@@ -194,7 +194,7 @@ jobs:
           uname -a
           which sqlite3 || true
       # Plugin packages on the full darwin-arm64 and
-      # linux-arm64 legs: the seven shipped plugins built
+      # linux-arm64 legs: the six shipped plugins built
       # natively on this
       # runner (package.sh <version> darwin-arm64; VERSION +
       # manifest.json platform darwin-arm64). The gate below
@@ -209,7 +209,7 @@ jobs:
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           mkdir -p plugin-packages
-          for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web repomap; do
+          for p in cxu cxu-savmtool swarm savm-safe openairouter cxu-web; do
             (cd "plugins/$p" && opam exec -- bash package.sh "$VERSION" "${{ matrix.plugins }}")
             cp "plugins/$p/$p-plugin-$VERSION-${{ matrix.plugins }}.tgz" plugin-packages/
           done
@@ -217,7 +217,7 @@ jobs:
       # Same real-test gate as Windows: serve-stdio, mock hi,
       # shell tool round, PTY TUI render + input-echo + hi reply,
       # free-model hi; the full darwin-arm64 leg also installs
-      # the five plugin packages and opens /cxu-replay /cxu-git
+      # the six plugin packages and opens /cxu-replay /cxu-git
       # /swarm /cxu-savmtool-config (first frame + Esc; a
       # missing package fails explicitly). No artifact if this
       # fails.

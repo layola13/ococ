@@ -95,7 +95,6 @@ test_par85a
 test_par98
 test_plugin_effect
 test_plugintui
-test_pritenrule
 test_provider15
 test_provider_adapter
 test_scrollbar

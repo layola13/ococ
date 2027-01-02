@@ -125,18 +125,18 @@ else {
   await btn.click();
   await page.waitForTimeout(1500);
   t = await text();
-  for (const label of ["全局记忆", "savm-safe", "priten", "省钱压缩", "swarm", "图标含义"])
+  for (const label of ["全局记忆", "savm-safe", "省钱压缩", "swarm", "图标含义"])
     if (!t.includes(label)) fail += `entry missing: ${label}\n`;
   await shot("01-entries-menu");
   const sw = page.locator("[data-testid='composer-entry-memory'] input[type='checkbox']").first();
   if (!(await sw.count())) fail += "memory switch missing\n";
   else { await sw.click(); await page.waitForTimeout(1200); }
   await shot("02-memory-on");
-  await page.locator("[data-testid='composer-entry-priten']").first().click();
+  await page.locator("[data-testid='composer-entry-cxu-save']").first().click();
   await page.waitForTimeout(800);
   const box = page.locator("textarea:not([readonly])").first();
   const val = await box.inputValue().catch(() => "");
-  if (!val.includes("/priten-rule")) fail += `priten template not inserted: ${val}\n`;
+  if (!val.includes("/cxu-save")) fail += `cxu-save template not inserted: ${val}\n`;
   await btn.click();
   await page.waitForTimeout(1200);
   await page.locator("[data-testid='composer-entry-icon-mean']").first().click();
@@ -300,7 +300,7 @@ def main():
         assert st == 200, entries
         by_id = {e["id"]: e for e in entries["data"]["entries"]}
         assert by_id["memory"]["enabled"] is False, by_id
-        assert by_id["priten"]["enabled"] is None, by_id
+        assert by_id["cxu-save"]["enabled"] is None, by_id
         print("API OK entries", list(by_id))
         if phase(1) != 0:
             print("shots:", shots); return 1

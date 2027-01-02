@@ -60,7 +60,7 @@ for slot in linux-x64 linux-x64-lite16m linux-x64-lite10m; do
 done
 mkdir -p "$IN/special-opencode-fast-linux-x64-debuginfo/debuginfo"
 echo dbg > "$IN/special-opencode-fast-linux-x64-debuginfo/debuginfo/opencode.debug"
-for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+for p in cxu cxu-savmtool swarm savm-safe; do
     make_plugin_tgz "$IN/$p-plugin-0.1.205-linux-x64.tgz" \
         "$p" 0.1.205 linux-x64
 done
@@ -99,11 +99,11 @@ for slot in android-termux-musl-arm64 android-termux-musl-arm64-lite16m \
             android-termux-musl-arm64-lite10m; do
     echo x > "$IN/special-opencode-fast-$slot.tar.gz"
 done
-for p in cxu cxu-savmtool swarm savm-safe priten-rule; do
+for p in cxu cxu-savmtool swarm savm-safe; do
     make_plugin_tgz "$IN/$p-plugin-0.1.205-linux-x64.tgz" \
         "$p" 0.1.205 linux-x64
 done
-expect "five-platform mixed-prefix harvest passes gate" 0 "payload 20/20" \
+expect "five-platform mixed-prefix harvest passes gate" 0 "payload 19/19" \
     bash "$HARVEST" --version 0.1.205 --mode five-platform --with-plugins \
         "$IN" "$TMP/out2"
 if [ -f "$TMP/out2/opencode-android-termux-musl-arm64.tar.gz" ] \
@@ -165,9 +165,9 @@ echo note > "$TMP/in9/README.txt"
 expect "empty input fails" 1 "no release payload" \
     bash "$HARVEST" --version 0.1.205 "$TMP/in9" "$TMP/out9"
 
-# 10. Five-platform all-plugins shape from 0.1.259: 15
-#     platform payloads + seven plugins x four plugin-leg
-#     platforms + install.sh = 44 payloads.
+# 10. Five-platform all-plugins shape (current, 0.1.268): 15
+#     platform payloads + six plugins x four plugin-leg
+#     platforms + install.sh = 40 payloads.
 IN="$TMP/in10"; mkdir -p "$IN"
 for slot in linux-x64 linux-x64-lite16m linux-x64-lite10m \
             linux-arm64 linux-arm64-lite16m linux-arm64-lite10m \
@@ -181,16 +181,16 @@ for slot in windows-x64 windows-x64-lite16m windows-x64-lite10m; do
     echo x > "$IN/special-opencode-fast-$slot.zip"
 done
 for plat in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
-    for p in cxu cxu-savmtool swarm savm-safe priten-rule \
+    for p in cxu cxu-savmtool swarm savm-safe \
              openairouter cxu-web; do
-        make_plugin_tgz "$IN/$p-plugin-0.1.259-$plat.tgz" \
-            "$p" 0.1.259 "$plat"
+        make_plugin_tgz "$IN/$p-plugin-0.1.268-$plat.tgz" \
+            "$p" 0.1.268 "$plat"
     done
 done
 echo x > "$IN/install.sh"
-expect "five-platform 259 all-plugins harvest passes gate" 0 \
-    "payload 44/44" \
-    bash "$HARVEST" --version 0.1.259 --mode five-platform \
+expect "five-platform all-plugins harvest passes gate" 0 \
+    "payload 40/40" \
+    bash "$HARVEST" --version 0.1.268 --mode five-platform \
         --with-plugins "$IN" "$TMP/out10"
 
 echo "----"

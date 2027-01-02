@@ -483,22 +483,6 @@ let set_save_status_handler handler =
 
 let clear_save_status_handler () = save_status_handler_slot := None
 
-(* priten.status: host truth for priten auto-follow-up
-   （自动追问） of one session {enabled, model, interval,
-   count, maxConsecutive, consecutive, note}. The plugin
-   mirrors it for the blue P indicator/panel; counting and
-   triggering are host-side. Without a handler the answer
-   is an explicit off status. *)
-let priten_status_handler_slot :
-    (string -> (Json.t, string) result) option ref =
-  ref None
-
-let set_priten_status_handler handler =
-  priten_status_handler_slot := Some handler
-
-let clear_priten_status_handler () =
-  priten_status_handler_slot := None
-
 (* session.upstream_id: generic upstream session id override
    hook {sessionID, action: set|clear|rotate, upstreamID?}
    -> {upstreamID: string|null}. Memory only; the UI session
@@ -1050,34 +1034,6 @@ let on_reverse_from (caller : Plugin_js.host option) method_name params =
                 ("rotate", Json.Bool false);
                 ("saveModel", Json.Null);
                 ("model", Json.Null);
-              ]))
-  else if method_name = "priten.status" then
-    let* params = params_object "priten.status" params in
-    let* session_id =
-      required_string "priten.status" params "sessionID" ~max_length:512
-    in
-    (match !priten_status_handler_slot with
-     | Some handler -> (
-         match
-           (try handler session_id
-            with exn -> Error (Printexc.to_string exn))
-         with
-         | Ok (Json.Object _ as result) -> Ok result
-         | Ok _ ->
-             Error "priten.status handler returned a non-object result"
-         | Error message ->
-             Error ("priten.status handler failed: " ^ message))
-     | None ->
-         Ok
-           (Json.Object
-              [
-                ("enabled", Json.Bool false);
-                ("model", Json.Null);
-                ("interval", Json.Number "5");
-                ("count", Json.Number "0");
-                ("maxConsecutive", Json.Number "3");
-                ("consecutive", Json.Number "0");
-                ("note", Json.String "");
               ]))
   else if method_name = "session.upstream_id" then
     let* params = params_object "session.upstream_id" params in

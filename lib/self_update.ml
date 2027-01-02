@@ -18,12 +18,12 @@
                           $XDG_CONFIG_HOME/opencode or ~/.config/opencode
    OCOC_UPDATE_CURRENT   internal version override *)
 
-let current_internal = "0.1.267"
+let current_internal = "0.1.268"
 let upstream_version = "2.6.6"
 
 let known_plugins =
   [ "cxu"; "cxu-savmtool"; "cxu-web"; "swarm"; "savm-safe";
-    "priten-rule"; "openairouter" ]
+    "openairouter" ]
 
 type action =
   | All

@@ -2068,7 +2068,7 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
   同源 store（opencode.json experimental.home_memory、
   savm-safe.json enabled 保留 categories），接口
   `GET|POST /api/composer/entries`，失败显式报错不假 on。
-- priten 自动追问、cxu-save 省钱压缩为本会话不持久化
+- cxu-save 省钱压缩为本会话不持久化
   功能，web 不假装开关，点击插入 slash 模板；swarm
   同为命令入口；icon-mean 弹图标含义表（核心注册表
   口径）。
@@ -2112,7 +2112,7 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
 /undo、/cxu-replay）落成普通 prompt 发给模型。
 
 - 后端 `lib/cxu_web_api.ml` slash 目录（原版注册表 + 用户新增
-  + cxu/swarm/savm/priten 插件命令）三类分发，turn/start 拦截：
+  + cxu/swarm/savm 插件命令）三类分发，turn/start 拦截：
   - 真通（dispatch 同 TUI handler）：help、models/model、
     agents/agent、variants、sessions、new/clear、compact、
     rename、fork、undo（revert/stage 最后 user 消息）、redo
@@ -2128,7 +2128,7 @@ WS 客户端 thread/start→turn/start。浏览器真机未验。
     automations/highlights/update/pair/restart/reload/debug/
     exit/memory/fps/icon-mean/files/btw、cxu-*、cxu-relay-*、
     swarm/swarm-threads、savmtool/savm-safe(-config)、
-    priten-rule、opencode、mini、share）：回明确提示去哪
+    opencode、mini、share）：回明确提示去哪
     （web 等价面或 TUI 面板），不假执行、不无声吞。
   结果以一个已完成回合呈现（user 回显 + agentMessage +
   turn/completed，同 TUI toast）：命令回合不进历史，效果持久。

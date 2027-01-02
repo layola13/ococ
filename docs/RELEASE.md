@@ -239,25 +239,22 @@ x64，五平台只用于致命修复/功能大改/性能大增）。其余平台
   发布规则：发版时把 checksums-<版本>.txt 一并上传；
   审计历史版本用 --allow-no-checksums 把缺清单降为
   note，payload 完整性仍强制。
-- 插件包（cxu/cxu-savmtool/swarm/savm-safe/priten-rule）
-  目前只有 linux-x64 形态
-  <name>-plugin-<版本>-linux-x64.tgz，随小版本 Linux 包
-  发；五平台大版本按用户规则带全部插件，用检查器
-  --with-plugins 把这 5 个包纳入期望集。
+- 插件包（cxu/cxu-savmtool/swarm/savm-safe/openairouter/
+  cxu-web，共 6 个，0.1.268 起）随小版本 Linux 包发
+  <name>-plugin-<版本>-linux-x64.tgz；五平台大版本按
+  用户规则带全部插件（四平台插件腿），用检查器
+  --with-plugins 把它们纳入期望集。
 
 ### 期望资产集（检查器口径）
 
-- linux-x64（小版本）：8 个 payload =
-  opencode-linux-x64{,-lite16m,-lite10m}.tar.gz + 5 个
-  插件 tgz，外加 checksums-<版本>.txt 清单且条目覆盖
-  每个 payload。依据：0.1.204 真实 Release 资产清单
-  （8 个 payload，无 checksums 资产，见上）。
+- linux-x64（小版本，0.1.268 起）：10 个 payload =
+  opencode-linux-x64{,-lite16m,-lite10m}.tar.gz + 6 个
+  插件 tgz + install.sh，外加 checksums-<版本>.txt
+  清单（共 11 个 Release 资产）且条目覆盖每个 payload。
 - five-platform（大版本）：15 个 payload = 5 平台 ×
-  full/lite16m/lite10m，外加 checksums 清单。依据：
-  0.1.194 真实形态（16 个资产 = payload 14/15 +
-  cxu 插件 + nopie extra，无 checksums 资产，
-  darwin-arm64 full 缺失）。--with-plugins 时再加 5 个
-  linux-x64 插件包，共 20 个 payload。
+  full/lite16m/lite10m，外加 checksums 清单。
+  --with-plugins 时再加 6 个插件 × 四平台插件腿 +
+  install.sh，共 40 个 payload。
 
 ### 发布清单（每次发版必走）
 

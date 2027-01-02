@@ -66,8 +66,7 @@ def check(name, ok, detail=""):
 
 # --- plugin packages + panels (--plugins-dir) ---------------------------
 
-PLUGIN_NAMES = ('cxu', 'cxu-savmtool', 'swarm', 'savm-safe',
-                'priten-rule')
+PLUGIN_NAMES = ('cxu', 'cxu-savmtool', 'swarm', 'savm-safe')
 # First-frame markers: text only the opened panel paints (not
 # the typed slash, not the completion popup), in the gate's
 # empty state (no relays, clean git repo, no workers, default
@@ -108,7 +107,7 @@ class PluginPackageError(Exception):
 
 
 def validate_plugin_packages(plugins_dir):
-    """All five packages for this platform, manifest-checked.
+    """All four packages for this platform, manifest-checked.
 
     Returns [(name, tgz_path, manifest)]. Any missing,
     ambiguous, wrong-platform or entry-less package raises

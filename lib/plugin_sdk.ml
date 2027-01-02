@@ -517,15 +517,6 @@ let save_status ~session_id () =
   call_host "save.status"
     (Json.Object [ ("sessionID", Json.String session_id) ])
 
-(* priten.status {sessionID} -> {enabled, model, interval,
-   count, maxConsecutive, consecutive, note}: host truth for
-   priten auto-follow-up （自动追问） of one session. The
-   plugin mirrors it for the blue P indicator/panel; the
-   host registry is authoritative. Memory only. *)
-let priten_status ~session_id () =
-  call_host "priten.status"
-    (Json.Object [ ("sessionID", Json.String session_id) ])
-
 (* Upstream session id override hook: replace the session
    id sent upstream (identity headers, affinity,
    prompt_cache_key) while the UI session/conversation stay
@@ -1029,14 +1020,6 @@ type tui_command = {
      call limit at n for the dispatching session, "off"
      disables it. Host memory only, never persisted. *)
   run_rotate_upstream : string option -> string option;
-  run_priten_auto : string option -> string option;
-  (* optional priten auto-follow-up request for
-     dispatch_result: a JSON string {"action":"on",
-     "provider":..,"model":..,"interval":n,
-     "maxConsecutive":n} | {"action":"off"} |
-     {"action":"config","interval":n,"maxConsecutive":n}
-     for the dispatching session. Host memory only, default
-     off, never persisted. *)
   (* optional rotate switch for dispatch_result: "on"
      rotates the upstream session id after a limit
      compaction (UI session unchanged), "off" compacts in
@@ -1094,7 +1077,6 @@ let default_tui_command ~key =
     run_compaction_model = (fun _ -> None);
     run_call_limit = (fun _ -> None);
     run_rotate_upstream = (fun _ -> None);
-    run_priten_auto = (fun _ -> None);
     context_menu = None;
     run_layout = (fun _ -> None);
     run_mode = (fun _ -> None);
@@ -1942,14 +1924,6 @@ let serve_tui (plugin : tui_plugin) =
                                with
                                | Some rotate ->
                                    [ ("rotateUpstream", Json.String rotate) ]
-                               | None -> [])
-                              @
-                              (match
-                                 (try command.run_priten_auto input
-                                  with _ -> None)
-                               with
-                               | Some request ->
-                                   [ ("pritenAuto", Json.String request) ]
                                | None -> [])
                               @
                               (match !open_session_request with

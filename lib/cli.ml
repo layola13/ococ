@@ -53,7 +53,7 @@ let root_help =
   String.concat "\n"
     [
       "DESCRIPTION";
-      "  OpenCode command line interface (opencode-fast 0.1.267)";
+      "  OpenCode command line interface (opencode-fast 0.1.268)";
       "";
       "USAGE";
       "  opencode <subcommand> [flags] [<directory>]";
@@ -2391,11 +2391,6 @@ type context = {
      only, keyed by session id; new session starts off. *)
   save_limits : (string, Save_limit.state) Hashtbl.t;
   save_limits_mutex : Mutex.t;
-  (* priten auto-follow-up （自动追问， user 2026-12-29):
-     per-session state (Priten_auto), memory only keyed by
-     session id; default off, a new session starts off. *)
-  priten_auto : (string, Priten_auto.state) Hashtbl.t;
-  priten_auto_mutex : Mutex.t;
   (* Forced summary model while a save-limit compaction runs
      for a session (save override, else current chat model --
      never the compaction agent). Set/cleared by the trigger
@@ -5153,8 +5148,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
       compaction_model_override_mutex = Mutex.create ();
       save_limits = Hashtbl.create 8;
       save_limits_mutex = Mutex.create ();
-      priten_auto = Hashtbl.create 8;
-      priten_auto_mutex = Mutex.create ();
       save_limit_forced_model = Hashtbl.create 4;
       upstream_session_ids = Upstream_session.create ();
       config_wire;
@@ -5952,162 +5945,6 @@ let save_limit_upstream_id ctx session_id =
 let save_limit_turn_hook :
     (context -> Session.t -> Message.model_ref -> unit) option ref =
   ref None
-
-(* ---------- priten auto-follow-up registry ----------
-   Per-session state in ctx.priten_auto (Priten_auto). All
-   access under priten_auto_mutex; the state record itself
-   is mutated only under it (trigger on the turn thread,
-   panel dispatch on the plugin thread, status polls on
-   reverse-RPC threads). Memory only -- never persisted. *)
-let priten_auto_state ctx session_id =
-  Mutex.lock ctx.priten_auto_mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock ctx.priten_auto_mutex)
-    (fun () ->
-      match Hashtbl.find_opt ctx.priten_auto session_id with
-      | Some state -> state
-      | None ->
-          let state = Priten_auto.create () in
-          Hashtbl.replace ctx.priten_auto session_id state;
-          state)
-
-let priten_auto_peek ctx session_id =
-  Mutex.lock ctx.priten_auto_mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock ctx.priten_auto_mutex)
-    (fun () -> Hashtbl.find_opt ctx.priten_auto session_id)
-
-let with_priten_auto ctx session_id run =
-  let state = priten_auto_state ctx session_id in
-  Mutex.lock ctx.priten_auto_mutex;
-  Fun.protect
-    ~finally:(fun () -> Mutex.unlock ctx.priten_auto_mutex)
-    (fun () -> run state)
-
-(* Apply a plugin dispatch request (dispatch_result
-   pritenAuto JSON string): on/off/config for the
-   dispatching session. Invalid requests are ignored --
-   the panel validates and probe-gates before sending. *)
-let priten_auto_apply ctx session_id request =
-  match Json.parse request with
-  | Ok json -> (
-      let string_field name =
-        match Json.find name json with
-        | Some (Json.String value) -> Some value
-        | _ -> None
-      in
-      let int_field name =
-        match Json.find name json with
-        | Some (Json.Number raw) -> int_of_string_opt raw
-        | _ -> None
-      in
-      match string_field "action" with
-      | Some "off" ->
-          with_priten_auto ctx session_id Priten_auto.disable
-      | Some "on" -> (
-          match (string_field "provider", string_field "model") with
-          | Some provider, Some model
-            when provider <> "" && model <> "" ->
-              with_priten_auto ctx session_id (fun state ->
-                  Priten_auto.enable state ~provider ~model
-                    ~interval:
-                      (Option.value (int_field "interval")
-                         ~default:Priten_auto.default_interval)
-                    ~max_consecutive:
-                      (Option.value (int_field "maxConsecutive")
-                         ~default:Priten_auto.default_max_consecutive))
-          | _ -> ())
-      | Some "config" ->
-          with_priten_auto ctx session_id (fun state ->
-              Option.iter (Priten_auto.set_interval state)
-                (int_field "interval");
-              Option.iter (Priten_auto.set_max_consecutive state)
-                (int_field "maxConsecutive"))
-      | _ -> ())
-  | Error _ -> ()
-
-let priten_auto_status_json ctx session_id =
-  match priten_auto_peek ctx session_id with
-  | None ->
-      Json.Object
-        [
-          ("enabled", Json.Bool false);
-          ("model", Json.Null);
-          ("interval", Json.Number (string_of_int Priten_auto.default_interval));
-          ("count", Json.Number "0");
-          ( "maxConsecutive",
-            Json.Number (string_of_int Priten_auto.default_max_consecutive) );
-          ("consecutive", Json.Number "0");
-          ("note", Json.String "");
-        ]
-  | Some state ->
-      Mutex.lock ctx.priten_auto_mutex;
-      Fun.protect
-        ~finally:(fun () -> Mutex.unlock ctx.priten_auto_mutex)
-        (fun () ->
-          Json.Object
-            [
-              ("enabled", Json.Bool state.Priten_auto.enabled);
-              ( "model",
-                match state.Priten_auto.model with
-                | Some (provider, model) ->
-                    Json.String (provider ^ "/" ^ model)
-                | None -> Json.Null );
-              ( "interval",
-                Json.Number (string_of_int state.Priten_auto.interval) );
-              ("count", Json.Number (string_of_int state.Priten_auto.count));
-              ( "maxConsecutive",
-                Json.Number
-                  (string_of_int state.Priten_auto.max_consecutive) );
-              ( "consecutive",
-                Json.Number (string_of_int state.Priten_auto.consecutive) );
-              ("note", Json.String state.Priten_auto.note);
-            ])
-
-(* Which kind of prompt drove this turn, from the newest
-   user/synthetic message at turn entry, upgraded to Manual
-   when a manual user message landed during the turn
-   (steer). Compaction/error rounds never reach the
-   completion hook, so they never count. *)
-let priten_turn_kind_at_entry (session : Session.t) =
-  let history = Session.history session in
-  let rec newest = function
-    | [] -> (None, Priten_auto.Synthetic)
-    | Message.User { base; text; _ } :: _ ->
-        ( Some base.id,
-          if Priten_auto.is_auto_text text then Priten_auto.Auto
-          else Priten_auto.Manual )
-    | Message.Synthetic { base; _ } :: _ ->
-        (Some base.id, Priten_auto.Synthetic)
-    | _ :: rest -> newest rest
-  in
-  newest (List.rev history)
-
-let priten_turn_kind_at_exit (session : Session.t) entry_id entry_kind =
-  match entry_kind with
-  | Priten_auto.Manual -> Priten_auto.Manual
-  | kind ->
-      let history = Session.history session in
-      let after_entry =
-        match entry_id with
-        | None -> history
-        | Some id ->
-            let rec drop = function
-              | [] -> []
-              | message :: rest ->
-                  if Message.id message = id then rest else drop rest
-            in
-            drop history
-      in
-      if
-        List.exists
-          (function
-            | Message.User { text; _ } ->
-                not (Priten_auto.is_auto_text text)
-            | _ -> false)
-          after_entry
-      then Priten_auto.Manual
-      else kind
 
 let runner_config ?session ?tools ?prompt_tool_names ?kind ?output_cap
     ?verbatim_system ?native_safety ctx =
@@ -12193,128 +12030,6 @@ let plugin_surface_tools ctx =
   | Some wiring -> Plugin_wiring.surface_tools wiring
   | None -> []
 
-(* priten auto-follow-up generation side call: one question
-   from the chosen custom model over a capped recent-context
-   excerpt (never the full history). Agent-shape tools ride
-   the wire like the probe/compaction side calls (tool-gated
-   upstreams refuse plain chat); prompt_tool_names:[] keeps
-   the system prompt shape unchanged. Same system
-   prefix as the session's normal turn, like the model probe
-   and compaction summary -- and the same "compaction"
-   request kind, so a hand-typed custom model that is not
-   in the catalog routes exactly as it did in the probe
-   (the "generate" kind refuses unknown catalog models).
-   Bounded at 60s; an interrupt or
-   timeout is a failure the caller turns into "send
-   nothing". The answer turn itself is a normal main-model
-   turn -- that split is the cost shape the panel shows. *)
-(* Interrupt as the user sees it: serve/ACP mark the
-   session execution, the TUI esc sets its drive flag
-   through the per-thread Provider_transport check. *)
-let priten_interrupted session_id =
-  Session_execution.is_interrupted session_id
-  ||
-  match Provider_transport.interrupt_check () with
-  | Some check -> (try check () with _ -> false)
-  | None -> false
-
-let priten_generate ctx ~(session : Session.t) ~agent_id
-    ~provider:(provider, model) ~final_text =
-  let turns =
-    Session.history session
-    |> List.filter_map (function
-         | Message.User { text; _ } -> Some ("user", text)
-         | Message.Assistant _ as message ->
-             let text = Message.text_of message in
-             if String.trim text = "" then None
-             else Some ("assistant", text)
-         | Message.Synthetic { text; _ } -> Some ("system", text)
-         | _ -> None)
-  in
-  let turns =
-    if String.trim final_text = "" then turns
-    else turns @ [ ("assistant", final_text) ]
-  in
-  let context = Priten_auto.excerpt_of_turns turns in
-  let request : Session_runner.request =
-    {
-      session_id = session.Session.id;
-      agent = agent_info ctx agent_id;
-      model =
-        { Message.id = model; providerID = provider; variant = None };
-      step = 1;
-      attempt = 1;
-      last_step = false;
-      system =
-        system_parts_for ~directory:(session_directory session)
-          ~session ctx (agent_info ctx agent_id);
-      history =
-        [ Message.user (Priten_auto.generation_prompt ~context) ];
-    }
-  in
-  let text = Buffer.create 256 in
-  let outcome = ref None in
-  let interrupt_check = Provider_transport.interrupt_check () in
-  ignore
-    (Thread.create
-       (fun () ->
-         Provider_transport.set_interrupt_check interrupt_check;
-         let result =
-           try
-             Runner_routing.stream
-               ~on_event:(function
-                 | Turn.Text_delta { text = delta; _ } ->
-                     Buffer.add_string text delta
-                 | _ -> ())
-               (runner_config ~session
-                  ~tools:(Runner_provider.agent_shape_tools ())
-                  ~prompt_tool_names:[] ~kind:"compaction"
-                  ~output_cap:256 ctx)
-               request
-           with exn ->
-             Error
-               (Session_runner.provider_error
-                  {
-                    Message.type_ = "priten.generate.failed";
-                    message = Printexc.to_string exn;
-                    status = None;
-                    retryAfterMs = None;
-                    response_body = None;
-                  })
-         in
-         outcome := Some result)
-       ());
-  let deadline = Unix.gettimeofday () +. 60. in
-  let rec wait () =
-    match !outcome with
-    | Some _ -> ()
-    | None ->
-        if priten_interrupted session.Session.id then ()
-        else if Unix.gettimeofday () >= deadline then ()
-        else begin
-          Thread.delay 0.02;
-          wait ()
-        end
-  in
-  wait ();
-  match !outcome with
-  | Some (Ok _) -> (
-      match Priten_auto.clean_question (Buffer.contents text) with
-      | Some question -> Ok question
-      | None -> Error "generation returned no usable question")
-  | Some (Error error) ->
-      let message =
-        match error.Session_runner.body with
-        | Some body when body <> "" ->
-            error.Session_runner.error.Message.message ^ "\n" ^ body
-        | _ -> error.Session_runner.error.Message.message
-      in
-      Error message
-  | None ->
-      if priten_interrupted session.Session.id then
-        Error "interrupted"
-      else Error "generation timed out after 60s"
-
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
   (* One drain per session: a concurrent turn for the same
@@ -13306,39 +13021,6 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
 
 and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
     ~agent_id ~model ~emit =
-  (* priten auto-follow-up: snapshot the driving prompt kind
-     and, only while enabled for this session, tee the final
-     step's events. The tee lets the completion hook settle
-     this turn's final assistant into history before an auto
-     question is added (the caller settles only the last
-     step of the whole transport, so recursing without
-     settling would lose this answer -- content loss). *)
-  let priten_entry_id, priten_entry_kind =
-    priten_turn_kind_at_entry session
-  in
-  let priten_tee_active =
-    match priten_auto_peek ctx session.Session.id with
-    | Some state ->
-        Mutex.lock ctx.priten_auto_mutex;
-        let enabled = state.Priten_auto.enabled in
-        Mutex.unlock ctx.priten_auto_mutex;
-        enabled && session.Session.parentID = None
-    | None -> false
-  in
-  let priten_events = ref [] in
-  let emit =
-    if not priten_tee_active then emit
-    else
-      fun event ->
-        (match event with
-         | Turn.Step_start _ | Turn.Text_start _ | Turn.Text_delta _
-         | Turn.Text_end _ | Turn.Reasoning_start _
-         | Turn.Reasoning_delta _ | Turn.Reasoning_end _
-         | Turn.Step_finish _ | Turn.Finish _ ->
-             priten_events := event :: !priten_events
-         | _ -> ());
-        emit event
-  in
   (* advanceToStep boundary: a compaction control admitted since
      the last step owns this boundary before the model runs. *)
   Option.iter
@@ -14250,16 +13932,6 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
         ~agent_id ~model ~emit
   | Error error ->
       Claude_agent.idle session.Session.id;
-      (* priten: an interrupted/error round never counts; an
-         interrupt also pauses the pending cycle so no auto
-         question fires right after the user stopped work. *)
-      if priten_interrupted session.Session.id then
-        (match priten_auto_peek ctx session.Session.id with
-         | Some _ ->
-             with_priten_auto ctx session.Session.id (fun state ->
-                 if state.Priten_auto.enabled then
-                   Priten_auto.pause state "interrupted")
-         | None -> ());
       stash_turn_error session.Session.id error.Session_runner.error;
       Error error.Session_runner.error.message
   | Ok _ ->
@@ -14374,139 +14046,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
            else Ok ()
          | _ -> Ok ())
       in
-      (match goal_result with
-       | Error _ -> goal_result
-       | Ok () -> (
-           (* priten auto-follow-up completion hook: count this
-              completed assistant round; at the interval, generate
-              one question with the custom model and send it as a
-              labelled user message the main model answers in a
-              recursed turn (same emit, so it streams live).
-              Guardrails pause/fail/duplicate/cap send nothing
-              and reset the cycle. Compaction and error rounds
-              never reach here. *)
-           match priten_auto_peek ctx session.Session.id with
-           | None -> Ok ()
-           | Some _ when session.Session.parentID <> None -> Ok ()
-           | Some _ -> (
-               let kind =
-                 priten_turn_kind_at_exit session priten_entry_id
-                   priten_entry_kind
-               in
-               let decision =
-                 with_priten_auto ctx session.Session.id (fun state ->
-                     Priten_auto.record_turn state kind)
-               in
-               match decision with
-               | Priten_auto.Due ->
-                   let pause reason =
-                     with_priten_auto ctx session.Session.id
-                       (fun state -> Priten_auto.pause state reason);
-                     Ok ()
-                   in
-                   if not priten_tee_active then
-                     pause "enabled mid-turn; starts next round"
-                   else if priten_interrupted session.Session.id
-                   then pause "interrupted"
-                   else if
-                     Session_deep.inbox_list ctx.deep session.Session.id
-                     <> []
-                   then pause "manual input pending"
-                   else if
-                     not
-                       (with_priten_auto ctx session.Session.id
-                          Priten_auto.claim_due)
-                   then Ok ()
-                   else
-                     let generation_model =
-                       with_priten_auto ctx session.Session.id
-                         (fun state -> state.Priten_auto.model)
-                     in
-                     (match generation_model with
-                      | None ->
-                          with_priten_auto ctx session.Session.id
-                            (fun state ->
-                              Priten_auto.fail state
-                                "no generation model set");
-                          Ok ()
-                      | Some generation_model -> (
-                          let final_text =
-                            match
-                              Turn.complete
-                                (Turn.fold (List.rev !priten_events))
-                            with
-                            | Ok turn ->
-                                turn.Turn.content
-                                |> List.filter_map (function
-                                     | Message.Text t -> Some t.text
-                                     | _ -> None)
-                                |> String.concat ""
-                            | Error _ -> ""
-                          in
-                          match
-                            priten_generate ctx ~session ~agent_id
-                              ~provider:generation_model ~final_text
-                          with
-                          | Error "interrupted" -> pause "interrupted"
-                          | Error message ->
-                              with_priten_auto ctx session.Session.id
-                                (fun state ->
-                                  Priten_auto.fail state message);
-                              Ok ()
-                          | Ok question ->
-                              if priten_interrupted session.Session.id
-                              then pause "interrupted"
-                              else if
-                                Session_deep.inbox_list ctx.deep
-                                  session.Session.id
-                                <> []
-                              then pause "manual input pending"
-                              else if
-                                not
-                                  (with_priten_auto ctx
-                                     session.Session.id (fun state ->
-                                       Priten_auto.accept state question))
-                              then Ok ()
-                              else begin
-                                (* settle this turn's final assistant
-                                   before the auto question lands, in
-                                   history order; the caller's fold
-                                   resets at the auto turn's first
-                                   Step_start and settles only the
-                                   auto answer *)
-                                (match
-                                   Turn.complete
-                                     (Turn.fold
-                                        (List.rev !priten_events))
-                                 with
-                                 | Ok turn when turn.Turn.content <> [] ->
-                                     ignore
-                                       (Session.add_message session
-                                          (Message.assistant
-                                             ~agent:agent_id ~model
-                                             ?time_first_token:
-                                               turn.Turn.time_first_token
-                                             ?time_streamed:
-                                               turn.Turn.time_streamed
-                                             ~time_completed:
-                                               (Message.now_ms ())
-                                             ~finish:
-                                               (Turn.finish_reason_to_string
-                                                  turn.Turn.finish.reason)
-                                             ~tokens:turn.Turn.tokens
-                                             turn.Turn.content))
-                                 | _ -> ());
-                                ignore
-                                  (Session.add_message session
-                                     (Message.user
-                                        (Priten_auto.wrap question)));
-                                persist_session ctx session;
-                                stream_turn_depth ?ask ?on_retry ctx
-                                  ~depth:(depth + 1)
-                                  ~overflow_recovered:false ~session
-                                  ~agent_id ~model ~emit
-                              end))
-               | _ -> Ok ())))
+      goal_result
 
 (* Goal plugin real ops: kv storage, synthetic/prompt admission
    into the session store, judge generate through the same runner
@@ -15247,7 +14787,7 @@ let register_plugin_host_hooks ctx =
   (* model.probe: minimal real call through the same routing
      a compaction summary takes (kind compaction, agent-shape
      tools on the wire -- tool-gated upstreams refuse plain
-     chat, which made most cxu-save/priten model tests report
+     chat, which made most cxu-save model tests report
      invalid -- with prompt_tool_names:[] so the session's
      own system prefix keeps the exact shape compaction
      sends; the error returns verbatim).
@@ -15404,12 +14944,6 @@ let register_plugin_host_hooks ctx =
                    Json.String (model.providerID ^ "/" ^ model.id)
                | None -> Json.Null );
            ]));
-  (* priten.status: host truth for priten auto-follow-up of
-     one session -- enabled/model/interval/count/consecutive
-     cap + last guardrail note. The plugin mirrors it for
-     the blue P indicator and panel. *)
-  Plugin_wiring.set_priten_status_handler (fun session_id ->
-      Ok (priten_auto_status_json ctx session_id));
   (* session.upstream_id: generic upstream session id
      override hook (SDK set/clear/rotate). Same registry the
      save-limit trigger rotates through. *)
@@ -23659,9 +23193,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                    Hashtbl.remove ctx.save_limit_forced_model
                      session_id;
                    Mutex.unlock ctx.save_limits_mutex;
-                   Mutex.lock ctx.priten_auto_mutex;
-                   Hashtbl.remove ctx.priten_auto session_id;
-                   Mutex.unlock ctx.priten_auto_mutex;
                    Console_watch.on_session_deleted session_id;
                    Browser_tools.on_session_deleted session_id;
                    Goal_wire.notify_deleted session_id;
@@ -30548,9 +30079,6 @@ let serve_command args =
                        | Ok () ->
                            Console_watch.on_session_deleted session_id;
                            Browser_tools.on_session_deleted session_id;
-                           Mutex.lock ctx.priten_auto_mutex;
-                           Hashtbl.remove ctx.priten_auto session_id;
-                           Mutex.unlock ctx.priten_auto_mutex
                        | Error _ -> ());
                        result)
                      ctx.store
@@ -32632,7 +32160,7 @@ let () =
         (* This poll runs on the UI thread (idle tick / drive
            ticker) serially over every host, each render_slots
            bounded at 0.2s: with cxu+swarm+savmtool+savm-safe+
-           priten+openairouter+cxu-web loaded, busy hosts
+           openairouter+cxu-web loaded, busy hosts
            (a dune build tool turn, gateway work) froze the
            whole UI for over a second per poll, fps counter
            included (user 2026-12-29, WSL 214). Budget the
@@ -32788,13 +32316,6 @@ let () =
                                   state.Save_limit.rotate <- false
                               | _ -> ());
                              state.Save_limit.blocked <- false))
-                 | _ -> ());
-                (* priten auto-follow-up: apply the panel request
-                   to the dispatching session's in-memory state.
-                   Default off, per session, never persisted. *)
-                (match (loaded.pending_priten_auto, !tui_plugin_ctx) with
-                 | Some request, Some ctx when session_id <> "" ->
-                     priten_auto_apply ctx session_id request
                  | _ -> ());
                 ( toasts,
                   loaded.pending_theme,

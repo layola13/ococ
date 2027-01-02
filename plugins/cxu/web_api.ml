@@ -2201,11 +2201,6 @@ let slash_catalog =
     slash_cmd
       ~kind:
         (tui_only
-           "Auto-followup is configured in the TUI (/priten-rule).")
-      "priten-rule" "Auto follow-up";
-    slash_cmd
-      ~kind:
-        (tui_only
            "You are in the web front-end; /opencode returns to \
             the TUI front-end in the terminal.")
       "opencode" "Back to opencode TUI";

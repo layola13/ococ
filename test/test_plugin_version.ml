@@ -89,7 +89,7 @@ let () =
            && contains "\"platform\":\"%s\""
            && contains "-plugin-$VERSION-$PLATFORM.tgz")
       end)
-    [ "cxu"; "cxu-savmtool"; "swarm"; "savm-safe"; "priten-rule" ];
+    [ "cxu"; "cxu-savmtool"; "swarm"; "savm-safe" ];
   (* Win32 entry caliber (mingw packages ship server.exe /
      tui.exe; Windows only launches executables with their
      extension, so an extensionless sibling must not shadow

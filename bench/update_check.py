@@ -10,7 +10,7 @@ PLAT = "linux-x64"
 VER = "0.1.253"
 TAG = f"v2.6.6-{VER}"
 PLUGINS = ["cxu", "cxu-savmtool", "cxu-web", "swarm", "savm-safe",
-           "priten-rule", "openairouter"]
+           "openairouter"]
 broken = {"main": False}
 
 def tgz(files):

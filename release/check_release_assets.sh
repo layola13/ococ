@@ -13,8 +13,10 @@
 #   linux-x64 mode = the actual 0.1.204 Linux x64 asset set,
 #     verified against dist204/checksums-0.1.204.txt (8 payload
 #     assets): opencode-linux-x64{,-lite16m,-lite10m}.tar.gz plus
-#     the five plugin packages cxu / cxu-savmtool / swarm /
-#     savm-safe / priten-rule as <name>-plugin-<ver>-linux-x64.tgz.
+#     the plugin packages cxu / cxu-savmtool / swarm /
+#     savm-safe (plus openairouter from 0.1.209 and cxu-web
+#     from 0.1.213; six in total since 0.1.268) as
+#     <name>-plugin-<ver>-linux-x64.tgz.
 #   five-platform mode = 5 platforms x full/lite16m/lite10m = 15
 #     payload assets (linux-x64, linux-arm64, darwin-arm64,
 #     windows-x64, android termux-musl-arm64), matching the
@@ -23,9 +25,9 @@
 #     Add --with-plugins for a major release that also ships
 #     plugin packages: through 0.1.258 the linux-x64 packages
 #     only; from 0.1.259 (user five-platform all-plugins) the
-#     seven packages for each of linux-x64 / linux-arm64 /
-#     darwin-arm64 / windows-x64 (15 + 28 + install.sh = 44
-#     payloads).  Android termux has no plugin leg yet and is
+#     plugin packages for each of linux-x64 / linux-arm64 /
+#     darwin-arm64 / windows-x64 (since 0.1.268 six packages:
+#     15 + 24 + install.sh = 40 payloads).  Android termux has no plugin leg yet and is
 #     not in the expected set -- a known gap, not silently
 #     counted as shipped.
 #   Both modes also require a checksums manifest
@@ -191,15 +193,14 @@ android_slots() {
     add_slot "android-termux-musl-arm64 lite16m|opencode-android-termux-musl-arm64-lite16m.tar.gz|opencode-fast-android-termux-musl-arm64-lite16m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite16m.tar.gz"
     add_slot "android-termux-musl-arm64 lite10m|opencode-android-termux-musl-arm64-lite10m.tar.gz|opencode-fast-android-termux-musl-arm64-lite10m.tar.gz|special-opencode-fast-android-termux-musl-arm64-lite10m.tar.gz"
 }
-# Plugin set grows over time; gate by version so historical
-# audits stay truthful: base five through 0.1.208,
-# openairouter from 0.1.209, cxu-web from 0.1.213.
-PLUGIN_NAMES="cxu cxu-savmtool swarm savm-safe priten-rule"
+# Plugin set is version-gated for the two later additions:
+# base four, openairouter from 0.1.209, cxu-web from
+# 0.1.213 (six packages in total since 0.1.268).
+PLUGIN_NAMES="cxu cxu-savmtool swarm savm-safe"
 _patch="${VERSION##*.}"
 case "$_patch" in ''|*[!0-9]*) _patch=0 ;; esac
 [ "$_patch" -ge 209 ] && PLUGIN_NAMES="$PLUGIN_NAMES openairouter"
 [ "$_patch" -ge 213 ] && PLUGIN_NAMES="$PLUGIN_NAMES cxu-web"
-[ "$_patch" -ge 267 ] && PLUGIN_NAMES="$PLUGIN_NAMES repomap"
 PLUGIN_PLATFORMS="linux-x64"
 if [ "$MODE" = "five-platform" ] && [ "$WITH_PLUGINS" -eq 1 ] \
     && [ "$_patch" -ge 259 ]; then

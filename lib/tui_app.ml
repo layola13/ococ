@@ -25408,7 +25408,6 @@ let indicator_click_command (e : Tui_indicator.entry) =
     | "🛠" -> Some "/cxu-savmtool-config"
     | "🛡" -> Some "/savm-safe"
     | "🐝" -> Some "/swarm"
-    | "P" -> Some "/priten-rule"
     | "⌂" | "🔒" | "🔓" | "⚠" -> Some "/cxu-access"
     | "$" -> Some "/cxu-save"
     | _ -> None

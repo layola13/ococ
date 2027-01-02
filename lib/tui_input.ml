@@ -2059,7 +2059,7 @@ let refresh_autocomplete state candidates =
 
 (* autocomplete.tsx emptyMessage: a failed search reads as an
    error with a retry hint, not as no matches. *)
-(* Official plugin slash names (cxu/swarm/savm-safe/priten-rule
+(* Official plugin slash names (cxu/swarm/savm-safe
    packages). When the plugin is not installed (or this is a
    lite build with no plugin host) the command is absent from
    candidates; the user must see an install hint, not a bare
@@ -2089,8 +2089,6 @@ let known_plugin_slash name =
       "cxu-savmtool-config";
       "savm-safe";
       "savm-safe-config";
-      "priten-rule";
-      "priten-auto";
       "cxu-web";
     ]
   || prefix "cxu-relay-"
@@ -2099,7 +2097,6 @@ let plugin_slash_package name =
   if name = "swarm" || name = "swarm-threads" then "swarm"
   else if name = "savm-safe" || name = "savm-safe-config" then
     "savm-safe"
-  else if name = "priten-rule" || name = "priten-auto" then "priten-rule"
   else if name = "cxu-web" then "cxu"
   else if name = "cxu-savmtool" || name = "cxu-savmtool-config"
   then "cxu-savmtool"
@@ -3154,7 +3151,7 @@ let slash_arg_options state name args =
   | "update", [ "main" ] -> [ "<version>" ]
   | "update", [ "plugin" ] ->
       [ "cxu"; "cxu-savmtool"; "cxu-web"; "swarm"; "savm-safe";
-        "priten-rule"; "openairouter" ]
+        "openairouter" ]
   | "memory", [] -> on_off_status "memory:on"
   | "fps", [] -> on_off_status "fps:on"
   | "cd", [] -> [ "<path>" ]
@@ -3163,7 +3160,6 @@ let slash_arg_options state name args =
   | "review", [] -> [ "commit"; "branch"; "pr" ]
   | "automation", [] -> [ "list"; "pause"; "resume"; "delete" ]
   | "cxu-web", [] -> [ "on"; "off"; "status"; "url" ]
-  | ("priten-rule" | "priten-auto"), [] -> [ "on"; "off"; "status" ]
   | "cxu-save", [] -> [ "on"; "off"; "status"; "limit"; "rotate" ]
   | "cxu-save", [ "limit" ] -> [ "<n>"; "off" ]
   | "cxu-save", [ "rotate" ] -> [ "on"; "off" ]

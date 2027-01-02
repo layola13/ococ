@@ -21,9 +21,10 @@
 # Rules:
 #   - Known slots: linux-x64 / linux-arm64 / darwin-arm64
 #     (.tar.gz), windows-x64 (.zip), android-termux-musl-arm64
-#     (.tar.gz), each full / -lite16m / -lite10m; plus the five
+#     (.tar.gz), each full / -lite16m / -lite10m; plus the six
 #     plugin packages cxu / cxu-savmtool / swarm / savm-safe /
-#     priten-rule.  A slot with the wrong archive extension is
+#     openairouter / cxu-web.  A slot with the wrong archive
+#     extension is
 #     an error, not a rename.
 #   - Two sources mapping to the same canonical name (e.g. the
 #     same slot harvested as both special-... and opencode-...)
@@ -124,9 +125,9 @@ classify() {
             echo "install.sh"; return ;;
     esac
     # Plugin packages keep their name; version must match.
-    # Seven plugins x the four platforms with a plugin leg
+    # Six plugins x the four platforms with a plugin leg
     # (android termux has none yet).
-    for p in cxu cxu-savmtool swarm savm-safe priten-rule openairouter cxu-web repomap; do
+    for p in cxu cxu-savmtool swarm savm-safe openairouter cxu-web; do
         for plat in linux-x64 linux-arm64 darwin-arm64 windows-x64; do
             case "$name" in
                 "$p-plugin-$VERSION-$plat.tgz")

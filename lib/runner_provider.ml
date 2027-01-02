@@ -86,8 +86,8 @@ type config = {
   tools : Provider_openai.tool list;
   (* Tool names the system-prompt rendering (optimize_system)
      should see, when they must differ from the wire tools.
-     Side calls (model probe, compaction summary, priten
-     generation) carry agent_shape_tools on the wire -- some
+     Side calls (model probe, compaction summary) carry
+     agent_shape_tools on the wire -- some
      upstreams refuse tool-less chat outright ("only coding
      agent clients with tool calling") -- while the system
      prompt keeps its exact previous shape (the free-model
@@ -2387,7 +2387,7 @@ let default_tools = lazy (model_tools ())
 
 (* Minimal coding-agent tool set for side calls that must not
    look like plain chat on the wire (model probe, compaction
-   summary, priten generation): the classic read/search/edit/
+   summary): the classic read/search/edit/
    shell tools with their real descriptions and schemas,
    verbatim from the registry. The callers never execute a
    tool call from these requests (the compaction prompt says

@@ -1088,8 +1088,8 @@ let patch_preferences body =
    uses (global memory -> experimental.home_memory in
    opencode.json, the /memory persistence; savm-safe ->
    savm-safe.json enabled, categories preserved).
-   Per-session non-persistent features (priten auto
-   follow-up, cxu-save) cannot be truthfully toggled
+   Per-session non-persistent features (cxu-save)
+   cannot be truthfully toggled
    from here, so they are command entries that insert
    the slash template instead of faking a switch. *)
 let read_json_object_file path =
@@ -1169,10 +1169,6 @@ let composer_entries_json () =
               ~detail:"/savm-safe · 危险操作拦截盾"
               ~kind:"toggle" ~command:"/savm-safe"
               ~enabled:(Some (savm_safe_enabled ()));
-            composer_entry ~id:"priten" ~label:"priten 自动追问"
-              ~detail:"/priten-rule · 每 N 轮自动追问（本会话，不持久化）"
-              ~kind:"command" ~command:"/priten-rule "
-              ~enabled:None;
             composer_entry ~id:"cxu-save" ~label:"cxu 省钱压缩"
               ~detail:"/cxu-save · 压缩用便宜模型（本会话，默认关）"
               ~kind:"command" ~command:"/cxu-save "
@@ -1198,9 +1194,6 @@ let composer_entries_json () =
                 "/memory on|off|status");
                ("🛠", "savmtool", "savmtool AST tools available",
                 "/savmtool");
-               ("P", "priten",
-                "priten auto follow-up is on for this session",
-                "/priten-rule");
                ("🐝", "swarm", "swarm coordinator session",
                 "/swarm");
                ("ctrl+p", "commands", "Open the command palette",

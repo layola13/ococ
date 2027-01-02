@@ -20,7 +20,7 @@ dl() { curl -fL --retry 3 -A "$UA" -o "$TMP/$1" "$BASE/$1"; }
 dl "opencode-$PLAT.tar.gz"
 dl "opencode-$PLAT-lite16m.tar.gz" || true
 dl "opencode-$PLAT-lite10m.tar.gz" || true
-for p in cxu cxu-savmtool cxu-web swarm savm-safe priten-rule openairouter repomap; do
+for p in cxu cxu-savmtool cxu-web swarm savm-safe openairouter; do
   dl "$p-plugin-$VER-$PLAT.tgz" && echo "downloaded plugin $p"
 done
 BIN="${PREFIX:-$HOME/.local/bin}"; mkdir -p "$BIN"

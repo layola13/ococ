@@ -95,8 +95,7 @@ opencode-linux-x64-lite10m.tar.gz
 cxu-plugin-0.1.204-linux-x64.tgz
 cxu-savmtool-plugin-0.1.204-linux-x64.tgz
 swarm-plugin-0.1.204-linux-x64.tgz
-savm-safe-plugin-0.1.204-linux-x64.tgz
-priten-rule-plugin-0.1.204-linux-x64.tgz"
+savm-safe-plugin-0.1.204-linux-x64.tgz"
 
 # 1. Complete linux-x64 set (the actual 0.1.204 shape) passes.
 # shellcheck disable=SC2086
@@ -150,9 +149,9 @@ expect "extra file fatal under --strict" 1 "extra   stray-notes.txt" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 --strict "$TMP/linux204"
 
 # 6. Missing plugin package fails in linux-x64 mode.
-rm "$TMP/linux204/stray-notes.txt" "$TMP/linux204/priten-rule-plugin-0.1.204-linux-x64.tgz"
+rm "$TMP/linux204/stray-notes.txt" "$TMP/linux204/savm-safe-plugin-0.1.204-linux-x64.tgz"
 expect "missing plugin package fails naming it" 1 \
-    "MISSING plugin priten-rule" \
+    "MISSING plugin savm-safe" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/linux204"
 
 # 7. Asset list file input (e.g. saved Release asset listing).
@@ -196,15 +195,15 @@ expect "real 0.1.194 list names the missing slot" 1 \
     bash "$CHECK" --version 0.1.194 --mode five-platform \
         --allow-no-checksums "$TMP/real194.list"
 
-# 10. Real 0.1.204 Release asset list: 8 payloads, no checksums
-#     manifest uploaded.  Default gate fails on the manifest
-#     only; --allow-no-checksums (historical audit) passes 8/8.
+# 10. 0.1.204-shaped asset list under the current plugin set:
+#     7 payloads, no checksums manifest.  Default gate fails
+#     on the manifest only; --allow-no-checksums passes 7/7.
 printf '%s\n' "$LINUX204" > "$TMP/real204.list"
 expect "real 0.1.204 list fails default gate on checksums only" 1 \
     "MISSING checksums manifest" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/real204.list"
-expect "real 0.1.204 list passes historical audit 8/8" 0 \
-    "payload 8/8" \
+expect "0.1.204-shaped list passes historical audit 7/7" 0 \
+    "payload 7/7" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 \
         --allow-no-checksums "$TMP/real204.list"
 
@@ -216,12 +215,12 @@ make_assets "$TMP/harvest204" 0.1.204 $LINUX204
 rm "$TMP/harvest204/checksums-0.1.204.txt"
 echo "stale" > "$TMP/harvest204/checksums.txt"
 expect "make_checksums writes manifest for harvest dir" 0 \
-    "wrote $TMP/harvest204/checksums-0.1.204.txt (8 entries)" \
+    "wrote $TMP/harvest204/checksums-0.1.204.txt (7 entries)" \
     bash "$MAKE_SUMS" --version 0.1.204 "$TMP/harvest204"
 expect "gate passes on generated manifest, hashes verified" 0 \
     "hash verified" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/harvest204"
-expect "make_checksums rerun is idempotent" 0 "(8 entries)" \
+expect "make_checksums rerun is idempotent" 0 "(7 entries)" \
     bash "$MAKE_SUMS" --version 0.1.204 "$TMP/harvest204"
 
 # 12. Asset replaced after the manifest was generated: entry
@@ -271,11 +270,11 @@ expect "plugin package without VERSION passes historical audit" 0 \
 # shellcheck disable=SC2086
 make_assets "$TMP/goodver204" 0.1.204 $LINUX204
 expect "plugin inner versions verified in complete set" 0 \
-    "ok      plugin version: priten-rule-plugin-0.1.204-linux-x64.tgz" \
+    "ok      plugin version: savm-safe-plugin-0.1.204-linux-x64.tgz" \
     bash "$CHECK" --version 0.1.204 --mode linux-x64 "$TMP/goodver204"
 
 # 17. Plugin set is version-gated: 0.1.213 requires
-#     openairouter + cxu-web (ten payloads); the same set
+#     openairouter + cxu-web (nine payloads); the same set
 #     minus cxu-web fails naming it, and 0.1.212 does not
 #     require cxu-web.
 LINUX213="opencode-linux-x64.tar.gz
@@ -285,17 +284,34 @@ cxu-plugin-0.1.213-linux-x64.tgz
 cxu-savmtool-plugin-0.1.213-linux-x64.tgz
 swarm-plugin-0.1.213-linux-x64.tgz
 savm-safe-plugin-0.1.213-linux-x64.tgz
-priten-rule-plugin-0.1.213-linux-x64.tgz
 openairouter-plugin-0.1.213-linux-x64.tgz
 cxu-web-plugin-0.1.213-linux-x64.tgz"
 # shellcheck disable=SC2086
 make_assets "$TMP/linux213" 0.1.213 $LINUX213
-expect "linux-x64 complete 0.1.213 set passes" 0 "payload 10/10" \
+expect "linux-x64 complete 0.1.213 set passes" 0 "payload 9/9" \
     bash "$CHECK" --version 0.1.213 --mode linux-x64 --strict "$TMP/linux213"
 rm "$TMP/linux213/cxu-web-plugin-0.1.213-linux-x64.tgz"
 expect "0.1.213 missing cxu-web fails naming it" 1 \
     "MISSING plugin cxu-web" \
     bash "$CHECK" --version 0.1.213 --mode linux-x64 "$TMP/linux213"
+
+# 18. Current linux-x64 set (0.1.268): full/lite16/lite10 +
+#     six plugin packages + install.sh = 10 payloads
+#     (11 release assets with the checksums manifest).
+LINUX268="opencode-linux-x64.tar.gz
+opencode-linux-x64-lite16m.tar.gz
+opencode-linux-x64-lite10m.tar.gz
+cxu-plugin-0.1.268-linux-x64.tgz
+cxu-savmtool-plugin-0.1.268-linux-x64.tgz
+swarm-plugin-0.1.268-linux-x64.tgz
+savm-safe-plugin-0.1.268-linux-x64.tgz
+openairouter-plugin-0.1.268-linux-x64.tgz
+cxu-web-plugin-0.1.268-linux-x64.tgz
+install.sh"
+# shellcheck disable=SC2086
+make_assets "$TMP/linux268" 0.1.268 $LINUX268
+expect "linux-x64 complete 0.1.268 set passes" 0 "payload 10/10" \
+    bash "$CHECK" --version 0.1.268 --mode linux-x64 --strict "$TMP/linux268"
 
 echo "----"
 echo "test_check_release_assets: $PASS passed, $FAIL failed"

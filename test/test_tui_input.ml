@@ -326,13 +326,13 @@ let () =
   assert (
     ghost "/update plugin " []
     = Some
-        ( "cxu|cxu-savmtool|cxu-web|swarm|savm-safe|priten-rule|openairouter",
+        ( "cxu|cxu-savmtool|cxu-web|swarm|savm-safe|openairouter",
           "cxu" ));
   assert (ghost "/models" [] = None);
   let s = { (Tui_input.of_text "/goal") with hint_state = [ "goal:paused" ] } in
   let s, _ = Tui_input.step s Tui_input.Tab in
   assert (s.text = "/goal resume");
-  let s = Tui_input.of_text "/priten-rule o" in
+  let s = Tui_input.of_text "/cxu-web o" in
   let s, _ = Tui_input.step s Tui_input.Right in
-  assert (s.text = "/priten-rule on");
+  assert (s.text = "/cxu-web on");
   print_endline "test_tui_input ok"

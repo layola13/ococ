@@ -1323,12 +1323,11 @@ let () =
     && contains body {|"unpricedCount":1|}
     && contains body {|"turns":2|});
   (* composer entries: memory/savm-safe toggles share the
-     TUI stores; priten/cxu-save are command entries *)
+     TUI stores; cxu-save is a command entry *)
   let status, body = http "GET" "/api/composer/entries" () in
   assert_true "composer entries list"
     (status = 200 && contains body {|"id":"memory"|}
     && contains body {|"id":"savm-safe"|}
-    && contains body {|"id":"priten"|}
     && contains body {|"id":"cxu-save"|}
     && contains body {|"id":"icon-mean"|});
   let status, body =
@@ -1353,9 +1352,9 @@ let () =
   assert_true "composer savm-safe on" (status = 200);
   let status, _ =
     http "POST" "/api/composer/entries"
-      ~body:{|{"id":"priten","enabled":true}|} ()
+      ~body:{|{"id":"cxu-save","enabled":true}|} ()
   in
-  assert_true "priten is not a fake toggle" (status = 400);
+  assert_true "cxu-save is not a fake toggle" (status = 400);
 
   (* working directory switch (user 2027-01-01): picker cwd
      must move the session, invalid dirs fail explicitly *)

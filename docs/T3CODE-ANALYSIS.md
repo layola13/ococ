@@ -29,7 +29,7 @@
 | PR watch / pull-request completions, inline comments | Not in ococ (plugin candidate) |
 | Scheduled tasks, activity log, guest links, home-screen widgets, mobile notifications | Automations exist core; rest mobile/web surface, not TUI |
 | Permission modes per thread | /cxu-access presets done |
-| Multi-repo projects, portable handoffs | priten-rule HANDOFF (deleted 2026-12-29, shell only); multi-repo not |
+| Multi-repo projects, portable handoffs | Not in ococ |
 
 Copy candidates (plugin, user order needed): PR watch panel,
 one-button PR from cxu-git, model-sampled next-prompt tips.

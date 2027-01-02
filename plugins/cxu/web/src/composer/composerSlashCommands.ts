@@ -97,7 +97,6 @@ export const SLASH_COMPLETIONS: readonly SlashCompletion[] = [
   { name: "savmtool", usage: "", description: "AST tool (TUI)" },
   { name: "savm-safe", usage: "", description: "Safety shield (TUI)" },
   { name: "savm-safe-config", usage: "", description: "Safety shield config (TUI)" },
-  { name: "priten-rule", usage: "", description: "Auto follow-up (TUI)" },
   { name: "opencode", usage: "", description: "Back to opencode TUI" },
   { name: "share", usage: "", description: "Share session (TUI)" },
   { name: "plan", usage: "[on|off|prompt]", description: "Plan mode" },

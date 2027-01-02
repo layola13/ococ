@@ -854,7 +854,7 @@ type info = {
    tarballs) beats an older one wherever it sits: an old copy
    under plugin/ or named by stale config must not shadow the
    freshly installed plugins/ copy (user 2026-12-30: 222
-   install left swarm/priten panels on the old build).
+   install left swarm panels on the old build).
    Features union across copies so a copy whose entrypoints
    resolved wider does not lose a part. *)
 let local_version info =

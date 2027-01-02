@@ -302,7 +302,7 @@ export function Composer({
   const [slashMenuAnchorEl, setSlashMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [waterfallMenuAnchorEl, setWaterfallMenuAnchorEl] = useState<HTMLElement | null>(null);
   // ococ composer entries (user 2027-01-01): existing TUI
-  // features (global memory, savm-safe, priten, cxu-save,
+  // features (global memory, savm-safe, cxu-save,
   // swarm, icon-mean) at a composer position. Toggle state
   // is host truth from /api/composer/entries, never local.
   type ComposerEntry = { id: string; label: string; detail: string; kind: string; command: string; enabled: boolean | null };
@@ -1440,7 +1440,7 @@ export function Composer({
             </Tooltip>
             )}
             {!mobileLayout && (
-            <Tooltip title="ococ 功能 · 全局记忆 / savm-safe / priten / 省钱压缩">
+            <Tooltip title="ococ 功能 · 全局记忆 / savm-safe / 省钱压缩">
               <span>
                 <IconButton
                   size="small"

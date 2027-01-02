@@ -158,7 +158,6 @@ type loaded = {
   mutable pending_compaction_model : string option;
   mutable pending_call_limit : string option;
   mutable pending_rotate_upstream : string option;
-  mutable pending_priten_auto : string option;
   mutable pending_open_session : string option;
   mutable toasts : toast list; (* setup toasts, drained once by the host *)
   mutable pending_toasts : toast list; (* mid-dispatch ui.toast *)
@@ -984,7 +983,6 @@ let load ?(version = "2.6.6") ?on_reverse entry =
                        pending_compaction_model = None;
                        pending_call_limit = None;
                        pending_rotate_upstream = None;
-                       pending_priten_auto = None;
                        pending_open_session = None;
                        toasts =
                          toasts_of_json
@@ -1476,7 +1474,6 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
   loaded.pending_compaction_model <- None;
   loaded.pending_call_limit <- None;
   loaded.pending_rotate_upstream <- None;
-  loaded.pending_priten_auto <- None;
   loaded.pending_open_session <- None;
   let payload =
     Json.Object
@@ -1534,10 +1531,6 @@ let dispatch ?on_dialog ?on_toast loaded ~id ?input ?session_id () =
       loaded.pending_rotate_upstream <-
         (match List.assoc_opt "rotateUpstream" fields with
          | Some (Json.String rotate) -> Some rotate
-         | _ -> None);
-      loaded.pending_priten_auto <-
-        (match List.assoc_opt "pritenAuto" fields with
-         | Some (Json.String request) -> Some request
          | _ -> None);
       loaded.pending_open_session <-
         (match List.assoc_opt "openSession" fields with
