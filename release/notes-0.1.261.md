@@ -43,3 +43,6 @@ inference reply obtained (default Big Pickle, not
 iceman); targeted tests cxu_web_api / par793 /
 descendants 40 checks / registration 1387 /
 cxu_web_security all green.
+
+Gate note: chat-search CI gate reopen hardened
+after a locator timeout flake.

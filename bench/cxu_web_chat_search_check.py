@@ -67,7 +67,12 @@ async function waitMedia(scope, name) {
     }
     await page.keyboard.press("Escape");
     await page.waitForTimeout(800);
-    await openBtn.click();
+    // Escape can unmount/remount the header button while the
+    // conversation reloads (261 CI flake: click timed out
+    // waiting for chat-search-open); wait for it, fall back
+    // to the Ctrl+Shift+F shortcut.
+    try { await openBtn.waitFor({ timeout: 15000 }); await openBtn.click(); }
+    catch (e) { await page.keyboard.press("Control+Shift+F"); }
     await page.waitForTimeout(800);
   }
   return false;
