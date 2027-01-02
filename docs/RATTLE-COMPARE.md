@@ -135,3 +135,60 @@ crypto, ack path), not the language compile story.
 - Bench caveats above: tmpfs fsync, sqlite in-process
   vs duck daemon IPC, row_get plan shape, OCaml FTS
   ack-vs-completion, helper Pss exclusion.
+
+## Perf batch 1 (2027-01-02, lion order: write path,
+## phrase/bm25, seal; then FTS residency)
+
+Same synthetic 20k corpus shape, warmup 2 + 5 median,
+harness now in `rattle/test/bench_perf.py` (daemon
+frame protocol, tmpfs). Seal corpus file is 3.65MB
+here vs 4.66MB in the table above, so seal is not
+byte-identical input; scale roughly x1.28.
+
+| item | before | after | OCaml ref |
+|---|---:|---:|---:|
+| update x200 ack | 395 | 29.6 | 35.6 |
+| delete x200 + restore | 1,290 | 112.7 | 66.7 |
+| concurrent 8x50 kv ack | 1,952 | 87.5 | 102 |
+| FTS build 20k | 8,655 | 292 | ~107 first |
+| FTS phrase | 24,799 | 7.1 | 2.3 |
+| FTS bm25 | 218.8 | 4.5 | 1.2 |
+| seal+unseal | 12,414 (4.66MB) | 1,365 (3.65MB) | 196 |
+
+Root causes were algorithmic, not language: guard
+savepoint deep-cloned the whole db per op (now undo
+log), delete_where cloned the table, tail digest
+rehashed ~1MiB per ack (now chunk-cached), enqueue
+took the srv lock and starved group commit, FTS
+encode/keyed/sync/phrase/candidate paths were O(n^2)
+linear scans and per-occurrence posting clones,
+packed decode duplicate-did check was a Vec scan,
+MD5 update was quadratic copying, PBKDF2 had no
+midstate, GHASH was byte-serial and computed twice
+on decrypt, AES cloned state per round.
+
+Memory, two numbers as lion asked (peak vs steady
+after eviction): fresh daemon Pss 13.8MiB; FTS-only
+sequence peak 38.5MiB and steady after demote+idle
+eviction 38.5MiB -- eviction does not return memory
+to the OS (no malloc_trim/madvise in std), the peak
+is the floor, but the peak itself now fits the
+40MiB gate on that sequence (compact positions/doc
+keys, scoped+drop mirror, streaming encode/persist,
+create-time demote to packed, light-mirror packed
+search with streaming decode, no whole-table
+materialization on query). In the full bench
+sequence (writes before FTS) hot Pss is 45.6MiB,
+still over the gate; stats after full idle eviction
+re-materializes via ensure (43.3MiB, source=sidecar,
+same shape as OCaml ensure).
+
+Still behind, not softened: FTS build 292 vs OCaml
+~107/sqlite 62, phrase/bm25 ~3-4x OCaml, seal ~7x
+OCaml (pure-Rattle crypto, no AES/SHA hardware path
+in std), delete+restore 1.7x OCaml, hot Pss in the
+write+FTS sequence over the 40MiB gate. Rattle std
+is Linux x86-64 only in this preview, so the
+multi-platform gate is strictly further away than
+OCaml's (which at least has Win/mac CI shapes);
+no full-superiority claim.

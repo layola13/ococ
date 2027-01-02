@@ -268,6 +268,61 @@ pub struct SavepointState {
     pub change_seq: u64,
 }
 
+// ---- undo log (write-path guard, O(change)) ----
+//
+// A guard capture that records inverse entries at the
+// engine mutation sites instead of deep-cloning every
+// table (capture_savepoint). Entries are appended in
+// mutation order and applied in reverse on rollback;
+// each entry carries the exact positions/old rows the
+// journal op alone cannot reconstruct (delete/replace
+// positions, keyed old rows). Capture state is the
+// scalar/journal/mutation-counter shape only:
+// journal length/bytes/overflow, table_mutations
+// (one counter per table), version/dirty scalars,
+// change_seq, savepoint stack length. Index caches
+// are not restored entry-for-entry: rollback
+// invalidates the caches of tables touched while the
+// log was active (cache presence is not observable;
+// lookup rebuilds, index_note_insert maintains only
+// a present cache, results are identical either way).
+// The one journal state truncation cannot restore is
+// the cap-overflow clear inside journal(): the first
+// crossing while a log is active clones the journal
+// into journal_saved before the clear (once per
+// 16 MiB of journal, not per op), so overflow stays
+// immediately visible exactly as without a log.
+#[derive(Drop, Clone)]
+pub enum UndoEntry {
+    TableCreated(Vec<u8>),
+    // Coalesced consecutive appends to one table.
+    RowsInserted(Vec<u8>, usize),
+    // (position, row) ascending by position.
+    RowsRemoved(Vec<u8>, Vec<(usize, Vec<Cell>)>),
+    // (position, old row) ascending by position.
+    RowsReplaced(Vec<u8>, Vec<(usize, Vec<Cell>)>),
+    IndexCreated(Vec<u8>, Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct UndoLog {
+    pub entries: Vec<UndoEntry>,
+    pub journal_len: usize,
+    pub journal_bytes: usize,
+    pub journal_overflow: bool,
+    pub journal_saved: Option<Vec<JournalOp>>,
+    pub table_mutations: Vec<(Vec<u8>, u64)>,
+    pub schema_version: u32,
+    pub user_version: u32,
+    pub user_version_dirty: bool,
+    pub reindex_dirty: bool,
+    pub change_seq: u64,
+    pub savepoints_len: usize,
+    // Tables whose index caches may have been built,
+    // maintained or invalidated while active.
+    pub index_touched: Vec<Vec<u8>>,
+}
+
 #[derive(Drop)]
 pub struct Db {
     pub tables: Vec<Table>,
@@ -284,6 +339,10 @@ pub struct Db {
     pub change_seq: u64,
     // Stack, top at the end (OCaml: head of list).
     pub savepoints: Vec<(Vec<u8>, SavepointState)>,
+    // Active write-path guard undo log, if any. Only
+    // serve guards open one, around a single apply;
+    // it is never active across a save/load swap.
+    pub undo: Option<UndoLog>,
 }
 
 pub fn open_db() -> Db {
@@ -300,6 +359,176 @@ pub fn open_db() -> Db {
         table_mutations: Vec::new(),
         change_seq: 0,
         savepoints: Vec::new(),
+        undo: None,
+    }
+}
+
+// ---- undo log open / commit / rollback ----
+
+pub fn undo_active(db: &Db) -> bool {
+    db.undo.is_some()
+}
+
+// Open a guard log. False (and no state change) when
+// one is already active: guards never nest, callers
+// fall back to a snapshot capture in that case.
+pub fn undo_begin(db: &mut Db) -> bool {
+    if db.undo.is_some() {
+        return false;
+    }
+    db.undo = Some(UndoLog {
+        entries: Vec::new(),
+        journal_len: db.journal.len(),
+        journal_bytes: db.journal_bytes,
+        journal_overflow: db.journal_overflow,
+        journal_saved: None,
+        table_mutations: db.table_mutations.clone(),
+        schema_version: db.schema_version,
+        user_version: db.user_version,
+        user_version_dirty: db.user_version_dirty,
+        reindex_dirty: db.reindex_dirty,
+        change_seq: db.change_seq,
+        savepoints_len: db.savepoints.len(),
+        index_touched: Vec::new(),
+    });
+    true
+}
+
+// Success: the mutations stand, drop the inverses.
+pub fn undo_commit(db: &mut Db) {
+    db.undo = None;
+}
+
+fn undo_push(db: &mut Db, entry: UndoEntry) {
+    if let Some(log) = &mut db.undo {
+        log.entries.push(entry);
+    }
+}
+
+fn undo_touch_indexes(db: &mut Db, table: &[u8]) {
+    if let Some(log) = &mut db.undo {
+        if !log.index_touched.contains(&table.to_vec()) {
+            log.index_touched.push(table.to_vec());
+        }
+    }
+}
+
+// Append inverse, coalescing a run of inserts into
+// the same table (bulk row_put batches) into a count.
+fn undo_note_insert(db: &mut Db, table: &[u8]) {
+    if let Some(log) = &mut db.undo {
+        let n = log.entries.len();
+        if n > 0 {
+            if let UndoEntry::RowsInserted(t, count) =
+                &mut log.entries[n - 1]
+            {
+                if t.as_slice() == table {
+                    *count += 1;
+                    return;
+                }
+            }
+        }
+        log.entries
+            .push(UndoEntry::RowsInserted(table.to_vec(), 1));
+    }
+}
+
+// Failure: apply inverses in reverse mutation order
+// (the state at each inverse is the state just after
+// that mutation), then restore the captured scalar /
+// journal / counter shape. Equivalent to restoring
+// a capture_savepoint taken at undo_begin, except
+// index caches of touched tables are invalidated
+// rather than restored (see UndoLog note).
+pub fn undo_rollback(db: &mut Db) {
+    let log = match db.undo.take() {
+        Some(log) => log,
+        None => return,
+    };
+    let mut i = log.entries.len();
+    while i > 0 {
+        i -= 1;
+        match &log.entries[i] {
+            UndoEntry::TableCreated(name) => {
+                if let Some(ti) = find_table(db, name) {
+                    db.tables.remove(ti);
+                }
+            }
+            UndoEntry::RowsInserted(name, count) => {
+                if let Some(ti) = find_table(db, name) {
+                    let len = db.tables[ti].rows.len();
+                    let keep = len.saturating_sub(*count);
+                    db.tables[ti].rows.truncate(keep);
+                }
+            }
+            UndoEntry::RowsRemoved(name, removed) => {
+                if let Some(ti) = find_table(db, name) {
+                    // Ascending positions: each insert
+                    // shifts later kept rows right, so
+                    // the next recorded position is
+                    // already in final coordinates.
+                    let mut j: usize = 0;
+                    while j < removed.len() {
+                        let pos = removed[j].0.min(
+                            db.tables[ti].rows.len(),
+                        );
+                        db.tables[ti]
+                            .rows
+                            .insert(pos, removed[j].1.clone());
+                        j += 1;
+                    }
+                }
+            }
+            UndoEntry::RowsReplaced(name, old) => {
+                if let Some(ti) = find_table(db, name) {
+                    let mut j: usize = 0;
+                    while j < old.len() {
+                        if old[j].0 < db.tables[ti].rows.len() {
+                            db.tables[ti].rows[old[j].0] =
+                                old[j].1.clone();
+                        }
+                        j += 1;
+                    }
+                }
+            }
+            UndoEntry::IndexCreated(table, column) => {
+                if let Some(ki) = find_index(db, table, column) {
+                    db.indexes.remove(ki);
+                }
+            }
+        }
+    }
+    // Index caches: drop any cache that may reflect
+    // the rolled-back rows (maintained appends, a
+    // build during the failed apply, or a cache on a
+    // table the inverses just removed rows from).
+    let mut t: usize = 0;
+    while t < log.index_touched.len() {
+        let name = log.index_touched[t].clone();
+        invalidate_indexes(db, &name);
+        t += 1;
+    }
+    db.schema_version = log.schema_version;
+    db.user_version = log.user_version;
+    db.user_version_dirty = log.user_version_dirty;
+    db.reindex_dirty = log.reindex_dirty;
+    match log.journal_saved {
+        Some(mut saved) => {
+            saved.truncate(log.journal_len);
+            db.journal = saved;
+        }
+        None => db.journal.truncate(log.journal_len),
+    }
+    db.journal_bytes = log.journal_bytes;
+    db.journal_overflow = log.journal_overflow;
+    db.table_mutations = log.table_mutations;
+    if db.savepoints.len() > log.savepoints_len {
+        db.savepoints.truncate(log.savepoints_len);
+    }
+    // Feed-visible writes undone: same rule as
+    // restore_savepoint.
+    if db.change_seq > log.change_seq {
+        db.change_seq += 1;
     }
 }
 
@@ -340,6 +569,21 @@ pub fn journal(db: &mut Db, op: JournalOp, bytes: usize) {
         db.journal.push(op);
         db.journal_bytes += bytes;
         if db.journal_bytes > JOURNAL_CAP_BYTES {
+            // First cap crossing under a guard log:
+            // keep the pre-clear journal for rollback
+            // truncation; the clear itself (and the
+            // overflow flag) stays immediately
+            // visible, as without a log.
+            let save_journal = match &db.undo {
+                Some(log) => log.journal_saved.is_none(),
+                None => false,
+            };
+            if save_journal {
+                let saved = db.journal.clone();
+                if let Some(log) = &mut db.undo {
+                    log.journal_saved = Some(saved);
+                }
+            }
             db.journal = Vec::new();
             db.journal_overflow = true;
         }
@@ -441,6 +685,7 @@ pub fn declared_indexes(db: &Db) -> Vec<(Vec<u8>, Vec<u8>)> {
 // delete/update. The declaration itself stays; the index
 // rebuilds from live rows on next lookup.
 pub fn invalidate_indexes(db: &mut Db, table: &[u8]) {
+    undo_touch_indexes(db, table);
     let mut i: usize = 0;
     while i < db.indexes.len() {
         if db.indexes[i].table == table {
@@ -458,6 +703,7 @@ pub fn index_note_insert(db: &mut Db, table: &[u8], cells: &[Cell]) {
         Some(ti) => ti,
         None => return,
     };
+    undo_touch_indexes(db, table);
     let mut i: usize = 0;
     while i < db.indexes.len() {
         if db.indexes[i].table == table && db.indexes[i].cache.is_some() {
@@ -467,12 +713,17 @@ pub fn index_note_insert(db: &mut Db, table: &[u8], cells: &[Cell]) {
                 if col < cells.len() {
                     let key = cells[col].clone();
                     let cache = db.indexes[i].cache.as_mut().unwrap();
+                    // Keys are unique in the cache (build
+                    // and this append both place by first
+                    // match), so stop at the hit instead
+                    // of scanning every distinct key.
                     let mut placed = false;
                     let mut j: usize = 0;
                     while j < cache.len() {
                         if cache[j].0 == key {
                             cache[j].1.push(IndexEntry::LiveRow(cells.to_vec()));
                             placed = true;
+                            break;
                         }
                         j += 1;
                     }
@@ -527,6 +778,7 @@ pub fn create_table_classified(
         columns: columns.clone(),
         rows: Vec::new(),
     });
+    undo_push(db, UndoEntry::TableCreated(name.to_vec()));
     journal(db, JournalOp::JCreate(name.to_vec(), columns), 64);
     Ok(())
 }
@@ -586,6 +838,7 @@ pub fn insert_classified(
     check_cells_classified(&cells)?;
     // FK parent check is a gap (see header).
     db.tables[ti].rows.push(cells.clone());
+    undo_note_insert(db, name);
     index_note_insert(db, name, &cells);
     let bytes = cells_bytes(&cells) + 32;
     journal(db, JournalOp::JInsert(name.to_vec(), cells), bytes);
@@ -622,27 +875,55 @@ pub fn delete_where_classified<F: Fn(&Vec<Cell>) -> bool + Drop>(
         None => return Err(other(msg_name("no such table: ", name))),
         Some(ti) => ti,
     };
-    let mut removed: Vec<Vec<Cell>> = Vec::new();
-    let mut kept: Vec<Vec<Cell>> = Vec::new();
+    // Collect hits first (predicate ascending over
+    // borrowed rows; the table is untouched until
+    // every hit is known), then retain by move:
+    // kept rows move as row headers only, no cell
+    // clones; removed rows are kept whole for the
+    // journal/undo entries. Kept order unchanged.
+    let mut hits: Vec<usize> = Vec::new();
     let mut i: usize = 0;
     while i < db.tables[ti].rows.len() {
-        let row = db.tables[ti].rows[i].clone();
-        if pred(&row) {
-            removed.push(row);
+        if pred(&db.tables[ti].rows[i]) {
+            hits.push(i);
+        }
+        i += 1;
+    }
+    let n = hits.len();
+    if n == 0 {
+        return Ok(0);
+    }
+    let old_rows = std::mem::take(&mut db.tables[ti].rows);
+    let mut kept: Vec<Vec<Cell>> =
+        Vec::with_capacity(old_rows.len() - n);
+    let mut removed: Vec<(usize, Vec<Cell>)> =
+        Vec::with_capacity(n);
+    let mut h: usize = 0;
+    let mut i: usize = 0;
+    for row in old_rows.into_iter() {
+        if h < n && hits[h] == i {
+            removed.push((i, row));
+            h += 1;
         } else {
             kept.push(row);
         }
         i += 1;
     }
-    let n = removed.len();
     db.tables[ti].rows = kept;
     if n > 0 {
         invalidate_indexes(db, name);
+        if undo_active(db) {
+            undo_push(
+                db,
+                UndoEntry::RowsRemoved(name.to_vec(), removed.clone()),
+            );
+        }
     }
+    // Journal newest removed row first, as in OCaml.
     let mut j = n;
     while j > 0 {
         j -= 1;
-        let row = removed[j].clone();
+        let row = removed[j].1.clone();
         let bytes = cells_bytes(&row) + 32;
         journal(db, JournalOp::JDelete(name.to_vec(), row), bytes);
     }
@@ -669,47 +950,53 @@ pub fn map_rows_journal_classified<F: Fn(&Vec<Cell>) -> Vec<Cell> + Drop>(
         None => return Err(other(msg_name("no such table: ", name))),
         Some(ti) => ti,
     };
-    let mut pairs: Vec<(Vec<Cell>, Vec<Cell>)> = Vec::new();
+    // Only changed rows are cloned (old for journal /
+    // undo, new into place); unchanged rows are neither
+    // cloned nor rewritten. f still runs ascending
+    // over every row, journal order stays newest
+    // changed row first.
+    let mut changed: Vec<(usize, Vec<Cell>, Vec<Cell>)> =
+        Vec::new();
     let mut i: usize = 0;
     while i < db.tables[ti].rows.len() {
-        let old = db.tables[ti].rows[i].clone();
-        let new = f(&old);
-        pairs.push((old, new));
+        let new = f(&db.tables[ti].rows[i]);
+        if new != db.tables[ti].rows[i] {
+            changed.push((i, db.tables[ti].rows[i].clone(), new));
+        }
         i += 1;
     }
-    let mut any_changed = false;
-    let mut k: usize = 0;
-    while k < pairs.len() {
-        if pairs[k].0 != pairs[k].1 {
-            any_changed = true;
+    if changed.is_empty() {
+        return Ok(());
+    }
+    invalidate_indexes(db, name);
+    if undo_active(db) {
+        let mut old: Vec<(usize, Vec<Cell>)> = Vec::new();
+        let mut k: usize = 0;
+        while k < changed.len() {
+            old.push((changed[k].0, changed[k].1.clone()));
+            k += 1;
         }
-        k += 1;
+        undo_push(db, UndoEntry::RowsReplaced(name.to_vec(), old));
     }
-    if any_changed {
-        invalidate_indexes(db, name);
-    }
-    let mut new_rows: Vec<Vec<Cell>> = Vec::new();
     let mut m: usize = 0;
-    while m < pairs.len() {
-        new_rows.push(pairs[m].1.clone());
+    while m < changed.len() {
+        db.tables[ti].rows[changed[m].0] = changed[m].2.clone();
         m += 1;
     }
-    db.tables[ti].rows = new_rows;
-    let mut j = pairs.len();
+    let mut j = changed.len();
     while j > 0 {
         j -= 1;
-        if pairs[j].1 != pairs[j].0 {
-            let bytes = cells_bytes(&pairs[j].0) + cells_bytes(&pairs[j].1) + 32;
-            journal(
-                db,
-                JournalOp::JReplace(
-                    name.to_vec(),
-                    pairs[j].0.clone(),
-                    pairs[j].1.clone(),
-                ),
-                bytes,
-            );
-        }
+        let bytes =
+            cells_bytes(&changed[j].1) + cells_bytes(&changed[j].2) + 32;
+        journal(
+            db,
+            JournalOp::JReplace(
+                name.to_vec(),
+                changed[j].1.clone(),
+                changed[j].2.clone(),
+            ),
+            bytes,
+        );
     }
     Ok(())
 }
@@ -1362,6 +1649,10 @@ pub fn create_index(
         column: column.to_vec(),
         cache: None,
     });
+    undo_push(
+        db,
+        UndoEntry::IndexCreated(table.to_vec(), column.to_vec()),
+    );
     journal(
         db,
         JournalOp::JCreateIndex(table.to_vec(), column.to_vec()),
@@ -1478,6 +1769,7 @@ pub fn build_index_cache(
                 if cache[j].0 == key {
                     cache[j].1.push(IndexEntry::LiveRow(row.clone()));
                     placed = true;
+                    break;
                 }
                 j += 1;
             }
@@ -1487,6 +1779,7 @@ pub fn build_index_cache(
         }
         i += 1;
     }
+    undo_touch_indexes(db, table);
     db.indexes[ki].cache = Some(cache);
     Ok(())
 }
@@ -1866,6 +2159,49 @@ pub fn keyed_batch_classified(
     }
     let prepared_count = prepared.len();
     if !changed.is_empty() {
+        // Undo inverses from the prepared old rows,
+        // recorded before applying: updates restore
+        // by position, deletes reinsert by position.
+        // Two entries (replaced, then removed) undo in
+        // reverse: removed rows return first, then
+        // replaced positions are final coordinates.
+        if undo_active(db) {
+            let mut replaced: Vec<(usize, Vec<Cell>)> =
+                Vec::new();
+            let mut removed: Vec<(usize, Vec<Cell>)> =
+                Vec::new();
+            let mut u: usize = 0;
+            while u < changed.len() {
+                if changed[u].3.is_some() {
+                    replaced
+                        .push((changed[u].1, changed[u].2.clone()));
+                } else {
+                    removed
+                        .push((changed[u].1, changed[u].2.clone()));
+                }
+                u += 1;
+            }
+            replaced.sort_by(|a, b| a.0.cmp(&b.0));
+            removed.sort_by(|a, b| a.0.cmp(&b.0));
+            if !replaced.is_empty() {
+                undo_push(
+                    db,
+                    UndoEntry::RowsReplaced(
+                        table.to_vec(),
+                        replaced,
+                    ),
+                );
+            }
+            if !removed.is_empty() {
+                undo_push(
+                    db,
+                    UndoEntry::RowsRemoved(
+                        table.to_vec(),
+                        removed,
+                    ),
+                );
+            }
+        }
         // Apply by position, deletes last-to-first so
         // positions stay valid; updates in place.
         let mut positions: Vec<usize> = Vec::new();
@@ -2379,6 +2715,7 @@ pub fn apply_journal_op(
                 columns: columns.clone(),
                 rows: Vec::new(),
             });
+            undo_push(db, UndoEntry::TableCreated(name.clone()));
         }
         JournalOp::JCreateIndex(name, column) => {
             let ti = replay_table(db, name)?;
@@ -2394,6 +2731,13 @@ pub fn apply_journal_op(
                     column: column.clone(),
                     cache: None,
                 });
+                undo_push(
+                    db,
+                    UndoEntry::IndexCreated(
+                        name.clone(),
+                        column.clone(),
+                    ),
+                );
             }
         }
         JournalOp::JInsert(name, row) => {
@@ -2405,6 +2749,7 @@ pub fn apply_journal_op(
             // Live-table branch: invalidate, then append.
             invalidate_indexes(db, name);
             db.tables[ti].rows.push(row.clone());
+            undo_note_insert(db, name);
         }
         JournalOp::JDelete(name, row) => {
             let ti = replay_table(db, name)?;
@@ -2426,7 +2771,16 @@ pub fn apply_journal_op(
                     )));
                 }
                 Some(pos) => {
-                    db.tables[ti].rows.remove(pos);
+                    let removed = db.tables[ti].rows.remove(pos);
+                    if undo_active(db) {
+                        undo_push(
+                            db,
+                            UndoEntry::RowsRemoved(
+                                name.clone(),
+                                vec![(pos, removed)],
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -2450,6 +2804,15 @@ pub fn apply_journal_op(
                     )));
                 }
                 Some(pos) => {
+                    if undo_active(db) {
+                        undo_push(
+                            db,
+                            UndoEntry::RowsReplaced(
+                                name.clone(),
+                                vec![(pos, old_row.clone())],
+                            ),
+                        );
+                    }
                     db.tables[ti].rows[pos] = new_row.clone();
                 }
             }
@@ -2642,6 +3005,10 @@ pub fn capture_savepoint(db: &Db) -> SavepointState {
 }
 
 pub fn restore_savepoint(db: &mut Db, sp: &SavepointState) {
+    // Wholesale state replacement invalidates any
+    // guard inverses recorded against the old state;
+    // the guard's later commit/rollback is a no-op.
+    db.undo = None;
     db.tables = sp.tables.clone();
     db.indexes = sp.indexes.clone();
     db.schema_version = sp.schema_version;

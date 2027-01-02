@@ -1683,6 +1683,29 @@ pub struct Change {
 pub const DEFAULT_COMPACT_MAX_FRAMES: usize = 1024;
 pub const DEFAULT_COMPACT_MAX_BYTES: usize = 8 * 1024 * 1024;
 
+// Chunk-entry prefix of the base digest's tail
+// (partial) 1MiB segment: acc holds one 20-byte
+// entry (BE32 offset within segment + lane128) per
+// full 64KiB chunk of [seg_start, covered_len),
+// exactly the prefix of the acc the segment digest
+// combines. covered_len - seg_start is a multiple
+// of 64KiB and covered_len <= the base_len the
+// digest was recorded for. Trust basis is the
+// segment-reuse one: an append caller asserts
+// [0, append_from) unchanged, and reuse additionally
+// requires the retained digest to validate for
+// append_from (base_digest_reuse) plus path /
+// segment / shape checks, so a cache from another
+// base, a truncation or a compact (record with no
+// append_from rebuilds it) can never be reused.
+#[derive(Drop, Clone)]
+pub struct BaseDigestTail {
+    pub path: String,
+    pub seg_start: usize,
+    pub covered_len: usize,
+    pub acc: Vec<u8>,
+}
+
 #[derive(Drop)]
 pub struct PersistDb {
     pub db: Db,
@@ -1722,6 +1745,14 @@ pub struct PersistDb {
     pub base_stat: Option<(u64, usize, f64, f64)>,
     pub base_stat_age: f64,
     pub base_stat_mono: Option<std::time::Instant>,
+    // Tail-segment chunk entries of the retained
+    // base digest (see BaseDigestTail): lets an
+    // append rehash only the last partial 64KiB
+    // chunk plus the new frames instead of the
+    // whole partial 1MiB tail segment. Rebuilt by
+    // every record_base_digest; cleared whenever
+    // the digest is cleared or not in S form.
+    pub base_digest_tail: Option<BaseDigestTail>,
     // True while save_all_classified is saving this
     // db as a prepared cross-file participant (the
     // OCaml txn_in_progress counter, per-db here):
@@ -1771,6 +1802,7 @@ pub fn open_persist_db() -> PersistDb {
         base_stat: None,
         base_stat_age: 0.0,
         base_stat_mono: None,
+        base_digest_tail: None,
         txn_participant: false,
     }
 }
@@ -5069,18 +5101,73 @@ pub fn base_digest_reuse(
     ))
 }
 
+pub const BASE_DIGEST_CHUNK: usize = 64 * 1024;
+// One acc entry: BE32 chunk offset + lane128.
+pub const BASE_DIGEST_ENTRY: usize = 4 + 16;
+
+// Chunk-entry prefix of the first recomputed
+// segment that a retained tail cache can supply on
+// append: full 64KiB chunks fully before
+// append_from. Only when the segment reuse already
+// validated the retained digest for append_from
+// (the caller checks), the cache names this path
+// and segment, and its shape is exact; any doubt
+// is None and the segment is rehashed whole.
+fn base_digest_tail_reuse(
+    tail: &Option<BaseDigestTail>,
+    path: &str,
+    append_from: usize,
+    first_seg: usize,
+) -> Option<(Vec<u8>, usize)> {
+    let tail = match tail {
+        Some(t) => t,
+        None => return None,
+    };
+    let seg_start = first_seg * BASE_DIGEST_SEGMENT;
+    if tail.path != path
+        || tail.seg_start != seg_start
+        || seg_start >= append_from
+        || tail.covered_len < seg_start
+        || (tail.covered_len - seg_start) % BASE_DIGEST_CHUNK != 0
+        || tail.acc.len()
+            != BASE_DIGEST_ENTRY
+                * ((tail.covered_len - seg_start)
+                    / BASE_DIGEST_CHUNK)
+    {
+        return None;
+    }
+    let full_before = seg_start
+        + ((append_from - seg_start) / BASE_DIGEST_CHUNK)
+            * BASE_DIGEST_CHUNK;
+    let covered = tail.covered_len.min(full_before);
+    let entries = (covered - seg_start) / BASE_DIGEST_CHUNK;
+    Some((
+        tail.acc[..BASE_DIGEST_ENTRY * entries].to_vec(),
+        covered,
+    ))
+}
+
 // Digest of [0, len) of an opened file: whole region
 // as 1MiB segments, each 64KiB chunk framed with its
 // BE32 offset within the segment + lane128, combined
 // by a final lane128, hex concatenated, "S<len>:"
 // prefix. OPENCODE_DUCK_FULL_DIGEST=off restores the
 // phase-281 head/tail windows ("W<len>:" + MD5 hex).
-// Short/failed read is None.
-pub fn base_region_digest_file(
+// Short/failed read is None. The digest value is
+// identical with or without reuse: segment reuse
+// supplies whole-segment hex, chunk reuse supplies
+// the acc prefix of the first recomputed segment
+// (full chunks before the append point), so an
+// append rehashes only the last partial chunk plus
+// the new frames. Also returns the new tail cache
+// shape (seg_start, covered_len, acc prefix) for a
+// partial final segment in S form, else None.
+fn base_region_digest_file_gen(
     file: &mut std::fs::File,
     reuse: &Option<(String, usize)>,
+    chunk_reuse: &Option<(Vec<u8>, usize)>,
     len: usize,
-) -> Option<String> {
+) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
     if len == 0 {
         return None;
     }
@@ -5108,15 +5195,15 @@ pub fn base_region_digest_file(
             parts.extend_from_slice(&buf);
             oi += 1;
         }
-        return Some(format!("W{}:{}", len, hex_of(&md5(&parts))));
+        return Some((format!("W{}:{}", len, hex_of(&md5(&parts))), None));
     }
     let (reused_hex, first_seg) = match reuse {
         Some((hex, seg)) => (hex.clone(), *seg),
         None => (String::new(), 0),
     };
-    let chunk: usize = 64 * 1024;
     let nsegs = (len + BASE_DIGEST_SEGMENT - 1) / BASE_DIGEST_SEGMENT;
     let mut out = format!("S{}:{}", len, reused_hex);
+    let mut tail: Option<(usize, usize, Vec<u8>)> = None;
     let mut seg = first_seg;
     while seg < nsegs {
         let seg_start = seg * BASE_DIGEST_SEGMENT;
@@ -5125,11 +5212,19 @@ pub fn base_region_digest_file(
         } else {
             seg_start + BASE_DIGEST_SEGMENT
         };
-        let mut acc: Vec<u8> = Vec::new();
-        let mut off = seg_start;
+        let (mut acc, mut off) =
+            match (seg == first_seg, chunk_reuse) {
+                (true, Some((prefix, covered)))
+                    if *covered >= seg_start
+                        && *covered < seg_end =>
+                {
+                    (prefix.clone(), *covered)
+                }
+                _ => (Vec::new(), seg_start),
+            };
         while off < seg_end {
-            let want = if chunk < seg_end - off {
-                chunk
+            let want = if BASE_DIGEST_CHUNK < seg_end - off {
+                BASE_DIGEST_CHUNK
             } else {
                 seg_end - off
             };
@@ -5145,16 +5240,42 @@ pub fn base_region_digest_file(
             off += want;
         }
         out.push_str(&hex_of(&lane128_sub(&acc, 0, acc.len())));
+        if seg + 1 == nsegs && seg_end - seg_start < BASE_DIGEST_SEGMENT
+        {
+            // Partial final segment: retain the
+            // full-chunk acc prefix for the next
+            // append. A full final segment needs no
+            // cache; its hex is segment-reused.
+            let full_chunks =
+                (seg_end - seg_start) / BASE_DIGEST_CHUNK;
+            tail = Some((
+                seg_start,
+                seg_start + full_chunks * BASE_DIGEST_CHUNK,
+                acc[..BASE_DIGEST_ENTRY * full_chunks].to_vec(),
+            ));
+        }
         seg += 1;
     }
-    Some(out)
+    Some((out, tail))
 }
 
-pub fn base_region_digest(
+pub fn base_region_digest_file(
+    file: &mut std::fs::File,
     reuse: &Option<(String, usize)>,
-    path: &str,
     len: usize,
 ) -> Option<String> {
+    match base_region_digest_file_gen(file, reuse, &None, len) {
+        Some((digest, _)) => Some(digest),
+        None => None,
+    }
+}
+
+fn base_region_digest_gen(
+    reuse: &Option<(String, usize)>,
+    chunk_reuse: &Option<(Vec<u8>, usize)>,
+    path: &str,
+    len: usize,
+) -> Option<(String, Option<(usize, usize, Vec<u8>)>)> {
     match std::fs::metadata(path) {
         Ok(m) if m.file_type().is_file() => {}
         _ => return None,
@@ -5163,14 +5284,30 @@ pub fn base_region_digest(
         Ok(f) => f,
         Err(_) => return None,
     };
-    base_region_digest_file(&mut file, reuse, len)
+    base_region_digest_file_gen(&mut file, reuse, chunk_reuse, len)
+}
+
+pub fn base_region_digest(
+    reuse: &Option<(String, usize)>,
+    path: &str,
+    len: usize,
+) -> Option<String> {
+    match base_region_digest_gen(reuse, &None, path, len) {
+        Some((digest, _)) => Some(digest),
+        None => None,
+    }
 }
 
 // Record digest + fingerprint after load / snapshot /
 // append. append_from reuses segment digests fully
-// before the old base length. The fingerprint is
-// kept only when the stat was stable across the
-// hashing read.
+// before the old base length, plus the tail
+// segment's full-chunk entries before it. The
+// fingerprint is kept only when the stat was stable
+// across the hashing read. Every record rebuilds
+// (or clears) the tail cache, so it always belongs
+// to the retained digest's era: a compact, load,
+// snapshot or truncation records with no
+// append_from and replaces it from the new base.
 pub fn record_base_digest(
     pdb: &mut PersistDb,
     append_from: Option<usize>,
@@ -5183,7 +5320,42 @@ pub fn record_base_digest(
         }
         None => None,
     };
-    pdb.base_digest = base_region_digest(&reuse, path, pdb.base_len);
+    let chunk_reuse = match (append_from, &reuse) {
+        (Some(old_len), Some((_, first_seg))) => {
+            base_digest_tail_reuse(
+                &pdb.base_digest_tail,
+                path,
+                old_len,
+                *first_seg,
+            )
+        }
+        _ => None,
+    };
+    match base_region_digest_gen(
+        &reuse,
+        &chunk_reuse,
+        path,
+        pdb.base_len,
+    ) {
+        Some((digest, tail)) => {
+            pdb.base_digest = Some(digest);
+            pdb.base_digest_tail = match tail {
+                Some((seg_start, covered_len, acc)) => {
+                    Some(BaseDigestTail {
+                        path: path.to_string(),
+                        seg_start,
+                        covered_len,
+                        acc,
+                    })
+                }
+                None => None,
+            };
+        }
+        None => {
+            pdb.base_digest = None;
+            pdb.base_digest_tail = None;
+        }
+    }
     let after = base_stat_of(path);
     pdb.base_stat = match (before, after) {
         (Some(b), Some(a)) if b == a => Some(a),
@@ -9244,6 +9416,7 @@ pub fn recover_file(
     pdb.base_format = 0;
     pdb.index_frames = Vec::new();
     pdb.base_digest = None;
+    pdb.base_digest_tail = None;
     pdb.base_stat = None;
     // Snapshot to a unique temp beside dst, then land
     // it without clobbering. The source schema

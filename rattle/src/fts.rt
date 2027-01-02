@@ -68,12 +68,29 @@
 //   there and caller order here), trust-stat field
 //   and preencoded-trust patch, lane64 checksum
 //   (pre-255 MD5 form verified in batch 3)
+// - compact resident shapes (build-peak): posting
+//   positions inline the first two (no per-posting
+//   Vec chunk), doc keys are digest+occurrence
+//   (no per-doc String), Doc terms/row box behind
+//   one Option (absent in the rows-lazy build),
+//   keyed sync/fingerprint/row-key digest stream
+//   (no key Strings, no concatenated buffers, live
+//   set dropped before the add loop), encode
+//   borrows token bytes and writes did runs
+//   directly (no groups/body copies, pre-sized
+//   blob), persist streams checksum+write over
+//   pieces (no payload copy, preencoded patched
+//   in place, saved blobs share one allocation)
 // - packed sidecar form: packed_create validation
 //   over sidecar bytes (heap copy, no mmap/SIGBUS
 //   guard), sorted directory binary search, prefix
-//   range, single-leaf packed_search with the same
-//   gate as OCaml (other shapes return None for the
-//   caller fallback), entries decoded on demand
+//   range, packed_search over every query shape
+//   through the shared evaluation core (bad
+//   weights / syntax / malformed entries return
+//   None for the caller fallback), entries decoded
+//   on demand for touched tokens only, no Doc
+//   array; stats/snippet/highlight answer from the
+//   resident packed form without re-materializing
 //
 // Batch 3 adds:
 // - non-ASCII fold (rd0/rd1/rd2 tables), category
@@ -107,10 +124,17 @@
 //   skip phase 305, saved-blob drop phase 261)
 // - helper/demote state machine: demote_locked /
 //   demote_idle / demote_materialized /
-//   demote_after_search (env knobs, require_packed
-//   shape), has_materialized/has_packed, packed
+//   demote_after_search / demote_to_packed
+//   (create-time require-packed demote; stamped
+//   source/last_*/synced currency keep stats
+//   byte-identical, stamp-current packed gate
+//   answers search/stats without trust proof or
+//   decode), has_materialized/has_packed, packed
 //   manager gate with sidecar-stat re-proof,
-//   embedded manager LRU cache (explicit value)
+//   embedded manager LRU cache (explicit value);
+//   Manager.defer_persist splits build from
+//   encode/persist so serve drops the mirror
+//   in between
 //
 // Batch 4 adds:
 // - snippet/highlight marks (phase 205):
@@ -179,6 +203,14 @@
 //        String>  // (table cols, (score,row))
 //   search_weighted_mgr(mgr, db, name, query,
 //     limit, weights: &Vec<f64>) -> same
+//   packed_search_mgr_hits(...) -> Option<
+//     Result<(usize, String, Vec<Hit>), String>>
+//     // packed-only, winner rows by ordinal;
+//     // light-mirror safe (row_counts, no rows)
+//   search_weighted_mgr_ensure(...) -> same
+//     // ensure half alone, full mirror required
+//   packed_stats_mgr(mgr, db, name)
+//     -> Option<FtsStats>  // light-mirror safe
 //   snippet_mgr(mgr, db, name, query, limit,
 //     col: i64, open, close, ellipsis,
 //     tokens: i64)
@@ -193,14 +225,14 @@
 //   build_explicit / refresh_deferred /
 //   forget_mgr / demote_idle /
 //   demote_materialized / demote_after_search /
+//   demote_to_packed / persist /
 //   has_materialized / has_packed /
 //   embedded_manager(cache, db_path)
 // Cell = Null | Int(i64) | Text(String).
 //
 // Gaps (later batches / std, recorded not FFI):
 // - packed mmap residency (heap copy above),
-//   packed hot cache, lazy stamp/epoch scratch
-//   (duplicate-did check is a Vec scan here),
+//   packed hot cache, lazy stamp/epoch scratch,
 //   posting_cell packed encoding, scratch
 //   pooling, top-k heap, C grouping/encode fast
 //   paths, ASCII fast-scan tokenize
@@ -220,7 +252,7 @@
 //   over materialized rows (same diff/fingerprint;
 //   S1 fold_rows seam at integration)
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::os::unix::fs::{
     FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
@@ -798,6 +830,16 @@ pub fn tokenize_u61(rd: i64, text: &str) -> Vec<String> {
 // unchanged. Stemming is byte-wise on the folded
 // token, tokenchars punctuation included.
 pub fn stem_token(t: &Tokenizer, token: &str) -> String {
+    stem_token_owned(t, token.to_string())
+}
+
+// Owned form: a non-porter tokenizer (and the
+// porter CJK passthrough) returns the token
+// itself, no clone on the tokenize hot path.
+pub fn stem_token_owned(
+    t: &Tokenizer,
+    token: String,
+) -> String {
     match u61_of_tokenizer(t) {
         Some((true, _)) => {
             let bytes = token.as_bytes();
@@ -811,13 +853,13 @@ pub fn stem_token(t: &Tokenizer, token: &str) -> String {
                 i += len;
             }
             if has_cjk {
-                token.to_string()
+                token
             } else {
                 String::from_utf8_lossy(&porter_stem(bytes))
                     .into_owned()
             }
         }
-        _ => token.to_string(),
+        _ => token,
     }
 }
 
@@ -892,7 +934,7 @@ pub fn tokenize_spans_with(
             tokenize_spans_u61(&opts, text)
                 .into_iter()
                 .map(|(tok, lo, hi)| {
-                    (stem_token(t, &tok), lo, hi)
+                    (stem_token_owned(t, tok), lo, hi)
                 })
                 .collect()
         }
@@ -1634,20 +1676,173 @@ pub fn parse_query(
 
 // ---- posting index ----
 
+// Posting positions, inline for the overwhelming
+// common shapes: a per-posting Vec<u32> cost a
+// 24-byte header plus a separate heap chunk for
+// (usually) one position -- at ~200k postings that
+// chunk alone was several MiB of build peak and
+// allocator fragmentation. Empty/One/Two carry no
+// allocation; Many is the old Vec. The enum is
+// Vec-sized (niche tag), so Posting does not grow.
+// Order and contents are exactly the old Vec's.
+#[derive(Drop, Clone, PartialEq, Debug)]
+pub enum Positions {
+    Empty,
+    One(u32),
+    Two([u32; 2]),
+    Many(Vec<u32>),
+}
+
+impl Positions {
+    pub fn new() -> Positions {
+        Positions::Empty
+    }
+
+    pub fn from_vec(v: Vec<u32>) -> Positions {
+        match v.len() {
+            0 => Positions::Empty,
+            1 => Positions::One(v[0]),
+            2 => Positions::Two([v[0], v[1]]),
+            _ => Positions::Many(v),
+        }
+    }
+
+    pub fn push(&mut self, pos: u32) {
+        // take-and-replace: no clone on any arm
+        let old =
+            std::mem::replace(self, Positions::Empty);
+        *self = match old {
+            Positions::Empty => Positions::One(pos),
+            Positions::One(a) => Positions::Two([a, pos]),
+            Positions::Two([a, b]) => {
+                Positions::Many(vec![a, b, pos])
+            }
+            Positions::Many(mut v) => {
+                v.push(pos);
+                Positions::Many(v)
+            }
+        };
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Positions::Empty => 0,
+            Positions::One(_) => 1,
+            Positions::Two(_) => 2,
+            Positions::Many(v) => v.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn as_slice(&self) -> &[u32] {
+        match self {
+            Positions::Empty => &[],
+            Positions::One(a) => std::slice::from_ref(a),
+            Positions::Two(pair) => pair,
+            Positions::Many(v) => v,
+        }
+    }
+
+    pub fn shrink_to_fit(&mut self) {
+        if let Positions::Many(v) = self {
+            v.shrink_to_fit();
+        }
+    }
+}
+
 #[derive(Drop, Clone)]
 pub struct Posting {
     pub did: u32,
     pub col: u32,
-    pub positions: Vec<u32>,
+    pub positions: Positions,
 }
 
+// Doc key, compact: the canonical row key
+// (32 lowercase hex digest chars, '#', canonical
+// decimal occurrence -- exactly put_key's compact
+// form) is the 16 digest bytes plus the
+// occurrence, no per-doc String allocation; any
+// other key (direct add_doc, crafted sidecar raw
+// form) keeps its string. key_string regenerates
+// the canonical string byte-identically, and the
+// sidecar encoding is unchanged (Digest writes
+// flag 1, Raw flag 0; a raw string that is
+// compact-shaped parses to Digest, which is what
+// the old encoder already rewrote it to).
+#[derive(Drop, Clone, PartialEq, Debug)]
+pub enum DocKey {
+    Digest([u8; 16], u64),
+    Raw(String),
+}
+
+impl DocKey {
+    pub fn key_string(&self) -> String {
+        match self {
+            DocKey::Digest(digest, occ) => {
+                format!("{}#{}", hex_of_bytes(digest), occ)
+            }
+            DocKey::Raw(s) => s.clone(),
+        }
+    }
+}
+
+// Parse a key string into compact form when it is
+// exactly the canonical digest shape (the same
+// validation put_key applied before writing flag
+// 1: 32 lowercase hex, '#', occurrence with no
+// leading zero unless "0", at most 18 digits).
+pub fn parse_doc_key(key: &str) -> DocKey {
+    let b = key.as_bytes();
+    let n = b.len();
+    if n >= 34 && b[32] == b'#' && n - 33 <= 18 {
+        let mut digest = [0u8; 16];
+        let mut valid = true;
+        let mut i: usize = 0;
+        while i < 16 {
+            let hi = hex_val(b[2 * i]);
+            let lo = hex_val(b[2 * i + 1]);
+            if hi < 0 || lo < 0 {
+                valid = false;
+            } else {
+                digest[i] = ((hi << 4) | lo) as u8;
+            }
+            i += 1;
+        }
+        if n > 34 && b[33] == b'0' {
+            valid = false;
+        }
+        let mut occ: u64 = 0;
+        let mut i: usize = 33;
+        while i < n {
+            let c = b[i];
+            if c < b'0' || c > b'9' {
+                valid = false;
+            } else {
+                occ = occ * 10 + (c - b'0') as u64;
+            }
+            i += 1;
+        }
+        if valid {
+            return DocKey::Digest(digest, occ);
+        }
+    }
+    DocKey::Raw(key.to_string())
+}
+
+// Per-doc payload that a rows-lazy, terms-
+// deferred index (the daemon build shape) does
+// not retain at all: distinct terms and the
+// source row. Boxed behind one Option so Doc
+// itself is 48 bytes, not 88 -- two empty Vec
+// headers per doc were ~0.8 MiB at 20k docs of
+// pure build peak. Access goes through the Doc
+// methods; empty means exactly what the empty
+// Vecs meant.
 #[derive(Drop, Clone)]
-pub struct Doc {
-    pub key: String,
-    pub did: u32,
-    pub ord: u32,
-    // quarter-token units (doc_len_units)
-    pub len: i64,
+pub struct DocExtra {
     // distinct terms, first-seen order; empty
     // while terms_deferred (rows-lazy build)
     pub terms: Vec<String>,
@@ -1655,6 +1850,95 @@ pub struct Doc {
     // index is rows_lazy (winner rows fetch by
     // ordinal, phase 255/257)
     pub row: Vec<Cell>,
+}
+
+#[derive(Drop, Clone)]
+pub struct Doc {
+    pub key: DocKey,
+    pub did: u32,
+    pub ord: u32,
+    // quarter-token units (doc_len_units)
+    pub len: i64,
+    pub extra: Option<Box<DocExtra>>,
+}
+
+impl Doc {
+    pub fn terms(&self) -> &[String] {
+        match &self.extra {
+            Some(extra) => &extra.terms,
+            None => &[],
+        }
+    }
+
+    pub fn row(&self) -> &[Cell] {
+        match &self.extra {
+            Some(extra) => &extra.row,
+            None => &[],
+        }
+    }
+
+    fn extra_mut(&mut self) -> &mut DocExtra {
+        if self.extra.is_none() {
+            self.extra = Some(Box::new(DocExtra {
+                terms: Vec::new(),
+                row: Vec::new(),
+            }));
+        }
+        self.extra.as_mut().unwrap()
+    }
+
+    pub fn set_terms(&mut self, terms: Vec<String>) {
+        if terms.is_empty() && self.row().is_empty() {
+            self.extra = None;
+        } else {
+            self.extra_mut().terms = terms;
+        }
+    }
+
+    pub fn clear_terms(&mut self) {
+        let drop_extra = match &mut self.extra {
+            Some(extra) => {
+                extra.terms = Vec::new();
+                extra.row.is_empty()
+            }
+            None => false,
+        };
+        if drop_extra {
+            self.extra = None;
+        }
+    }
+
+    pub fn push_term(&mut self, term: String) {
+        self.extra_mut().terms.push(term);
+    }
+
+    pub fn set_row(&mut self, row: Vec<Cell>) {
+        if row.is_empty() && self.terms().is_empty() {
+            self.extra = None;
+        } else {
+            self.extra_mut().row = row;
+        }
+    }
+
+    pub fn clear_row(&mut self) {
+        let drop_extra = match &mut self.extra {
+            Some(extra) => {
+                extra.row = Vec::new();
+                extra.terms.is_empty()
+            }
+            None => false,
+        };
+        if drop_extra {
+            self.extra = None;
+        }
+    }
+
+    pub fn shrink_extra(&mut self) {
+        if let Some(extra) = &mut self.extra {
+            extra.terms.shrink_to_fit();
+            extra.row.shrink_to_fit();
+        }
+    }
 }
 
 // Phase 254/255 lazy postings (batch 4): a
@@ -1783,19 +2067,71 @@ pub fn add_doc(
     ord: u32,
     column_texts: &Vec<String>,
 ) -> u32 {
+    let refs: Vec<&str> =
+        column_texts.iter().map(|t| t.as_str()).collect();
+    add_doc_refs(idx, parse_doc_key(key), ord, &refs)
+}
+
+// Borrowed-text core: the build path tokenizes the
+// mirror row's cells in place instead of cloning
+// every indexed column's text per doc first.
+pub fn add_doc_refs(
+    idx: &mut Index,
+    key: DocKey,
+    ord: u32,
+    column_texts: &[&str],
+) -> u32 {
     let did = idx.next_did;
     idx.next_did += 1;
-    let mut all_tokens: Vec<String> = Vec::new();
+    // Phase 259: a rows-lazy index does not retain
+    // per-doc terms from add_doc; they rebuild
+    // from postings at materialize time, before
+    // any removal can need them. The distinct-term
+    // list is therefore not even built (no clone
+    // per token on the build path).
+    let keep_terms = !idx.rows_lazy;
+    if !keep_terms {
+        idx.terms_deferred = true;
+    }
     let mut terms: Vec<String> = Vec::new();
+    // doc_len_units over the concatenation of all
+    // columns' tokens, streamed: (units, open CJK
+    // segment) carries across column boundaries
+    // exactly as the materialized token list did.
+    let cjk_units = cjk_len_applies(&idx.tokenizer);
+    let mut len_units: i64 = 0;
+    let mut cjk_seg: i64 = 0;
     for (col, text) in column_texts.iter().enumerate() {
         let tokens = tokenize_with(&idx.tokenizer, text);
-        // group positions per distinct term in this col
+        for tok in &tokens {
+            if cjk_units {
+                match token_len_class(tok) {
+                    TokenLenClass::Word => {
+                        if cjk_seg > 0 {
+                            len_units += 4;
+                            cjk_seg = 0;
+                        }
+                        len_units += 4;
+                    }
+                    TokenLenClass::CjkUni => cjk_seg += 1,
+                    TokenLenClass::CjkBi => {}
+                }
+            } else {
+                len_units += 4;
+            }
+            if keep_terms && !terms.contains(tok) {
+                terms.push(tok.clone());
+            }
+        }
+        // group positions per distinct term in this
+        // col; Positions inline the first two, so
+        // grouping allocates nothing per term
         let mut col_terms: Vec<String> = Vec::new();
-        let mut col_positions: Vec<Vec<u32>> = Vec::new();
-        for (pos, tok) in tokens.iter().enumerate() {
+        let mut col_positions: Vec<Positions> = Vec::new();
+        for (pos, tok) in tokens.into_iter().enumerate() {
             let mut found: Option<usize> = None;
             for (k, t) in col_terms.iter().enumerate() {
-                if t == tok {
+                if t == &tok {
                     found = Some(k);
                     break;
                 }
@@ -1803,16 +2139,19 @@ pub fn add_doc(
             match found {
                 Some(k) => col_positions[k].push(pos as u32),
                 None => {
-                    col_terms.push(tok.clone());
-                    col_positions.push(vec![pos as u32]);
+                    col_terms.push(tok);
+                    let mut positions = Positions::new();
+                    positions.push(pos as u32);
+                    col_positions.push(positions);
                 }
-            }
-            if !terms.contains(tok) {
-                terms.push(tok.clone());
             }
         }
         for (k, tok) in col_terms.into_iter().enumerate() {
-            let positions = col_positions[k].clone();
+            // positions move, never clone
+            let positions = std::mem::replace(
+                &mut col_positions[k],
+                Positions::Empty,
+            );
             // a lazy index joins token by token:
             // decode this token's sidecar entries
             // before appending (OCaml add_doc via
@@ -1832,39 +2171,40 @@ pub fn add_doc(
                     positions,
                 });
         }
-        for tok in tokens {
-            all_tokens.push(tok);
-        }
     }
-    let len = doc_len_units(&idx.tokenizer, &all_tokens);
+    if cjk_seg > 0 {
+        len_units += 4;
+    }
+    let len = len_units;
     idx.total_len += len;
     idx.n_docs += 1;
     while (idx.docs.len() as u32) <= did {
         idx.docs.push(None);
     }
-    // Phase 259: a rows-lazy index does not retain
-    // per-doc terms from add_doc either; they
-    // rebuild from postings at materialize time,
-    // before any removal can need them.
-    let terms = if idx.rows_lazy {
-        idx.terms_deferred = true;
-        Vec::new()
-    } else {
-        terms
-    };
     idx.docs[did as usize] = Some(Doc {
-        key: key.to_string(),
+        key,
         did,
         ord,
         len,
-        terms,
-        row: Vec::new(),
+        extra: if terms.is_empty() {
+            None
+        } else {
+            Some(Box::new(DocExtra {
+                terms,
+                row: Vec::new(),
+            }))
+        },
     });
     did
 }
 
 // add_doc with the source row (OCaml add_doc):
-// the row is retained unless rows_lazy.
+// the row is retained unless rows_lazy. Indexed
+// text cells borrow in place (cell_text's clone
+// per doc per column is gone); only Int cells
+// materialize their decimal form, Null/missing
+// borrow the empty string -- cell_text's exact
+// answers.
 pub fn add_doc_row(
     idx: &mut Index,
     key: &str,
@@ -1872,14 +2212,45 @@ pub fn add_doc_row(
     row: &Vec<Cell>,
     col_idxs: &[usize],
 ) -> u32 {
-    let texts: Vec<String> = col_idxs
-        .iter()
-        .map(|c| cell_text(row, *c))
-        .collect();
-    let did = add_doc(idx, key, ord, &texts);
+    add_doc_row_keyed(
+        idx,
+        &parse_doc_key(key),
+        ord,
+        row,
+        col_idxs,
+    )
+}
+
+pub fn add_doc_row_keyed(
+    idx: &mut Index,
+    key: &DocKey,
+    ord: u32,
+    row: &Vec<Cell>,
+    col_idxs: &[usize],
+) -> u32 {
+    let mut owned: Vec<String> = Vec::new();
+    for c in col_idxs {
+        if let Some(Cell::Int(i)) = row.get(*c) {
+            owned.push(format!("{}", i));
+        }
+    }
+    let mut texts: Vec<&str> =
+        Vec::with_capacity(col_idxs.len());
+    let mut next_owned: usize = 0;
+    for c in col_idxs {
+        match row.get(*c) {
+            Some(Cell::Text(s)) => texts.push(s.as_str()),
+            Some(Cell::Int(_)) => {
+                texts.push(owned[next_owned].as_str());
+                next_owned += 1;
+            }
+            _ => texts.push(""),
+        }
+    }
+    let did = add_doc_refs(idx, key.clone(), ord, &texts);
     if !idx.rows_lazy {
         if let Some(Some(doc)) = idx.docs.get_mut(did as usize) {
-            doc.row = row.clone();
+            doc.set_row(row.clone());
         }
     }
     did
@@ -1901,7 +2272,7 @@ pub fn rebuild_terms(idx: &mut Index) {
     }
     for slot in idx.docs.iter_mut() {
         if let Some(doc) = slot {
-            doc.terms.clear();
+            doc.clear_terms();
         }
     }
     let mut pairs: Vec<(u32, String)> = Vec::new();
@@ -1916,7 +2287,7 @@ pub fn rebuild_terms(idx: &mut Index) {
     }
     for (did, token) in pairs {
         if let Some(Some(doc)) = idx.docs.get_mut(did as usize) {
-            doc.terms.push(token);
+            doc.push_term(token);
         }
     }
     idx.terms_deferred = false;
@@ -2075,12 +2446,37 @@ pub fn postings_of_mut<'a>(
 // persist precondition in OCaml).
 pub fn materialize_postings(idx: &mut Index) {
     if idx.lazy.is_some() {
-        let tokens: Vec<String> = lazy_dir_entries(idx)
-            .into_iter()
-            .map(|(token, _, _)| token)
-            .collect();
-        for token in &tokens {
-            let _ = postings_of_mut(idx, token);
+        // directory slots, not cloned token strings:
+        // each token materializes one at a time for
+        // the postings_of_mut call that consumes it
+        let slots: Vec<usize> = match &idx.lazy {
+            Some(lz) => lz
+                .dir
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| !e.consumed)
+                .map(|(at, _)| at)
+                .collect(),
+            None => Vec::new(),
+        };
+        for at in slots {
+            let token = match &idx.lazy {
+                Some(lz) => match lz.dir.get(at) {
+                    Some(e) if !e.consumed => {
+                        String::from_utf8(
+                            lz.blob
+                                [e.tok_off..e.tok_off + e.tok_len]
+                                .to_vec(),
+                        )
+                        .unwrap_or_default()
+                    }
+                    _ => continue,
+                },
+                // a bad entry dropped the lazy state;
+                // the remaining slots are gone with it
+                None => break,
+            };
+            let _ = postings_of_mut(idx, &token);
         }
         idx.lazy = None;
         idx.lazy_postings = false;
@@ -2102,7 +2498,7 @@ pub fn remove_doc(idx: &mut Index, did: u32) -> bool {
     };
     idx.total_len -= doc.len;
     idx.n_docs -= 1;
-    for term in &doc.terms {
+    for term in doc.terms() {
         let now_empty = match idx.postings.get_mut(term) {
             Some(entries) => {
                 entries.retain(|e| e.did != did);
@@ -2139,14 +2535,42 @@ pub fn tokens_with_prefix(idx: &Index, prefix: &str) -> Vec<String> {
             out.push(token.clone());
         }
     }
-    for (token, _, _) in lazy_dir_entries(idx) {
-        if token.len() >= prefix.len()
-            && token.starts_with(prefix)
-            && !out.contains(&token)
-        {
-            out.push(token);
+    // lazy directory slices in place: only a
+    // matching token materializes its String (a
+    // non-UTF-8 lazy token reads as "", as
+    // lazy_dir_entries had it, so it can only
+    // match the empty prefix)
+    if let Some(lz) = &idx.lazy {
+        for e in &lz.dir {
+            if e.consumed {
+                continue;
+            }
+            let slice =
+                &lz.blob[e.tok_off..e.tok_off + e.tok_len];
+            match std::str::from_utf8(slice) {
+                Ok(token) => {
+                    if token.starts_with(prefix)
+                        && !out.iter().any(|t| t == token)
+                    {
+                        out.push(token.to_string());
+                    }
+                }
+                Err(_) => {
+                    if prefix.is_empty()
+                        && !out.iter().any(|t| t.is_empty())
+                    {
+                        out.push(String::new());
+                    }
+                }
+            }
         }
     }
+    // Sorted, matching the packed directory order:
+    // prefix occurrence order (and so tf summation
+    // order) is then identical on the materialized
+    // and packed paths, not hash-table order.
+    out.sort();
+    out.dedup();
     out
 }
 
@@ -2182,13 +2606,42 @@ struct LeafSlot {
     initial: bool,
 }
 
+// Sparse leaf info: tf/occ are per entry of
+// doc_ids (first-appearance order, as before),
+// pos_of maps did -> doc_ids index or -1. The
+// old per-did tf/present/occ arrays allocated a
+// Vec header per doc slot per leaf on every
+// query; this form touches only matching docs
+// plus one i64 slot per doc id.
 #[derive(Drop)]
 struct LeafInfo {
     tf: Vec<f64>,
-    present: Vec<bool>,
+    pos_of: Vec<i64>,
     doc_ids: Vec<u32>,
     idf: f64,
     occ: Vec<Vec<Occ>>,
+}
+
+fn leaf_pos(info: &LeafInfo, did: u32) -> Option<usize> {
+    match info.pos_of.get(did as usize) {
+        Some(at) if *at >= 0 => Some(*at as usize),
+        _ => None,
+    }
+}
+
+// Evaluation source: the materialized/lazy index,
+// or the packed sidecar form. Both feed the same
+// leaf-occurrence and scoring core, so a packed
+// answer is the materialized answer by
+// construction; the packed form decodes only the
+// tokens the query touches and never builds a
+// Doc array. A malformed packed entry range sets
+// the caller's bad flag (fallback), where the
+// lazy index answers that token absent.
+#[derive(Drop, Clone, Copy)]
+enum EvalSource<'a> {
+    Index(&'a Index),
+    Packed(&'a PackedIndex),
 }
 
 #[derive(Drop)]
@@ -2221,25 +2674,88 @@ fn col_kept(filter: &Option<Vec<u32>>, col: u32) -> bool {
 // Per-evaluation entry cache: a lazy token
 // decodes once per query on the &Index path
 // (the &mut manager path consumes it into
-// postings instead, postings_of_mut).
-type EntryCache = HashMap<String, Option<Vec<Posting>>>;
+// postings instead, postings_of_mut). Entries
+// are Arc-shared: a cache hit used to clone the
+// token's whole posting list per leaf that
+// touched it (phrase head + every rest token,
+// repeated leaves), a second full copy of a
+// common token's entries beside the cached one.
+type EntryCache =
+    HashMap<String, Option<std::sync::Arc<Vec<Posting>>>>;
 
-fn cached_entries(
+fn source_entries(
+    src: &EvalSource,
     cache: &mut EntryCache,
-    idx: &Index,
     token: &str,
-) -> Option<Vec<Posting>> {
+    bad: &mut bool,
+) -> Option<std::sync::Arc<Vec<Posting>>> {
     if !cache.contains_key(token) {
-        let entries = entries_of(idx, token);
-        cache.insert(token.to_string(), entries);
+        let entries = match src {
+            EvalSource::Index(idx) => entries_of(idx, token),
+            EvalSource::Packed(pk) => {
+                match packed_token_index(pk, token) {
+                    None => None,
+                    Some(ti) => {
+                        let decoded = decode_entries(
+                            &pk.raw,
+                            pk.ent_off[ti],
+                            pk.ent_off[ti] + pk.ent_len[ti],
+                            pk.blob_len,
+                            pk.n_slots as u64,
+                            pk.columns.len(),
+                            true,
+                        );
+                        if decoded.is_none() {
+                            *bad = true;
+                        }
+                        decoded
+                    }
+                }
+            }
+        };
+        cache.insert(
+            token.to_string(),
+            entries.map(std::sync::Arc::new),
+        );
     }
     cache.get(token).cloned().unwrap_or(None)
 }
 
+fn source_prefix_tokens(
+    src: &EvalSource,
+    prefix: &str,
+    bad: &mut bool,
+) -> Vec<String> {
+    match src {
+        EvalSource::Index(idx) => {
+            tokens_with_prefix(idx, prefix)
+        }
+        EvalSource::Packed(pk) => {
+            // directory range is already sorted, the
+            // tokens_with_prefix order
+            let (first, last) =
+                packed_prefix_range(pk, prefix);
+            let mut out: Vec<String> = Vec::new();
+            let mut i = first;
+            while i < last {
+                match String::from_utf8(
+                    packed_token_bytes(pk, i).to_vec(),
+                ) {
+                    Ok(token) => out.push(token),
+                    Err(_) => *bad = true,
+                }
+                i += 1;
+            }
+            out
+        }
+    }
+}
+
 fn leaf_occurrences(
-    idx: &Index,
+    src: &EvalSource,
     cache: &mut EntryCache,
     slot: &LeafSlot,
+    bad: &mut bool,
 ) -> Vec<(u32, Occ)> {
     let mut out: Vec<(u32, Occ)> = Vec::new();
     let mut push_entry = |out: &mut Vec<(u32, Occ)>,
@@ -2256,20 +2772,20 @@ fn leaf_occurrences(
     match &slot.leaf {
         Leaf::Term(token) => {
             if let Some(entries) =
-                cached_entries(cache, idx, token)
+                source_entries(src, cache, token, bad)
             {
-                for e in entries {
-                    for pos in &e.positions {
+                for e in entries.iter() {
+                    for pos in e.positions.as_slice() {
                         push_entry(&mut out, e.did, e.col, *pos, 1);
                     }
                 }
             }
         }
         Leaf::Prefix(prefix) => {
-            for token in tokens_with_prefix(idx, prefix) {
-                if let Some(entries) = cached_entries(cache, idx, &token) {
-                    for e in entries {
-                        for pos in &e.positions {
+            for token in source_prefix_tokens(src, prefix, bad) {
+                if let Some(entries) = source_entries(src, cache, &token, bad) {
+                    for e in entries.iter() {
+                        for pos in e.positions.as_slice() {
                             push_entry(
                                 &mut out, e.did, e.col, *pos, 1,
                             );
@@ -2281,10 +2797,10 @@ fn leaf_occurrences(
         Leaf::Phrase(tokens, prefix_last) => {
             if tokens.len() == 1 && *prefix_last {
                 // Phrase ([only], true) = Prefix only
-                for token in tokens_with_prefix(idx, &tokens[0]) {
-                    if let Some(entries) = cached_entries(cache, idx, &token) {
-                        for e in entries {
-                            for pos in &e.positions {
+                for token in source_prefix_tokens(src, &tokens[0], bad) {
+                    if let Some(entries) = source_entries(src, cache, &token, bad) {
+                        for e in entries.iter() {
+                            for pos in e.positions.as_slice() {
                                 push_entry(
                                     &mut out, e.did, e.col, *pos, 1,
                                 );
@@ -2293,26 +2809,70 @@ fn leaf_occurrences(
                     }
                 }
             } else if !tokens.is_empty() {
-                if let Some(entries) = cached_entries(cache, idx, &tokens[0].clone()) {
-                    for e in entries {
-                        for start in &e.positions {
+                if let Some(entries) =
+                    source_entries(src, cache, &tokens[0], bad)
+                {
+                    // rest tokens fetched once, each
+                    // indexed by did (did_chain), so a
+                    // position check walks only this
+                    // doc's entries for that token
+                    // instead of cloning and scanning
+                    // the token's whole entry list.
+                    // A prefix last token expands once
+                    // and its tokens' entries merge in
+                    // expansion order. Existence,
+                    // traversal order and short-circuit
+                    // (first miss breaks, in token
+                    // order) are as before.
+                    let mut rest: Vec<DidChain> = Vec::new();
+                    let mut j: usize = 1;
+                    while j < tokens.len() {
+                        let is_last =
+                            j + 1 == tokens.len();
+                        if is_last && *prefix_last {
+                            let mut merged: Vec<Posting> =
+                                Vec::new();
+                            for token in source_prefix_tokens(
+                                src, &tokens[j], bad,
+                            ) {
+                                if let Some(es) =
+                                    source_entries(
+                                        src, cache, &token,
+                                        bad,
+                                    )
+                                {
+                                    for e in es.iter() {
+                                        merged.push(e.clone());
+                                    }
+                                }
+                            }
+                            rest.push(did_chain(std::sync::Arc::new(merged)));
+                        } else {
+                            let es = match source_entries(
+                                src, cache, &tokens[j], bad,
+                            ) {
+                                Some(es) => es,
+                                None => std::sync::Arc::new(
+                                    Vec::new(),
+                                ),
+                            };
+                            rest.push(did_chain(es));
+                        }
+                        j += 1;
+                    }
+                    for e in entries.iter() {
+                        for start in e.positions.as_slice() {
                             let mut ok = true;
                             let mut j: usize = 1;
                             while j < tokens.len() {
-                                let want = start + j as u32;
-                                let is_last = j + 1 == tokens.len();
-                                let hit = if is_last && *prefix_last {
-                                    has_pos_prefix(
-                                        idx, cache, &tokens[j].clone(), e.did,
-                                        e.col, want,
-                                    )
-                                } else {
-                                    has_pos(
-                                        idx, cache, &tokens[j].clone(), e.did,
-                                        e.col, want,
-                                    )
-                                };
-                                if !hit {
+                                let want =
+                                    start + j as u32;
+                                if !chain_has_pos(
+                                    &rest[j - 1],
+                                    e.did,
+                                    e.col,
+                                    want,
+                                ) {
                                     ok = false;
                                     break;
                                 }
@@ -2336,73 +2896,94 @@ fn leaf_occurrences(
     out
 }
 
-fn has_pos(
-    idx: &Index,
-    cache: &mut EntryCache,
-    token: &str,
-    did: u32,
-    col: u32,
-    pos: u32,
-) -> bool {
-    match cached_entries(cache, idx, token) {
-        None => false,
-        Some(entries) => entries.iter().any(|e| {
-            e.did == did && e.col == col && e.positions.contains(&pos)
-        }),
+// Phrase rest-token index: (entries, did -> first
+// entry index, next entry index with the same did
+// or -1). Built back to front so each did's chain
+// keeps the entries' original order (multi-column
+// docs hold several entries per did); a position
+// check then walks only that doc's entries, in
+// the same order the old whole-list scan reached
+// them, with the same first-match short-circuit.
+type DidChain = (
+    std::sync::Arc<Vec<Posting>>,
+    HashMap<u32, usize>,
+    Vec<i64>,
+);
+
+fn did_chain(
+    entries: std::sync::Arc<Vec<Posting>>,
+) -> DidChain {
+    let mut head: HashMap<u32, usize> =
+        HashMap::with_capacity(entries.len());
+    let mut next: Vec<i64> = vec![-1; entries.len()];
+    let mut i = entries.len();
+    while i > 0 {
+        i -= 1;
+        next[i] = match head.get(&entries[i].did).copied() {
+            Some(h) => h as i64,
+            None => -1,
+        };
+        head.insert(entries[i].did, i);
     }
+    (entries, head, next)
 }
 
-fn has_pos_prefix(
-    idx: &Index,
-    cache: &mut EntryCache,
-    prefix: &str,
+fn chain_has_pos(
+    chain: &DidChain,
     did: u32,
     col: u32,
     pos: u32,
 ) -> bool {
-    for token in tokens_with_prefix(idx, prefix) {
-        if has_pos(idx, cache, &token, did, col, pos) {
+    let mut at = match chain.1.get(&did).copied() {
+        Some(first) => first as i64,
+        None => return false,
+    };
+    while at >= 0 {
+        let e = &chain.0[at as usize];
+        if e.col == col && e.positions.as_slice().contains(&pos) {
             return true;
         }
+        at = chain.2[at as usize];
     }
     false
 }
 
 fn leaf_info(
-    idx: &Index,
+    src: &EvalSource,
     cache: &mut EntryCache,
+    size: usize,
     n_docs: i64,
     weights: &Vec<f64>,
     slot: &LeafSlot,
+    bad: &mut bool,
 ) -> LeafInfo {
-    let size = idx.next_did as usize;
-    let mut tf: Vec<f64> = vec![0.0; size];
-    let mut present: Vec<bool> = vec![false; size];
+    let mut pos_of: Vec<i64> = vec![-1; size];
+    let mut tf: Vec<f64> = Vec::new();
     let mut occ: Vec<Vec<Occ>> = Vec::new();
-    let mut k: usize = 0;
-    while k < size {
-        occ.push(Vec::new());
-        k += 1;
-    }
     let mut doc_ids: Vec<u32> = Vec::new();
-    for (did, o) in leaf_occurrences(idx, cache, slot) {
+    for (did, o) in leaf_occurrences(src, cache, slot, bad) {
         let d = did as usize;
         if d >= size {
             continue;
         }
-        if !present[d] {
-            present[d] = true;
+        let at = if pos_of[d] >= 0 {
+            pos_of[d] as usize
+        } else {
+            pos_of[d] = doc_ids.len() as i64;
             doc_ids.push(did);
-        }
-        tf[d] += weight_of(weights, o.col);
-        occ[d].push(o);
+            tf.push(0.0);
+            occ.push(Vec::new());
+            doc_ids.len() - 1
+        };
+        tf[at] += weight_of(weights, o.col);
+        occ[at].push(o);
     }
     let df = doc_ids.len() as f64;
     let raw = ((n_docs as f64 - df + 0.5) / (df + 0.5)).ln();
     let idf = if raw > 1e-6 { raw } else { 1e-6 };
     LeafInfo {
         tf,
-        present,
+        pos_of,
         doc_ids,
         idf,
         occ,
@@ -2426,13 +3007,11 @@ fn near_participating_tf(
     did: u32,
     distance: i64,
 ) -> Option<(Vec<f64>, Vec<Vec<Occ>>)> {
-    let d = did as usize;
     let mut per_leaf: Vec<Vec<Occ>> = Vec::new();
     for id in ids {
-        let occs = if d < infos[*id].occ.len() {
-            infos[*id].occ[d].clone()
-        } else {
-            Vec::new()
+        let occs = match leaf_pos(&infos[*id], did) {
+            Some(at) => infos[*id].occ[at].clone(),
+            None => Vec::new(),
         };
         if occs.is_empty() {
             return None;
@@ -2555,23 +3134,22 @@ fn eval_query_marks(
     match q {
         AQuery::Leaf(id) => {
             let info = &infos[*id];
-            if !info.present[did as usize] {
-                f64::NAN
-            } else {
-                if need_marks {
-                    for occ in &info.occ[did as usize] {
-                        marks.push(Mark {
-                            leaf: *id,
-                            occ: *occ,
-                        });
+            match leaf_pos(info, did) {
+                None => f64::NAN,
+                Some(at) => {
+                    if need_marks {
+                        for occ in &info.occ[at] {
+                            marks.push(Mark {
+                                leaf: *id,
+                                occ: *occ,
+                            });
+                        }
                     }
+                    bm25_contrib(
+                        info.idf, info.tf[at], doc_len,
+                        avg_len,
+                    )
                 }
-                bm25_contrib(
-                    info.idf,
-                    info.tf[did as usize],
-                    doc_len,
-                    avg_len,
-                )
             }
         }
         AQuery::And(parts) => {
@@ -2698,22 +3276,31 @@ pub struct MarkedHit {
     pub marks: Vec<Mark>,
 }
 
-// evaluate_index_gen (duck_fts.ml:7733): hits
-// with snippet/highlight marks when need_marks.
-pub fn evaluate_index_gen(
-    idx: &Index,
+// evaluate core (duck_fts.ml:7733 evaluate_index):
+// hits with snippet/highlight marks when
+// need_marks, over either evaluation source.
+// [bad] is set only by the packed source on a
+// malformed entry range (caller fallback).
+fn evaluate_core(
+    src: &EvalSource,
+    tokenizer: &Tokenizer,
+    columns: &Vec<String>,
     table_columns: &Vec<String>,
+    n_docs: i64,
+    total_len: i64,
+    next_did: u32,
     query: &str,
     limit: i64,
     weights: &Vec<f64>,
     need_marks: bool,
+    bad: &mut bool,
 ) -> Result<Vec<MarkedHit>, String> {
     for w in weights {
         if w.is_nan() || w.is_infinite() {
             return Err("bad fts weight: not finite".to_string());
         }
     }
-    let parsed = parse_query(&idx.tokenizer, query)?;
+    let parsed = parse_query(tokenizer, query)?;
     // column filter names: case-insensitive; not a
     // table column is an error, a table column that
     // is not indexed matches nothing
@@ -2747,19 +3334,18 @@ pub fn evaluate_index_gen(
         }
     }
     validate(&parsed, table_columns)?;
-    let n_docs = idx.n_docs;
     if n_docs == 0 {
         return Ok(Vec::new());
     }
-    let avg = idx.total_len as f64 / n_docs as f64;
+    let avg = total_len as f64 / n_docs as f64;
     let avg_len = if avg <= 0.0 { 1.0 } else { avg };
     // number the leaves; positive = not under NOT rhs
     let mut leaves: Vec<LeafSlot> = Vec::new();
     let mut positive: Vec<usize> = Vec::new();
-    fn cols_of(idx: &Index, names: &Vec<String>) -> Vec<u32> {
+    fn cols_of(columns: &Vec<String>, names: &Vec<String>) -> Vec<u32> {
         let mut cols: Vec<u32> = Vec::new();
         for name in names {
-            for (i, column) in idx.columns.iter().enumerate() {
+            for (i, column) in columns.iter().enumerate() {
                 if lower_ascii(column) == lower_ascii(name) {
                     if !cols.contains(&(i as u32)) {
                         cols.push(i as u32);
@@ -2772,7 +3358,7 @@ pub fn evaluate_index_gen(
         cols
     }
     fn annotate(
-        idx: &Index,
+        columns: &Vec<String>,
         q: Query,
         under_not: bool,
         filter: &Option<Vec<u32>>,
@@ -2797,7 +3383,8 @@ pub fn evaluate_index_gen(
                     .into_iter()
                     .map(|p| {
                         annotate(
-                            idx, p, under_not, filter, leaves, positive,
+                            columns, p, under_not, filter,
+                            leaves, positive,
                         )
                     })
                     .collect(),
@@ -2807,17 +3394,20 @@ pub fn evaluate_index_gen(
                     .into_iter()
                     .map(|p| {
                         annotate(
-                            idx, p, under_not, filter, leaves, positive,
+                            columns, p, under_not, filter,
+                            leaves, positive,
                         )
                     })
                     .collect(),
             ),
             Query::Not(lhs, rhs) => AQuery::Not(
                 Box::new(annotate(
-                    idx, *lhs, under_not, filter, leaves, positive,
+                    columns, *lhs, under_not, filter,
+                    leaves, positive,
                 )),
                 Box::new(annotate(
-                    idx, *rhs, true, filter, leaves, positive,
+                    columns, *rhs, true, filter, leaves,
+                    positive,
                 )),
             ),
             Query::Near(near_leaves, distance) => {
@@ -2837,9 +3427,9 @@ pub fn evaluate_index_gen(
                 AQuery::Near(ids, distance)
             }
             Query::Filtered(exclude, names, sub) => {
-                let named = cols_of(idx, &names);
+                let named = cols_of(columns, &names);
                 let cols: Vec<u32> = if exclude {
-                    (0..idx.columns.len() as u32)
+                    (0..columns.len() as u32)
                         .filter(|c| !named.contains(c))
                         .collect()
                 } else {
@@ -2856,13 +3446,14 @@ pub fn evaluate_index_gen(
                     ),
                 };
                 annotate(
-                    idx, *sub, under_not, &filter2, leaves, positive,
+                    columns, *sub, under_not, &filter2,
+                    leaves, positive,
                 )
             }
         }
     }
     let annotated = annotate(
-        idx,
+        columns,
         parsed,
         false,
         &None,
@@ -2876,27 +3467,67 @@ pub fn evaluate_index_gen(
     let mut infos: Vec<LeafInfo> = Vec::new();
     for slot in &leaves {
         infos.push(leaf_info(
-            idx,
+            src,
             &mut entry_cache,
+            next_did as usize,
             n_docs,
             weights,
             slot,
+            bad,
         ));
     }
-    // candidate union over positive leaves
+    // candidate union over positive leaves, in
+    // first-appearance order; seen marks dids
+    // already taken (doc_ids are < next_did by
+    // leaf_info's bound, the contains fallback
+    // keeps any out-of-range did exact)
     let mut cand: Vec<u32> = Vec::new();
+    let mut seen: Vec<bool> =
+        vec![false; next_did as usize];
     for id in &positive {
         for did in &infos[*id].doc_ids {
-            if !cand.contains(did) {
+            let d = *did as usize;
+            if d < seen.len() {
+                if !seen[d] {
+                    seen[d] = true;
+                    cand.push(*did);
+                }
+            } else if !cand.contains(did) {
                 cand.push(*did);
             }
         }
     }
     let mut hits: Vec<MarkedHit> = Vec::new();
     for did in cand {
-        let doc = match idx.docs.get(did as usize) {
-            Some(Some(doc)) => doc,
-            _ => continue,
+        // (doc length, ordinal) from the source;
+        // the packed form reads its per-did arrays,
+        // no Doc materialization
+        let doc_shape = match src {
+            EvalSource::Index(idx) => {
+                match idx.docs.get(did as usize) {
+                    Some(Some(doc)) => {
+                        Some((doc.len, doc.ord))
+                    }
+                    _ => None,
+                }
+            }
+            EvalSource::Packed(pk) => {
+                let d = did as usize;
+                if d < pk.doc_len.len()
+                    && pk.doc_len[d] >= 0
+                {
+                    Some((
+                        pk.doc_len[d],
+                        pk.doc_ord[d] as u32,
+                    ))
+                } else {
+                    None
+                }
+            }
+        };
+        let (doc_len, doc_ord) = match doc_shape {
+            Some(shape) => shape,
+            None => continue,
         };
         let mut marks: Vec<Mark> = Vec::new();
         let contrib = eval_query_marks(
@@ -2904,7 +3535,7 @@ pub fn evaluate_index_gen(
             &infos,
             weights,
             did,
-            doc.len,
+            doc_len,
             avg_len,
             need_marks,
             &mut marks,
@@ -2913,7 +3544,7 @@ pub fn evaluate_index_gen(
             hits.push(MarkedHit {
                 hit: Hit {
                     score: -contrib,
-                    ord: doc.ord,
+                    ord: doc_ord,
                     did,
                 },
                 marks,
@@ -2931,6 +3562,31 @@ pub fn evaluate_index_gen(
     });
     hits.truncate(limit as usize);
     Ok(hits)
+}
+
+pub fn evaluate_index_gen(
+    idx: &Index,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+    need_marks: bool,
+) -> Result<Vec<MarkedHit>, String> {
+    let mut bad = false;
+    evaluate_core(
+        &EvalSource::Index(idx),
+        &idx.tokenizer,
+        &idx.columns,
+        table_columns,
+        idx.n_docs,
+        idx.total_len,
+        idx.next_did,
+        query,
+        limit,
+        weights,
+        need_marks,
+        &mut bad,
+    )
 }
 
 pub fn evaluate_index(
@@ -3448,10 +4104,205 @@ pub fn lane128_sub(data: &[u8], pos: usize, len: usize) -> [u8; 16] {
     out
 }
 
+// Streaming lane64/lane128: the same four-lane
+// recurrences fed in pieces, so a checksum or
+// fingerprint over many parts never materializes
+// the concatenation (persist payload, fingerprint
+// key list, row-key framing). Full 32-byte blocks
+// fold exactly as lane64_sub/lane128_sub; the
+// buffered tail (< 32 bytes) folds as the
+// 8-byte-then-byte remainder, and the total
+// length enters the final mix, so chunking is
+// unobservable. Selftests pin stream == sub over
+// several chunkings.
+#[derive(Drop, Clone)]
+pub struct Lane64 {
+    h: [u64; 4],
+    buf: [u8; 32],
+    buf_len: usize,
+    total: u64,
+}
+
+impl Lane64 {
+    pub fn new() -> Lane64 {
+        Lane64 {
+            h: [
+                0xcbf29ce484222325,
+                0x9e3779b97f4a7c15,
+                0xc2b2ae3d27d4eb4f,
+                0x165667b19e3779f9,
+            ],
+            buf: [0; 32],
+            buf_len: 0,
+            total: 0,
+        }
+    }
+
+    fn block(&mut self, data: &[u8], pos: usize) {
+        let mut lane: usize = 0;
+        while lane < 4 {
+            self.h[lane] = (self.h[lane]
+                ^ load_le64(data, pos + 8 * lane))
+            .wrapping_mul(LANE64_PRIME);
+            lane += 1;
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.total += data.len() as u64;
+        if self.buf_len > 0 {
+            let take = (32 - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take]
+                .copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            data = &data[take..];
+            if self.buf_len == 32 {
+                let buf = self.buf;
+                self.block(&buf, 0);
+                self.buf_len = 0;
+            }
+        }
+        while data.len() >= 32 {
+            self.block(data, 0);
+            data = &data[32..];
+        }
+        if !data.is_empty() {
+            self.buf[..data.len()].copy_from_slice(data);
+            self.buf_len = data.len();
+        }
+    }
+
+    pub fn finish(&self) -> u64 {
+        let mut h0 = self.h[0];
+        let tail = &self.buf[..self.buf_len];
+        let mut i: usize = 0;
+        while i + 8 <= tail.len() {
+            h0 = (h0 ^ load_le64(tail, i))
+                .wrapping_mul(LANE64_PRIME);
+            i += 8;
+        }
+        while i < tail.len() {
+            h0 = (h0 ^ (tail[i] as u64))
+                .wrapping_mul(LANE64_PRIME);
+            i += 1;
+        }
+        let mut h = (h0 ^ self.h[1]).wrapping_mul(LANE64_PRIME);
+        h = (h ^ self.h[2]).wrapping_mul(LANE64_PRIME);
+        h = (h ^ self.h[3]).wrapping_mul(LANE64_PRIME);
+        h ^ self.total
+    }
+}
+
+#[derive(Drop, Clone)]
+pub struct Lane128 {
+    h: [u64; 4],
+    g: [u64; 4],
+    buf: [u8; 32],
+    buf_len: usize,
+    total: u64,
+}
+
+impl Lane128 {
+    pub fn new() -> Lane128 {
+        Lane128 {
+            h: [
+                0xcbf29ce484222325,
+                0x9e3779b97f4a7c15,
+                0xc2b2ae3d27d4eb4f,
+                0x165667b19e3779f9,
+            ],
+            g: [
+                0x84222325cbf29ce4,
+                0x9fb21c651e98df25,
+                0x9e3779b185ebca87,
+                0xc2b2ae3d27d4eb4f,
+            ],
+            buf: [0; 32],
+            buf_len: 0,
+            total: 0,
+        }
+    }
+
+    fn block(&mut self, data: &[u8], pos: usize) {
+        let mut lane: usize = 0;
+        while lane < 4 {
+            let w = load_le64(data, pos + 8 * lane);
+            self.h[lane] = (self.h[lane] ^ w)
+                .wrapping_mul(LANE64_PRIME);
+            self.g[lane] = (self.g[lane] ^ w)
+                .wrapping_mul(LANE128_PRIME2);
+            lane += 1;
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.total += data.len() as u64;
+        if self.buf_len > 0 {
+            let take = (32 - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take]
+                .copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            data = &data[take..];
+            if self.buf_len == 32 {
+                let buf = self.buf;
+                self.block(&buf, 0);
+                self.buf_len = 0;
+            }
+        }
+        while data.len() >= 32 {
+            self.block(data, 0);
+            data = &data[32..];
+        }
+        if !data.is_empty() {
+            self.buf[..data.len()].copy_from_slice(data);
+            self.buf_len = data.len();
+        }
+    }
+
+    pub fn finish(&self) -> [u8; 16] {
+        let mut h0 = self.h[0];
+        let mut g0 = self.g[0];
+        let tail = &self.buf[..self.buf_len];
+        let mut i: usize = 0;
+        while i + 8 <= tail.len() {
+            let w = load_le64(tail, i);
+            h0 = (h0 ^ w).wrapping_mul(LANE64_PRIME);
+            g0 = (g0 ^ w).wrapping_mul(LANE128_PRIME2);
+            i += 8;
+        }
+        while i < tail.len() {
+            let b = tail[i] as u64;
+            h0 = (h0 ^ b).wrapping_mul(LANE64_PRIME);
+            g0 = (g0 ^ b).wrapping_mul(LANE128_PRIME2);
+            i += 1;
+        }
+        let mut h = (h0 ^ self.h[1]).wrapping_mul(LANE64_PRIME);
+        h = (h ^ self.h[2]).wrapping_mul(LANE64_PRIME);
+        h = (h ^ self.h[3]).wrapping_mul(LANE64_PRIME);
+        h ^= self.total;
+        let mut g =
+            (g0 ^ self.g[1]).wrapping_mul(LANE128_PRIME2);
+        g = (g ^ self.g[2]).wrapping_mul(LANE128_PRIME2);
+        g = (g ^ self.g[3]).wrapping_mul(LANE128_PRIME2);
+        g ^= self.total.wrapping_mul(LANE64_PRIME);
+        let mut out = [0u8; 16];
+        let mut k: usize = 0;
+        while k < 8 {
+            out[k] = (h >> (56 - 8 * (k as u32))) as u8;
+            out[8 + k] = (g >> (56 - 8 * (k as u32))) as u8;
+            k += 1;
+        }
+        out
+    }
+}
+
 pub fn hex_of_bytes(data: &[u8]) -> String {
-    let mut s = String::new();
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut s = String::with_capacity(data.len() * 2);
     for b in data {
-        s.push_str(&format!("{:02x}", b));
+        let b = *b;
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 15) as usize] as char);
     }
     s
 }
@@ -3492,9 +4343,29 @@ pub fn row_key_framing(row: &[Cell]) -> Vec<u8> {
     out
 }
 
+// Same framing bytes as row_key_framing, fed to
+// the streaming lane128 in place: no per-row
+// framing Vec on the sync/build path.
 pub fn row_key_digest(row: &[Cell]) -> [u8; 16] {
-    let framing = row_key_framing(row);
-    lane128_sub(&framing, 0, framing.len())
+    let mut lane = Lane128::new();
+    for cell in row {
+        match cell {
+            Cell::Null => lane.update(b"N;"),
+            Cell::Int(i) => {
+                lane.update(b"I");
+                lane.update(format!("{}", i).as_bytes());
+                lane.update(b";");
+            }
+            Cell::Text(s) => {
+                lane.update(b"T");
+                lane.update(format!("{}", s.len()).as_bytes());
+                lane.update(b":");
+                lane.update(s.as_bytes());
+                lane.update(b";");
+            }
+        }
+    }
+    lane.finish()
 }
 
 // hex(digest) ^ "#" ^ occ (key_of_digest).
@@ -3508,31 +4379,52 @@ pub fn row_key_base(row: &[Cell]) -> String {
 
 // (key, ord, row) with occurrence suffixes, so
 // identical duplicate rows are distinct docs and
-// any cell change is a remove+add.
+// any cell change is a remove+add. Keys are the
+// compact DocKey form: no per-row key String is
+// allocated on the build path.
 pub fn keyed_rows(
     rows: &Vec<Vec<Cell>>,
-) -> Vec<(String, u32, Vec<Cell>)> {
-    let mut seen: Vec<([u8; 16], i64)> = Vec::new();
-    let mut out: Vec<(String, u32, Vec<Cell>)> = Vec::new();
+) -> Vec<(DocKey, u32, Vec<Cell>)> {
+    let mut seen: HashMap<[u8; 16], i64> =
+        HashMap::with_capacity(rows.len());
+    let mut out: Vec<(DocKey, u32, Vec<Cell>)> =
+        Vec::with_capacity(rows.len());
     for (ord, row) in rows.iter().enumerate() {
         let digest = row_key_digest(row);
-        let mut occ: i64 = 0;
-        let mut found = false;
-        for entry in seen.iter_mut() {
-            if entry.0 == digest {
-                occ = entry.1;
-                entry.1 += 1;
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            seen.push((digest, 1));
-        }
+        // next occurrence count for this digest;
+        // first sighting is occurrence 0
+        let next = seen.entry(digest).or_insert(0);
+        let occ = *next;
+        *next += 1;
         out.push((
-            key_of_digest(&digest, occ),
+            DocKey::Digest(digest, occ as u64),
             ord as u32,
             row.clone(),
+        ));
+    }
+    out
+}
+
+// Borrowed form: sync reads rows in place, no
+// per-row clone on the build path (the owned
+// keyed_rows above stays for callers that need
+// the rows themselves).
+pub fn keyed_rows_ref<'a>(
+    rows: &'a Vec<Vec<Cell>>,
+) -> Vec<(DocKey, u32, &'a Vec<Cell>)> {
+    let mut seen: HashMap<[u8; 16], i64> =
+        HashMap::with_capacity(rows.len());
+    let mut out: Vec<(DocKey, u32, &'a Vec<Cell>)> =
+        Vec::with_capacity(rows.len());
+    for (ord, row) in rows.iter().enumerate() {
+        let digest = row_key_digest(row);
+        let next = seen.entry(digest).or_insert(0);
+        let occ = *next;
+        *next += 1;
+        out.push((
+            DocKey::Digest(digest, occ as u64),
+            ord as u32,
+            row,
         ));
     }
     out
@@ -3547,23 +4439,96 @@ pub fn fingerprint_of(
     tokenizer: &Tokenizer,
     keys: &[String],
 ) -> String {
-    let mut buf: Vec<u8> = Vec::new();
-    buf.extend_from_slice(TOKENIZER_VERSION.as_bytes());
-    buf.push(0);
-    buf.extend_from_slice(
-        string_of_tokenizer(tokenizer).as_bytes(),
-    );
-    buf.push(0);
-    buf.extend_from_slice(table.as_bytes());
+    let refs: Vec<&str> =
+        keys.iter().map(|k| k.as_str()).collect();
+    fingerprint_of_strs(table, columns, tokenizer, &refs)
+}
+
+fn fingerprint_lane(
+    table: &str,
+    columns: &[String],
+    tokenizer: &Tokenizer,
+) -> Lane128 {
+    let mut lane = Lane128::new();
+    lane.update(TOKENIZER_VERSION.as_bytes());
+    lane.update(&[0]);
+    lane.update(string_of_tokenizer(tokenizer).as_bytes());
+    lane.update(&[0]);
+    lane.update(table.as_bytes());
     for column in columns {
-        buf.push(0);
-        buf.extend_from_slice(column.as_bytes());
+        lane.update(&[0]);
+        lane.update(column.as_bytes());
     }
+    lane
+}
+
+pub fn fingerprint_of_strs(
+    table: &str,
+    columns: &[String],
+    tokenizer: &Tokenizer,
+    keys: &[&str],
+) -> String {
+    // streamed: the old form concatenated every
+    // key into one Vec first (~35 bytes per doc)
+    let mut lane = fingerprint_lane(table, columns, tokenizer);
     for key in keys {
-        buf.push(0);
-        buf.extend_from_slice(key.as_bytes());
+        lane.update(&[0]);
+        lane.update(key.as_bytes());
     }
-    hex_of_bytes(&lane128_sub(&buf, 0, buf.len()))
+    hex_of_bytes(&lane.finish())
+}
+
+// Fingerprint over compact keys: a Digest key
+// feeds its canonical hex#occ bytes from a stack
+// buffer, a Raw key its string -- byte-identical
+// to fingerprint_of_strs over key_string()s, with
+// no per-key String and no concatenated buffer.
+fn lane_update_key(lane: &mut Lane128, key: &DocKey) {
+    const HEX: &[u8] = b"0123456789abcdef";
+    lane.update(&[0]);
+    match key {
+        DocKey::Digest(digest, occ) => {
+            let mut hex = [0u8; 32];
+            let mut i: usize = 0;
+            while i < 16 {
+                hex[2 * i] = HEX[(digest[i] >> 4) as usize];
+                hex[2 * i + 1] = HEX[(digest[i] & 15) as usize];
+                i += 1;
+            }
+            lane.update(&hex);
+            lane.update(b"#");
+            lane.update(format!("{}", occ).as_bytes());
+        }
+        DocKey::Raw(s) => lane.update(s.as_bytes()),
+    }
+}
+
+pub fn fingerprint_of_keys(
+    table: &str,
+    columns: &[String],
+    tokenizer: &Tokenizer,
+    keys: &[DocKey],
+) -> String {
+    let mut lane = fingerprint_lane(table, columns, tokenizer);
+    for key in keys {
+        lane_update_key(&mut lane, key);
+    }
+    hex_of_bytes(&lane.finish())
+}
+
+// The sync form: keys straight out of the keyed
+// rows, no collected key list at all.
+pub fn fingerprint_of_keyed(
+    table: &str,
+    columns: &[String],
+    tokenizer: &Tokenizer,
+    keyed: &Vec<(DocKey, u32, &Vec<Cell>)>,
+) -> String {
+    let mut lane = fingerprint_lane(table, columns, tokenizer);
+    for (key, _, _) in keyed {
+        lane_update_key(&mut lane, key);
+    }
+    hex_of_bytes(&lane.finish())
 }
 
 pub fn cell_text(row: &[Cell], col_idx: usize) -> String {
@@ -3576,15 +4541,61 @@ pub fn cell_text(row: &[Cell], col_idx: usize) -> String {
 
 // ---- incremental sync / refresh / compact ----
 
-fn doc_did_by_key(idx: &Index, key: &str) -> Option<u32> {
-    for slot in &idx.docs {
-        if let Some(doc) = slot {
-            if doc.key == key {
-                return Some(doc.did);
+// key -> did over live docs, first doc in slot
+// order wins on duplicate keys (the old linear
+// doc_did_by_key scan's answer), built once per
+// sync/refresh instead of scanned per row.
+// Digest keys hash as (digest, occ) with no
+// String materialized; Raw keys (direct add_doc /
+// crafted sidecar only) keep a small side list.
+#[derive(Drop)]
+struct DidByKey {
+    digest: HashMap<([u8; 16], u64), u32>,
+    raw: Vec<(String, u32)>,
+}
+
+impl DidByKey {
+    fn get(&self, key: &DocKey) -> Option<u32> {
+        match key {
+            DocKey::Digest(digest, occ) => {
+                self.digest.get(&(*digest, *occ)).copied()
+            }
+            DocKey::Raw(s) => self
+                .raw
+                .iter()
+                .find(|(k, _)| k == s)
+                .map(|(_, did)| *did),
+        }
+    }
+
+    // First wins, as did_by_key's build: a keyed
+    // row that was just added resolves later
+    // duplicates to itself, never overwritten.
+    fn insert(&mut self, key: &DocKey, did: u32) {
+        match key {
+            DocKey::Digest(digest, occ) => {
+                self.digest.entry((*digest, *occ)).or_insert(did);
+            }
+            DocKey::Raw(s) => {
+                if !self.raw.iter().any(|(k, _)| k == s) {
+                    self.raw.push((s.clone(), did));
+                }
             }
         }
     }
-    None
+}
+
+fn did_by_key(idx: &Index) -> DidByKey {
+    let mut map = DidByKey {
+        digest: HashMap::with_capacity(idx.docs.len()),
+        raw: Vec::new(),
+    };
+    for slot in &idx.docs {
+        if let Some(doc) = slot {
+            map.insert(&doc.key, doc.did);
+        }
+    }
+    map
 }
 
 // compact_dids: renumber densely when the id space
@@ -3635,6 +4646,31 @@ pub fn compact_dids(idx: &mut Index) {
     idx.next_did = next;
 }
 
+// shrink_index: return growth slack after a
+// build-shaped sync (docs/postings Vec
+// capacities roughly double their lengths while
+// building; Positions inline the first two, only
+// Many carries a Vec to shrink).
+pub fn shrink_index(idx: &mut Index) {
+    idx.docs.shrink_to_fit();
+    idx.columns.shrink_to_fit();
+    for slot in idx.docs.iter_mut() {
+        if let Some(doc) = slot {
+            doc.shrink_extra();
+        }
+    }
+    for entries in idx.postings.values_mut() {
+        entries.shrink_to_fit();
+        for entry in entries.iter_mut() {
+            entry.positions.shrink_to_fit();
+        }
+    }
+    if let Some(lz) = &mut idx.lazy {
+        lz.blob.shrink_to_fit();
+        lz.dir.shrink_to_fit();
+    }
+}
+
 // sync_index_keyed: diff live keyed rows against
 // indexed docs, apply only added/removed, refresh
 // ordinals of survivors in place. Returns whether
@@ -3643,18 +4679,78 @@ pub fn compact_dids(idx: &mut Index) {
 // rewritten every sync.
 pub fn sync_index_keyed(
     idx: &mut Index,
-    keyed: &Vec<(String, u32, Vec<Cell>)>,
+    keyed: &Vec<(DocKey, u32, &Vec<Cell>)>,
     col_idxs: &[usize],
 ) -> bool {
-    let live: Vec<&str> =
-        keyed.iter().map(|(k, _, _)| k.as_str()).collect();
+    // built at entry, before removals: a removed
+    // doc's key is by construction not in keyed,
+    // so its stale entry is never queried below
+    let mut by_key = did_by_key(idx);
+    // removed set first, in its own scope: the
+    // live-key hash set is build-peak sized
+    // (one bucket array per keyed row) and must
+    // not stay resident under the add loop below.
+    // A fresh index has nothing to remove and
+    // skips the set entirely.
     let mut removed: Vec<u32> = Vec::new();
-    for slot in &idx.docs {
-        if let Some(doc) = slot {
-            if !live.contains(&doc.key.as_str()) {
-                removed.push(doc.did);
+    if idx.n_docs > 0 {
+        let mut live: HashSet<([u8; 16], u64)> =
+            HashSet::with_capacity(keyed.len());
+        let mut live_raw: Vec<&str> = Vec::new();
+        for (key, _, _) in keyed {
+            match key {
+                DocKey::Digest(digest, occ) => {
+                    live.insert((*digest, *occ));
+                }
+                DocKey::Raw(s) => live_raw.push(s.as_str()),
             }
         }
+        for slot in &idx.docs {
+            if let Some(doc) = slot {
+                let is_live = match &doc.key {
+                    DocKey::Digest(digest, occ) => {
+                        live.contains(&(*digest, *occ))
+                    }
+                    DocKey::Raw(s) => {
+                        live_raw.contains(&s.as_str())
+                    }
+                };
+                if !is_live {
+                    removed.push(doc.did);
+                }
+            }
+        }
+    }
+    // by_key only grows during the add loop when
+    // a later keyed row can repeat a key (the
+    // duplicate-resolution shape); keyed rows
+    // from rows are unique by occurrence, so the
+    // common build keeps by_key at its initial
+    // size instead of growing a second hash map
+    // beside the index. The duplicate scan is a
+    // sorted key copy, dropped before the loop.
+    let has_dup_keys = {
+        let mut seen: Vec<([u8; 16], u64)> = Vec::new();
+        let mut seen_raw: Vec<&str> = Vec::new();
+        for (key, _, _) in keyed {
+            match key {
+                DocKey::Digest(digest, occ) => {
+                    seen.push((*digest, *occ))
+                }
+                DocKey::Raw(s) => seen_raw.push(s.as_str()),
+            }
+        }
+        seen.sort();
+        seen_raw.sort();
+        seen.windows(2).any(|pair| pair[0] == pair[1])
+            || seen_raw
+                .windows(2)
+                .any(|pair| pair[0] == pair[1])
+    };
+    if idx.docs.is_empty() && keyed.len() > 1024 {
+        // fresh build: docs Vec at final size, no
+        // doubling growth transient under the peak
+        idx.docs.reserve(keyed.len());
     }
     let n_removed = removed.len() as i64;
     // Phase 254: removals need complete doc terms,
@@ -3668,20 +4764,28 @@ pub fn sync_index_keyed(
     }
     let mut added: i64 = 0;
     for (key, ord, row) in keyed {
-        match doc_did_by_key(idx, key) {
+        match by_key.get(key) {
             Some(did) => {
                 if let Some(Some(doc)) =
                     idx.docs.get_mut(did as usize)
                 {
                     if !idx.rows_lazy {
-                        doc.row = row.clone();
+                        doc.set_row((*row).clone());
                     }
                     doc.ord = *ord;
                 }
             }
             None => {
                 added += 1;
-                add_doc_row(idx, key, *ord, row, col_idxs);
+                let did = add_doc_row_keyed(
+                    idx, key, *ord, row, col_idxs,
+                );
+                // a later duplicate keyed row now
+                // resolves to this doc, as the old
+                // rescan of idx.docs would find it
+                if has_dup_keys {
+                    by_key.insert(key, did);
+                }
             }
         }
     }
@@ -3689,20 +4793,22 @@ pub fn sync_index_keyed(
         idx.last_added = added;
         idx.last_removed = n_removed;
     }
-    let keys: Vec<String> =
-        keyed.iter().map(|(k, _, _)| k.clone()).collect();
-    idx.fingerprint = fingerprint_of(
-        &idx.table.clone(),
-        &idx.columns.clone(),
-        &idx.tokenizer.clone(),
-        &keys,
+    let fingerprint = fingerprint_of_keyed(
+        &idx.table,
+        &idx.columns,
+        &idx.tokenizer,
+        keyed,
     );
+    idx.fingerprint = fingerprint;
     if idx.next_did > 1024
         && (idx.next_did as i64) > 4 * (idx.n_docs + 16)
     {
         materialize_postings(idx);
     }
     compact_dids(idx);
+    if added >= 1024 {
+        shrink_index(idx);
+    }
     added > 0 || n_removed > 0
 }
 
@@ -3711,7 +4817,7 @@ pub fn sync_index(
     rows: &Vec<Vec<Cell>>,
     col_idxs: &[usize],
 ) -> bool {
-    sync_index_keyed(idx, &keyed_rows(rows), col_idxs)
+    sync_index_keyed(idx, &keyed_rows_ref(rows), col_idxs)
 }
 
 // refresh_docs: fingerprint already matched, only
@@ -3720,19 +4826,20 @@ pub fn sync_index(
 // walk stops at the first miss, as List.for_all.
 pub fn refresh_docs(
     idx: &mut Index,
-    keyed: &Vec<(String, u32, Vec<Cell>)>,
+    keyed: &Vec<(DocKey, u32, &Vec<Cell>)>,
 ) -> bool {
     if idx.n_docs != keyed.len() as i64 {
         return false;
     }
+    let by_key = did_by_key(idx);
     for (key, ord, row) in keyed {
-        match doc_did_by_key(idx, key) {
+        match by_key.get(key) {
             Some(did) => {
                 if let Some(Some(doc)) =
                     idx.docs.get_mut(did as usize)
                 {
                     if !idx.rows_lazy {
-                        doc.row = row.clone();
+                        doc.set_row((*row).clone());
                     }
                     doc.ord = *ord;
                 }
@@ -3794,62 +4901,67 @@ fn hex_val(c: u8) -> i64 {
     }
 }
 
-// put_key / bw_key: compact form is exactly a
-// 32-char lowercase hex digest, '#', canonical
-// non-negative decimal occurrence (no leading zero
-// unless "0", at most 18 digits).
-fn put_key(out: &mut Vec<u8>, key: &str) {
-    let b = key.as_bytes();
-    let n = b.len();
-    let mut occ: Option<u64> = None;
-    if n >= 34 && b[32] == b'#' {
-        let mut valid = true;
-        let mut i: usize = 0;
-        while i < 32 {
-            if hex_val(b[i]) < 0 {
-                valid = false;
-            }
-            i += 1;
+// put_key / bw_key: a Digest key writes flag 1
+// plus the 16 digest bytes and the occurrence
+// varint; a Raw key flag 0 plus the string. The
+// compact/raw split is parse_doc_key's, identical
+// to the old string-scanning encoder's.
+fn put_key(out: &mut Vec<u8>, key: &DocKey) {
+    match key {
+        DocKey::Digest(digest, occ) => {
+            out.push(1);
+            out.extend_from_slice(digest);
+            put_varint(out, *occ);
         }
-        if n > 34 && b[33] == b'0' {
-            valid = false;
-        }
-        if n - 33 > 18 {
-            valid = false;
-        }
-        let mut v: u64 = 0;
-        let mut i: usize = 33;
-        while i < n {
-            let c = b[i];
-            if c < b'0' || c > b'9' {
-                valid = false;
-            } else {
-                v = v * 10 + (c - b'0') as u64;
-            }
-            i += 1;
-        }
-        if valid {
-            occ = Some(v);
+        DocKey::Raw(s) => {
+            out.push(0);
+            put_str(out, s);
         }
     }
-    match occ {
-        Some(v) => {
-            out.push(1);
-            let mut i: usize = 0;
-            while i < 16 {
-                out.push(
-                    ((hex_val(b[2 * i]) << 4)
-                        | hex_val(b[2 * i + 1]))
-                        as u8,
-                );
-                i += 1;
-            }
-            put_varint(out, v);
-        }
-        None => {
-            out.push(0);
-            put_str(out, key);
-        }
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put_varint(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn varint_len(mut n: u64) -> usize {
+    let mut len: usize = 1;
+    while n >= 128 {
+        n >>= 7;
+        len += 1;
+    }
+    len
+}
+
+// Encoded length of one segment's positions:
+// first absolute, then deltas (the old encoder's
+// i64 difference cast to u64, wrap included).
+fn positions_encoded_len(positions: &Positions) -> usize {
+    let mut len: usize = 0;
+    let mut prev: i64 = 0;
+    for (i, pos) in positions.as_slice().iter().enumerate() {
+        let v = if i == 0 {
+            *pos as i64
+        } else {
+            *pos as i64 - prev
+        };
+        len += varint_len(v as u64);
+        prev = *pos as i64;
+    }
+    len
+}
+
+fn put_positions(out: &mut Vec<u8>, positions: &Positions) {
+    let mut prev: i64 = 0;
+    for (i, pos) in positions.as_slice().iter().enumerate() {
+        let v = if i == 0 {
+            *pos as i64
+        } else {
+            *pos as i64 - prev
+        };
+        put_varint(out, v as u64);
+        prev = *pos as i64;
     }
 }
 
@@ -3870,10 +4982,50 @@ fn put_trust(out: &mut Vec<u8>, trust: &Option<TrustStat>) {
 // field (offset, length) for the preencode patch.
 // Tokens with no entries are skipped: OCaml never
 // holds an empty posting cell (remove drops it).
+//
+// Memory shape: the blob Vec is pre-sized from the
+// resident counts (no doubling growth transient),
+// the token directory borrows token bytes from
+// the postings keys / lazy blob (no cloned token
+// Strings), and a token whose entries are in
+// non-decreasing did order -- every build/sync/
+// decode shape -- encodes its did runs directly
+// into the blob with an arithmetically computed
+// body length: no per-token groups Vec, no
+// did->group HashMap, no separate body Vec copied
+// into the blob. A non-monotonic entry list
+// (crafted sidecar only) keeps the old grouping
+// path. Blob bytes are unchanged in both paths:
+// groups are first-appearance did order with
+// segments in entry order, which for monotonic
+// entries is exactly the run order.
 pub fn encode_index_blob_gen(
     idx: &Index,
 ) -> (Vec<u8>, usize, usize) {
-    let mut out: Vec<u8> = Vec::new();
+    let mut estimate: usize = 256
+        + idx.table.len()
+        + idx.fingerprint.len()
+        + (idx.next_did as usize) * 22;
+    for column in &idx.columns {
+        estimate += column.len() + 2;
+    }
+    for (token, entries) in &idx.postings {
+        if entries.is_empty() {
+            continue;
+        }
+        estimate += token.len() + 8;
+        for entry in entries {
+            estimate += 6 + entry.positions.len() * 2;
+        }
+    }
+    if let Some(lz) = &idx.lazy {
+        for e in &lz.dir {
+            if !e.consumed {
+                estimate += e.tok_len + e.ent_len + 4;
+            }
+        }
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(estimate);
     put_str(&mut out, &idx.table);
     put_varint(&mut out, idx.columns.len() as u64);
     for column in &idx.columns {
@@ -3901,28 +5053,48 @@ pub fn encode_index_blob_gen(
     // materialized tokens plus still-lazy ones
     // (phase 254: lazy entry bytes copy verbatim,
     // never decoded at persist); a token in both
-    // (joined by add_doc) is materialized-only
-    let lazy_entries = lazy_dir_entries(idx);
-    let mut tokens: Vec<String> = idx
-        .postings
-        .iter()
-        .filter(|(_, entries)| !entries.is_empty())
-        .map(|(token, _)| token.clone())
-        .collect();
-    for (token, _, _) in &lazy_entries {
-        if !tokens.contains(token) {
-            tokens.push(token.clone());
+    // (joined by add_doc) is materialized-only.
+    // Borrowed bytes: a lazy token that is not
+    // valid UTF-8 reads as the empty token, exactly
+    // lazy_dir_entries' unwrap_or_default shape.
+    let mut tokens: Vec<&[u8]> =
+        Vec::with_capacity(idx.postings.len());
+    for (token, entries) in &idx.postings {
+        if !entries.is_empty() {
+            tokens.push(token.as_bytes());
         }
     }
+    if let Some(lz) = &idx.lazy {
+        for e in &lz.dir {
+            if !e.consumed {
+                let slice =
+                    &lz.blob[e.tok_off..e.tok_off + e.tok_len];
+                if std::str::from_utf8(slice).is_ok() {
+                    tokens.push(slice);
+                } else {
+                    tokens.push(b"");
+                }
+            }
+        }
+    }
+    // same token set as the old contains-guarded
+    // merge (non-empty postings union lazy), in
+    // the same sorted order (String order is byte
+    // order); blob bytes unchanged
     tokens.sort();
+    tokens.dedup();
     put_varint(&mut out, tokens.len() as u64);
     for token in &tokens {
-        put_str(&mut out, token);
-        if !idx.postings.contains_key(token) {
+        put_bytes(&mut out, token);
+        // postings keys and valid lazy tokens are
+        // UTF-8; the empty fallback is too
+        let token_str =
+            std::str::from_utf8(token).unwrap_or("");
+        if !idx.postings.contains_key(token_str) {
             // still-lazy: verbatim entry range
             let mut copied = false;
             if let Some(lz) = &idx.lazy {
-                if let Some(at) = lazy_dir_index(lz, token) {
+                if let Some(at) = lazy_dir_index(lz, token_str) {
                     let e = &lz.dir[at];
                     put_varint(&mut out, e.ent_len as u64);
                     out.extend_from_slice(
@@ -3935,24 +5107,85 @@ pub fn encode_index_blob_gen(
                 continue;
             }
         }
-        let entries = &idx.postings[token];
-        // group segments by did, first-appearance
+        let entries = &idx.postings[token_str];
+        let monotonic = entries
+            .windows(2)
+            .all(|pair| pair[0].did <= pair[1].did);
+        if monotonic {
+            // did runs are the groups; compute the
+            // body length, then write it in place
+            let mut n_groups: u64 = 0;
+            let mut body_len: usize = 0;
+            let mut i: usize = 0;
+            while i < entries.len() {
+                let entry_did = entries[i].did;
+                let mut j = i;
+                while j < entries.len()
+                    && entries[j].did == entry_did
+                {
+                    j += 1;
+                }
+                n_groups += 1;
+                body_len += varint_len(entry_did as u64)
+                    + varint_len((j - i) as u64);
+                for seg in &entries[i..j] {
+                    body_len += varint_len(seg.col as u64)
+                        + varint_len(
+                            seg.positions.len() as u64,
+                        )
+                        + positions_encoded_len(&seg.positions);
+                }
+                i = j;
+            }
+            body_len += varint_len(n_groups);
+            put_varint(&mut out, body_len as u64);
+            put_varint(&mut out, n_groups);
+            let mut i: usize = 0;
+            while i < entries.len() {
+                let entry_did = entries[i].did;
+                let mut j = i;
+                while j < entries.len()
+                    && entries[j].did == entry_did
+                {
+                    j += 1;
+                }
+                put_varint(&mut out, entry_did as u64);
+                put_varint(&mut out, (j - i) as u64);
+                for seg in &entries[i..j] {
+                    put_varint(&mut out, seg.col as u64);
+                    put_varint(
+                        &mut out,
+                        seg.positions.len() as u64,
+                    );
+                    put_positions(&mut out, &seg.positions);
+                }
+                i = j;
+            }
+            continue;
+        }
+        // non-monotonic (crafted): group segments
+        // by did in one pass, first-appearance
         // order for dids and segments alike (the
-        // OCaml posting-cell entry order)
-        let mut dids: Vec<u32> = Vec::new();
+        // OCaml posting-cell entry order; blob
+        // bytes unchanged)
+        let mut groups: Vec<(u32, Vec<&Posting>)> =
+            Vec::new();
+        let mut group_of: HashMap<u32, usize> =
+            HashMap::with_capacity(entries.len());
         for entry in entries {
-            if !dids.contains(&entry.did) {
-                dids.push(entry.did);
+            match group_of.get(&entry.did).copied() {
+                Some(g) => groups[g].1.push(entry),
+                None => {
+                    group_of
+                        .insert(entry.did, groups.len());
+                    groups.push((entry.did, vec![entry]));
+                }
             }
         }
         let mut body: Vec<u8> = Vec::new();
-        put_varint(&mut body, dids.len() as u64);
-        for entry_did in &dids {
+        put_varint(&mut body, groups.len() as u64);
+        for (entry_did, segs) in &groups {
             put_varint(&mut body, *entry_did as u64);
-            let segs: Vec<&Posting> = entries
-                .iter()
-                .filter(|e| e.did == *entry_did)
-                .collect();
             put_varint(&mut body, segs.len() as u64);
             for seg in segs {
                 put_varint(&mut body, seg.col as u64);
@@ -3960,16 +5193,7 @@ pub fn encode_index_blob_gen(
                     &mut body,
                     seg.positions.len() as u64,
                 );
-                let mut prev: i64 = 0;
-                for (i, pos) in seg.positions.iter().enumerate() {
-                    let v = if i == 0 {
-                        *pos as i64
-                    } else {
-                        *pos as i64 - prev
-                    };
-                    put_varint(&mut body, v as u64);
-                    prev = *pos as i64;
-                }
+                put_positions(&mut body, &seg.positions);
             }
         }
         put_varint(&mut out, body.len() as u64);
@@ -3985,7 +5209,7 @@ pub fn encode_index_blob(idx: &Index) -> Vec<u8> {
 // patch_preencoded_trust: false when the new field
 // does not fit the reserved length exactly.
 pub fn patch_preencoded_trust(
-    blob: &mut Vec<u8>,
+    blob: &mut [u8],
     trust_off: usize,
     trust_len: usize,
     trust: &Option<TrustStat>,
@@ -4062,13 +5286,37 @@ impl<'a> Cursor<'a> {
         }
         Some(f64::from_bits(bits))
     }
-    fn key(&mut self) -> Option<String> {
+    fn key(&mut self) -> Option<DocKey> {
         match self.byte()? {
-            0 => self.string(),
+            // a raw string that is compact-shaped
+            // parses to Digest; key_string and the
+            // re-encoding are the old ones either way
+            0 => Some(parse_doc_key(&self.string()?)),
             1 => {
-                let raw = self.bytes(16)?.to_vec();
+                let raw = self.bytes(16)?;
+                let mut digest = [0u8; 16];
+                digest.copy_from_slice(raw);
                 let occ = self.varint()?;
-                Some(format!("{}#{}", hex_of_bytes(&raw), occ))
+                Some(DocKey::Digest(digest, occ))
+            }
+            _ => None,
+        }
+    }
+    // key() without materializing it (packed
+    // create discards doc keys); the raw form's
+    // UTF-8 validation is kept, allocation-free.
+    fn skip_key(&mut self) -> Option<()> {
+        match self.byte()? {
+            0 => {
+                let n = self.varint()? as usize;
+                let raw = self.bytes(n)?;
+                std::str::from_utf8(raw).ok()?;
+                Some(())
+            }
+            1 => {
+                self.bytes(16)?;
+                self.varint()?;
+                Some(())
             }
             _ => None,
         }
@@ -4123,18 +5371,31 @@ fn decode_entries(
     if n_entries > blob_len as u64 {
         return None;
     }
-    let mut out: Vec<Posting> = Vec::new();
-    let mut seen_dids: Vec<u32> = Vec::new();
+    // Duplicate-did refusal in O(1) per entry: a
+    // Vec contains scan here made decoding a
+    // common token quadratic in its document
+    // frequency (20k docs = ~200M compares per
+    // token, the packed phrase/bm25 regression:
+    // the materialized path never decodes, so it
+    // never paid it). The set holds exactly the
+    // dids the scan held; refusal is unchanged.
+    // Capacity is capped so a crafted entry count
+    // cannot force a huge pre-allocation.
+    let mut out: Vec<Posting> =
+        Vec::with_capacity((n_entries as usize).min(8192));
+    let mut seen_dids: HashSet<u32> =
+        HashSet::with_capacity(
+            (n_entries as usize).min(8192),
+        );
     let mut e: u64 = 0;
     while e < n_entries {
         let did = cur.varint()?;
         if did >= n_slots || did > u32::MAX as u64 {
             return None;
         }
-        if seen_dids.contains(&(did as u32)) {
+        if !seen_dids.insert(did as u32) {
             return None;
         }
-        seen_dids.push(did as u32);
         let n_per_col = cur.varint()?;
         if n_per_col > 64 {
             return None;
@@ -4153,7 +5414,7 @@ fn decode_entries(
             {
                 return None;
             }
-            let mut positions: Vec<u32> = Vec::new();
+            let mut positions = Positions::new();
             let mut prev: u64 = 0;
             let mut i: u64 = 0;
             while i < n_pos {
@@ -4201,6 +5462,15 @@ pub fn decode_index_blob(
     name: &str,
     blob: &[u8],
 ) -> Option<(SidecarMeta, Index)> {
+    decode_index_blob_owned(name, blob.to_vec())
+}
+
+// Owned form: the caller's blob Vec becomes the
+// lazy state's retained blob, no second copy.
+pub fn decode_index_blob_owned(
+    name: &str,
+    blob: Vec<u8>,
+) -> Option<(SidecarMeta, Index)> {
     let blob_len = blob.len();
     let bounded = |n: u64| -> Option<u64> {
         if n > blob_len as u64 {
@@ -4210,7 +5480,7 @@ pub fn decode_index_blob(
         }
     };
     let mut cur = Cursor {
-        raw: blob,
+        raw: &blob,
         pos: 0,
         end: blob_len,
     };
@@ -4236,7 +5506,14 @@ pub fn decode_index_blob(
         columns.clone(),
         tokenizer,
     );
-    let mut keys: Vec<String> = Vec::new();
+    idx.docs = Vec::with_capacity(
+        (n_slots as usize).min(1 << 20),
+    );
+    // duplicate-key refusal without a String per
+    // doc or a quadratic scan
+    let mut seen_digest: HashSet<([u8; 16], u64)> =
+        HashSet::new();
+    let mut seen_raw: Vec<String> = Vec::new();
     let mut did: u64 = 0;
     while did < n_slots {
         match cur.byte()? {
@@ -4245,17 +5522,28 @@ pub fn decode_index_blob(
                 let key = cur.key()?;
                 let len = cur.varint()?;
                 let ord = cur.varint()?;
-                if keys.contains(&key) {
+                let duplicate = match &key {
+                    DocKey::Digest(digest, occ) => {
+                        !seen_digest.insert((*digest, *occ))
+                    }
+                    DocKey::Raw(s) => {
+                        if seen_raw.contains(s) {
+                            true
+                        } else {
+                            seen_raw.push(s.clone());
+                            false
+                        }
+                    }
+                };
+                if duplicate {
                     return None;
                 }
-                keys.push(key.clone());
                 idx.docs.push(Some(Doc {
                     key,
                     did: did as u32,
                     ord: ord as u32,
                     len: len as i64,
-                    terms: Vec::new(),
-                    row: Vec::new(),
+                    extra: None,
                 }));
                 idx.n_docs += 1;
                 idx.total_len += len as i64;
@@ -4266,7 +5554,8 @@ pub fn decode_index_blob(
     }
     idx.next_did = n_slots as u32;
     let n_tokens = bounded(cur.varint()?)?;
-    let mut dir: Vec<LazyEntry> = Vec::new();
+    let mut dir: Vec<LazyEntry> =
+        Vec::with_capacity((n_tokens as usize).min(1 << 20));
     let mut sorted = true;
     let mut t: u64 = 0;
     while t < n_tokens {
@@ -4318,7 +5607,7 @@ pub fn decode_index_blob(
         }
     }
     idx.lazy = Some(LazyState {
-        blob: blob.to_vec(),
+        blob,
         dir,
         sorted,
         n_slots,
@@ -4447,6 +5736,22 @@ pub fn sidecar_checksum(payload: &[u8]) -> String {
     )
 }
 
+// The same checksum over payload pieces, streamed:
+// persist never materializes the whole payload
+// beside the per-index blobs it is copied from.
+pub fn sidecar_checksum_parts(parts: &[&[u8]]) -> String {
+    let mut lane = Lane64::new();
+    for part in parts {
+        lane.update(part);
+    }
+    let lane = lane.finish();
+    format!(
+        "{:016x}{:016x}",
+        lane,
+        lane ^ 0x9e3779b97f4a7c15
+    )
+}
+
 // sidecar_checksum_ok: lane64 field, or the
 // pre-255 MD5 field (phase 255).
 pub fn sidecar_checksum_ok(
@@ -4467,19 +5772,39 @@ pub fn sidecar_checksum_ok(
 pub fn encode_sidecar(
     indexes: &Vec<(&str, &Index)>,
 ) -> Vec<u8> {
-    let mut payload: Vec<u8> = Vec::new();
-    put_varint(&mut payload, indexes.len() as u64);
+    // blobs first, checksum streamed over the
+    // pieces, one pre-sized assembly: no payload
+    // Vec beside the blobs and the output
+    let mut count_piece: Vec<u8> = Vec::new();
+    put_varint(&mut count_piece, indexes.len() as u64);
+    let mut heads: Vec<Vec<u8>> = Vec::new();
+    let mut blobs: Vec<Vec<u8>> = Vec::new();
+    let mut payload_len = count_piece.len();
     for (name, idx) in indexes {
         let blob = encode_index_blob(idx);
-        put_str(&mut payload, name);
-        put_varint(&mut payload, blob.len() as u64);
-        payload.extend_from_slice(&blob);
+        let mut head: Vec<u8> = Vec::new();
+        put_str(&mut head, name);
+        put_varint(&mut head, blob.len() as u64);
+        payload_len += head.len() + blob.len();
+        heads.push(head);
+        blobs.push(blob);
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut parts: Vec<&[u8]> = Vec::new();
+    parts.push(&count_piece);
+    for (head, blob) in heads.iter().zip(blobs.iter()) {
+        parts.push(head);
+        parts.push(blob);
+    }
+    let checksum = sidecar_checksum_parts(&parts);
+    let mut out: Vec<u8> = Vec::with_capacity(
+        SIDECAR_MAGIC.len() + 33 + payload_len,
+    );
     out.extend_from_slice(SIDECAR_MAGIC.as_bytes());
-    out.extend_from_slice(sidecar_checksum(&payload).as_bytes());
+    out.extend_from_slice(checksum.as_bytes());
     out.push(b'\n');
-    out.extend_from_slice(&payload);
+    for part in &parts {
+        out.extend_from_slice(part);
+    }
     out
 }
 
@@ -4596,6 +5921,32 @@ pub struct PackedIndex {
     // in-memory packed_create form
     pub sidecar_stat: Option<TrustStat>,
     pub backing: PackedBacking,
+    // fts_stats fields as of demotion, so stats
+    // answers byte-identically before and after
+    // eviction without re-materializing (OCaml's
+    // ensure-after-demote would report the decode
+    // shape instead: source=sidecar, last=0/0 --
+    // those are the defaults here for a packed
+    // form created straight from the sidecar).
+    pub stats_source: String,
+    pub last_added: i64,
+    pub last_removed: i64,
+    // synced currency as of demotion (the Index
+    // fields of the same names): stats can then
+    // prove the packed form still describes the
+    // db by mutation stamp alone, even when the
+    // file-trust proof is unavailable (a write to
+    // an unrelated table, an open transaction) --
+    // the shape where a materialized index would
+    // cache-hit and keep its source, and a bare
+    // demote would have flipped stats to the
+    // sidecar decode shape. Defaults (never
+    // synced) for a form created from the sidecar.
+    pub synced_db_id: u64,
+    pub synced_stamp: Vec<i64>,
+    pub synced_rows: i64,
+    pub synced_seq: i64,
+    pub synced_columns: Vec<String>,
 }
 
 pub fn packed_backing_name(pk: &PackedIndex) -> &'static str {
@@ -4734,7 +6085,7 @@ pub fn packed_create(
         match cur.byte()? {
             0 => {}
             1 => {
-                let _key = cur.key()?;
+                cur.skip_key()?;
                 let len = bounded(cur.varint()?)?;
                 let ord = bounded(cur.varint()?)?;
                 if ord >= n_slots || ord_seen[ord as usize] {
@@ -4801,6 +6152,12 @@ pub fn packed_create(
     raw.drain(..blob_off);
     raw.truncate(blob_len);
     raw.shrink_to_fit();
+    tok_off.shrink_to_fit();
+    tok_len.shrink_to_fit();
+    ent_off.shrink_to_fit();
+    ent_len.shrink_to_fit();
+    doc_len.shrink_to_fit();
+    doc_ord.shrink_to_fit();
     Some(PackedIndex {
         name: name.to_string(),
         table,
@@ -4821,6 +6178,14 @@ pub fn packed_create(
         raw,
         sidecar_stat: None,
         backing: PackedBacking::HeapCopy,
+        stats_source: "sidecar".to_string(),
+        last_added: 0,
+        last_removed: 0,
+        synced_db_id: 0,
+        synced_stamp: Vec::new(),
+        synced_rows: -1,
+        synced_seq: -1,
+        synced_columns: Vec::new(),
     })
 }
 
@@ -4889,14 +6254,57 @@ pub fn packed_prefix_range(
     (first, last)
 }
 
-// packed_search gate: single leaf only (a
-// multi-token prefix phrase is excluded), bad
-// weights and syntax errors are None for the
-// caller fallback, as in OCaml. Entries for the
-// leaf's tokens decode on demand into a sparse
-// index sharing the packed doc lengths/ordinals,
-// so tf/df/bm25/(score, ord) order are the decoded
-// semantics exactly; malformed entries are None.
+// packed_search: every query shape evaluates
+// over the packed form through the shared core
+// (phrase / prefix-phrase / AND / OR / NOT /
+// NEAR / column filter / initial), decoding only
+// the tokens the query touches; no Doc array and
+// no sparse Index is built. None is the caller
+// fallback, exactly as OCaml's gate: bad weights,
+// a syntax error (the fallback re-raises it from
+// ensure+evaluate, preserving error order), or a
+// malformed entry range. A column-filter error
+// likewise falls back so ensure's error order
+// (unknown index first) is preserved.
+pub fn packed_evaluate(
+    pk: &PackedIndex,
+    table_columns: &Vec<String>,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+    need_marks: bool,
+) -> Option<Result<Vec<MarkedHit>, String>> {
+    if weights.iter().any(|w| w.is_nan() || w.is_infinite()) {
+        return None;
+    }
+    // syntax errors fall back (see above); the
+    // core parses again, one parse per packed
+    // query is the price of exact error order
+    parse_query(&pk.tokenizer, query).ok()?;
+    let mut bad = false;
+    let result = evaluate_core(
+        &EvalSource::Packed(pk),
+        &pk.tokenizer,
+        &pk.columns,
+        table_columns,
+        pk.n_docs,
+        pk.total_len,
+        pk.n_slots,
+        query,
+        limit,
+        weights,
+        need_marks,
+        &mut bad,
+    );
+    if bad {
+        return None;
+    }
+    match result {
+        Ok(hits) => Some(Ok(hits)),
+        Err(_) => None,
+    }
+}
+
 pub fn packed_search(
     pk: &PackedIndex,
     table_columns: &Vec<String>,
@@ -4904,108 +6312,16 @@ pub fn packed_search(
     limit: i64,
     weights: &Vec<f64>,
 ) -> Option<Result<Vec<Hit>, String>> {
-    if weights.iter().any(|w| w.is_nan() || w.is_infinite()) {
-        return None;
+    match packed_evaluate(
+        pk, table_columns, query, limit, weights, false,
+    ) {
+        Some(Ok(marked)) => Some(Ok(marked
+            .into_iter()
+            .map(|mh| mh.hit)
+            .collect())),
+        Some(Err(e)) => Some(Err(e)),
+        None => None,
     }
-    let parsed = parse_query(&pk.tokenizer, query).ok()?;
-    let leaf = match &parsed {
-        Query::Leaf(leaf, _) => leaf,
-        _ => return None,
-    };
-    if let Leaf::Phrase(tokens, true) = leaf {
-        if tokens.len() >= 2 {
-            return None;
-        }
-    }
-    if limit <= 0 || pk.n_docs == 0 {
-        return Some(Ok(Vec::new()));
-    }
-    // tokens whose entries this leaf touches
-    let mut want: Vec<String> = Vec::new();
-    match leaf {
-        Leaf::Term(token) => want.push(token.clone()),
-        Leaf::Prefix(prefix) => {
-            let (first, last) = packed_prefix_range(pk, prefix);
-            let mut i = first;
-            while i < last {
-                want.push(
-                    String::from_utf8(
-                        packed_token_bytes(pk, i).to_vec(),
-                    )
-                    .ok()?,
-                );
-                i += 1;
-            }
-        }
-        Leaf::Phrase(tokens, prefix_last) => {
-            if tokens.len() == 1 && *prefix_last {
-                let (first, last) =
-                    packed_prefix_range(pk, &tokens[0]);
-                let mut i = first;
-                while i < last {
-                    want.push(
-                        String::from_utf8(
-                            packed_token_bytes(pk, i).to_vec(),
-                        )
-                        .ok()?,
-                    );
-                    i += 1;
-                }
-            } else {
-                for token in tokens {
-                    if !want.contains(token) {
-                        want.push(token.clone());
-                    }
-                }
-            }
-        }
-    }
-    let mut idx = empty_index(
-        &pk.name,
-        &pk.table,
-        pk.columns.clone(),
-        pk.tokenizer.clone(),
-    );
-    idx.next_did = pk.n_slots;
-    idx.n_docs = pk.n_docs;
-    idx.total_len = pk.total_len;
-    let mut did: u32 = 0;
-    while did < pk.n_slots {
-        if pk.doc_len[did as usize] < 0 {
-            idx.docs.push(None);
-        } else {
-            idx.docs.push(Some(Doc {
-                key: String::new(),
-                did,
-                ord: pk.doc_ord[did as usize] as u32,
-                len: pk.doc_len[did as usize],
-                terms: Vec::new(),
-                row: Vec::new(),
-            }));
-        }
-        did += 1;
-    }
-    for token in want {
-        if let Some(ti) = packed_token_index(pk, &token) {
-            let entries = decode_entries(
-                &pk.raw,
-                pk.ent_off[ti],
-                pk.ent_off[ti] + pk.ent_len[ti],
-                pk.blob_len,
-                pk.n_slots as u64,
-                pk.columns.len(),
-                true,
-            )?;
-            idx.postings.insert(token, entries);
-        }
-    }
-    Some(evaluate_index(
-        &idx,
-        table_columns,
-        query,
-        limit,
-        weights,
-    ))
 }
 
 // ---- batch 3: registry / manager / helper /
@@ -5113,6 +6429,18 @@ pub struct FtsDb {
     // db value, a reloaded db gets a fresh id
     pub id: u64,
     pub tables: Vec<FtsTable>,
+    // Declared row counts for tables whose rows
+    // are not materialized in this mirror (the
+    // serve light mirror for a packed answer:
+    // registry + tokenizer registry + source
+    // columns/count only, winner rows fetched
+    // from the live engine by ordinal). Empty on
+    // a full mirror, where counts are the rows'
+    // own lengths. Only db_table_row_count reads
+    // it, and a light mirror is only ever passed
+    // to the packed-only gates -- ensure/sync
+    // always runs over a full mirror.
+    pub row_counts: HashMap<String, i64>,
     pub stamps: HashMap<String, i64>,
     pub watched: Vec<String>,
     pub changes: Vec<FtsChange>,
@@ -5129,6 +6457,7 @@ pub fn new_fts_db(id: u64) -> FtsDb {
     FtsDb {
         id,
         tables: Vec::new(),
+        row_counts: HashMap::new(),
         stamps: HashMap::new(),
         watched: Vec::new(),
         changes: Vec::new(),
@@ -5161,9 +6490,37 @@ pub fn db_table_rows(
         .map(|t| t.rows.clone())
 }
 
+// Borrowed rows for sync: ensure diffs in place
+// instead of cloning the source table per ensure.
+pub fn db_table_rows_ref<'a>(
+    db: &'a FtsDb,
+    name: &str,
+) -> Option<&'a Vec<Vec<Cell>>> {
+    db.tables
+        .iter()
+        .find(|t| t.name == name)
+        .map(|t| &t.rows)
+}
+
+// One row by ordinal, cloned: winner-row fetch
+// without cloning the whole source table.
+pub fn db_table_row_at(
+    db: &FtsDb,
+    name: &str,
+    ord: usize,
+) -> Option<Vec<Cell>> {
+    db.tables
+        .iter()
+        .find(|t| t.name == name)
+        .and_then(|t| t.rows.get(ord).cloned())
+}
+
 pub fn db_table_row_count(db: &FtsDb, name: &str) -> i64 {
     match db.tables.iter().find(|t| t.name == name) {
-        Some(t) => t.rows.len() as i64,
+        Some(t) => match db.row_counts.get(name) {
+            Some(count) => *count,
+            None => t.rows.len() as i64,
+        },
         None => 0,
     }
 }
@@ -5596,9 +6953,15 @@ pub fn drop_index_reg(
 
 // ---- manager (duck_fts.ml:2657-2720) ----
 
+// A saved sidecar blob: [off, off+len) of raw.
+// raw is shared: load_sidecar's whole-file read
+// backs every index's slice with one allocation
+// (the old form cloned the file per index), and
+// a freshly encoded blob is uniquely owned, so
+// the preencode patch can take it back in place.
 #[derive(Drop, Clone)]
 pub struct SavedBlob {
-    pub raw: Vec<u8>,
+    pub raw: std::sync::Arc<Vec<u8>>,
     pub off: usize,
     pub len: usize,
 }
@@ -5626,6 +6989,16 @@ pub struct Manager {
     // overlapped explicit build: registry commit
     // still in flight, no sidecar may land yet
     pub suppress_persist: bool,
+    // build/refresh split: persist() is a no-op
+    // (persisted=false, no preencode) while set, so
+    // the caller can drop the source mirror after
+    // the build and only then encode/persist --
+    // the encode transient reuses the mirror's
+    // pages instead of stacking on top of them.
+    // The caller clears it and calls persist()
+    // itself before acking; sidecar bytes and the
+    // final persisted flag are unchanged.
+    pub defer_persist: bool,
     // packed forms by name, present only while no
     // decoded index for the name is resident
     pub packed: HashMap<String, PackedIndex>,
@@ -5642,6 +7015,7 @@ pub fn create_manager(db_path: &str) -> Manager {
         drop_doc_rows: false,
         force_persist: false,
         suppress_persist: false,
+        defer_persist: false,
         packed: HashMap::new(),
         preencoded: HashMap::new(),
     }
@@ -5744,6 +7118,7 @@ pub fn load_sidecar(mgr: &mut Manager) {
     })();
     match parsed {
         Some(entries) => {
+            let raw = std::sync::Arc::new(raw);
             for (name, off, len) in entries {
                 mgr.saved.insert(
                     name,
@@ -5878,9 +7253,24 @@ fn apply_preserved_perm(
 // (unique O_EXCL temp at 0600, rename, NO fsync
 // since phase 259 -- checksum-verified cache).
 // Suppressed persist pre-encodes in memory only.
+// Deferred persist does nothing at all (the
+// caller persists after dropping the mirror).
 // Failure leaves persisted=false and search
 // answers from memory; the next process rebuilds.
+//
+// Memory shape: the payload is never assembled --
+// checksum streams over the pieces and the temp
+// file write streams them in the same order, so
+// persist peak is the per-index blobs alone, not
+// blobs plus a whole-payload copy of them. A
+// preencoded blob is patched in place (taken out
+// of the map, trust field rewritten in its own
+// allocation), not cloned three times.
 pub fn persist(mgr: &mut Manager) {
+    if mgr.defer_persist {
+        mgr.persisted = false;
+        return;
+    }
     if mgr.suppress_persist {
         mgr.persisted = false;
         if preencode_enabled() {
@@ -5898,7 +7288,7 @@ pub fn persist(mgr: &mut Manager) {
                     name,
                     PreencodedBlob {
                         blob: SavedBlob {
-                            raw: blob,
+                            raw: std::sync::Arc::new(blob),
                             off: 0,
                             len,
                         },
@@ -5921,31 +7311,44 @@ pub fn persist(mgr: &mut Manager) {
     let names: Vec<String> =
         mgr.indexes.keys().cloned().collect();
     for name in &names {
+        // take the preencoded blob out first: it is
+        // dropped either way (patched and reused, or
+        // superseded by a fresh encode), as before
+        let preencoded = mgr.preencoded.remove(name);
         let blob = {
             let idx = &mgr.indexes[name];
             let mut patched: Option<Vec<u8>> = None;
-            if let Some(pe) = mgr.preencoded.get(name) {
+            if let Some(pe) = preencoded {
                 if pe.fingerprint == idx.fingerprint
                     && !idx.fingerprint.is_empty()
                 {
-                    let mut raw = pe.blob.raw.clone();
-                    // patch within the blob slice
-                    let mut slice =
-                        raw[pe.blob.off..pe.blob.off + pe.blob.len]
-                            .to_vec();
+                    // uniquely owned in practice; the
+                    // clone arm is only for a shared
+                    // saved-blob backing
+                    let mut raw =
+                        match std::sync::Arc::try_unwrap(
+                            pe.blob.raw,
+                        ) {
+                            Ok(raw) => raw,
+                            Err(shared) => (*shared).clone(),
+                        };
                     if patch_preencoded_trust(
-                        &mut slice,
+                        &mut raw[pe.blob.off
+                            ..pe.blob.off + pe.blob.len],
                         pe.trust_off,
                         pe.trust_len,
                         &idx.trust_stat,
                     ) {
-                        raw[pe.blob.off
-                            ..pe.blob.off + pe.blob.len]
-                            .copy_from_slice(&slice);
                         patched = Some(
-                            raw[pe.blob.off
-                                ..pe.blob.off + pe.blob.len]
-                                .to_vec(),
+                            if pe.blob.off == 0
+                                && pe.blob.len == raw.len()
+                            {
+                                raw
+                            } else {
+                                raw[pe.blob.off
+                                    ..pe.blob.off + pe.blob.len]
+                                    .to_vec()
+                            },
                         );
                     }
                 }
@@ -5955,12 +7358,11 @@ pub fn persist(mgr: &mut Manager) {
                 None => encode_index_blob(idx),
             }
         };
-        mgr.preencoded.remove(name);
         let len = blob.len();
         mgr.saved.insert(
             name.clone(),
             SavedBlob {
-                raw: blob,
+                raw: std::sync::Arc::new(blob),
                 off: 0,
                 len,
             },
@@ -5968,18 +7370,32 @@ pub fn persist(mgr: &mut Manager) {
     }
     // payload pieces: count, per index name +
     // blob length + blob (hashtable order in
-    // OCaml, HashMap order here; both unspecified)
-    let mut payload: Vec<u8> = Vec::new();
-    put_varint(&mut payload, mgr.saved.len() as u64);
+    // OCaml, HashMap order here; both unspecified).
+    // Heads are the only new bytes; blobs borrow.
+    let mut count_piece: Vec<u8> = Vec::new();
+    put_varint(&mut count_piece, mgr.saved.len() as u64);
+    let mut heads: Vec<Vec<u8>> = Vec::new();
+    let mut blob_slices: Vec<&[u8]> = Vec::new();
+    let mut payload_len = count_piece.len();
     for (name, blob) in &mgr.saved {
-        put_str(&mut payload, name);
-        put_varint(&mut payload, blob.len as u64);
-        payload
-            .extend_from_slice(&blob.raw[blob.off..blob.off + blob.len]);
+        let mut head: Vec<u8> = Vec::new();
+        put_str(&mut head, name);
+        put_varint(&mut head, blob.len as u64);
+        payload_len += head.len() + blob.len;
+        heads.push(head);
+        blob_slices
+            .push(&blob.raw[blob.off..blob.off + blob.len]);
     }
-    let checksum = sidecar_checksum(&payload);
+    let mut parts: Vec<&[u8]> = Vec::new();
+    parts.push(&count_piece);
+    for (head, blob) in heads.iter().zip(blob_slices.iter()) {
+        parts.push(head);
+        parts.push(blob);
+    }
+    let checksum = sidecar_checksum_parts(&parts);
     let path = sidecar_path(&mgr.db_path.clone());
-    mgr.persisted = persist_write(&path, &checksum, &payload);
+    mgr.persisted =
+        persist_write(&path, &checksum, payload_len, &parts);
     // a materialized index does not also retain
     // its encoded blob in saved (phase 261)
     for name in &names {
@@ -5990,11 +7406,12 @@ pub fn persist(mgr: &mut Manager) {
 fn persist_write(
     path: &str,
     checksum: &str,
-    payload: &[u8],
+    payload_len: usize,
+    parts: &[&[u8]],
 ) -> bool {
     // never persist a sidecar the loader would
     // ignore for size (phase 305)
-    if payload.len() + SIDECAR_MAGIC.len() + 33
+    if payload_len + SIDECAR_MAGIC.len() + 33
         > MAX_SIDECAR_BYTES
     {
         return false;
@@ -6042,8 +7459,10 @@ fn persist_write(
         if file.write_all(b"\n").is_err() {
             return false;
         }
-        if file.write_all(payload).is_err() {
-            return false;
+        for part in parts {
+            if file.write_all(part).is_err() {
+                return false;
+            }
         }
         apply_preserved_perm(&file, &tmp_name, path);
         true
@@ -6170,18 +7589,26 @@ pub fn sync_index_incremental(
         return None;
     }
     fn base_scan(idx: &Index, base: &str) -> (i64, Option<u32>) {
+        // base is a row-key digest in hex; a Raw key
+        // is by construction not compact-shaped, so
+        // only Digest keys can match it -- the old
+        // string-prefix scan's exact answer
+        let base_digest = match parse_doc_key(
+            &format!("{}#0", base),
+        ) {
+            DocKey::Digest(digest, _) => Some(digest),
+            DocKey::Raw(_) => None,
+        };
         let mut count: i64 = 0;
         let mut first: Option<u32> = None;
         for slot in &idx.docs {
             if let Some(doc) = slot {
-                let key = &doc.key;
-                if key.len() >= 34
-                    && key.as_bytes()[32] == b'#'
-                    && &key[..32] == base
-                {
-                    count += 1;
-                    if *key == format!("{}#0", base) {
-                        first = Some(doc.did);
+                if let DocKey::Digest(digest, occ) = &doc.key {
+                    if Some(*digest) == base_digest {
+                        count += 1;
+                        if *occ == 0 {
+                            first = Some(doc.did);
+                        }
                     }
                 }
             }
@@ -6224,7 +7651,7 @@ pub fn sync_index_incremental(
         let terms = derived_terms(idx, row, col_idxs);
         let ord = match idx.docs.get_mut(did as usize) {
             Some(Some(doc)) => {
-                doc.terms = terms;
+                doc.set_terms(terms);
                 doc.ord
             }
             _ => return None,
@@ -6314,7 +7741,7 @@ fn drop_doc_rows_now(idx: &mut Index) {
         idx.rows_lazy = true;
         for slot in idx.docs.iter_mut() {
             if let Some(doc) = slot {
-                doc.row = Vec::new();
+                doc.clear_row();
             }
         }
     }
@@ -6482,10 +7909,13 @@ pub fn ensure_index_def(
     if !has_matching {
         load_sidecar(mgr);
         if let Some(blob) = mgr.saved.get(name) {
+            // one copy out of the shared sidecar
+            // read, moved into the lazy state --
+            // the old form copied it twice
             let slice =
                 blob.raw[blob.off..blob.off + blob.len].to_vec();
             if let Some((meta, idx)) =
-                decode_index_blob(name, &slice)
+                decode_index_blob_owned(name, slice)
             {
                 if meta.table == table
                     && meta.columns == columns
@@ -6536,13 +7966,15 @@ pub fn ensure_index_def(
             );
         }
     }
-    let rows = db_table_rows(db, table).unwrap_or_default();
+    let empty_rows: Vec<Vec<Cell>> = Vec::new();
+    let rows =
+        db_table_rows_ref(db, table).unwrap_or(&empty_rows);
     let (changed, count) = {
         let idx = mgr.indexes.get_mut(name).unwrap();
         if mgr.drop_doc_rows {
             drop_doc_rows_now(idx);
         }
-        let changed = sync_index(idx, &rows, &col_idxs);
+        let changed = sync_index(idx, rows, &col_idxs);
         (changed, rows.len() as i64)
     };
     let trust_upgraded = {
@@ -6558,7 +7990,7 @@ pub fn ensure_index_def(
         {
             for slot in idx.docs.iter_mut() {
                 if let Some(doc) = slot {
-                    doc.terms = Vec::new();
+                    doc.clear_terms();
                 }
             }
             idx.terms_deferred = true;
@@ -6682,22 +8114,74 @@ pub fn packed_create_file(
     Some(pk)
 }
 
-// packed_search manager gate: None on any doubt,
-// caller falls back to ensure/decode exactly.
-pub fn packed_search_mgr(
+// Packed manager gate shared by search / stats /
+// snippet / highlight: None on any doubt, caller
+// falls back to ensure/decode exactly. On Some,
+// mgr.packed[name] is resident and re-proved
+// (definition, trust stat, sidecar stat, row
+// count). [create] loads the packed form from
+// the sidecar when absent; stats passes false so
+// a stats call alone never loads it (ensure's
+// decode shape is then the answer, as before).
+// Stamp-current packed gate: a resident packed
+// form demoted from a synced index, whose
+// mutation stamp / row count / change seq still
+// match this db, provably describes the mirror
+// rows winner-fetch reads -- no file-trust proof
+// needed (an unrelated write or an open
+// transaction breaks trust but not currency).
+// This is the materialized cache-hit condition,
+// so a create-time demote answers search/stats
+// exactly as the resident index would, with no
+// decode transient. Any doubt is None and the
+// trust gate below decides, dropping or
+// recreating the form exactly as before.
+fn packed_gate_stamp(
+    mgr: &Manager,
+    db: &FtsDb,
+    name: &str,
+) -> Option<(String, Vec<String>)> {
+    if !packed_enabled() || mgr.indexes.contains_key(name) {
+        return None;
+    }
+    let pk = mgr.packed.get(name)?;
+    if pk.synced_db_id == 0 || pk.synced_db_id != db.id {
+        return None;
+    }
+    let all = defs(db).ok()?;
+    let (_, table, column_spec) =
+        all.iter().find(|(n, _, _)| n == name)?;
+    let table = table.clone();
+    let tokenizer = tokenizer_of(db, name).ok()?;
+    let columns = columns_of_string(column_spec).ok()?;
+    let table_columns = db_table_columns(db, &table)?;
+    if pk.table != table
+        || pk.columns != columns
+        || pk.tokenizer != tokenizer
+        || columns.iter().any(|c| !table_columns.contains(c))
+    {
+        return None;
+    }
+    let stamp =
+        db_mutation_stamp(db, &[&table, REGISTRY, TOK_REGISTRY]);
+    let rows = db_table_row_count(db, &table);
+    if pk.synced_stamp != stamp
+        || pk.synced_rows != rows
+        || pk.synced_seq != db_change_seq(db)
+        || pk.n_docs != rows
+    {
+        return None;
+    }
+    Some((table, table_columns))
+}
+
+fn packed_gate(
     mgr: &mut Manager,
     db: &FtsDb,
     name: &str,
-    query: &str,
-    limit: i64,
-    weights: &Vec<f64>,
-) -> Option<Result<(usize, Vec<(f64, Vec<Cell>)>), String>> {
-    if !packed_enabled()
-        || mgr.indexes.contains_key(name)
-        || weights
-            .iter()
-            .any(|w| w.is_nan() || w.is_infinite())
-    {
+    create: bool,
+) -> Option<(String, Vec<String>)> {
+    if !packed_enabled() || mgr.indexes.contains_key(name) {
         return None;
     }
     let all = defs(db).ok()?;
@@ -6731,6 +8215,9 @@ pub fn packed_search_mgr(
         return None;
     }
     if !mgr.packed.contains_key(name) {
+        if !create {
+            return None;
+        }
         let pk = packed_create_file(
             mgr,
             name,
@@ -6749,19 +8236,79 @@ pub fn packed_search_mgr(
         mgr.packed.remove(name);
         return None;
     }
-    let parsed = parse_query(&tokenizer, query).ok()?;
-    match &parsed {
-        Query::Leaf(leaf, _) => {
-            if let Leaf::Phrase(tokens, true) = leaf {
-                if tokens.len() >= 2 {
-                    return None;
-                }
-            }
-        }
-        _ => return None,
+    Some((table, table_columns))
+}
+
+// After a packed evaluation the sidecar stat is
+// re-proved; a change under the evaluation
+// discards the result (caller fallback).
+fn packed_still_current(
+    mgr: &mut Manager,
+    name: &str,
+) -> bool {
+    let current = stat_of_path(&sidecar_path(&mgr.db_path))
+        == mgr.packed[name].sidecar_stat;
+    if !current {
+        mgr.packed.remove(name);
+    }
+    current
+}
+
+// The materialized ensure cache-hit upgrades a
+// build/sync source to cache; a packed answer
+// that proved the index current (gate trust, or
+// the synced stamp in stats) performs the same
+// transition, so stats source is byte-identical
+// whether the index demoted at create time or
+// stayed materialized. A sidecar source is
+// never upgraded (the trusted-decode shape).
+fn packed_upgrade_source(pk: &mut PackedIndex) {
+    if pk.stats_source == "build" || pk.stats_source == "sync" {
+        pk.stats_source = "cache".to_string();
+    }
+}
+
+// packed_search_mgr without the winner-row
+// fetch: (table column count, source table,
+// hits by ordinal). The serve light-mirror path
+// fetches winner rows from the live engine, so
+// a packed answer never needs the source
+// table's rows mirrored. Gate, parse order,
+// source upgrade and still-current proof are
+// exactly packed_search_mgr's; None is the same
+// caller fallback (ensure), attempted once.
+pub fn packed_search_mgr_hits(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Option<Result<(usize, String, Vec<Hit>), String>> {
+    if weights
+        .iter()
+        .any(|w| w.is_nan() || w.is_infinite())
+    {
+        return None;
+    }
+    let stamp_gate = packed_gate_stamp(mgr, db, name);
+    let via_stamp = stamp_gate.is_some();
+    let (table, table_columns) = match stamp_gate {
+        Some(gate) => gate,
+        None => packed_gate(mgr, db, name, true)?,
+    };
+    // syntax errors fall back before the limit
+    // shortcut, preserving ensure+evaluate order
+    parse_query(&mgr.packed[name].tokenizer, query).ok()?;
+    if let Some(pk) = mgr.packed.get_mut(name) {
+        packed_upgrade_source(pk);
     }
     if limit <= 0 || mgr.packed[name].n_docs == 0 {
-        return Some(Ok((table_columns.len(), Vec::new())));
+        return Some(Ok((
+            table_columns.len(),
+            table,
+            Vec::new(),
+        )));
     }
     let hits = packed_search(
         &mgr.packed[name],
@@ -6770,24 +8317,37 @@ pub fn packed_search_mgr(
         limit,
         weights,
     )?;
-    // sidecar changed under the evaluation:
-    // discard the packed result, fall back
-    if stat_of_path(&sidecar_path(&mgr.db_path))
-        != mgr.packed[name].sidecar_stat
-    {
-        mgr.packed.remove(name);
+    if !via_stamp && !packed_still_current(mgr, name) {
         return None;
     }
     let hits = match hits {
         Ok(h) => h,
         Err(e) => return Some(Err(e)),
     };
-    // winner rows fetch fresh by ordinal
-    let rows = db_table_rows(db, &table).unwrap_or_default();
+    Some(Ok((table_columns.len(), table, hits)))
+}
+
+pub fn packed_search_mgr(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Option<Result<(usize, Vec<(f64, Vec<Cell>)>), String>> {
+    let (ncols, table, hits) =
+        match packed_search_mgr_hits(
+            mgr, db, name, query, limit, weights,
+        )? {
+            Ok(shape) => shape,
+            Err(e) => return Some(Err(e)),
+        };
+    // winner rows fetch fresh by ordinal, one
+    // row cloned per hit
     let mut out: Vec<(f64, Vec<Cell>)> = Vec::new();
     for hit in hits {
-        match rows.get(hit.ord as usize) {
-            Some(row) => out.push((hit.score, row.clone())),
+        match db_table_row_at(db, &table, hit.ord as usize) {
+            Some(row) => out.push((hit.score, row)),
             None => {
                 return Some(Err(
                     "fts index ordinal out of range for source table"
@@ -6796,7 +8356,93 @@ pub fn packed_search_mgr(
             }
         }
     }
-    Some(Ok((table_columns.len(), out)))
+    Some(Ok((ncols, out)))
+}
+
+// Packed snippet/highlight evaluation: marked
+// hits plus the index shape rendering needs.
+// None falls back to ensure exactly; the column
+// bound for snippet is the caller's check, made
+// before evaluation to keep error order.
+pub fn packed_marked_mgr(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+    query: &str,
+    limit: i64,
+    snippet_col: Option<i64>,
+) -> Option<
+    Result<
+        (
+            Vec<String>,
+            Vec<String>,
+            Tokenizer,
+            Vec<(f64, Vec<Cell>, Vec<Mark>)>,
+        ),
+        String,
+    >,
+> {
+    let stamp_gate = packed_gate_stamp(mgr, db, name);
+    let via_stamp = stamp_gate.is_some();
+    let (table, table_columns) = match stamp_gate {
+        Some(gate) => gate,
+        None => packed_gate(mgr, db, name, true)?,
+    };
+    // snippet column bound before parse/evaluate,
+    // the ensure-path error order
+    if let Some(col) = snippet_col {
+        if col >= mgr.packed[name].columns.len() as i64 {
+            return Some(Err(
+                "column index out of range".to_string(),
+            ));
+        }
+    }
+    parse_query(&mgr.packed[name].tokenizer, query).ok()?;
+    if let Some(pk) = mgr.packed.get_mut(name) {
+        packed_upgrade_source(pk);
+    }
+    let columns = mgr.packed[name].columns.clone();
+    let tokenizer = mgr.packed[name].tokenizer.clone();
+    if limit <= 0 || mgr.packed[name].n_docs == 0 {
+        return Some(Ok((
+            table_columns,
+            columns,
+            tokenizer,
+            Vec::new(),
+        )));
+    }
+    let marked = packed_evaluate(
+        &mgr.packed[name],
+        &table_columns,
+        query,
+        limit,
+        &Vec::new(),
+        true,
+    )?;
+    if !via_stamp && !packed_still_current(mgr, name) {
+        return None;
+    }
+    let marked = match marked {
+        Ok(m) => m,
+        Err(e) => return Some(Err(e)),
+    };
+    let mut out: Vec<(f64, Vec<Cell>, Vec<Mark>)> =
+        Vec::new();
+    for mh in marked {
+        match db_table_row_at(db, &table, mh.hit.ord as usize)
+        {
+            Some(row) => {
+                out.push((mh.hit.score, row, mh.marks))
+            }
+            None => {
+                return Some(Err(
+                    "fts index ordinal out of range for source table"
+                        .to_string(),
+                ));
+            }
+        }
+    }
+    Some(Ok((table_columns, columns, tokenizer, out)))
 }
 
 // fill_hit_rows: lazy winner rows fetch by
@@ -6811,10 +8457,10 @@ pub fn fill_hit_rows(
     for hit in hits {
         let cached = match idx.docs.get(hit.did as usize) {
             Some(Some(doc)) => {
-                if idx.rows_lazy && doc.row.is_empty() {
+                if idx.rows_lazy && doc.row().is_empty() {
                     None
                 } else {
-                    Some(doc.row.clone())
+                    Some(doc.row().to_vec())
                 }
             }
             _ => None,
@@ -6822,16 +8468,18 @@ pub fn fill_hit_rows(
         match cached {
             Some(row) => out.push((hit.score, row)),
             None => {
-                let rows =
-                    db_table_rows(db, &idx.table.clone())
-                        .unwrap_or_default();
-                match rows.get(hit.ord as usize) {
+                // winner row by ordinal; the whole
+                // source table is never cloned
+                match db_table_row_at(
+                    db,
+                    &idx.table.clone(),
+                    hit.ord as usize,
+                ) {
                     Some(row) => {
-                        let row = row.clone();
                         if let Some(Some(doc)) =
                             idx.docs.get_mut(hit.did as usize)
                         {
-                            doc.row = row.clone();
+                            doc.set_row(row.clone());
                         }
                         out.push((hit.score, row));
                     }
@@ -6861,6 +8509,27 @@ pub fn search_weighted_mgr(
     {
         return result;
     }
+    search_weighted_mgr_ensure(
+        mgr, db, name, query, limit, weights,
+    )
+}
+
+// The ensure half alone, for a caller that has
+// already attempted the packed gate once (the
+// serve light-mirror path): re-attempting it
+// over a full mirror would recreate a packed
+// form the first attempt dropped and answer
+// from it where the single-attempt shape
+// materializes, changing residency and the
+// stats source. Requires a full mirror.
+pub fn search_weighted_mgr_ensure(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+    query: &str,
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Result<(usize, Vec<(f64, Vec<Cell>)>), String> {
     let table_columns = ensure_index(mgr, db, name)?;
     let idx = mgr.indexes.get_mut(name).unwrap();
     let marked = evaluate_index_mut(
@@ -7126,7 +8795,15 @@ pub fn column_texts(
     table_columns: &Vec<String>,
     row: &Vec<Cell>,
 ) -> Vec<String> {
-    idx.columns
+    column_texts_of(&idx.columns, table_columns, row)
+}
+
+pub fn column_texts_of(
+    columns: &Vec<String>,
+    table_columns: &Vec<String>,
+    row: &Vec<Cell>,
+) -> Vec<String> {
+    columns
         .iter()
         .map(|column| match column_index_of(table_columns, column) {
             Some(col_idx) => cell_text(row, col_idx),
@@ -7144,44 +8821,30 @@ fn hit_row(
     Ok(filled.into_iter().next().unwrap().1)
 }
 
-// snippet (manager): (table column count,
-// (score, row, snippet) hits).
-pub fn snippet_mgr(
-    mgr: &mut Manager,
-    db: &FtsDb,
-    name: &str,
-    query: &str,
-    limit: i64,
+// Render snippet hits from marked rows, whichever
+// source (materialized or packed) evaluated them.
+fn render_snippets(
+    tokenizer: &Tokenizer,
+    columns: &Vec<String>,
+    table_columns: &Vec<String>,
+    marked: Vec<(f64, Vec<Cell>, Vec<Mark>)>,
     col: i64,
     open_mark: &str,
     close_mark: &str,
     ellipsis: &str,
     tokens: i64,
-) -> Result<(usize, Vec<(f64, Vec<Cell>, String)>), String> {
-    let table_columns = ensure_index(mgr, db, name)?;
-    let idx = mgr.indexes.get_mut(name).unwrap();
-    let ncols = idx.columns.len() as i64;
-    if col >= ncols {
-        return Err("column index out of range".to_string());
-    }
+) -> Vec<(f64, Vec<Cell>, String)> {
+    let ncols = columns.len() as i64;
     let tokens = tokens.max(1).min(64);
-    let marked = evaluate_index_mut(
-        idx,
-        &table_columns,
-        query,
-        limit,
-        &Vec::new(),
-        true,
-    )?;
     let mut out: Vec<(f64, Vec<Cell>, String)> = Vec::new();
-    for mh in &marked {
-        let row = hit_row(db, idx, &mh.hit)?;
-        let texts = column_texts(idx, &table_columns, &row);
+    for (score, row, marks) in &marked {
+        let texts =
+            column_texts_of(columns, table_columns, row);
         let text = if col >= 0 {
             snippet_column(
-                &idx.tokenizer.clone(),
+                tokenizer,
                 &texts[col as usize],
-                &mh.marks,
+                marks,
                 col,
                 open_mark,
                 close_mark,
@@ -7198,13 +8861,13 @@ pub fn snippet_mgr(
             let mut c: i64 = 0;
             while c < ncols {
                 let ntok = tokenize_spans_with(
-                    &idx.tokenizer,
+                    tokenizer,
                     &texts[c as usize],
                 )
                 .len() as i64;
                 let (distinct, bonus, start) =
-                    snippet_window(ntok, &mh.marks, c, tokens);
-                let instances = marks_in_column(&mh.marks, c)
+                    snippet_window(ntok, marks, c, tokens);
+                let instances = marks_in_column(marks, c)
                     .iter()
                     .filter(|(_, pos, len)| {
                         *pos < start + tokens
@@ -7225,9 +8888,9 @@ pub fn snippet_mgr(
             match best {
                 None => String::new(),
                 Some((_, c)) => snippet_column(
-                    &idx.tokenizer.clone(),
+                    tokenizer,
                     &texts[c as usize],
-                    &mh.marks,
+                    marks,
                     c,
                     open_mark,
                     close_mark,
@@ -7236,13 +8899,89 @@ pub fn snippet_mgr(
                 ),
             }
         };
-        out.push((mh.hit.score, row, text));
+        out.push((*score, row.clone(), text));
     }
-    Ok((table_columns.len(), out))
+    out
+}
+
+// snippet (manager): (table column count,
+// (score, row, snippet) hits). Packed first: a
+// demoted index answers without re-materializing.
+pub fn snippet_mgr(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+    query: &str,
+    limit: i64,
+    col: i64,
+    open_mark: &str,
+    close_mark: &str,
+    ellipsis: &str,
+    tokens: i64,
+) -> Result<(usize, Vec<(f64, Vec<Cell>, String)>), String> {
+    if let Some(result) =
+        packed_marked_mgr(mgr, db, name, query, limit, Some(col))
+    {
+        let (table_columns, columns, tokenizer, marked) =
+            result?;
+        let n = table_columns.len();
+        return Ok((
+            n,
+            render_snippets(
+                &tokenizer,
+                &columns,
+                &table_columns,
+                marked,
+                col,
+                open_mark,
+                close_mark,
+                ellipsis,
+                tokens,
+            ),
+        ));
+    }
+    let table_columns = ensure_index(mgr, db, name)?;
+    let idx = mgr.indexes.get_mut(name).unwrap();
+    let ncols = idx.columns.len() as i64;
+    if col >= ncols {
+        return Err("column index out of range".to_string());
+    }
+    let marked = evaluate_index_mut(
+        idx,
+        &table_columns,
+        query,
+        limit,
+        &Vec::new(),
+        true,
+    )?;
+    let tokenizer = idx.tokenizer.clone();
+    let columns = idx.columns.clone();
+    let mut rows: Vec<(f64, Vec<Cell>, Vec<Mark>)> =
+        Vec::new();
+    for mh in &marked {
+        let row = hit_row(db, idx, &mh.hit)?;
+        rows.push((mh.hit.score, row, mh.marks.clone()));
+    }
+    let n = table_columns.len();
+    Ok((
+        n,
+        render_snippets(
+            &tokenizer,
+            &columns,
+            &table_columns,
+            rows,
+            col,
+            open_mark,
+            close_mark,
+            ellipsis,
+            tokens,
+        ),
+    ))
 }
 
 // highlight (manager): out-of-range column is
-// the empty string, never an error.
+// the empty string, never an error. Packed first,
+// as snippet.
 pub fn highlight_mgr(
     mgr: &mut Manager,
     db: &FtsDb,
@@ -7253,35 +8992,61 @@ pub fn highlight_mgr(
     open_mark: &str,
     close_mark: &str,
 ) -> Result<(usize, Vec<(f64, Vec<Cell>, String)>), String> {
-    let table_columns = ensure_index(mgr, db, name)?;
-    let idx = mgr.indexes.get_mut(name).unwrap();
-    let ncols = idx.columns.len() as i64;
-    let marked = evaluate_index_mut(
-        idx,
-        &table_columns,
-        query,
-        limit,
-        &Vec::new(),
-        true,
-    )?;
+    let (table_columns, columns, tokenizer, marked) =
+        match packed_marked_mgr(
+            mgr, db, name, query, limit, None,
+        ) {
+            Some(result) => result?,
+            None => {
+                let table_columns =
+                    ensure_index(mgr, db, name)?;
+                let idx =
+                    mgr.indexes.get_mut(name).unwrap();
+                let marked = evaluate_index_mut(
+                    idx,
+                    &table_columns,
+                    query,
+                    limit,
+                    &Vec::new(),
+                    true,
+                )?;
+                let tokenizer = idx.tokenizer.clone();
+                let columns = idx.columns.clone();
+                let mut rows: Vec<
+                    (f64, Vec<Cell>, Vec<Mark>),
+                > = Vec::new();
+                for mh in &marked {
+                    let row = hit_row(db, idx, &mh.hit)?;
+                    rows.push((
+                        mh.hit.score,
+                        row,
+                        mh.marks.clone(),
+                    ));
+                }
+                (table_columns, columns, tokenizer, rows)
+            }
+        };
+    let ncols = columns.len() as i64;
     let mut out: Vec<(f64, Vec<Cell>, String)> = Vec::new();
-    for mh in &marked {
-        let row = hit_row(db, idx, &mh.hit)?;
+    for (score, row, marks) in &marked {
         let text = if col < 0 || col >= ncols {
             String::new()
         } else {
-            let texts =
-                column_texts(idx, &table_columns, &row);
+            let texts = column_texts_of(
+                &columns,
+                &table_columns,
+                row,
+            );
             highlight_column(
-                &idx.tokenizer.clone(),
+                &tokenizer,
                 &texts[col as usize],
-                &mh.marks,
+                marks,
                 col,
                 open_mark,
                 close_mark,
             )
         };
-        out.push((mh.hit.score, row, text));
+        out.push((*score, row.clone(), text));
     }
     Ok((table_columns.len(), out))
 }
@@ -7333,11 +9098,83 @@ pub struct FtsStats {
     pub persisted: bool,
 }
 
+// Stats from a resident packed form whose synced
+// stamp still proves it current
+// (packed_gate_stamp), without the file-trust
+// proof packed_gate needs. This is what lets a
+// create-time demote keep stats byte-identical
+// even after an unrelated write or inside a
+// transaction, where ensure would otherwise
+// decode the sidecar and report the sidecar
+// shape. Any doubt is None and the gate/ensure
+// path answers exactly as before.
+fn packed_stats_current(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+) -> Option<FtsStats> {
+    packed_gate_stamp(mgr, db, name)?;
+    let persisted = mgr.persisted;
+    let pk = mgr.packed.get_mut(name)?;
+    packed_upgrade_source(pk);
+    Some(FtsStats {
+        tokenizer: pk.tokenizer.clone(),
+        docs: pk.n_docs,
+        terms: packed_token_count(pk) as i64,
+        last_added: pk.last_added,
+        last_removed: pk.last_removed,
+        source: pk.stats_source.clone(),
+        persisted,
+    })
+}
+
+// Packed-only stats: the stamp-current form,
+// else the resident form through the trust gate
+// (create=false, so a stats call alone never
+// loads the packed form). None falls back to
+// ensure exactly; a stale packed form is
+// dropped by the gate on the way. Safe over a
+// light mirror (no source rows read).
+pub fn packed_stats_mgr(
+    mgr: &mut Manager,
+    db: &FtsDb,
+    name: &str,
+) -> Option<FtsStats> {
+    if let Some(stats) = packed_stats_current(mgr, db, name) {
+        return Some(stats);
+    }
+    // Resident packed form (demoted): answer from
+    // it, byte-identical to the pre-demote stats,
+    // without re-materializing the index.
+    if packed_gate(mgr, db, name, false).is_some() {
+        // gate proved the sidecar carries this
+        // index at the current trust stat
+        mgr.persisted = true;
+        if let Some(pk) = mgr.packed.get_mut(name) {
+            packed_upgrade_source(pk);
+        }
+        let pk = &mgr.packed[name];
+        return Some(FtsStats {
+            tokenizer: pk.tokenizer.clone(),
+            docs: pk.n_docs,
+            terms: packed_token_count(pk) as i64,
+            last_added: pk.last_added,
+            last_removed: pk.last_removed,
+            source: pk.stats_source.clone(),
+            persisted: true,
+        });
+    }
+    None
+}
+
 pub fn stats_mgr(
     mgr: &mut Manager,
     db: &FtsDb,
     name: &str,
 ) -> Result<FtsStats, String> {
+    if let Some(stats) = packed_stats_mgr(mgr, db, name) {
+        return Ok(stats);
+    }
     ensure_index(mgr, db, name)?;
     let idx = &mgr.indexes[name];
     Ok(FtsStats {
@@ -7448,7 +9285,17 @@ pub fn demote_locked(
             )
         };
         match packed_create_file(mgr, name, Some(expect)) {
-            Some(pk) => {
+            Some(mut pk) => {
+                let idx = &mgr.indexes[name];
+                pk.stats_source = idx.source.clone();
+                pk.last_added = idx.last_added;
+                pk.last_removed = idx.last_removed;
+                pk.synced_db_id = idx.synced_db_id;
+                pk.synced_stamp = idx.synced_stamp.clone();
+                pk.synced_rows = idx.synced_rows;
+                pk.synced_seq = idx.synced_seq;
+                pk.synced_columns =
+                    idx.synced_columns.clone();
                 mgr.packed.insert(name.clone(), pk);
             }
             None => all_packed = false,
@@ -7471,6 +9318,12 @@ pub fn demote_idle(mgr: &mut Manager, lazy_ok: bool) -> bool {
         demote_locked(mgr, false)
     } else if lazy_ok && !mgr.packed.is_empty() {
         mgr.packed.clear();
+        true
+    } else if !lazy_ok && !mgr.packed.is_empty() {
+        // already demoted: packed search/stats
+        // answer without materializing an index,
+        // so the demote-to-packed goal state
+        // already holds (idempotent success)
         true
     } else {
         false
@@ -7503,6 +9356,26 @@ pub fn demote_after_search(mgr: &mut Manager) -> bool {
     } else {
         false
     }
+}
+
+// demote_to_packed: the create/refresh-time
+// demote. Unlike demote_materialized (idle
+// floor), it only evicts when every resident
+// index packs successfully, so a shape that
+// cannot pack (packed disabled, no trust stat)
+// stays materialized and stats/search keep the
+// exact pre-demote answers; when it does pack,
+// the stamped source/last_*/synced currency keep
+// stats byte-identical (packed_stats_current).
+// The materialized index's pages then serve the
+// search path instead of stacking under it.
+pub fn demote_to_packed(mgr: &mut Manager) -> bool {
+    if env_is_off("OPENCODE_DUCK_FTS_DEMOTE")
+        || mgr.defer_persist
+    {
+        return false;
+    }
+    demote_locked(mgr, true)
 }
 
 // ---- embedded cache (phase 251, LRU 4) ----
@@ -7587,6 +9460,76 @@ fn approx(a: f64, b: f64) -> bool {
 
 pub fn selftest() -> i64 {
     let mut fails: i64 = 0;
+    // streaming lane64/lane128 == one-shot, over
+    // chunkings that straddle the 32-byte block
+    {
+        let mut data: Vec<u8> = Vec::new();
+        let mut i: u64 = 0;
+        while i < 200 {
+            data.push((i * 37 + 11) as u8);
+            i += 1;
+        }
+        let mut ok = true;
+        for chunk in [1usize, 7, 31, 32, 33, 64, 199, 200] {
+            let mut l64 = Lane64::new();
+            let mut l128 = Lane128::new();
+            let mut at: usize = 0;
+            while at < data.len() {
+                let end = (at + chunk).min(data.len());
+                l64.update(&data[at..end]);
+                l128.update(&data[at..end]);
+                at = end;
+            }
+            ok = ok
+                && l64.finish() == lane64(&data)
+                && l128.finish()
+                    == lane128_sub(&data, 0, data.len());
+        }
+        // empty and tail-only shapes
+        ok = ok
+            && Lane64::new().finish() == lane64(&[])
+            && Lane128::new().finish()
+                == lane128_sub(&[], 0, 0);
+        check("streaming lane64/lane128", ok, &mut fails);
+    }
+    // Positions inline shapes and DocKey compact
+    // roundtrip (canonical digest, raw, and the
+    // non-canonical shapes that must stay raw)
+    {
+        let mut pos = Positions::new();
+        let mut ok = pos.is_empty() && pos.as_slice() == [];
+        pos.push(5);
+        ok = ok && pos.as_slice() == [5];
+        pos.push(9);
+        ok = ok && pos.as_slice() == [5, 9];
+        pos.push(9);
+        pos.push(20);
+        ok = ok && pos.as_slice() == [5, 9, 9, 20];
+        ok = ok
+            && Positions::from_vec(vec![1, 2]).as_slice()
+                == [1, 2]
+            && Positions::from_vec(Vec::new()).is_empty();
+        check("positions inline", ok, &mut fails);
+        let digest_key =
+            "0123456789abcdef0123456789abcdef#12";
+        let ok = parse_doc_key(digest_key).key_string()
+            == digest_key
+            && matches!(
+                parse_doc_key(digest_key),
+                DocKey::Digest(_, 12)
+            )
+            && parse_doc_key("raw key!").key_string()
+                == "raw key!"
+            && matches!(
+                parse_doc_key("0123456789abcdef0123456789abcdef#01"),
+                DocKey::Raw(_)
+            )
+            && matches!(
+                parse_doc_key("0123456789ABCDEF0123456789abcdef#1"),
+                DocKey::Raw(_)
+            );
+        check("doc key compact", ok, &mut fails);
+    }
     let cols = vec!["body".to_string()];
     let mut idx = empty_index(
         "ft",
@@ -7614,9 +9557,9 @@ pub fn selftest() -> i64 {
         "beta postings",
         beta_post.len() == 2
             && beta_post[0].did == 0
-            && beta_post[0].positions == vec![1, 2]
+            && beta_post[0].positions.as_slice() == [1, 2]
             && beta_post[1].did == 2
-            && beta_post[1].positions == vec![0],
+            && beta_post[1].positions.as_slice() == [0],
         &mut fails,
     );
     // simple term query + bm25 order/scores
@@ -7861,7 +9804,7 @@ fn canonical_postings(idx: &Index) -> Vec<String> {
                 };
                 lines.push(format!(
                     "{} {} {} {:?}",
-                    token, ord, entry.col, entry.positions
+                    token, ord, entry.col, entry.positions.as_slice()
                 ));
             }
         }
@@ -8451,8 +10394,8 @@ pub fn selftest2() -> i64 {
     // refresh_docs gate
     check2(
         "refresh_docs ok and miss",
-        refresh_docs(&mut sidx, &keyed_rows(&rows2))
-            && !refresh_docs(&mut sidx, &keyed_rows(&rows0)),
+        refresh_docs(&mut sidx, &keyed_rows_ref(&rows2))
+            && !refresh_docs(&mut sidx, &keyed_rows_ref(&rows0)),
         &mut checks,
         &mut fails,
     );
@@ -8464,9 +10407,10 @@ pub fn selftest2() -> i64 {
     ]);
     check2(
         "doc keys occurrence + framing",
-        dup_keys[0].0.ends_with("#0")
-            && dup_keys[1].0.ends_with("#1")
-            && dup_keys[0].0[..32] == dup_keys[1].0[..32]
+        dup_keys[0].0.key_string().ends_with("#0")
+            && dup_keys[1].0.key_string().ends_with("#1")
+            && dup_keys[0].0.key_string()[..32]
+                == dup_keys[1].0.key_string()[..32]
             && row_key_base(&vec![Cell::Int(1)])
                 != row_key_base(&vec![Cell::Text(
                     "1".to_string()
@@ -8590,10 +10534,18 @@ pub fn selftest2() -> i64 {
         tmeta.trust_stat == tidx.trust_stat
             && tmeta.tokenizer
                 == "unicode61 remove_diacritics 2"
-            && tdecoded.docs[0].as_ref().unwrap().key
+            && tdecoded.docs[0]
+                .as_ref()
+                .unwrap()
+                .key
+                .key_string()
                 == "raw key!"
             && tdecoded.docs[1].is_none()
-            && tdecoded.docs[2].as_ref().unwrap().key
+            && tdecoded.docs[2]
+                .as_ref()
+                .unwrap()
+                .key
+                .key_string()
                 == "0123456789abcdef0123456789abcdef#12"
             && encode_index_blob(&tdecoded) == tblob,
         &mut checks,
@@ -8743,6 +10695,16 @@ pub fn selftest2() -> i64 {
         "^beta",
         "delta",
         "omega",
+        // every query shape evaluates packed now,
+        // through the shared core
+        "alpha beta",
+        "alpha OR delta",
+        "alpha NOT beta",
+        "\"beta gam\"*",
+        "NEAR(alpha beta, 0)",
+        "(alpha OR delta) AND gamma",
+        "body: alpha",
+        "-body: alpha",
     ];
     let mut packed_ok = true;
     for q in packed_queries {
@@ -8764,23 +10726,9 @@ pub fn selftest2() -> i64 {
     );
     check2(
         "packed search gates",
-        packed_search(&pk, &cols, "alpha beta", 100, &Vec::new())
-            .is_none()
-            && packed_search(
-                &pk,
-                &cols,
-                "\"beta gam\"*",
-                100,
-                &Vec::new(),
-            )
-            .is_none()
-            && packed_search(
-                &pk,
-                &cols,
-                "NOT alpha",
-                100,
-                &Vec::new(),
-            )
+        // syntax error and bad weights fall back;
+        // limit 0 is the empty answer
+        packed_search(&pk, &cols, "NOT alpha", 100, &Vec::new())
             .is_none()
             && packed_search(
                 &pk,
@@ -8814,7 +10762,7 @@ pub fn selftest2() -> i64 {
         put_f64_le(&mut blob, 2.5);
         put_varint(&mut blob, 1);
         blob.push(1);
-        put_key(&mut blob, "k0");
+        put_key(&mut blob, &DocKey::Raw("k0".to_string()));
         put_varint(&mut blob, 8);
         put_varint(&mut blob, 0);
         put_varint(&mut blob, tokens.len() as u64);
@@ -8898,15 +10846,19 @@ pub fn selftest2() -> i64 {
         &mut fails,
     );
     check2(
-        "packed filtered leaf falls back",
-        packed_search(
+        "packed filtered leaf equals decoded",
+        match packed_search(
             &pk,
             &cols,
             "body: alpha",
             100,
             &Vec::new(),
-        )
-        .is_none(),
+        ) {
+            Some(Ok(hits)) => {
+                hits_eq(&hits, &search(&pidx, &cols, "body: alpha", 100).unwrap())
+            }
+            _ => false,
+        },
         &mut checks,
         &mut fails,
     );
@@ -9549,12 +11501,37 @@ pub fn selftest3() -> i64 {
     let (_, hits) =
         search_mgr(&mut mgr3, &db3, "docs_fts", "alpha", 10)
             .unwrap();
+    let st_demoted =
+        stats_mgr(&mut mgr3, &db3, "docs_fts").unwrap();
     check3(
         "demote to packed search",
         demoted
             && has_packed(&mgr3)
             && mgr3.indexes.is_empty()
-            && hit_ids(&hits) == toks(&["k1", "k0"]),
+            && hit_ids(&hits) == toks(&["k1", "k0"])
+            // stats byte-identical across demote,
+            // answered from the packed form
+            && st_demoted.source == st3.source
+            && st_demoted.docs == st3.docs
+            && st_demoted.terms == st3.terms
+            && st_demoted.last_added == st3.last_added
+            && st_demoted.last_removed == st3.last_removed
+            && st_demoted.persisted == st3.persisted
+            && mgr3.indexes.is_empty()
+            // phrase + snippet stay packed too
+            && search_mgr(
+                &mut mgr3, &db3, "docs_fts",
+                "\"beta gamma\"", 10,
+            )
+            .map(|(_, h)| hit_ids(&h))
+                == Ok(toks(&["k2"]))
+            && snippet_mgr(
+                &mut mgr3, &db3, "docs_fts", "alpha", 10, 0,
+                "[", "]", "...", 10,
+            )
+            .map(|(_, h)| h.len())
+                == Ok(2)
+            && mgr3.indexes.is_empty(),
         &mut checks,
         &mut fails,
     );
@@ -10117,7 +12094,9 @@ pub fn selftest4() -> i64 {
             && dec.postings.len() == n_terms + 1
             && dec.docs[0]
                 .as_ref()
-                .map(|d| d.terms.contains(&"beta".to_string()))
+                .map(|d| {
+                    d.terms().contains(&"beta".to_string())
+                })
                 .unwrap_or(false),
         &mut checks,
         &mut fails,
@@ -10132,7 +12111,7 @@ pub fn selftest4() -> i64 {
     ublob.push(0);
     put_varint(&mut ublob, 1);
     ublob.push(1);
-    put_key(&mut ublob, "u0");
+    put_key(&mut ublob, &DocKey::Raw("u0".to_string()));
     put_varint(&mut ublob, 8);
     put_varint(&mut ublob, 0);
     let entry = |pos: u64| -> Vec<u8> {

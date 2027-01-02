@@ -124,9 +124,32 @@
 //     go through crate::fts Manager APIs
 //     (search_weighted_mgr / stats_mgr /
 //     refresh_mgr / forget_mgr) over a mirror FtsDb
-//     rebuilt from the live engine tables per op
-//     (S2's manager model is String-named; binary
-//     text cells mirror lossy -- registered seam).
+//     cached against a monotonic serve generation
+//     (any non-read op, rollback, reload or attach
+//     invalidates; the base/journal/savepoint proof
+//     fields are re-checked per use), because S2's
+//     manager model is String-named; binary text
+//     cells mirror lossy -- registered seam. The
+//     materialized index demotes to the packed
+//     sidecar form at once after a create/refresh
+//     build (require-packed: an unpackable shape
+//     stays materialized; stamped stats stay
+//     byte-identical), after the search-count
+//     knob (default 8), at the post-commit flush,
+//     and on the idle loop (default 2s, then to
+//     the empty floor, mirror cache dropped too);
+//     packed search/stats/snippet answer without
+//     re-materializing, over a light mirror
+//     (registry + source columns/count, winner
+//     rows from the live engine) so the first
+//     packed search does not rebuild and retain
+//     the full mirror the demote just dropped.
+//     The create/refresh build
+//     runs over a scoped mirror (registry +
+//     source tables) that is dropped before
+//     encode/persist, so neither the full-table
+//     mirror copy nor the encode transient stacks
+//     on the build peak.
 //     Sidecar persists beside the db (work file
 //     when sealed); fts_stats answers the manager
 //     source/persisted. Helper-process delegation
@@ -2567,6 +2590,21 @@ pub struct Server {
     pub mount_factors: sealed::SealedFactors,
     pub fts_mgr: fts::Manager,
     pub fts_db_id: u64,
+    // Mirror cache keyed by fts_generation (see
+    // fts_mirror_cached); the generation only ever
+    // increases, so equal keys cannot name
+    // different rows the way restored mutation
+    // stamps could.
+    pub fts_mirror_cache:
+        Option<(u64, std::sync::Arc<fts::FtsDb>)>,
+    pub fts_generation: u64,
+    // fts_search/bm25 count toward the
+    // demote-after-search knob (OCaml helper
+    // materialized_searches shape).
+    pub fts_search_count: i64,
+    // Last frame activity (wall ms) for the idle
+    // demote loop.
+    pub fts_last_activity_ms: i64,
     pub sealed_evict_mark: usize,
     // Phase 312 poisoned resync error message.
     pub poisoned: Option<Vec<u8>>,
@@ -2609,6 +2647,10 @@ impl Server {
                 &String::from_utf8_lossy(db_path),
             ),
             fts_db_id: 1,
+            fts_mirror_cache: None,
+            fts_generation: 0,
+            fts_search_count: 0,
+            fts_last_activity_ms: now_ms(),
             sealed_evict_mark: 0,
             poisoned: None,
             serve_lock: None,
@@ -2904,6 +2946,7 @@ pub fn checkpoint_snapshot_locked(srv: &mut Server) -> bool {
     swap_main_db(srv);
     srv.dirty = false;
     srv.stat_checkpoints += 1;
+    fts_invalidate_mirror(srv);
     true
 }
 
@@ -2933,6 +2976,7 @@ fn write_result(srv: &mut Server, result: Payload) -> Payload {
 // refuses and keeps serving retained state
 // (phase 301 shape, via pdb base state).
 pub fn reload(srv: &mut Server) -> Result<(), Classified> {
+    fts_invalidate_mirror(srv);
     if !srv.persist {
         srv.dirty = false;
         return Ok(());
@@ -3065,31 +3109,63 @@ pub fn open_server(db_path: &[u8]) -> Result<Server, Classified> {
 // ---- FTS manager mirror ----
 
 // S2's manager model is String-named tables; the
-// mirror rebuilds it from the live engine per fts
-// op, carrying mutation stamps + base proof fields
-// so ensure/sync/trust decisions see the same
-// shapes OCaml's Duck_db value presents. Binary
+// mirror rebuilds it from the live engine,
+// carrying mutation stamps + base proof fields so
+// ensure/sync/trust decisions see the same shapes
+// OCaml's Duck_db value presents. Binary
 // (non-UTF8) text cells mirror lossy: registered
-// seam until S2 grows a byte-named model.
+// seam until S2 grows a byte-named model. The
+// built mirror is cached (fts_mirror_cached):
+// table_mutations stamps alone cannot key it
+// (rollback restores them, reload resets them, so
+// equal stamps can name different rows), hence
+// the monotonic serve generation below.
+//
+// The create/refresh path does not use the cached
+// full mirror: it builds a scoped mirror (the
+// registry, tokenizer registry and the refreshed
+// indexes' source tables only -- everything
+// ensure/refresh reads), drops the cache first so
+// a resident full mirror does not stack under the
+// build, and drops the scoped mirror before
+// encode/persist/demote (defer_persist), so the
+// build peak is scoped-mirror + index and the
+// encode/demote transients reuse the mirror's
+// pages. Dropping the cache never needs a
+// generation bump: the next use rebuilds it, and
+// every invalidation below still bumps.
 fn fts_mirror(srv: &Server) -> fts::FtsDb {
+    fts_mirror_filtered(srv, None)
+}
+
+fn fts_mirror_filtered(
+    srv: &Server,
+    keep: Option<&Vec<Vec<u8>>>,
+) -> fts::FtsDb {
     let mut mirror = fts::new_fts_db(srv.fts_db_id);
-    let names = db_engine::table_names(&srv.db);
+    // Convert straight from the live tables: the
+    // select_all form deep-cloned every row first,
+    // then cloned again into fts cells. Table and
+    // row order, lossy text conversion and the
+    // stamps/base tail below are unchanged.
     let mut i: usize = 0;
-    while i < names.len() {
-        let columns =
-            db_engine::table_columns(&srv.db, &names[i])
-                .unwrap_or_default();
-        let rows = db_engine::select_all_classified(
-            &srv.db, &names[i],
-        )
-        .unwrap_or_default();
-        let mut mrows: Vec<Vec<fts::Cell>> = Vec::new();
+    while i < srv.db.tables.len() {
+        let table = &srv.db.tables[i];
+        if let Some(keep) = keep {
+            if !keep.contains(&table.name) {
+                i += 1;
+                continue;
+            }
+        }
+        let mut mrows: Vec<Vec<fts::Cell>> =
+            Vec::with_capacity(table.rows.len());
         let mut r: usize = 0;
-        while r < rows.len() {
-            let mut mrow: Vec<fts::Cell> = Vec::new();
+        while r < table.rows.len() {
+            let mut mrow: Vec<fts::Cell> =
+                Vec::with_capacity(table.rows[r].len());
             let mut c: usize = 0;
-            while c < rows[r].len() {
-                mrow.push(match &rows[r][c] {
+            while c < table.rows[r].len() {
+                mrow.push(match &table.rows[r][c] {
                     EngCell::Null => fts::Cell::Null,
                     EngCell::Int(n) => fts::Cell::Int(*n),
                     EngCell::Text(t) => fts::Cell::Text(
@@ -3102,8 +3178,10 @@ fn fts_mirror(srv: &Server) -> fts::FtsDb {
             r += 1;
         }
         mirror.tables.push(fts::FtsTable {
-            name: String::from_utf8_lossy(&names[i]).into_owned(),
-            columns: columns
+            name: String::from_utf8_lossy(&table.name)
+                .into_owned(),
+            columns: table
+                .columns
                 .iter()
                 .map(|c| {
                     String::from_utf8_lossy(c).into_owned()
@@ -3133,6 +3211,468 @@ fn fts_mirror(srv: &Server) -> fts::FtsDb {
     mirror
 }
 
+fn fts_touch(srv: &mut Server) {
+    srv.fts_last_activity_ms = now_ms();
+}
+
+// Mirror invalidation audit: every path that can
+// change the live tables (or the registry) bumps
+// the generation and drops the cache --
+//   apply_op entry for every non-read op (writes,
+//   group writes, fts_create/drop, attach/detach,
+//   save_schema, lease/claim/event writes, unknown
+//   ops), apply_batch_raw entry plus its direct
+//   row_put arm (the one sub-op that bypasses
+//   apply_op), fts_create_apply entry (dispatch
+//   arm bypasses apply_op), apply_idem's direct
+//   _duck_idem insert, write_guard_rollback (batch
+//   / write / group-commit error rollback),
+//   dispatch rollback/rollback_to, and reload.
+// Commit, checkpoint adopt, begin/savepoint and
+// release change no rows; the proof-field check
+// in fts_mirror_cached catches their base /
+// journal / savepoint shape change instead.
+fn fts_invalidate_mirror(srv: &mut Server) {
+    srv.fts_generation += 1;
+    srv.fts_mirror_cache = None;
+}
+
+fn fts_mirror_cached(
+    srv: &mut Server,
+) -> std::sync::Arc<fts::FtsDb> {
+    let hit = match &srv.fts_mirror_cache {
+        Some((generation, mirror)) => {
+            *generation == srv.fts_generation
+                && mirror.id == srv.fts_db_id
+                && mirror.base_path == srv.pdb.base_path
+                && mirror.base_ino == srv.pdb.base_ino
+                && mirror.base_len
+                    == srv.pdb.base_len as u64
+                && mirror.journal_empty
+                    == srv.db.journal.is_empty()
+                && mirror.journal_overflow
+                    == srv.db.journal_overflow
+                && mirror.savepoints_empty
+                    == srv.db.savepoints.is_empty()
+        }
+        None => false,
+    };
+    if !hit {
+        let mirror =
+            std::sync::Arc::new(fts_mirror(srv));
+        srv.fts_mirror_cache =
+            Some((srv.fts_generation, mirror));
+    }
+    srv.fts_mirror_cache.as_ref().unwrap().1.clone()
+}
+
+// Scoped mirror for a create/refresh of [names]:
+// registry + tokenizer registry + each index's
+// source table. A name with no definition (the
+// ensure error path) or a registry read error
+// falls back to the full mirror, so error shapes
+// are exactly the cached path's.
+fn fts_mirror_scoped(
+    srv: &Server,
+    names: &Vec<Vec<u8>>,
+) -> fts::FtsDb {
+    let defs = match fts_defs(&srv.db) {
+        Ok(defs) => defs,
+        Err(_) => return fts_mirror(srv),
+    };
+    let mut keep: Vec<Vec<u8>> = vec![
+        FTS_REGISTRY.to_vec(),
+        FTS_TOK_REGISTRY.to_vec(),
+    ];
+    for name in names {
+        match defs.iter().find(|(n, _, _)| n == name) {
+            Some((_, table, _)) => {
+                if !keep.contains(table) {
+                    keep.push(table.clone());
+                }
+            }
+            None => return fts_mirror(srv),
+        }
+    }
+    fts_mirror_filtered(srv, Some(&keep))
+}
+
+// Light mirror for a packed answer: registry +
+// tokenizer registry rows (small) and the source
+// table's columns + declared row count, no
+// source rows cloned. That is everything the
+// packed gates read (defs, tokenizer, columns,
+// mutation stamps, row count, base proof); the
+// winner rows then fetch from the live engine
+// by ordinal (fts_winner_row). Before this, the
+// first search after a create-time demote --
+// which drops the mirror cache so the build
+// peak does not stack -- rebuilt the full
+// mirror (every table's rows cloned) just to
+// prove the packed form current and fetch a
+// page of winners, and retained it in the
+// cache: the search peak carried a second copy
+// of the source table beside the packed form.
+// None (unknown index, registry read error, a
+// lossy-name collision the full mirror would
+// resolve differently, missing source table)
+// keeps the exact full-mirror path; a light
+// mirror is only passed to packed-only gates,
+// never to ensure/sync.
+fn fts_mirror_light(
+    srv: &Server,
+    name: &[u8],
+) -> Option<fts::FtsDb> {
+    let defs = fts_defs(&srv.db).ok()?;
+    let (_, source, _) =
+        defs.iter().find(|(n, _, _)| n.as_slice() == name)?;
+    let source = source.clone();
+    // A table whose lossy name collides with a
+    // registry name (but whose bytes differ)
+    // would be the one the full mirror's
+    // first-match reads; do not guess here.
+    for table in &srv.db.tables {
+        let lossy =
+            String::from_utf8_lossy(&table.name).into_owned();
+        if (lossy == "_duck_fts"
+            && table.name != FTS_REGISTRY)
+            || (lossy == "_duck_fts_tok"
+                && table.name != FTS_TOK_REGISTRY)
+        {
+            return None;
+        }
+    }
+    let keep: Vec<Vec<u8>> = vec![
+        FTS_REGISTRY.to_vec(),
+        FTS_TOK_REGISTRY.to_vec(),
+    ];
+    let mut mirror = fts_mirror_filtered(srv, Some(&keep));
+    if source == FTS_REGISTRY
+        || source == FTS_TOK_REGISTRY
+    {
+        // source rows are already mirrored above
+        return Some(mirror);
+    }
+    let source_lossy =
+        String::from_utf8_lossy(&source).into_owned();
+    // First lossy match, as the full mirror's
+    // find resolves it; it must be the source
+    // table itself, not a colliding namesake.
+    let table = srv.db.tables.iter().find(|t| {
+        String::from_utf8_lossy(&t.name).as_ref()
+            == source_lossy.as_str()
+    })?;
+    if table.name != source {
+        return None;
+    }
+    mirror.row_counts.insert(
+        source_lossy.clone(),
+        table.rows.len() as i64,
+    );
+    mirror.tables.push(fts::FtsTable {
+        name: source_lossy,
+        columns: table
+            .columns
+            .iter()
+            .map(|c| {
+                String::from_utf8_lossy(c).into_owned()
+            })
+            .collect(),
+        rows: Vec::new(),
+    });
+    Some(mirror)
+}
+
+// One winner row from the live engine by
+// ordinal, converted exactly as the mirror
+// converts it (lossy text): first table whose
+// lossy name matches, as the mirror find does.
+fn fts_winner_row(
+    srv: &Server,
+    table: &str,
+    ord: usize,
+) -> Option<Vec<fts::Cell>> {
+    let table = srv.db.tables.iter().find(|t| {
+        String::from_utf8_lossy(&t.name).as_ref() == table
+    })?;
+    let row = table.rows.get(ord)?;
+    let mut out: Vec<fts::Cell> =
+        Vec::with_capacity(row.len());
+    for cell in row {
+        out.push(match cell {
+            EngCell::Null => fts::Cell::Null,
+            EngCell::Int(n) => fts::Cell::Int(*n),
+            EngCell::Text(t) => fts::Cell::Text(
+                String::from_utf8_lossy(t).into_owned(),
+            ),
+        });
+    }
+    Some(out)
+}
+
+// Search rows, packed first over a light mirror
+// when no materialized index is resident: the
+// packed gate is attempted exactly once, and
+// its None fallback is ensure over the full
+// cached mirror (search_weighted_mgr_ensure),
+// so gate side effects, error order and the
+// stats source are the single-attempt shape's.
+// A resident materialized index (or no light
+// mirror) takes the full-mirror path as before.
+fn fts_search_rows(
+    srv: &mut Server,
+    name: &[u8],
+    query: &[u8],
+    limit: i64,
+    weights: &Vec<f64>,
+) -> Result<(usize, Vec<(f64, Vec<fts::Cell>)>), String> {
+    fts_mgr_prepare(srv);
+    let name_s =
+        String::from_utf8_lossy(name).into_owned();
+    let query_s =
+        String::from_utf8_lossy(query).into_owned();
+    if !srv.fts_mgr.indexes.contains_key(&name_s) {
+        if let Some(light) = fts_mirror_light(srv, name) {
+            match fts::packed_search_mgr_hits(
+                &mut srv.fts_mgr,
+                &light,
+                &name_s,
+                &query_s,
+                limit,
+                weights,
+            ) {
+                Some(Ok((ncols, table, hits))) => {
+                    let mut out: Vec<
+                        (f64, Vec<fts::Cell>),
+                    > = Vec::new();
+                    for hit in hits {
+                        match fts_winner_row(
+                            srv,
+                            &table,
+                            hit.ord as usize,
+                        ) {
+                            Some(row) => {
+                                out.push((hit.score, row))
+                            }
+                            None => {
+                                return Err(
+                                    "fts index ordinal out of range for source table"
+                                        .to_string(),
+                                );
+                            }
+                        }
+                    }
+                    return Ok((ncols, out));
+                }
+                Some(Err(m)) => return Err(m),
+                None => {
+                    let mirror = fts_mirror_cached(srv);
+                    return fts::search_weighted_mgr_ensure(
+                        &mut srv.fts_mgr,
+                        &*mirror,
+                        &name_s,
+                        &query_s,
+                        limit,
+                        weights,
+                    );
+                }
+            }
+        }
+    }
+    let mirror = fts_mirror_cached(srv);
+    fts::search_weighted_mgr(
+        &mut srv.fts_mgr,
+        &*mirror,
+        &name_s,
+        &query_s,
+        limit,
+        weights,
+    )
+}
+
+// Stats, packed first over a light mirror when
+// no materialized index is resident. The packed
+// stats gate never creates the form, so its
+// None fallback re-running stats_mgr over the
+// full mirror is exact.
+fn fts_stats_rows(
+    srv: &mut Server,
+    name: &[u8],
+) -> Result<fts::FtsStats, String> {
+    fts_mgr_prepare(srv);
+    let name_s =
+        String::from_utf8_lossy(name).into_owned();
+    if !srv.fts_mgr.indexes.contains_key(&name_s) {
+        if let Some(light) = fts_mirror_light(srv, name) {
+            if let Some(stats) = fts::packed_stats_mgr(
+                &mut srv.fts_mgr,
+                &light,
+                &name_s,
+            ) {
+                return Ok(stats);
+            }
+        }
+    }
+    let mirror = fts_mirror_cached(srv);
+    fts::stats_mgr(&mut srv.fts_mgr, &*mirror, &name_s)
+}
+
+// Create/refresh tail shared by the dispatch
+// fts_create arm, fts_create_apply's refresh
+// branch and the post-commit flush: build over a
+// scoped mirror with persist deferred, drop the
+// mirror (and the cache) before encode/persist,
+// then demote to packed at once when every
+// resident index packs -- the materialized index
+// does not stay resident under the search path,
+// and stamped stats stay byte-identical. A
+// refresh error with no successful refresh
+// persists and demotes nothing, as before.
+fn fts_refresh_names(
+    srv: &mut Server,
+    names: &Vec<Vec<u8>>,
+) -> Result<(), String> {
+    fts_mgr_prepare(srv);
+    // free a resident full mirror before the
+    // scoped build stacks on it
+    srv.fts_mirror_cache = None;
+    let mirror = fts_mirror_scoped(srv, names);
+    srv.fts_mgr.defer_persist = true;
+    let mut first_error: Option<String> = None;
+    let mut any_ok = false;
+    for name in names {
+        let name_s =
+            String::from_utf8_lossy(name).into_owned();
+        match fts::refresh_mgr(
+            &mut srv.fts_mgr,
+            &mirror,
+            &name_s,
+        ) {
+            Ok(()) => any_ok = true,
+            Err(m) => {
+                if first_error.is_none() {
+                    first_error = Some(m);
+                }
+            }
+        }
+    }
+    srv.fts_mgr.defer_persist = false;
+    drop(mirror);
+    srv.fts_mirror_cache = None;
+    if any_ok {
+        fts::persist(&mut srv.fts_mgr);
+        if fts::demote_to_packed(&mut srv.fts_mgr) {
+            srv.fts_search_count = 0;
+        }
+    }
+    match first_error {
+        Some(m) => Err(m),
+        None => Ok(()),
+    }
+}
+
+// Demote knobs, OCaml helper shapes
+// (duck_cli.ml): searches default 8, 0 disables,
+// invalid is the default, capped at 1_000_000;
+// idle default 2000ms, 0/invalid disables the
+// idle demote, capped at a day.
+fn fts_demote_after_searches() -> i64 {
+    match env_raw("OPENCODE_DUCK_FTS_DEMOTE_AFTER_SEARCHES")
+    {
+        Some(raw) => {
+            match parse_ocaml_i64(raw.trim().as_bytes()) {
+                Some(n) if n >= 0 => n.min(1_000_000),
+                _ => 8,
+            }
+        }
+        None => 8,
+    }
+}
+
+fn fts_demote_idle_ms() -> Option<i64> {
+    match env_raw("OPENCODE_DUCK_FTS_DEMOTE_IDLE_MS") {
+        Some(raw) => {
+            match parse_ocaml_i64(raw.trim().as_bytes()) {
+                Some(ms) if ms > 0 => {
+                    Some(ms.min(86_400_000))
+                }
+                _ => None,
+            }
+        }
+        None => Some(2000),
+    }
+}
+
+// After a successful fts_search/fts_bm25: count
+// toward the knob, then demote the materialized
+// index to packed (require_packed inside; a shape
+// that cannot pack stays resident). A successful
+// demote drops the mirror cache too: packed
+// search answers over a light mirror and fetches
+// winner rows from the live engine, so the full
+// mirror copy does not stay resident beside the
+// packed form until the idle loop.
+fn fts_note_search(srv: &mut Server) {
+    // Never demote under a transaction: the packed
+    // gate requires empty savepoints, so stats /
+    // search would re-materialize via ensure and
+    // the stats source would change mid-txn.
+    if srv.dirty || !srv.db.savepoints.is_empty() {
+        return;
+    }
+    let knob = fts_demote_after_searches();
+    if knob <= 0 {
+        return;
+    }
+    srv.fts_search_count += 1;
+    if srv.fts_search_count >= knob {
+        srv.fts_search_count = 0;
+        if fts::demote_after_search(&mut srv.fts_mgr) {
+            srv.fts_mirror_cache = None;
+        }
+    }
+}
+
+// Idle eviction, run from the serve loop: past
+// the idle bound the materialized index demotes
+// to packed, the packed form then demotes to the
+// empty floor on a later tick, and the mirror
+// cache drops with it -- steady state returns to
+// the fresh-daemon shape; the next search
+// re-loads packed on demand. Never while dirty
+// or a refresh is owed (a transaction's
+// uncommitted build must not be evicted under
+// it; demote_locked's own persisted/pending
+// checks are the second line).
+fn fts_idle_demote(srv: &mut Server) {
+    if srv.dirty
+        || !srv.db.savepoints.is_empty()
+        || !srv.fts_pending_refresh.is_empty()
+        || !srv.fts_built_inprocess.is_empty()
+        || fts::env_is_off("OPENCODE_DUCK_FTS_DEMOTE")
+    {
+        return;
+    }
+    let bound = match fts_demote_idle_ms() {
+        Some(ms) => ms,
+        None => return,
+    };
+    if now_ms() - srv.fts_last_activity_ms < bound {
+        return;
+    }
+    if srv.fts_mgr.indexes.is_empty()
+        && srv.fts_mgr.packed.is_empty()
+    {
+        srv.fts_mirror_cache = None;
+        srv.fts_search_count = 0;
+        return;
+    }
+    if fts::demote_idle(&mut srv.fts_mgr, true) {
+        srv.fts_mirror_cache = None;
+        srv.fts_search_count = 0;
+    }
+}
+
 fn fts_mgr_prepare(srv: &mut Server) {
     // In-memory synthetic servers never write a
     // sidecar beside a fake path.
@@ -3151,18 +3691,14 @@ fn flush_fts_after_commit(srv: &mut Server) {
     if names.is_empty() {
         return;
     }
-    fts_mgr_prepare(srv);
-    let mirror = fts_mirror(srv);
-    let mut i: usize = 0;
-    while i < names.len() {
-        let name = String::from_utf8_lossy(&names[i]).into_owned();
-        let _ = fts::refresh_mgr(&mut srv.fts_mgr, &mirror, &name);
-        i += 1;
-    }
-    // No demote here: OCaml demotes only the
-    // in-process fallback copy while the helper
-    // keeps the cache form fts_stats reports
-    // (source=cache); our manager is that cache.
+    // Scoped mirror, dropped before the trust
+    // re-persist; demote to packed only (never the
+    // floor), so fts_stats stays byte-identical:
+    // the packed form carries the pre-demote
+    // source/last_added/last_removed plus the
+    // synced stamp, and stats answers from it
+    // without re-materializing.
+    let _ = fts_refresh_names(srv, &names);
 }
 
 
@@ -4350,6 +4886,9 @@ fn fts_create_apply(
     args: &[Vec<u8>],
     refresh: bool,
 ) -> Result<(bool, Vec<u8>), Classified> {
+    // registry write below; the dispatch arm
+    // reaches here without apply_op's invalidation
+    fts_invalidate_mirror(srv);
     let (changed, name) = match args.len() {
         3 => (
             fts_create_gen(
@@ -4381,10 +4920,9 @@ fn fts_create_apply(
     if refresh {
         // Manager refresh: build + persist sidecar
         // so a broken source refuses at create time.
-        fts_mgr_prepare(srv);
-        let mirror = fts_mirror(srv);
-        let name_s = String::from_utf8_lossy(&name).into_owned();
-        fts::refresh_mgr(&mut srv.fts_mgr, &mirror, &name_s)
+        // Scoped mirror, dropped before persist,
+        // demote to packed at once (fts_refresh_names).
+        fts_refresh_names(srv, &vec![name.clone()])
             .map_err(|m| other(m.as_bytes()))?;
     }
     Ok((changed, name))
@@ -4453,15 +4991,10 @@ fn fts_payload(
     signed: bool,
     weights: &[f64],
 ) -> Payload {
-    fts_mgr_prepare(srv);
-    let mirror = fts_mirror(srv);
-    let name_s = String::from_utf8_lossy(name).into_owned();
-    let query_s = String::from_utf8_lossy(query).into_owned();
-    let (ncols, hits) = fts::search_weighted_mgr(
-        &mut srv.fts_mgr,
-        &mirror,
-        &name_s,
-        &query_s,
+    let (ncols, hits) = fts_search_rows(
+        srv,
+        name,
+        query,
         limit,
         &weights.to_vec(),
     )
@@ -4481,6 +5014,10 @@ fn fts_payload(
         out.extend(row_fields(&eng_row_of_fts(&hits[i].1)));
         i += 1;
     }
+    // Reply is built; demote-after-search counts
+    // here so the demotion never delays or alters
+    // this answer (OCaml: after the reply).
+    fts_note_search(srv);
     Ok(out)
 }
 
@@ -4546,19 +5083,10 @@ fn fts_text_payload(
         db_engine::table_columns(&srv.db, &table)
             .unwrap_or_default();
     let tokenizer = fts_tokenizer_of(&srv.db, name)?;
-    fts_mgr_prepare(srv);
-    let mirror = fts_mirror(srv);
-    let name_s = String::from_utf8_lossy(name).into_owned();
     let query_s = String::from_utf8_lossy(query).into_owned();
-    let (row_ncols, hits) = fts::search_weighted_mgr(
-        &mut srv.fts_mgr,
-        &mirror,
-        &name_s,
-        &query_s,
-        limit,
-        &Vec::new(),
-    )
-    .map_err(|m| other(m.as_bytes()))?;
+    let (row_ncols, hits) =
+        fts_search_rows(srv, name, query, limit, &Vec::new())
+            .map_err(|m| other(m.as_bytes()))?;
     let terms = fts::tokenize_with(&tokenizer, &query_s);
     let mut out: Vec<Vec<u8>> = vec![
         format!("{}", hits.len()).into_bytes(),
@@ -4936,6 +5464,13 @@ pub fn apply_op(
     op: &[u8],
     args: &[Vec<u8>],
 ) -> Payload {
+    fts_touch(srv);
+    // Any non-read op may mutate the tables (see
+    // the audit at fts_invalidate_mirror); read
+    // ops, fts_search included, reuse the mirror.
+    if !is_read_op(op) && op != b"ping" {
+        fts_invalidate_mirror(srv);
+    }
     // note_fts_use: pending -> built-in-process.
     if matches!(
         op,
@@ -5467,16 +6002,8 @@ pub fn apply_op(
             }
         }
         b"fts_stats" if args.len() == 1 => {
-            fts_mgr_prepare(srv);
-            let mirror = fts_mirror(srv);
-            let name_s =
-                String::from_utf8_lossy(&args[0]).into_owned();
-            let st = fts::stats_mgr(
-                &mut srv.fts_mgr,
-                &mirror,
-                &name_s,
-            )
-            .map_err(|m| other(m.as_bytes()))?;
+            let st = fts_stats_rows(srv, &args[0])
+                .map_err(|m| other(m.as_bytes()))?;
             Ok(vec![
                 format!("{}", st.docs).into_bytes(),
                 format!("{}", st.terms).into_bytes(),
@@ -6210,33 +6737,127 @@ fn batch_parse_int(s: &[u8]) -> Result<i64, Classified> {
     }
 }
 
+// ---- write guard (undo log, snapshot fallback) ----
+//
+// One guard per guarded apply (single write op,
+// batch frame, group-commit sub-op): main db plus
+// every mount db, so a qualified write rolls back
+// with the same atomicity as a main write. The
+// normal form is the engine undo log (O(change));
+// a deep snapshot capture is kept only where undo
+// cannot cover the apply: save_schema (flush swaps
+// the live db into the persistence state and reads
+// the journal mid-apply; mounts stay unguarded
+// there, as before) or a db whose undo log is
+// already active (guards never nest). Guard commit
+// always runs before commit(srv): the ack fsync
+// path never sees an open log.
+#[derive(Drop)]
+enum DbGuard {
+    Undo,
+    Snapshot(db_engine::SavepointState),
+}
+
+#[derive(Drop)]
+struct WriteGuard {
+    main: DbGuard,
+    mounts: Vec<DbGuard>,
+}
+
+fn db_guard_begin(
+    db: &mut db_engine::Db,
+    snapshot_only: bool,
+) -> DbGuard {
+    if !snapshot_only && db_engine::undo_begin(db) {
+        DbGuard::Undo
+    } else {
+        DbGuard::Snapshot(db_engine::capture_savepoint(db))
+    }
+}
+
+fn write_guard_begin(
+    srv: &mut Server,
+    snapshot_only: bool,
+) -> WriteGuard {
+    let main = db_guard_begin(&mut srv.db, snapshot_only);
+    let mut mounts: Vec<DbGuard> = Vec::new();
+    if !snapshot_only {
+        let mut i: usize = 0;
+        while i < srv.mounts.len() {
+            mounts.push(db_guard_begin(
+                &mut srv.mounts[i].db,
+                false,
+            ));
+            i += 1;
+        }
+    }
+    WriteGuard { main, mounts }
+}
+
+fn db_guard_commit(db: &mut db_engine::Db, guard: DbGuard) {
+    if let DbGuard::Undo = guard {
+        db_engine::undo_commit(db);
+    }
+}
+
+fn db_guard_rollback(db: &mut db_engine::Db, guard: DbGuard) {
+    match guard {
+        DbGuard::Undo => db_engine::undo_rollback(db),
+        DbGuard::Snapshot(sp) => {
+            db_engine::restore_savepoint(db, &sp)
+        }
+    }
+}
+
+fn write_guard_commit(srv: &mut Server, guard: WriteGuard) {
+    db_guard_commit(&mut srv.db, guard.main);
+    let mut i: usize = 0;
+    for mount_guard in guard.mounts.into_iter() {
+        if i < srv.mounts.len() {
+            db_guard_commit(&mut srv.mounts[i].db, mount_guard);
+        }
+        i += 1;
+    }
+}
+
+fn write_guard_rollback(srv: &mut Server, guard: WriteGuard) {
+    // Rows revert; a mirror built mid-frame must
+    // not survive the rollback.
+    fts_invalidate_mirror(srv);
+    db_guard_rollback(&mut srv.db, guard.main);
+    let mut i: usize = 0;
+    for mount_guard in guard.mounts.into_iter() {
+        if i < srv.mounts.len() {
+            db_guard_rollback(
+                &mut srv.mounts[i].db,
+                mount_guard,
+            );
+        }
+        i += 1;
+    }
+}
+
 // Shared finish_batch: guard rollback on error,
-// one commit before ack outside a txn.
+// one commit before ack outside a txn. The error
+// tail keeps the historical in-txn / outside-txn
+// split (pending restore vs clear + reload).
 fn finish_batch(
     srv: &mut Server,
     in_txn: bool,
     n: i64,
     result: Result<Vec<Vec<Vec<u8>>>, Classified>,
-    guard: Option<Vec<u8>>,
-    snapshot: Option<db_engine::SavepointState>,
+    guard: WriteGuard,
     pending_before: Vec<Vec<u8>>,
     dirty_before: bool,
 ) -> Payload {
     srv.fts_defer_refresh = in_txn;
     match result {
         Err(e) => {
-            if let Some(name) = guard {
-                let _ = db_engine::rollback_to_classified(
-                    &mut srv.db, &name,
-                );
-                let _ = db_engine::release_classified(
-                    &mut srv.db, &name,
-                );
-                srv.dirty = dirty_before;
+            write_guard_rollback(srv, guard);
+            srv.dirty = dirty_before;
+            if in_txn {
                 srv.fts_pending_refresh = pending_before;
-            } else if let Some(sp) = snapshot {
-                db_engine::restore_savepoint(&mut srv.db, &sp);
-                srv.dirty = dirty_before;
+            } else {
                 srv.fts_pending_refresh = Vec::new();
                 if srv.persist && dirty_before {
                     let _ = reload(srv);
@@ -6245,11 +6866,7 @@ fn finish_batch(
             Err(e)
         }
         Ok(payloads) => {
-            if let Some(name) = guard {
-                let _ = db_engine::release_classified(
-                    &mut srv.db, &name,
-                );
-            }
+            write_guard_commit(srv, guard);
             if !in_txn && srv.dirty {
                 match commit(srv) {
                     Ok(()) => {}
@@ -6279,40 +6896,23 @@ fn finish_batch(
 
 fn batch_guard(
     srv: &mut Server,
-    sess: &mut ConnSession,
-    in_txn: bool,
-) -> (
-    Option<Vec<u8>>,
-    Option<db_engine::SavepointState>,
-    Vec<Vec<u8>>,
-    bool,
-) {
+) -> (WriteGuard, Vec<Vec<u8>>, bool) {
     let pending_before = srv.fts_pending_refresh.clone();
     let dirty_before = srv.dirty;
-    let guard = if in_txn {
-        let name = sess.fresh_name(b"batch");
-        let _ =
-            db_engine::savepoint_classified(&mut srv.db, &name);
-        Some(name)
-    } else {
-        None
-    };
-    let snapshot = if in_txn {
-        None
-    } else {
-        Some(db_engine::capture_savepoint(&srv.db))
-    };
+    let guard = write_guard_begin(srv, false);
     srv.fts_defer_refresh = true;
-    (guard, snapshot, pending_before, dirty_before)
+    (guard, pending_before, dirty_before)
 }
 
 pub fn apply_batch_raw(
     srv: &mut Server,
-    sess: &mut ConnSession,
+    _sess: &mut ConnSession,
     in_txn: bool,
     src: &mut BatchSource,
     args_pos: usize,
 ) -> Payload {
+    fts_touch(srv);
+    fts_invalidate_mirror(srv);
     let total = src.len();
     if args_pos >= total {
         return Err(other(b"empty batch frame"));
@@ -6360,8 +6960,8 @@ pub fn apply_batch_raw(
             b"batch sub-op not allowed (lifecycle/batch)",
         ));
     }
-    let (guard, snapshot, pending_before, dirty_before) =
-        batch_guard(srv, sess, in_txn);
+    let (guard, pending_before, dirty_before) =
+        batch_guard(srv);
     let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
     let mut result: Result<(), Classified> = Ok(());
     let mut pos = rest_pos;
@@ -6407,6 +7007,10 @@ pub fn apply_batch_raw(
                 }
                 k += 1;
             }
+            // direct insert bypasses apply_op's
+            // invalidation; a mirror built by an
+            // earlier sub-op must not go stale
+            fts_invalidate_mirror(srv);
             let put_result = match cell_err {
                 Some(e) => Err(e),
                 None => {
@@ -6469,7 +7073,6 @@ pub fn apply_batch_raw(
         n,
         result,
         guard,
-        snapshot,
         pending_before,
         dirty_before,
     )
@@ -6477,7 +7080,7 @@ pub fn apply_batch_raw(
 
 fn apply_batch(
     srv: &mut Server,
-    sess: &mut ConnSession,
+    _sess: &mut ConnSession,
     in_txn: bool,
     args: &[Vec<u8>],
 ) -> Payload {
@@ -6511,8 +7114,8 @@ fn apply_batch(
             b"batch sub-op not allowed (lifecycle/batch)",
         ));
     }
-    let (guard, snapshot, pending_before, dirty_before) =
-        batch_guard(srv, sess, in_txn);
+    let (guard, pending_before, dirty_before) =
+        batch_guard(srv);
     let mut payloads: Vec<Vec<Vec<u8>>> = Vec::new();
     let mut result: Result<(), Classified> = Ok(());
     let mut j: usize = 1;
@@ -6539,7 +7142,6 @@ fn apply_batch(
         n,
         result,
         guard,
-        snapshot,
         pending_before,
         dirty_before,
     )
@@ -6603,6 +7205,7 @@ fn apply_idem(
         .map_err(eng_err)?;
     }
     srv.dirty = true;
+    fts_invalidate_mirror(srv);
     db_engine::insert_classified(
         &mut srv.db,
         b"_duck_idem",
@@ -6643,6 +7246,7 @@ pub fn recover_poisoned(srv: &mut Server) -> Option<Classified> {
         srv.poisoned = None;
         return None;
     }
+    let _ = fts::demote_materialized(&mut srv.fts_mgr);
     match reload(srv) {
         Ok(()) => None,
         Err(e) => {
@@ -6667,6 +7271,11 @@ pub fn dispatch_frame(
     args: &[Vec<u8>],
 ) -> Payload {
     let in_txn = sess.txn.is_some();
+    fts_touch(srv);
+    if op == b"rollback" || op == b"rollback_to" {
+        // rows revert to the savepoint shape
+        fts_invalidate_mirror(srv);
+    }
     // Pre-dispatch guards (dispatch :6181): poisoned
     // refuses all but ping/identify (resync retried
     // here for direct callers; the socket path
@@ -6871,15 +7480,13 @@ pub fn dispatch_frame(
                             Err(e)
                         }
                         Ok(()) => {
-                            fts_mgr_prepare(srv);
-                            let mirror = fts_mirror(srv);
-                            let name_s =
-                                String::from_utf8_lossy(&name)
-                                    .into_owned();
-                            match fts::refresh_mgr(
-                                &mut srv.fts_mgr,
-                                &mirror,
-                                &name_s,
+                            // scoped mirror build,
+                            // mirror dropped before
+                            // persist, demote to packed
+                            // at once
+                            match fts_refresh_names(
+                                srv,
+                                &vec![name.clone()],
                             ) {
                                 Ok(()) => Ok(Vec::new()),
                                 Err(m) => {
@@ -6901,12 +7508,16 @@ pub fn dispatch_frame(
             }
         }
         _ if is_write_op(op) || is_group_write_op(op) => {
-            let snapshot =
-                db_engine::capture_savepoint(&srv.db);
+            // Undo guard; save_schema flushes through
+            // the persistence swap mid-apply, so it
+            // keeps the snapshot capture.
+            let guard =
+                write_guard_begin(srv, op == b"save_schema");
             let dirty_before = srv.dirty;
             let result = apply_op(srv, op, args);
             match result {
                 Ok(p) => {
+                    write_guard_commit(srv, guard);
                     if srv.dirty {
                         write_result(srv, Ok(p))
                     } else {
@@ -6914,9 +7525,7 @@ pub fn dispatch_frame(
                     }
                 }
                 Err(e) => {
-                    db_engine::restore_savepoint(
-                        &mut srv.db, &snapshot,
-                    );
+                    write_guard_rollback(srv, guard);
                     srv.dirty = dirty_before;
                     if srv.persist && dirty_before {
                         let _ = reload(srv);
@@ -6938,6 +7547,7 @@ pub fn stream_list_frames(
     qualified: bool,
     name: &[u8],
 ) -> Result<Vec<Vec<Vec<u8>>>, Classified> {
+    fts_touch(srv);
     let rows = if qualified {
         let (mount, _, table) = resolve_qualified(srv, name)?;
         db_engine::select_all_classified(
@@ -7331,6 +7941,7 @@ fn gc_run_batch(
     let mut checkpoint_due = false;
     {
         let mut srv = shared.srv.lock();
+        fts_touch(&mut *srv);
         // Guards rechecked at apply time: state may
         // have poisoned / vanished while queued.
         let refusal = if srv.poisoned.is_some() {
@@ -7349,20 +7960,10 @@ fn gc_run_batch(
         } else {
             let mut i: usize = 0;
             while i < batch.len() {
-                let snapshot =
-                    db_engine::capture_savepoint(&srv.db);
-                let mut mount_snaps: Vec<
-                    db_engine::SavepointState,
-                > = Vec::new();
-                let mut m: usize = 0;
-                while m < srv.mounts.len() {
-                    mount_snaps.push(
-                        db_engine::capture_savepoint(
-                            &srv.mounts[m].db,
-                        ),
-                    );
-                    m += 1;
-                }
+                // Per-op undo guard (main + mounts): a
+                // refused op rolls back alone, valid
+                // concurrent writes still land.
+                let guard = write_guard_begin(&mut srv, false);
                 let dirty_before = srv.dirty;
                 let pending_before =
                     srv.fts_pending_refresh.clone();
@@ -7372,22 +7973,12 @@ fn gc_run_batch(
                     &batch[i].args,
                 );
                 match result {
-                    Ok(payload) => applied.push(Ok(payload)),
+                    Ok(payload) => {
+                        write_guard_commit(&mut srv, guard);
+                        applied.push(Ok(payload));
+                    }
                     Err(e) => {
-                        db_engine::restore_savepoint(
-                            &mut srv.db,
-                            &snapshot,
-                        );
-                        let mut m: usize = 0;
-                        while m < srv.mounts.len()
-                            && m < mount_snaps.len()
-                        {
-                            db_engine::restore_savepoint(
-                                &mut srv.mounts[m].db,
-                                &mount_snaps[m],
-                            );
-                            m += 1;
-                        }
+                        write_guard_rollback(&mut srv, guard);
                         srv.dirty = dirty_before;
                         srv.fts_pending_refresh = pending_before;
                         applied.push(Err(e));
@@ -7723,6 +8314,7 @@ fn background_snapshot(shared: &SharedServer) -> bool {
                         srv.pdb = loaded;
                         swap_main_db(&mut srv);
                         srv.dirty = false;
+                        fts_invalidate_mirror(&mut srv);
                     }
                     srv.stat_checkpoints += 1;
                     let tail = main_tail_bytes(&srv);
@@ -8099,13 +8691,29 @@ fn process_frame(
     let id = fields[0].clone();
     let op = fields[1].clone();
     let args = fields[2..].to_vec();
-    if let Some(e) = poisoned_precheck(shared, sess, &op) {
-        if !write_reply(stream, &err_reply(&id, &e)) {
-            return FrameOutcome::Closed;
-        }
-        return FrameOutcome::Continue;
-    }
     let in_txn = sess.txn.is_some();
+    // Group writes enqueue without touching the srv
+    // mutex first: the leader holds it through apply
+    // + commit fsync, so an arrival srv lock (the
+    // poisoned precheck, the vanished stat guard)
+    // would serialize every arriving writer behind
+    // the in-flight batch and starve the gather
+    // window. Both guards are rechecked by the
+    // leader at apply time (gc_run_batch:
+    // recover_poisoned, then vanished_refusal, same
+    // messages, refusal before any sub-op applies),
+    // so enqueueing first changes only the race
+    // window: state is judged at apply, and a base
+    // restored before apply no longer refuses.
+    let group_candidate = !in_txn && is_group_write_op(&op);
+    if !group_candidate {
+        if let Some(e) = poisoned_precheck(shared, sess, &op) {
+            if !write_reply(stream, &err_reply(&id, &e)) {
+                return FrameOutcome::Closed;
+            }
+            return FrameOutcome::Continue;
+        }
+    }
     if let Some((stream_op, qualified)) =
         list_op_shape(&op, args.len())
     {
@@ -8146,21 +8754,10 @@ fn process_frame(
     }
     // Group writes outside a transaction enqueue;
     // the leader batch fsyncs once before any ack.
-    // The vanished guard runs at arrival, as in
-    // dispatch, and again in the leader.
-    if !in_txn && is_group_write_op(&op) {
-        let refusal = {
-            let guard = shared.srv.lock();
-            dispatch_guard_error(
-                &op,
-                None,
-                &vanished_kind_srv(&guard),
-            )
-        };
-        let result = match refusal {
-            Some(e) => Err(e),
-            None => group_write(shared, &op, &args),
-        };
+    // Poisoned/vanished guards run in the leader
+    // (see group_candidate above).
+    if group_candidate {
+        let result = group_write(shared, &op, &args);
         let reply = match result {
             Ok(payload) => ok_reply(&id, &payload),
             Err(e) => err_reply(&id, &e),
@@ -8618,8 +9215,24 @@ fn serve_loop_locked(
     let stop = std::sync::Arc::new(std::sync::Mutex::new(false));
     let mut accepted: i64 = 0;
     let mut last_activity = Instant::now();
+    let mut last_idle_check = Instant::now();
     let _ = listener.set_nonblocking(true);
     while !*stop.lock() {
+        // Idle FTS eviction tick (250ms cadence):
+        // demote materialized -> packed -> floor
+        // and drop the mirror cache past the idle
+        // bound, even with a connection held open
+        // (the helper's idle-slice shape). The srv
+        // lock serializes against frame apply; a
+        // dirty/refresh-owed server is skipped
+        // inside.
+        if last_idle_check.elapsed()
+            >= Duration::from_millis(250)
+        {
+            last_idle_check = Instant::now();
+            let mut guard = shared.srv.lock();
+            fts_idle_demote(&mut *guard);
+        }
         let active_now = *active.lock();
         if accepted >= cfg.max_clients && active_now == 0 {
             break;
@@ -9970,6 +10583,67 @@ fn selftest() -> usize {
                 std::fs::metadata(format!("{}.ftsidx", dbp))
                     .is_ok(),
             );
+            // Demote wiring: the create build
+            // demoted to packed at once (8 searches
+            // keep it packed), stats byte-identical,
+            // phrase and snippet answer packed, and
+            // a write invalidates the mirror cache
+            // so the next search sees the new row.
+            {
+                let stats_before = run(
+                    &mut srv, &mut sess, b"fts_stats",
+                    &[b"ft"],
+                );
+                let mut searches_ok = true;
+                let mut si: usize = 0;
+                while si < 8 {
+                    if run(
+                        &mut srv, &mut sess, b"fts_search",
+                        &[b"ft", b"quick"],
+                    )
+                    .is_err()
+                    {
+                        searches_ok = false;
+                    }
+                    si += 1;
+                }
+                let stats_after = run(
+                    &mut srv, &mut sess, b"fts_stats",
+                    &[b"ft"],
+                );
+                c.check(
+                    "b4 demote at create + 8 searches stats same",
+                    searches_ok
+                        && srv.fts_mgr.indexes.is_empty()
+                        && fts::has_packed(&srv.fts_mgr)
+                        && stats_after == stats_before
+                        && matches!(
+                            run(
+                                &mut srv, &mut sess,
+                                b"fts_search",
+                                &[b"ft", b"\"quick brown\""],
+                            ),
+                            Ok(p) if p[0] == b"1".to_vec()
+                        )
+                        && srv.fts_mgr.indexes.is_empty(),
+                );
+                c.check(
+                    "b4 write invalidates mirror cache",
+                    run(
+                        &mut srv, &mut sess, b"row_put",
+                        &[b"docs", b"Tdemoteprobe row"],
+                    )
+                    .is_ok()
+                        && matches!(
+                            run(
+                                &mut srv, &mut sess,
+                                b"fts_search",
+                                &[b"ft", b"demoteprobe"],
+                            ),
+                            Ok(p) if p[0] == b"1".to_vec()
+                        ),
+                );
+            }
             // Batch raw over bytes source.
             let payload = encode_fields(&fields(&[
                 b"9", b"batch", b"2", b"kv_set", b"2",

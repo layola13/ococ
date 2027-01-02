@@ -202,12 +202,8 @@ fn sealed_put_u32be(out: &mut Vec<u8>, n: u32) {
 }
 
 fn sealed_slice(data: &[u8], pos: usize, n: usize) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    let mut i: usize = 0;
-    while i < n {
-        out.push(data[pos + i]);
-        i += 1;
-    }
+    let mut out: Vec<u8> = Vec::with_capacity(n);
+    out.extend_from_slice(&data[pos..pos + n]);
     out
 }
 
@@ -1670,8 +1666,10 @@ pub fn sealed_reconstruct_none(
 // RFC 1950+1951); equivalence is pinned against
 // OCaml-oracle vectors and cross seal/unseal in
 // rattle/test/test_s6_sealed.sh. Side-channel bound:
-// table-free AES (S-box computed by GF inversion),
-// tag compare folds all bytes; no claim of libcrypto
+// AES uses const S-box/mul2/mul3 tables (values are
+// the GF-inversion S-box and GF(2^8) products the
+// previous table-free code computed per call), tag
+// compare folds all bytes; no claim of libcrypto
 // constant-time equivalence.
 
 #[derive(Drop)]
@@ -1789,36 +1787,97 @@ fn sealed_md5_block(ctx: &mut SealedMd5, block: &[u8]) {
 
 // md5_update: always true here (pure; the OCaml stub
 // returns false only when libcrypto is unusable).
+// Linear: buf holds only the <64-byte tail between
+// calls. First top the tail up to one block, then
+// compress whole blocks straight out of data at a
+// 64-byte stride (no copy), then keep the <64 tail.
+// Same block sequence as append-then-drain, so the
+// digest is byte-identical; the old shape re-copied
+// the whole remaining buffer per block (quadratic).
 pub fn sealed_md5_update(ctx: &mut SealedMd5, data: &[u8]) {
     ctx.total = ctx.total.wrapping_add(data.len() as u64);
-    ctx.buf.extend_from_slice(data);
-    while ctx.buf.len() >= 64 {
-        let block = sealed_slice(&ctx.buf, 0, 64);
-        sealed_md5_block(ctx, &block);
-        ctx.buf = sealed_slice(&ctx.buf, 64, ctx.buf.len() - 64);
+    let mut pos: usize = 0;
+    if !ctx.buf.is_empty() {
+        // Defensive: buf is <64 by construction, but
+        // the fields are pub; drain whole blocks first
+        // so even a hand-filled buf keeps the old
+        // append-then-drain block order.
+        if ctx.buf.len() >= 64 {
+            let mut off: usize = 0;
+            while ctx.buf.len() - off >= 64 {
+                let mut block: [u8; 64] = [0; 64];
+                block.copy_from_slice(&ctx.buf[off..off + 64]);
+                sealed_md5_block(ctx, &block);
+                off += 64;
+            }
+            ctx.buf =
+                sealed_slice(&ctx.buf, off, ctx.buf.len() - off);
+        }
+        if !ctx.buf.is_empty() {
+            let need = 64 - ctx.buf.len();
+            let take = if data.len() < need {
+                data.len()
+            } else {
+                need
+            };
+            ctx.buf.extend_from_slice(&data[..take]);
+            pos += take;
+            if ctx.buf.len() < 64 {
+                // data exhausted into the tail.
+                return;
+            }
+            let mut block: [u8; 64] = [0; 64];
+            block.copy_from_slice(&ctx.buf[..64]);
+            sealed_md5_block(ctx, &block);
+            ctx.buf.clear();
+        }
+    }
+    while data.len() - pos >= 64 {
+        sealed_md5_block(ctx, &data[pos..pos + 64]);
+        pos += 64;
+    }
+    if pos < data.len() {
+        ctx.buf.extend_from_slice(&data[pos..]);
     }
 }
 
 pub fn sealed_md5_final(ctx: &mut SealedMd5) -> Vec<u8> {
     let bit_len = ctx.total.wrapping_mul(8);
-    let mut pad: Vec<u8> = Vec::new();
-    pad.push(0x80);
-    while (ctx.buf.len() + pad.len()) % 64 != 56 {
-        pad.push(0);
+    // Same defensive drain as update; normally buf
+    // already holds only the <64-byte tail.
+    if ctx.buf.len() >= 64 {
+        let mut off: usize = 0;
+        while ctx.buf.len() - off >= 64 {
+            let mut block: [u8; 64] = [0; 64];
+            block.copy_from_slice(&ctx.buf[off..off + 64]);
+            sealed_md5_block(ctx, &block);
+            off += 64;
+        }
+        ctx.buf = sealed_slice(&ctx.buf, off, ctx.buf.len() - off);
     }
+    // Padding without touching total: tail || 0x80 ||
+    // zeros up to 56 mod 64 || bit_len u64le, built in
+    // one stack buffer (one or two blocks) instead of
+    // appending to buf and draining it block by block.
+    // pad_len counts the 0x80 byte and the zeros.
+    let rem = ctx.buf.len();
+    let pad_len = if rem < 56 { 56 - rem } else { 120 - rem };
+    let total_len = rem + pad_len + 8;
+    let mut tail: [u8; 128] = [0; 128];
+    tail[..rem].copy_from_slice(&ctx.buf[..rem]);
+    tail[rem] = 0x80;
     let mut k: u32 = 0;
     while k < 8 {
-        pad.push(((bit_len >> (8 * k)) & 0xff) as u8);
+        tail[total_len - 8 + k as usize] =
+            ((bit_len >> (8 * k)) & 0xff) as u8;
         k += 1;
     }
-    // Feed padding without touching total.
-    ctx.buf.extend_from_slice(&pad);
-    while ctx.buf.len() >= 64 {
-        let block = sealed_slice(&ctx.buf, 0, 64);
-        sealed_md5_block(ctx, &block);
-        ctx.buf = sealed_slice(&ctx.buf, 64, ctx.buf.len() - 64);
+    ctx.buf.clear();
+    sealed_md5_block(ctx, &tail[..64]);
+    if total_len == 128 {
+        sealed_md5_block(ctx, &tail[64..128]);
     }
-    let mut out: Vec<u8> = Vec::new();
+    let mut out: Vec<u8> = Vec::with_capacity(16);
     let words = [ctx.a, ctx.b, ctx.c, ctx.d];
     let mut w: usize = 0;
     while w < 4 {
@@ -1859,128 +1918,196 @@ const SEALED_SHA256_K: [u32; 64] = [
     0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
-pub fn sealed_sha256(data: &[u8]) -> Vec<u8> {
-    let mut h: [u32; 8] = [
+fn sealed_sha256_init() -> [u32; 8] {
+    [
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
         0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
-    ];
-    let mut msg: Vec<u8> = data.to_vec();
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
+    ]
+}
+
+// One SHA-256 compression over the first 64 bytes of
+// block, updating h in place. This is the old
+// sealed_sha256 chunk body verbatim, extracted so
+// HMAC can cache the ipad/opad midstates.
+fn sealed_sha256_compress(h: &mut [u32; 8], block: &[u8]) {
+    let mut w: [u32; 64] = [0; 64];
+    let mut t: usize = 0;
+    while t < 16 {
+        w[t] = sealed_get_u32be(block, 4 * t);
+        t += 1;
     }
-    let mut k: i64 = 7;
-    while k >= 0 {
-        msg.push(((bit_len >> (8 * k as u32)) & 0xff) as u8);
-        k -= 1;
+    while t < 64 {
+        let s0 = w[t - 15].rotate_right(7)
+            ^ w[t - 15].rotate_right(18)
+            ^ (w[t - 15] >> 3);
+        let s1 = w[t - 2].rotate_right(17)
+            ^ w[t - 2].rotate_right(19)
+            ^ (w[t - 2] >> 10);
+        w[t] = w[t - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[t - 7])
+            .wrapping_add(s1);
+        t += 1;
     }
-    let mut chunk: usize = 0;
-    while chunk < msg.len() {
-        let mut w: [u32; 64] = [0; 64];
-        let mut t: usize = 0;
-        while t < 16 {
-            w[t] = sealed_get_u32be(&msg, chunk + 4 * t);
-            t += 1;
-        }
-        while t < 64 {
-            let s0 = w[t - 15].rotate_right(7)
-                ^ w[t - 15].rotate_right(18)
-                ^ (w[t - 15] >> 3);
-            let s1 = w[t - 2].rotate_right(17)
-                ^ w[t - 2].rotate_right(19)
-                ^ (w[t - 2] >> 10);
-            w[t] = w[t - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[t - 7])
-                .wrapping_add(s1);
-            t += 1;
-        }
-        let mut a = h[0];
-        let mut b = h[1];
-        let mut c = h[2];
-        let mut d = h[3];
-        let mut e = h[4];
-        let mut f = h[5];
-        let mut g = h[6];
-        let mut hh = h[7];
-        t = 0;
-        while t < 64 {
-            let s1 = e.rotate_right(6)
-                ^ e.rotate_right(11)
-                ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SEALED_SHA256_K[t])
-                .wrapping_add(w[t]);
-            let s0 = a.rotate_right(2)
-                ^ a.rotate_right(13)
-                ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-            t += 1;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-        chunk += 64;
+    let mut a = h[0];
+    let mut b = h[1];
+    let mut c = h[2];
+    let mut d = h[3];
+    let mut e = h[4];
+    let mut f = h[5];
+    let mut g = h[6];
+    let mut hh = h[7];
+    t = 0;
+    while t < 64 {
+        let s1 = e.rotate_right(6)
+            ^ e.rotate_right(11)
+            ^ e.rotate_right(25);
+        let ch = (e & f) ^ (!e & g);
+        let t1 = hh
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(SEALED_SHA256_K[t])
+            .wrapping_add(w[t]);
+        let s0 = a.rotate_right(2)
+            ^ a.rotate_right(13)
+            ^ a.rotate_right(22);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        let t2 = s0.wrapping_add(maj);
+        hh = g;
+        g = f;
+        f = e;
+        e = d.wrapping_add(t1);
+        d = c;
+        c = b;
+        b = a;
+        a = t1.wrapping_add(t2);
+        t += 1;
     }
-    let mut out: Vec<u8> = Vec::new();
+    h[0] = h[0].wrapping_add(a);
+    h[1] = h[1].wrapping_add(b);
+    h[2] = h[2].wrapping_add(c);
+    h[3] = h[3].wrapping_add(d);
+    h[4] = h[4].wrapping_add(e);
+    h[5] = h[5].wrapping_add(f);
+    h[6] = h[6].wrapping_add(g);
+    h[7] = h[7].wrapping_add(hh);
+}
+
+// Digest of (prefix || data) given the state h after
+// compressing prefix, where prefix_len is a multiple
+// of 64 (0 for a plain hash, 64 for an HMAC pad
+// block). Whole blocks compress straight out of
+// data; the <64 tail plus padding (0x80, zeros to
+// 56 mod 64, total bit length u64be) is built in one
+// stack buffer. Same padded block sequence as the
+// old copy-whole-message shape, zero allocation.
+fn sealed_sha256_digest_from(
+    mut h: [u32; 8],
+    prefix_len: u64,
+    data: &[u8],
+) -> [u8; 32] {
+    let mut pos: usize = 0;
+    while data.len() - pos >= 64 {
+        sealed_sha256_compress(&mut h, &data[pos..pos + 64]);
+        pos += 64;
+    }
+    let rem = data.len() - pos;
+    let pad_len = if rem < 56 { 56 - rem } else { 120 - rem };
+    let total_len = rem + pad_len + 8;
+    let bit_len = prefix_len
+        .wrapping_add(data.len() as u64)
+        .wrapping_mul(8);
+    let mut tail: [u8; 128] = [0; 128];
+    tail[..rem].copy_from_slice(&data[pos..]);
+    tail[rem] = 0x80;
+    let mut k: u32 = 0;
+    while k < 8 {
+        tail[total_len - 1 - k as usize] =
+            ((bit_len >> (8 * k)) & 0xff) as u8;
+        k += 1;
+    }
+    sealed_sha256_compress(&mut h, &tail[..64]);
+    if total_len == 128 {
+        sealed_sha256_compress(&mut h, &tail[64..128]);
+    }
+    let mut out: [u8; 32] = [0; 32];
     let mut i: usize = 0;
     while i < 8 {
-        sealed_put_u32be(&mut out, h[i]);
+        out[4 * i] = ((h[i] >> 24) & 0xff) as u8;
+        out[4 * i + 1] = ((h[i] >> 16) & 0xff) as u8;
+        out[4 * i + 2] = ((h[i] >> 8) & 0xff) as u8;
+        out[4 * i + 3] = (h[i] & 0xff) as u8;
         i += 1;
     }
     out
 }
 
-// HMAC-SHA256 (RFC 2104), 64-byte block.
-pub fn sealed_hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut k: Vec<u8> = if key.len() > 64 {
-        sealed_sha256(key)
+pub fn sealed_sha256(data: &[u8]) -> Vec<u8> {
+    let digest =
+        sealed_sha256_digest_from(sealed_sha256_init(), 0, data);
+    let mut out: Vec<u8> = Vec::with_capacity(32);
+    out.extend_from_slice(&digest);
+    out
+}
+
+// HMAC-SHA256 (RFC 2104), 64-byte block. The ipad
+// and opad blocks depend only on the key, so each is
+// compressed once into a midstate; every HMAC after
+// that is the inner finalization from the ipad
+// midstate plus the outer finalization from the opad
+// midstate (prefix_len 64 each) -- the same blocks
+// the old shape re-hashed from scratch per call.
+fn sealed_hmac_midstates(key: &[u8]) -> ([u32; 8], [u32; 8]) {
+    let mut k: [u8; 64] = [0; 64];
+    if key.len() > 64 {
+        let hashed =
+            sealed_sha256_digest_from(sealed_sha256_init(), 0, key);
+        k[..32].copy_from_slice(&hashed);
     } else {
-        key.to_vec()
-    };
-    while k.len() < 64 {
-        k.push(0);
+        k[..key.len()].copy_from_slice(key);
     }
-    let mut inner: Vec<u8> = Vec::new();
+    let mut ipad: [u8; 64] = [0; 64];
+    let mut opad: [u8; 64] = [0; 64];
     let mut i: usize = 0;
     while i < 64 {
-        inner.push(k[i] ^ 0x36);
+        ipad[i] = k[i] ^ 0x36;
+        opad[i] = k[i] ^ 0x5c;
         i += 1;
     }
-    inner.extend_from_slice(data);
-    let inner_hash = sealed_sha256(&inner);
-    let mut outer: Vec<u8> = Vec::new();
-    i = 0;
-    while i < 64 {
-        outer.push(k[i] ^ 0x5c);
-        i += 1;
-    }
-    outer.extend_from_slice(&inner_hash);
-    sealed_sha256(&outer)
+    let mut inner = sealed_sha256_init();
+    sealed_sha256_compress(&mut inner, &ipad);
+    let mut outer = sealed_sha256_init();
+    sealed_sha256_compress(&mut outer, &opad);
+    (inner, outer)
+}
+
+fn sealed_hmac_with_midstates(
+    inner: [u32; 8],
+    outer: [u32; 8],
+    data: &[u8],
+) -> [u8; 32] {
+    let inner_hash = sealed_sha256_digest_from(inner, 64, data);
+    sealed_sha256_digest_from(outer, 64, &inner_hash)
+}
+
+pub fn sealed_hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let (inner, outer) = sealed_hmac_midstates(key);
+    let digest = sealed_hmac_with_midstates(inner, outer, data);
+    let mut out: Vec<u8> = Vec::with_capacity(32);
+    out.extend_from_slice(&digest);
+    out
 }
 
 // PBKDF2-HMAC-SHA256, 32-byte output (the stub's
 // PKCS5_PBKDF2_HMAC/EVP_sha256 shape). None on
 // iters == 0 (stub refuses negative; header parse
-// already refuses 0 for encrypted modes).
+// already refuses 0 for encrypted modes). iters is
+// unchanged. Midstates are computed once; each of
+// the iters rounds is then exactly 2 compressions
+// (inner final over the 32-byte U, outer final over
+// the inner hash) with no allocation -- the old
+// shape ran 4 compressions and several Vec
+// allocations per round. U/out live in [u8; 32].
 pub fn sealed_pbkdf2(
     material: &[u8],
     salt: &[u8],
@@ -1989,20 +2116,24 @@ pub fn sealed_pbkdf2(
     if iters == 0 {
         return None;
     }
-    let mut block: Vec<u8> = salt.to_vec();
+    let (inner, outer) = sealed_hmac_midstates(material);
+    let mut block: Vec<u8> = Vec::with_capacity(salt.len() + 4);
+    block.extend_from_slice(salt);
     sealed_put_u32be(&mut block, 1);
-    let mut u = sealed_hmac_sha256(material, &block);
-    let mut out = u.clone();
+    let mut u = sealed_hmac_with_midstates(inner, outer, &block);
+    let mut acc = u;
     let mut i: u32 = 1;
     while i < iters {
-        u = sealed_hmac_sha256(material, &u);
+        u = sealed_hmac_with_midstates(inner, outer, &u);
         let mut j: usize = 0;
         while j < 32 {
-            out[j] ^= u[j];
+            acc[j] ^= u[j];
             j += 1;
         }
         i += 1;
     }
+    let mut out: Vec<u8> = Vec::with_capacity(32);
+    out.extend_from_slice(&acc);
     Some(out)
 }
 
@@ -2022,58 +2153,74 @@ pub fn sealed_derive_key(
 // ---- AES-256 (FIPS 197, encrypt block only) + GCM
 // (SP 800-38D, 12-byte nonce, 16-byte tag, no AAD:
 // the stub's EVP_aes_256_gcm shape) ----
-fn sealed_gf_mul(mut a: u8, mut b: u8) -> u8 {
-    let mut r: u8 = 0;
-    while b != 0 {
-        if b & 1 != 0 {
-            r ^= a;
-        }
-        let hi = a & 0x80;
-        a <<= 1;
-        if hi != 0 {
-            a ^= 0x1b;
-        }
-        b >>= 1;
-    }
-    r
-}
-
-fn sealed_aes_sbox() -> Vec<u8> {
-    // S(x) = affine(x^-1), 0 maps to 0 before affine.
-    let mut sbox: Vec<u8> = Vec::new();
-    let mut x: usize = 0;
-    while x < 256 {
-        let inv = if x == 0 {
-            0
-        } else {
-            // x^254 by square-and-multiply.
-            let mut result: u8 = 1;
-            let mut base = x as u8;
-            let mut exp: u32 = 254;
-            while exp != 0 {
-                if exp & 1 != 0 {
-                    result = sealed_gf_mul(result, base);
-                }
-                base = sealed_gf_mul(base, base);
-                exp >>= 1;
-            }
-            result
-        };
-        let s = inv
-            ^ inv.rotate_left(1)
-            ^ inv.rotate_left(2)
-            ^ inv.rotate_left(3)
-            ^ inv.rotate_left(4)
-            ^ 0x63;
-        sbox.push(s);
-        x += 1;
-    }
-    sbox
-}
+// S(x) = affine(x^-1), 0 maps to 0 before affine:
+// exactly the table the old sealed_aes_sbox computed
+// by GF inversion on every GCM call.
+const SEALED_AES_SBOX: [u8; 256] = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+];
+// GF(2^8) product by 2 (xtime), the old
+// sealed_gf_mul(x, 2) for every x.
+const SEALED_AES_MUL2: [u8; 256] = [
+    0x00, 0x02, 0x04, 0x06, 0x08, 0x0a, 0x0c, 0x0e, 0x10, 0x12, 0x14, 0x16, 0x18, 0x1a, 0x1c, 0x1e,
+    0x20, 0x22, 0x24, 0x26, 0x28, 0x2a, 0x2c, 0x2e, 0x30, 0x32, 0x34, 0x36, 0x38, 0x3a, 0x3c, 0x3e,
+    0x40, 0x42, 0x44, 0x46, 0x48, 0x4a, 0x4c, 0x4e, 0x50, 0x52, 0x54, 0x56, 0x58, 0x5a, 0x5c, 0x5e,
+    0x60, 0x62, 0x64, 0x66, 0x68, 0x6a, 0x6c, 0x6e, 0x70, 0x72, 0x74, 0x76, 0x78, 0x7a, 0x7c, 0x7e,
+    0x80, 0x82, 0x84, 0x86, 0x88, 0x8a, 0x8c, 0x8e, 0x90, 0x92, 0x94, 0x96, 0x98, 0x9a, 0x9c, 0x9e,
+    0xa0, 0xa2, 0xa4, 0xa6, 0xa8, 0xaa, 0xac, 0xae, 0xb0, 0xb2, 0xb4, 0xb6, 0xb8, 0xba, 0xbc, 0xbe,
+    0xc0, 0xc2, 0xc4, 0xc6, 0xc8, 0xca, 0xcc, 0xce, 0xd0, 0xd2, 0xd4, 0xd6, 0xd8, 0xda, 0xdc, 0xde,
+    0xe0, 0xe2, 0xe4, 0xe6, 0xe8, 0xea, 0xec, 0xee, 0xf0, 0xf2, 0xf4, 0xf6, 0xf8, 0xfa, 0xfc, 0xfe,
+    0x1b, 0x19, 0x1f, 0x1d, 0x13, 0x11, 0x17, 0x15, 0x0b, 0x09, 0x0f, 0x0d, 0x03, 0x01, 0x07, 0x05,
+    0x3b, 0x39, 0x3f, 0x3d, 0x33, 0x31, 0x37, 0x35, 0x2b, 0x29, 0x2f, 0x2d, 0x23, 0x21, 0x27, 0x25,
+    0x5b, 0x59, 0x5f, 0x5d, 0x53, 0x51, 0x57, 0x55, 0x4b, 0x49, 0x4f, 0x4d, 0x43, 0x41, 0x47, 0x45,
+    0x7b, 0x79, 0x7f, 0x7d, 0x73, 0x71, 0x77, 0x75, 0x6b, 0x69, 0x6f, 0x6d, 0x63, 0x61, 0x67, 0x65,
+    0x9b, 0x99, 0x9f, 0x9d, 0x93, 0x91, 0x97, 0x95, 0x8b, 0x89, 0x8f, 0x8d, 0x83, 0x81, 0x87, 0x85,
+    0xbb, 0xb9, 0xbf, 0xbd, 0xb3, 0xb1, 0xb7, 0xb5, 0xab, 0xa9, 0xaf, 0xad, 0xa3, 0xa1, 0xa7, 0xa5,
+    0xdb, 0xd9, 0xdf, 0xdd, 0xd3, 0xd1, 0xd7, 0xd5, 0xcb, 0xc9, 0xcf, 0xcd, 0xc3, 0xc1, 0xc7, 0xc5,
+    0xfb, 0xf9, 0xff, 0xfd, 0xf3, 0xf1, 0xf7, 0xf5, 0xeb, 0xe9, 0xef, 0xed, 0xe3, 0xe1, 0xe7, 0xe5,
+];
+// GF(2^8) product by 3, the old
+// sealed_gf_mul(x, 3) for every x.
+const SEALED_AES_MUL3: [u8; 256] = [
+    0x00, 0x03, 0x06, 0x05, 0x0c, 0x0f, 0x0a, 0x09, 0x18, 0x1b, 0x1e, 0x1d, 0x14, 0x17, 0x12, 0x11,
+    0x30, 0x33, 0x36, 0x35, 0x3c, 0x3f, 0x3a, 0x39, 0x28, 0x2b, 0x2e, 0x2d, 0x24, 0x27, 0x22, 0x21,
+    0x60, 0x63, 0x66, 0x65, 0x6c, 0x6f, 0x6a, 0x69, 0x78, 0x7b, 0x7e, 0x7d, 0x74, 0x77, 0x72, 0x71,
+    0x50, 0x53, 0x56, 0x55, 0x5c, 0x5f, 0x5a, 0x59, 0x48, 0x4b, 0x4e, 0x4d, 0x44, 0x47, 0x42, 0x41,
+    0xc0, 0xc3, 0xc6, 0xc5, 0xcc, 0xcf, 0xca, 0xc9, 0xd8, 0xdb, 0xde, 0xdd, 0xd4, 0xd7, 0xd2, 0xd1,
+    0xf0, 0xf3, 0xf6, 0xf5, 0xfc, 0xff, 0xfa, 0xf9, 0xe8, 0xeb, 0xee, 0xed, 0xe4, 0xe7, 0xe2, 0xe1,
+    0xa0, 0xa3, 0xa6, 0xa5, 0xac, 0xaf, 0xaa, 0xa9, 0xb8, 0xbb, 0xbe, 0xbd, 0xb4, 0xb7, 0xb2, 0xb1,
+    0x90, 0x93, 0x96, 0x95, 0x9c, 0x9f, 0x9a, 0x99, 0x88, 0x8b, 0x8e, 0x8d, 0x84, 0x87, 0x82, 0x81,
+    0x9b, 0x98, 0x9d, 0x9e, 0x97, 0x94, 0x91, 0x92, 0x83, 0x80, 0x85, 0x86, 0x8f, 0x8c, 0x89, 0x8a,
+    0xab, 0xa8, 0xad, 0xae, 0xa7, 0xa4, 0xa1, 0xa2, 0xb3, 0xb0, 0xb5, 0xb6, 0xbf, 0xbc, 0xb9, 0xba,
+    0xfb, 0xf8, 0xfd, 0xfe, 0xf7, 0xf4, 0xf1, 0xf2, 0xe3, 0xe0, 0xe5, 0xe6, 0xef, 0xec, 0xe9, 0xea,
+    0xcb, 0xc8, 0xcd, 0xce, 0xc7, 0xc4, 0xc1, 0xc2, 0xd3, 0xd0, 0xd5, 0xd6, 0xdf, 0xdc, 0xd9, 0xda,
+    0x5b, 0x58, 0x5d, 0x5e, 0x57, 0x54, 0x51, 0x52, 0x43, 0x40, 0x45, 0x46, 0x4f, 0x4c, 0x49, 0x4a,
+    0x6b, 0x68, 0x6d, 0x6e, 0x67, 0x64, 0x61, 0x62, 0x73, 0x70, 0x75, 0x76, 0x7f, 0x7c, 0x79, 0x7a,
+    0x3b, 0x38, 0x3d, 0x3e, 0x37, 0x34, 0x31, 0x32, 0x23, 0x20, 0x25, 0x26, 0x2f, 0x2c, 0x29, 0x2a,
+    0x0b, 0x08, 0x0d, 0x0e, 0x07, 0x04, 0x01, 0x02, 0x13, 0x10, 0x15, 0x16, 0x1f, 0x1c, 0x19, 0x1a,
+];
 
 // Round keys: 15 * 16 bytes, column-major state.
-fn sealed_aes256_expand(key: &[u8], sbox: &[u8]) -> Vec<u8> {
-    let mut w: Vec<u8> = key.to_vec();
+// Stack array, no allocation; key is 32 bytes
+// (checked by the GCM entry points).
+fn sealed_aes256_expand(key: &[u8]) -> [u8; 240] {
+    let mut w: [u8; 240] = [0; 240];
+    w[..32].copy_from_slice(key);
     let rcon: [u8; 7] = [1, 2, 4, 8, 16, 32, 64];
     let mut i: usize = 8;
     while i < 60 {
@@ -2085,23 +2232,22 @@ fn sealed_aes256_expand(key: &[u8], sbox: &[u8]) -> Vec<u8> {
         ];
         if i % 8 == 0 {
             t = [
-                sbox[t[1] as usize] ^ rcon[i / 8 - 1],
-                sbox[t[2] as usize],
-                sbox[t[3] as usize],
-                sbox[t[0] as usize],
+                SEALED_AES_SBOX[t[1] as usize] ^ rcon[i / 8 - 1],
+                SEALED_AES_SBOX[t[2] as usize],
+                SEALED_AES_SBOX[t[3] as usize],
+                SEALED_AES_SBOX[t[0] as usize],
             ];
         } else if i % 8 == 4 {
             t = [
-                sbox[t[0] as usize],
-                sbox[t[1] as usize],
-                sbox[t[2] as usize],
-                sbox[t[3] as usize],
+                SEALED_AES_SBOX[t[0] as usize],
+                SEALED_AES_SBOX[t[1] as usize],
+                SEALED_AES_SBOX[t[2] as usize],
+                SEALED_AES_SBOX[t[3] as usize],
             ];
         }
         let mut j: usize = 0;
         while j < 4 {
-            let v = w[4 * (i - 8) + j] ^ t[j];
-            w.push(v);
+            w[4 * i + j] = w[4 * (i - 8) + j] ^ t[j];
             j += 1;
         }
         i += 1;
@@ -2110,12 +2256,11 @@ fn sealed_aes256_expand(key: &[u8], sbox: &[u8]) -> Vec<u8> {
 }
 
 fn sealed_aes256_block(
-    round_keys: &[u8],
-    sbox: &[u8],
-    input: &[u8],
-) -> Vec<u8> {
+    round_keys: &[u8; 240],
+    input: &[u8; 16],
+) -> [u8; 16] {
     // state[col*4+row] = input[col*4+row]
-    let mut st: Vec<u8> = input.to_vec();
+    let mut st: [u8; 16] = *input;
     let mut round: usize = 0;
     loop {
         let mut i: usize = 0;
@@ -2129,11 +2274,11 @@ fn sealed_aes256_block(
         // SubBytes
         i = 0;
         while i < 16 {
-            st[i] = sbox[st[i] as usize];
+            st[i] = SEALED_AES_SBOX[st[i] as usize];
             i += 1;
         }
         // ShiftRows: row r rotates left by r columns.
-        let old = st.clone();
+        let old = st;
         let mut r: usize = 0;
         while r < 4 {
             let mut c: usize = 0;
@@ -2151,22 +2296,22 @@ fn sealed_aes256_block(
                 let a1 = st[c * 4 + 1];
                 let a2 = st[c * 4 + 2];
                 let a3 = st[c * 4 + 3];
-                st[c * 4] = sealed_gf_mul(a0, 2)
-                    ^ sealed_gf_mul(a1, 3)
+                st[c * 4] = SEALED_AES_MUL2[a0 as usize]
+                    ^ SEALED_AES_MUL3[a1 as usize]
                     ^ a2
                     ^ a3;
                 st[c * 4 + 1] = a0
-                    ^ sealed_gf_mul(a1, 2)
-                    ^ sealed_gf_mul(a2, 3)
+                    ^ SEALED_AES_MUL2[a1 as usize]
+                    ^ SEALED_AES_MUL3[a2 as usize]
                     ^ a3;
                 st[c * 4 + 2] = a0
                     ^ a1
-                    ^ sealed_gf_mul(a2, 2)
-                    ^ sealed_gf_mul(a3, 3);
-                st[c * 4 + 3] = sealed_gf_mul(a0, 3)
+                    ^ SEALED_AES_MUL2[a2 as usize]
+                    ^ SEALED_AES_MUL3[a3 as usize];
+                st[c * 4 + 3] = SEALED_AES_MUL3[a0 as usize]
                     ^ a1
                     ^ a2
-                    ^ sealed_gf_mul(a3, 2);
+                    ^ SEALED_AES_MUL2[a3 as usize];
                 c += 1;
             }
         }
@@ -2175,41 +2320,63 @@ fn sealed_aes256_block(
     st
 }
 
-// GHASH multiply in GF(2^128), SP 800-38D bit order.
-fn sealed_ghash_mul(x: &[u8], h: &[u8]) -> Vec<u8> {
-    let mut z: Vec<u8> = vec![0; 16];
-    let mut v: Vec<u8> = h.to_vec();
+// GHASH multiply in GF(2^128), SP 800-38D bit order,
+// as u128 word operations. Equivalence with the old
+// byte-wise loop: read a 16-byte block as the
+// big-endian u128 (byte 0 most significant). Then
+//   - old bit test (x[i/8] >> (7 - i%8)) & 1, i from
+//     0, is the MSB-first bit sequence of that u128,
+//     i.e. (x >> 127) & 1 before each left shift;
+//   - old z[j] ^= v[j] for all j is z ^= v;
+//   - old v shift (each byte >> 1, carry of byte
+//     j-1's LSB into byte j's MSB, byte 15's LSB
+//     dropped) is exactly v >> 1 on the big-endian
+//     u128;
+//   - old v[0] ^= 0xe1 when the dropped LSB was 1 is
+//     v ^= 0xe1 << 120 (R = 11100001 || 0^120).
+// Same 128 steps, same conditional xors, no
+// allocation; the result read back big-endian is
+// byte-identical.
+fn sealed_ghash_mul(x: u128, h: u128) -> u128 {
+    let mut z: u128 = 0;
+    let mut v: u128 = h;
+    let mut bits: u128 = x;
     let mut i: usize = 0;
     while i < 128 {
-        if (x[i / 8] >> (7 - (i % 8))) & 1 != 0 {
-            let mut j: usize = 0;
-            while j < 16 {
-                z[j] ^= v[j];
-                j += 1;
-            }
+        if bits >> 127 != 0 {
+            z ^= v;
         }
-        let lsb = v[15] & 1;
-        let mut j: usize = 15;
-        loop {
-            let carry = if j > 0 { (v[j - 1] & 1) << 7 } else { 0 };
-            v[j] = (v[j] >> 1) | carry;
-            if j == 0 {
-                break;
-            }
-            j -= 1;
-        }
-        if lsb != 0 {
-            v[0] ^= 0xe1;
+        bits <<= 1;
+        if v & 1 != 0 {
+            v = (v >> 1) ^ (0xe1u128 << 120);
+        } else {
+            v >>= 1;
         }
         i += 1;
     }
     z
 }
 
-fn sealed_ghash(h: &[u8], ct: &[u8]) -> Vec<u8> {
+fn sealed_ghash_load(block: &[u8]) -> u128 {
+    // Big-endian load of a 16-byte block.
+    let mut v: u128 = 0;
+    let mut j: usize = 0;
+    while j < 16 {
+        v = (v << 8) | block[j] as u128;
+        j += 1;
+    }
+    v
+}
+
+fn sealed_ghash(h: &[u8; 16], ct: &[u8]) -> [u8; 16] {
     // No AAD: GHASH over ct blocks + len block
-    // (0 AAD bits || ct bits, u64be each).
-    let mut y: Vec<u8> = vec![0; 16];
+    // (0 AAD bits || ct bits, u64be each). A partial
+    // final block is zero-padded on the right, i.e.
+    // its bytes sit at the high end of the u128; the
+    // len block is just the ct bit length as a u128
+    // (high u64 zero, low u64 the length).
+    let hv = sealed_ghash_load(h);
+    let mut y: u128 = 0;
     let mut pos: usize = 0;
     while pos < ct.len() {
         let take = if ct.len() - pos > 16 {
@@ -2217,45 +2384,66 @@ fn sealed_ghash(h: &[u8], ct: &[u8]) -> Vec<u8> {
         } else {
             ct.len() - pos
         };
+        let mut block: u128 = 0;
         let mut j: usize = 0;
         while j < take {
-            y[j] ^= ct[pos + j];
+            block |= (ct[pos + j] as u128) << (120 - 8 * j as u32);
             j += 1;
         }
-        y = sealed_ghash_mul(&y, h);
+        y = sealed_ghash_mul(y ^ block, hv);
         pos += take;
     }
-    let mut len_block: Vec<u8> = vec![0; 16];
-    let bits = (ct.len() as u64) * 8;
-    let mut k: usize = 0;
-    while k < 8 {
-        len_block[15 - k] = ((bits >> (8 * k as u32)) & 0xff) as u8;
-        k += 1;
-    }
+    y = sealed_ghash_mul(y ^ (ct.len() as u128) * 8, hv);
+    let mut out: [u8; 16] = [0; 16];
     let mut j: usize = 0;
     while j < 16 {
-        y[j] ^= len_block[j];
+        out[j] = (y >> (120 - 8 * j as u32)) as u8;
         j += 1;
     }
-    sealed_ghash_mul(&y, h)
+    out
 }
 
+// GCM tag over a ciphertext: GHASH_H(ct) xor
+// AES_K(J0), J0 = nonce || 0x00000001.
+fn sealed_gcm_tag(
+    round_keys: &[u8; 240],
+    nonce: &[u8],
+    ct: &[u8],
+) -> [u8; 16] {
+    let h = sealed_aes256_block(round_keys, &[0; 16]);
+    let mut j0: [u8; 16] = [0; 16];
+    j0[..12].copy_from_slice(nonce);
+    j0[15] = 1;
+    let s = sealed_ghash(&h, ct);
+    let mask = sealed_aes256_block(round_keys, &j0);
+    let mut tag: [u8; 16] = [0; 16];
+    let mut j: usize = 0;
+    while j < 16 {
+        tag[j] = s[j] ^ mask[j];
+        j += 1;
+    }
+    tag
+}
+
+// Counter-mode crypt over data with pre-expanded
+// round keys. With compute_tag, also returns the
+// GCM tag over the output (the ciphertext when
+// encrypting); without it the tag slot is zero and
+// no GHASH runs, which is the decrypt path after
+// the tag has already been verified over the input
+// ciphertext -- the old shape recomputed GHASH,
+// the S-box, the key expansion and H there.
 fn sealed_gcm_crypt(
-    key: &[u8],
+    round_keys: &[u8; 240],
     nonce: &[u8],
     data: &[u8],
-) -> Option<(Vec<u8>, Vec<u8>)> {
-    if key.len() != 32 || nonce.len() != 12 {
-        return None;
-    }
-    let sbox = sealed_aes_sbox();
-    let rk = sealed_aes256_expand(key, &sbox);
-    let h = sealed_aes256_block(&rk, &sbox, &[0; 16]);
+    compute_tag: bool,
+) -> (Vec<u8>, [u8; 16]) {
     // J0 = nonce || 0x00000001; counter starts J0+1.
-    let mut counter: Vec<u8> = nonce.to_vec();
-    counter.extend_from_slice(&[0, 0, 0, 1]);
-    let j0 = counter.clone();
-    let mut out: Vec<u8> = Vec::new();
+    let mut counter: [u8; 16] = [0; 16];
+    counter[..12].copy_from_slice(nonce);
+    counter[15] = 1;
+    let mut out: Vec<u8> = Vec::with_capacity(data.len());
     let mut pos: usize = 0;
     while pos < data.len() {
         // inc32
@@ -2265,28 +2453,26 @@ fn sealed_gcm_crypt(
         counter[13] = ((c >> 16) & 0xff) as u8;
         counter[14] = ((c >> 8) & 0xff) as u8;
         counter[15] = (c & 0xff) as u8;
-        let keystream = sealed_aes256_block(&rk, &sbox, &counter);
+        let keystream = sealed_aes256_block(round_keys, &counter);
         let take = if data.len() - pos > 16 {
             16
         } else {
             data.len() - pos
         };
+        out.extend_from_slice(&data[pos..pos + take]);
         let mut j: usize = 0;
         while j < take {
-            out.push(data[pos + j] ^ keystream[j]);
+            out[pos + j] ^= keystream[j];
             j += 1;
         }
         pos += take;
     }
-    let s = sealed_ghash(&h, &out);
-    let mask = sealed_aes256_block(&rk, &sbox, &j0);
-    let mut tag: Vec<u8> = Vec::new();
-    let mut j: usize = 0;
-    while j < 16 {
-        tag.push(s[j] ^ mask[j]);
-        j += 1;
-    }
-    Some((out, tag))
+    let tag = if compute_tag {
+        sealed_gcm_tag(round_keys, nonce, &out)
+    } else {
+        [0; 16]
+    };
+    (out, tag)
 }
 
 // aes_encrypt stub shape: (ciphertext, tag16).
@@ -2295,12 +2481,22 @@ pub fn sealed_aes_gcm_encrypt(
     nonce: &[u8],
     plain: &[u8],
 ) -> Option<(Vec<u8>, Vec<u8>)> {
-    sealed_gcm_crypt(key, nonce, plain)
+    if key.len() != 32 || nonce.len() != 12 {
+        return None;
+    }
+    let rk = sealed_aes256_expand(key);
+    let (ct, tag) = sealed_gcm_crypt(&rk, nonce, plain, true);
+    let mut tag_vec: Vec<u8> = Vec::with_capacity(16);
+    tag_vec.extend_from_slice(&tag);
+    Some((ct, tag_vec))
 }
 
 // aes_decrypt stub shape: None on tag mismatch.
 // Tag is verified over the ciphertext before any
-// plaintext is returned (fold over all 16 bytes).
+// plaintext is returned (fold over all 16 bytes);
+// the verified GHASH is not recomputed -- the crypt
+// pass runs with compute_tag false on the same
+// round keys.
 pub fn sealed_aes_gcm_decrypt(
     key: &[u8],
     nonce: &[u8],
@@ -2315,26 +2511,19 @@ pub fn sealed_aes_gcm_decrypt(
     if key.len() != 32 || nonce.len() != 12 {
         return None;
     }
-    let sbox = sealed_aes_sbox();
-    let rk = sealed_aes256_expand(key, &sbox);
-    let h = sealed_aes256_block(&rk, &sbox, &[0; 16]);
-    let mut j0: Vec<u8> = nonce.to_vec();
-    j0.extend_from_slice(&[0, 0, 0, 1]);
-    let s = sealed_ghash(&h, ct);
-    let mask = sealed_aes256_block(&rk, &sbox, &j0);
+    let rk = sealed_aes256_expand(key);
+    let expected = sealed_gcm_tag(&rk, nonce, ct);
     let mut diff: u8 = 0;
     let mut j: usize = 0;
     while j < 16 {
-        diff |= (s[j] ^ mask[j]) ^ tag[j];
+        diff |= expected[j] ^ tag[j];
         j += 1;
     }
     if diff != 0 {
         return None;
     }
-    match sealed_gcm_crypt(key, nonce, ct) {
-        Some((plain, _)) => Some(plain),
-        None => None,
-    }
+    let (plain, _) = sealed_gcm_crypt(&rk, nonce, ct, false);
+    Some(plain)
 }
 
 // verify_key execution.
@@ -2395,13 +2584,30 @@ pub fn sealed_verify_key(
 // compressed-byte for compressed-byte, not only
 // through cross-unseal.
 pub fn sealed_adler32(data: &[u8]) -> u32 {
+    // Deferred modulo in batches of NMAX = 5552 (the
+    // zlib bound: the largest n with
+    // 255*n*(n+1)/2 + (n+1)*(65521-1) <= 2^32-1, so
+    // a and b cannot overflow u32 within a batch
+    // starting from a, b < 65521). Modulo is linear
+    // over the additions, so batching changes no
+    // result; it only drops two % per byte.
     let mut a: u32 = 1;
     let mut b: u32 = 0;
-    let mut i: usize = 0;
-    while i < data.len() {
-        a = (a + data[i] as u32) % 65521;
-        b = (b + a) % 65521;
-        i += 1;
+    let mut pos: usize = 0;
+    while pos < data.len() {
+        let take = if data.len() - pos > 5552 {
+            5552
+        } else {
+            data.len() - pos
+        };
+        let end = pos + take;
+        while pos < end {
+            a += data[pos] as u32;
+            b += a;
+            pos += 1;
+        }
+        a %= 65521;
+        b %= 65521;
     }
     (b << 16) | a
 }
