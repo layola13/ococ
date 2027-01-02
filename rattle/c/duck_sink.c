@@ -11,19 +11,20 @@
 /* The memo hash build_memo_slot uses in fts.rt,
  * so eviction behaviour matches the Rattle sink
  * this replaces: Fibonacci spread of the pack8
- * key, top bits pick the entry. memo_slots is a
- * power of two (16384 in fts.rt). */
-static size_t memo_at(uint64_t key, size_t memo_slots) {
-    unsigned shift = 64;
-    size_t n = memo_slots;
-    while (n > 1) {
-        shift--;
-        n >>= 1;
-    }
-    return (size_t)(((key ^ (key >> 32)) *
-                     0x9e3779b97f4a7c15ULL) >>
-                    shift) &
-           (memo_slots - 1);
+ * key, top bits pick the entry. Batch 12 S1:
+ * the spread and both table shifts are computed
+ * once per token / column -- the per-call form
+ * re-derived the shift with a loop over the
+ * table size (16 iterations at 65536 memo slots,
+ * 10 at 1024 L1 slots) and re-multiplied the
+ * spread three times per token (memo, L1, next
+ * prefetch), which was most of the sink's cost
+ * on the cjk shape (micro sink ~30 -> ~11ms per
+ * 20k-doc build). Entries picked, eviction and
+ * bytes are unchanged. */
+static uint64_t memo_mixed(uint64_t key) {
+    return (key ^ (key >> 32)) *
+           0x9e3779b97f4a7c15ULL;
 }
 
 int duck_c_sink_column(const uint64_t *recs,
@@ -48,10 +49,28 @@ int duck_c_sink_column(const uint64_t *recs,
     size_t n_touched = 0, n_spill = 0, n_misses = 0;
     size_t i;
 
-    if (seq == 0 || memo_slots == 0 ||
+    /* Batch 12 audit: slots == 1 made memo_at
+     * shift by 64 (UB, UBSan-confirmed), and
+     * NULL buffers crashed instead of refusing.
+     * rec_count / positions are u32-shaped in
+     * the flat layouts (tentative field, pos),
+     * so refuse counts that would wrap them;
+     * the caller clears memo/stamp on -3 and
+     * runs the pure sink. */
+    if (seq == 0 || memo_slots < 2 ||
         (memo_slots & (memo_slots - 1)) != 0 ||
-        l1_slots == 0 ||
-        (l1_slots & (l1_slots - 1)) != 0) {
+        l1_slots < 2 ||
+        (l1_slots & (l1_slots - 1)) != 0 ||
+        memo == NULL || l1 == NULL ||
+        (stamp == NULL && stamp_len != 0) ||
+        (recs == NULL && rec_count != 0) ||
+        (touched == NULL && touched_cap != 0) ||
+        (spill == NULL && spill_cap != 0) ||
+        (misses == NULL && misses_cap != 0) ||
+        out_touched == NULL || out_spill == NULL ||
+        out_misses == NULL ||
+        rec_count > 0x7fffffffu ||
+        (uint64_t)pos_base + rec_count > 0xffffffffULL) {
         return -3;
     }
     /* Refuse a column with a token past eight
@@ -63,32 +82,54 @@ int duck_c_sink_column(const uint64_t *recs,
             return DUCK_SINK_REFUSE;
         }
     }
+    {
+        /* Table sizes are powers of two >= 2
+         * (validated above), so the shifts are
+         * in 1..63. */
+        unsigned memo_shift =
+            64 - (63 - __builtin_clzll(memo_slots));
+        unsigned l1_shift =
+            64 - (63 - __builtin_clzll(l1_slots));
     for (i = 0; i < rec_count; i++) {
-        uint64_t key;
-        if (i + 1 < rec_count) {
-            __builtin_prefetch(
-                &memo[2 * memo_at(recs[4 * (i + 1)],
-                                  memo_slots)],
-                1, 1);
-        }
-        key = recs[4 * i];
+        uint64_t key = recs[4 * i];
         uint32_t len = (uint32_t)(recs[4 * i + 1] >> 32);
         uint32_t pos = pos_base + (uint32_t)i;
-        size_t at = memo_at(key, memo_slots);
+        uint64_t mixed = memo_mixed(key);
+        size_t at = (size_t)(mixed >> memo_shift) &
+                    (memo_slots - 1);
         uint64_t *entry = &memo[2 * at];
-        uint32_t field = (uint32_t)(entry[1] >> 32);
-        size_t l1_at = memo_at(key, l1_slots);
+        uint32_t field;
+        size_t l1_at = (size_t)(mixed >> l1_shift) &
+                       (l1_slots - 1);
         uint64_t *l1_entry = &l1[2 * l1_at];
+        if (i + 1 < rec_count) {
+            /* Prefetch the next token's L1 entry
+             * (16KiB table), not its memo entry:
+             * the memo prefetch pulled a random
+             * line of the 1MiB table per token
+             * even when the L1 then hit. */
+            uint64_t nm =
+                memo_mixed(recs[4 * (i + 1)]);
+            __builtin_prefetch(
+                &l1[2 * ((size_t)(nm >> l1_shift) &
+                         (l1_slots - 1))],
+                1, 1);
+        }
         if (l1_entry[0] == key &&
             (uint32_t)l1_entry[1] == len &&
             (uint32_t)(l1_entry[1] >> 32) != 0 &&
             (uint32_t)(l1_entry[1] >> 32) < TENTATIVE) {
             /* L1 hit: the hot vocabulary stays
              * cache-resident instead of probing
-             * the 1MiB memo per token. The stamp
-             * check below still decides touched
-             * reuse; slot identity is the memo's. */
+             * the 1MiB memo per token -- the memo
+             * entry is not even read on this arm
+             * (batch 12 S1; it was loaded and
+             * discarded). The stamp check below
+             * still decides touched reuse; slot
+             * identity is the memo's. */
             entry = l1_entry;
+            field = (uint32_t)(entry[1] >> 32);
+        } else {
             field = (uint32_t)(entry[1] >> 32);
         }
         size_t ti;
@@ -175,6 +216,7 @@ int duck_c_sink_column(const uint64_t *recs,
         }
         acc[0] += 1ULL << 32;
     }
+    }
     *out_touched = n_touched;
     *out_spill = n_spill;
     *out_misses = n_misses;
@@ -203,6 +245,20 @@ int duck_c_sink_flush(uint64_t *touched,
     size_t ti;
     (void)spill;
     (void)spill_len;
+    /* Batch 12 audit: NULL / layout-shape
+     * validation. entries_off + 24 must fit
+     * the slot stride or the Vec header read
+     * walks into the next slot; refusal here
+     * is the documented layout-bug shape (the
+     * caller's layout self-check excludes it). */
+    if ((touched == NULL && touched_count != 0) ||
+        (slots == NULL && slot_count != 0) ||
+        (pending == NULL && pending_cap != 0) ||
+        out_pending == NULL ||
+        entries_off + 24 > slot_stride ||
+        entries_off + 24 < entries_off) {
+        return DUCK_SINK_REFUSE;
+    }
 
     for (ti = 0; ti < touched_count; ti++) {
         uint64_t *acc;
@@ -221,7 +277,8 @@ int duck_c_sink_flush(uint64_t *touched,
                 __builtin_prefetch(nvec, 1, 1);
                 memcpy(&nptr, nvec, 8);
                 memcpy(&nlen, nvec + 16, 8);
-                if (nptr != 0) {
+                if (nptr != 0 &&
+                    nlen <= (UINT64_MAX - nptr) / 32) {
                     __builtin_prefetch(
                         (const void *)(uintptr_t)(
                             nptr + nlen * 32),
@@ -265,6 +322,8 @@ int duck_c_sink_flush(uint64_t *touched,
                 (uint64_t)ti | (1ULL << 32);
             continue;
         }
+        if (ptr == 0 || len > (UINT64_MAX - ptr) / 32)
+            return DUCK_SINK_REFUSE;
         posting = (unsigned char *)(uintptr_t)ptr +
                   (size_t)len * 32;
         tag = count;
@@ -327,6 +386,8 @@ static int64_t posting_positions(
         memcpy(&len,
                (const unsigned char *)(uintptr_t)box + 16,
                8);
+        if (ptr == 0 && len != 0)
+            return -1;
         *pos_out = (const uint32_t *)(uintptr_t)ptr;
         return (int64_t)len;
     }
@@ -353,16 +414,17 @@ static int64_t encode_body(const unsigned char *entries,
     size_t width_len =
         varint_len(entries_len * 8 + 16);
     size_t width_groups = varint_len(entries_len);
-    unsigned char *groups_at = out + width_len;
-    unsigned char *w = groups_at + width_groups;
+    unsigned char *groups_at;
+    unsigned char *w;
     size_t i = 0;
     uint64_t n_groups = 0;
     uint32_t prev_did = 0;
     int have_prev = 0;
 
-    if (w > end) {
+    if ((size_t)(end - out) < width_len + width_groups)
         return -2;
-    }
+    groups_at = out + width_len;
+    w = groups_at + width_groups;
     while (i < entries_len) {
         uint32_t did;
         size_t j = i;
@@ -372,6 +434,51 @@ static int64_t encode_body(const unsigned char *entries,
         }
         have_prev = 1;
         prev_did = did;
+        /* Single-segment group fast path (batch
+         * 12 S1; the build shape: one indexed
+         * column, inline positions, single-byte
+         * col/count/deltas -- the pure encode's
+         * gbuf shape). Every condition is
+         * checked before any write, so a miss
+         * falls through to the generic group
+         * writer below with w untouched; the
+         * accepted subset's bytes and refusals
+         * are the generic path's exactly (deltas
+         * in 0..127 are inside its valid range,
+         * tag 1..4 is the inline positions
+         * layout posting_positions reads). */
+        if (i + 1 >= entries_len ||
+            memcmp(entries + 32 * (i + 1), &did,
+                   4) != 0) {
+            const unsigned char *posting =
+                entries + 32 * i;
+            uint32_t col, tag;
+            memcpy(&col, posting + 4, 4);
+            memcpy(&tag, posting + 8, 4);
+            if (col < 128 && tag >= 1 && tag <= 4 &&
+                (size_t)(end - w) >= 16) {
+                const uint32_t *poss =
+                    (const uint32_t *)(posting + 12);
+                int ok = poss[0] < 128;
+                uint32_t k;
+                for (k = 1; ok && k < tag; k++)
+                    ok = poss[k] >= poss[k - 1] &&
+                         poss[k] - poss[k - 1] < 128;
+                if (ok) {
+                    n_groups++;
+                    w = put_varint(w, did);
+                    *w++ = 1;
+                    *w++ = (unsigned char)col;
+                    *w++ = (unsigned char)tag;
+                    *w++ = (unsigned char)poss[0];
+                    for (k = 1; k < tag; k++)
+                        *w++ = (unsigned char)(
+                            poss[k] - poss[k - 1]);
+                    i++;
+                    continue;
+                }
+            }
+        }
         while (j < entries_len) {
             uint32_t d;
             memcpy(&d, entries + 32 * j, 4);
@@ -398,7 +505,9 @@ static int64_t encode_body(const unsigned char *entries,
             if (n_pos < 0) {
                 return -1;
             }
-            if (w + 10 + 4 * (size_t)n_pos > end) {
+            if ((uint64_t)n_pos >
+                    (uint64_t)(end - w) / 4 ||
+                (size_t)(end - w) < 10 + 4 * (size_t)n_pos) {
                 return -2;
             }
             memcpy(&col, posting + 4, 4);
@@ -454,12 +563,24 @@ int duck_c_encode_entries(uint64_t *directory,
                           size_t out_cap,
                           size_t out_start,
                           size_t *out_len) {
-    unsigned char *w = out + out_start;
-    unsigned char *end = out + out_cap;
+    unsigned char *w;
+    unsigned char *end;
     size_t t;
 
-    if (w + 10 > end) {
-        *out_len = out_cap * 2 + 64;
+    /* Batch 12 audit: NULL and out_start /
+     * length-overflow validation (a huge term
+     * length wrapped the bound check into a
+     * memcpy overrun shape). */
+    if (out == NULL || out_len == NULL ||
+        (directory == NULL && token_count != 0) ||
+        out_start > out_cap)
+        return DUCK_SINK_REFUSE;
+    w = out + out_start;
+    end = out + out_cap;
+    if ((size_t)(end - w) < 10) {
+        *out_len = out_cap > (size_t)-1 / 2 - 64
+                       ? (size_t)-1
+                       : out_cap * 2 + 64;
         return DUCK_SINK_CAP;
     }
     w = put_varint(w, token_count);
@@ -473,8 +594,15 @@ int duck_c_encode_entries(uint64_t *directory,
                 0, 1);
         }
         dir = &directory[6 * t];
-        if (w + 10 + (size_t)dir[1] > end) {
-            *out_len = out_cap * 2 + 64;
+        if ((dir[0] == 0 && dir[1] != 0) ||
+            (dir[2] == 0 && dir[3] != 0) ||
+            dir[3] > (uint64_t)((size_t)-1) / 32)
+            return DUCK_SINK_REFUSE;
+        if (dir[1] > (uint64_t)(end - w) ||
+            (size_t)(end - w) < 10 + (size_t)dir[1]) {
+            *out_len = out_cap > (size_t)-1 / 2 - 64
+                           ? (size_t)-1
+                           : out_cap * 2 + 64;
             return DUCK_SINK_CAP;
         }
         w = put_varint(w, dir[1]);
@@ -485,7 +613,9 @@ int duck_c_encode_entries(uint64_t *directory,
             (const unsigned char *)(uintptr_t)dir[2],
             (size_t)dir[3], w, end);
         if (body == -2) {
-            *out_len = out_cap * 2 + 64;
+            *out_len = out_cap > (size_t)-1 / 2 - 64
+                           ? (size_t)-1
+                           : out_cap * 2 + 64;
             return DUCK_SINK_CAP;
         }
         if (body < 0) {

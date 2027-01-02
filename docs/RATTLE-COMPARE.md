@@ -1132,3 +1132,117 @@ pipeline. No full-superiority claim.
 All 15 test scripts + diff_harness
 (equal=121 gap=1) + e2e OCaml differential
 green (coordinator run).
+
+## Perf batch 12 (2027-01-02, 8 shards + C audit, RT+C)
+
+Same synthetic 20k corpus, `bench_perf.py
+--extended` warmup 2 + 5 median, tmpfs
+(/dev/shm), coordinator run loadavg
+~2.0-2.6 (1m); shard A/B ratios are paired
+interleaved medians under concurrent load.
+Extended sqlite对照 as batch7-11
+(cjk/cjkpure semantic superset).
+
+| item | batch11 | batch12 | sqlite ref |
+|---|---:|---:|---:|
+| FTS build default 20k | 47.4 | **45.3** | 62.3 |
+| ext cjk build | 130.3 | **100.6** | 63.0 (1.57, superset) |
+| ext cjkpure build | 109.3 | **84.2** | 51.7 (1.68, superset) |
+| ext trigram build | 242.0 | **223.3** | 262.3 (0.84) |
+| ext porter build | 66.3 | 66.3 | 82.4 (0.80) |
+| ext caps build | 55.7 | **54.8** | 55.8 (0.97) |
+| ext large_vocab/long_doc/rare | 78.7/53.3/54.5 | 73.9/53.1/53.6 | 95.0/50.1/55.7 |
+| reload hello / fold est | 0.30 / 5.76 | 0.28 / 5.80 | 0.3 open+point |
+| update steady2 | 8.1 | 8.6 | 2.5 in-proc |
+| delete x200 + restore | 26.1 | 24.1 | 1.8 in-proc |
+| concurrent 8x50 kv ack | 31.2 | 32.2 | 84 |
+| seal+unseal 3.65MB | 107.2 | **75.8** | n/a |
+| Pss fts/search/idle3s | 18.3/19.2/16.2MiB | 18.6/19.5/**11.2MiB** | OCaml ~4MiB+helper |
+| compile full one-shot | ~4.2s (load) | held (shard: CPU ~6.3, bytes unchanged) | OCaml 87.1s |
+| product size | 4,616,592B | 4,635,088B static-pie | OCaml duck+reader ~11MB |
+
+What landed: C hot-kernel audit
+(docs/RATTLE-C-AUDIT.md, lion-ordered now
+not later; every future C kernel ships
+with audit): key material volatile-wiped
+on every exit incl. tag mismatch (residue
+probe 34B found -> 0; register/spill
+residue documented bound), SHA-NI dispatch
+now requires SSSE3+SSE4.1+OSXSAVE+XCR0
+(was SHA bit only -- fault not fallback
+under masked SSSE3), GCM counter-wrap /
+overlap / PBKDF2 length refusals, inflate
+fixed-table reuse (empty-block CPU
+amplification 1.379s -> 0.002s) + overlap
+refusal, deflate uninitialized scratch
+read fixed (bytes unchanged), scan seg
+overflow refusal, sink slots=1 shift-64 UB
++ NULL/overflow refusals, fold NULL/chunk
+refusals; NI vs portable 908 lines
+identical, ASan+UBSan clean, mutation
+fuzz zero findings. Seal: PBKDF2 SHA-NI
+register-resident rounds (kernel paired
+0.59) + MD5 C block kernel, envelope
+bytes unchanged, four-mode on/off cross
+56/56. cjk constant-waste only (superset
+semantics untouched): sink spread/shift
+once per token, L1 hit no longer reads
+1MiB memo entry, encode single-group fast
+path, entries growth floor gated
+(vocab<=2048; ungated large_vocab +33%
+measured); shard paired cjk 0.814 /
+cjkpure 0.797, sidecar payload identical
+five arms. Idle floor decomposed first
+(fresh ~3.1MiB, live t20k +8.7, FTS demote
+value ~15.9, table evict ~5.1, conn-thread
+kept segments ~5MiB the 16.2 cause:
+batch11 release fired once at 250ms,
+eviction frees cross-thread at 2s) --
+conn idle release now periodic 250ms/1s
+to 10s then 10s backoff, idle3s
+16.2 -> 11.2MiB coordinator, multi-table
+idle_3s 21978 -> 8524KiB shard; residual
+pinned segments ~5-7MiB need std
+allocator partial-segment purge or
+allocation isolation, next lever.
+Tokenizer pure SWAR ASCII scan + spans
+(micro 0.60-0.88, hashes identical; caps/
+long_doc/rare build does not route through
+tokenizer.rt -- dispatch flip priced worse
+1.08-1.36 and not flipped; recipe: port
+alpha fast shape into fts inline scan).
+Reload fold grouped row-Vec prealloc
+(CPU-neutral paired 0.995, env rollback
+kept; floor is cold allocator segment
+growth, cap=0 arena Vec proven unsafe on
+this std -- push writes past len; parallel
+decode re-refused). Client kv batch/
+pipeline production entries (kv set x200
+seq 102.0 -> batch 11.1, delete 78.9 ->
+3.11 shard harness; frames identical,
+rollback single-source) + IPC design-cost
+accounting written in client.rt (sqlite
+in-process vs IPC+ack-fsync contract,
+batch/pipeline benefit bounds). Store/
+backend sequential executor without
+per-op savepoint (paired ~0.16 synthetic)
++ composite dispatch entry, short-row
+key-out-of-range panic fixed to classified
+error, persisted bytes identical. Compile
+held per lion (no file change; cc now
+largest block 2.42 CPU, ruling items
+clang/lld/-O1/cache unchanged).
+
+Still behind, not softened: cjk/cjkpure
+build 1.57-1.68x sqlite (superset volume,
+constant waste cut only); long_doc 1.03x;
+update/delete vs sqlite in-process (IPC +
+ack-fsync design cost, accounting now
+written); reload fold ~5.8ms representation
+floor; daemon idle Pss ~11MiB vs OCaml
+~4MiB+helper (pinned segments); one-shot
+compile structural ~4s class. No
+full-superiority claim.
+All 15 test scripts + diff_harness
+(equal=121 gap=1) + e2e OCaml differential
+green (coordinator run).

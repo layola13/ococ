@@ -11356,6 +11356,23 @@ fn write_encoded_reply(
     ok
 }
 
+// Connection idle release schedule (batch 12,
+// ConnBuf::fill): offsets into one idle wait at
+// which the connection thread release_kept's its
+// own heap. First at 250ms (the batch-11 point),
+// then every 1s through 10s -- spanning the
+// default 2s idle demote/eviction on the accept
+// thread, whose cross-thread frees land in this
+// thread's segments after the first release --
+// then every 10s for a long-held connection.
+pub fn conn_idle_release_next_ms(prev_ms: u64) -> u64 {
+    if prev_ms < 10_000 {
+        prev_ms + 1_000
+    } else {
+        prev_ms + 10_000
+    }
+}
+
 // Per-connection frame buffer. The old loop read
 // the 4-byte header and the payload in two reads
 // (plus a setsockopt arming the payload deadline,
@@ -11437,19 +11454,42 @@ impl ConnBuf {
         // Batch 11: between frames (nothing
         // buffered) slice the wait at 250ms so this
         // connection thread can release_kept its
-        // own heap segments once per idle stretch
-        // -- eviction drops rows on other threads,
-        // but kept segments only return from the
-        // owning thread or its exit (held idle was
-        // ~16MiB of allocator segments, not live
-        // data). Overall deadline semantics are
-        // unchanged: slicing only wakes to release
-        // and re-wait; a partial frame keeps the
-        // unsliced deadline shape.
+        // own heap segments -- eviction drops rows
+        // on other threads, but kept segments only
+        // return from the owning thread or its exit
+        // (held idle was ~16MiB of allocator
+        // segments, not live data). Batch 12: the
+        // release repeats on the
+        // conn_idle_release_next_ms schedule instead
+        // of once per idle stretch. The one-shot
+        // release fired 250ms into the wait, but
+        // the idle demote/eviction that frees the
+        // rows runs on the accept thread at the 2s
+        // idle bound -- after this thread's only
+        // release -- and the accept/watchdog
+        // releases cannot unmap a live connection
+        // thread's segments, so the freed rows'
+        // pages stayed resident until disconnect
+        // (probe: idle3s 15.9MiB held open vs
+        // 11.0MiB 1s after disconnect, heap
+        // 11.8MiB of it). Repeating at 1s cadence
+        // through the eviction window hands those
+        // segments back within a second of the
+        // cross-thread free, whichever thread freed
+        // them and whatever idle bound is
+        // configured; the cadence then backs off
+        // to 10s so a long-held idle connection
+        // does not rescan its heap forever.
+        // Overall deadline semantics are unchanged:
+        // slicing only wakes to release and
+        // re-wait; a partial frame keeps the
+        // unsliced deadline shape. Rollback:
+        // OPENCODE_DUCK_CONN_IDLE_RELEASE=off (the
+        // batch-11 knob, now covering the repeat).
         let idle_slice = self.avail() == 0
             && !fts::env_is_off("OPENCODE_DUCK_CONN_IDLE_RELEASE");
         let wait_start = Instant::now();
-        let mut released = false;
+        let mut next_release_ms: u64 = 250;
         loop {
             let now = Instant::now();
             if let Some(d) = deadline {
@@ -11499,12 +11539,16 @@ impl ConnBuf {
                             || e.kind()
                                 == std::io::ErrorKind::TimedOut) =>
                 {
-                    if !released
-                        && wait_start.elapsed()
-                            >= Duration::from_millis(250)
+                    if wait_start.elapsed()
+                        >= Duration::from_millis(
+                            next_release_ms,
+                        )
                     {
                         std::alloc::release_kept();
-                        released = true;
+                        next_release_ms =
+                            conn_idle_release_next_ms(
+                                next_release_ms,
+                            );
                     }
                     continue;
                 }
@@ -13512,6 +13556,14 @@ fn selftest() -> usize {
     c.check("reload evict eligibility",
         reload_evict_eligible(false, false, false)
             && !reload_evict_eligible(false, true, false));
+    // Conn idle release schedule: 250ms first,
+    // 1s cadence through the eviction window,
+    // 10s backoff after.
+    c.check("conn idle release schedule",
+        conn_idle_release_next_ms(250) == 1250
+            && conn_idle_release_next_ms(2250) == 3250
+            && conn_idle_release_next_ms(9250) == 10250
+            && conn_idle_release_next_ms(10250) == 20250);
     // Idle table eviction knob + eligibility.
     c.check("table evict knob",
         table_evict_idle_ms(None) == Some(2000)

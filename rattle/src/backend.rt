@@ -1335,6 +1335,18 @@ pub fn put_row_exec(
             }
         }
     }
+    // Batch 12 S8: a short row whose key columns fall
+    // past its end used to panic indexing cells below;
+    // answer the engine's width refusal instead. Only
+    // the would-panic shape is intercepted, so every
+    // other error precedence (oversize cell, UNIQUE,
+    // width via insert) is byte-identical to before.
+    if key_idx.iter().any(|i| *i >= cells.len()) {
+        return Err(classified(
+            ErrorKind::Other,
+            "column count mismatch".to_string(),
+        ));
+    }
     let what = format!("{}.{}", table, key_cols.join("."));
     let key_cells: Vec<Cell> = key_idx.iter().map(|i| cells[*i].clone()).collect();
     let result = db_engine::p15_insert_classified(
@@ -1425,6 +1437,84 @@ pub fn delete_keys_op(table: &str, pairs: &[(&str, Cell)]) -> ApplyOp {
 
 pub const APPLY_SAVEPOINT: &str = "__duck_backend_apply__";
 
+// One embedded apply op, no savepoint (batch 12 S8
+// production wiring). Every engine body under it
+// validates before it mutates -- replace checks key
+// columns / width / cell bounds before p15_put, put
+// checks table / columns / width / UNIQUE before
+// insert, delete-keys resolves columns before
+// touching rows -- so a refused op leaves no partial
+// row or journal entry behind and needs no savepoint
+// rollback of its own. Key-column bytes are built
+// straight from the op's Strings (the old apply loop
+// rebuilt a Vec<&str> per op only to re-own it).
+pub fn apply_op_exec(
+    db: &mut db_engine::Db,
+    op: &ApplyOp,
+) -> Result<usize, ClassifiedError> {
+    match op {
+        ApplyOp::Replace {
+            table,
+            key_cols,
+            cells,
+        } => {
+            let owned: Vec<Vec<u8>> =
+                key_cols.iter().map(|c| c.as_bytes().to_vec()).collect();
+            match db_engine::replace_qualified_classified(
+                db,
+                table.as_bytes(),
+                &owned,
+                cells.clone(),
+            ) {
+                Ok(()) => Ok(1),
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+        ApplyOp::Put {
+            table,
+            key_cols,
+            cells,
+        } => {
+            let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
+            put_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
+        }
+        ApplyOp::DeleteKeys { table, pairs } => {
+            let owned: Vec<(Vec<u8>, Cell)> = pairs
+                .iter()
+                .map(|(c, v)| (c.as_bytes().to_vec(), v.clone()))
+                .collect();
+            match db_engine::delete_keys_qualified_classified(
+                db,
+                table.as_bytes(),
+                &owned,
+            ) {
+                Ok(n) => Ok(n),
+                Err(e) => Err(map_engine_error(&e)),
+            }
+        }
+    }
+}
+
+// Embedded sequential apply (batch 12 S8): the OCaml
+// composite shape -- ops in order, stop at the first
+// refusal, ops already applied stay applied. This is
+// deliberately NOT the atomic batch below; store
+// composites computed their op list against the
+// pre-state and the daemon twin sends the same list
+// as one atomic frame, an asymmetry inherited from
+// the OCaml bodies and pinned by the differential
+// harness. Empty list: Ok(0), no engine contact.
+pub fn apply_ops_sequential_exec(
+    db: &mut db_engine::Db,
+    ops: &[ApplyOp],
+) -> Result<usize, ClassifiedError> {
+    let mut count: usize = 0;
+    for op in ops {
+        count += apply_op_exec(db, op)?;
+    }
+    Ok(count)
+}
+
 pub fn apply_ops_exec(
     db: &mut db_engine::Db,
     ops: &[ApplyOp],
@@ -1438,30 +1528,7 @@ pub fn apply_ops_exec(
     let mut count: usize = 0;
     let mut failure: Option<ClassifiedError> = None;
     for op in ops {
-        let step = match op {
-            ApplyOp::Replace {
-                table,
-                key_cols,
-                cells,
-            } => {
-                let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
-                replace_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
-            }
-            ApplyOp::Put {
-                table,
-                key_cols,
-                cells,
-            } => {
-                let cols: Vec<&str> = key_cols.iter().map(|c| c.as_str()).collect();
-                put_row_exec(db, table, &cols, cells.clone()).map(|()| 1usize)
-            }
-            ApplyOp::DeleteKeys { table, pairs } => {
-                let owned: Vec<(&str, Cell)> =
-                    pairs.iter().map(|(c, v)| (c.as_str(), v.clone())).collect();
-                delete_keys_exec(db, table, &owned)
-            }
-        };
-        match step {
+        match apply_op_exec(db, op) {
             Ok(n) => count += n,
             Err(e) => {
                 failure = Some(e);

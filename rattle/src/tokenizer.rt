@@ -2819,12 +2819,12 @@ fn tok_load_le64(data: &[u8], pos: usize) -> u64 {
 // +0x20, which cannot carry out of A-Z.
 fn tok_fold_word64(w: u64) -> u64 {
     let fold = w | 0x2020202020202020;
-    let alpha = ((fold | 0x8080808080808080)
-        .wrapping_sub(0x6161616161616161)
-        & 0x8080808080808080)
-        & !((fold | 0x8080808080808080)
-            .wrapping_sub(0x7b7b7b7b7b7b7b7b)
-            & 0x8080808080808080);
+    // Lean ge form (fts.rt batch 9 S3): the two
+    // & HIGHS fold into one at the end.
+    let fh = fold | 0x8080808080808080;
+    let alpha = fh.wrapping_sub(0x6161616161616161)
+        & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+        & 0x8080808080808080;
     let upper_mask =
         alpha & !((w & 0x2020202020202020) << 2);
     w.wrapping_add(upper_mask >> 2)
@@ -2843,7 +2843,8 @@ fn tok_spans_u61_ascii_plain(
         Vec::with_capacity((n / 6 + 1).min(262144));
     let mut i: usize = 0;
     while i < n {
-        let b = text[i];
+        // SAFETY: i < n.
+        let b = unsafe { *text.get_unchecked(i) };
         if b >= 128 {
             return None;
         }
@@ -2854,6 +2855,67 @@ fn tok_spans_u61_ascii_plain(
             continue;
         }
         let lo = i;
+        // Batch 12 S2 alpha fast shape, as in
+        // tok_scan_u61_ascii_pure: an alpha-only
+        // token of at most eight bytes ending at
+        // a separator emits from its first chunk
+        // (no digit classify, unchecked load,
+        // folded bytes from the loaded word).
+        // Anything else takes the general SWAR
+        // run scan below; spans identical.
+        if lo + 8 <= n {
+            let w = tok_load64_unchecked(text, lo);
+            if w & 0x8080808080808080 != 0 {
+                return None;
+            }
+            let fold = w | 0x2020202020202020;
+            let fh = fold | 0x8080808080808080;
+            let alpha = fh
+                .wrapping_sub(0x6161616161616161)
+                & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+                & 0x8080808080808080;
+            let inv = !alpha & 0x8080808080808080;
+            let run = (inv.trailing_zeros() / 8) as usize;
+            let ends = if run < 8 {
+                run > 0 && {
+                    let nb = (w >> (8 * run as u32)) as u8;
+                    (nb | 32).wrapping_sub(b'a') > 25
+                        && nb.wrapping_sub(b'0') > 9
+                }
+            } else if lo + 8 == n {
+                true
+            } else {
+                // SAFETY: lo + 8 < n here.
+                let nb =
+                    unsafe { *text.get_unchecked(lo + 8) };
+                nb < 128
+                    && (nb | 32).wrapping_sub(b'a') > 25
+                    && nb.wrapping_sub(b'0') > 9
+            };
+            if ends {
+                let byte_mask = if run < 8 {
+                    (1u64 << (8 * run as u32)) - 1
+                } else {
+                    u64::MAX
+                };
+                let tok = if (fold ^ w) & byte_mask != 0 {
+                    tok_fold_word64(w).to_le_bytes()
+                        [..run]
+                        .to_vec()
+                } else {
+                    text[lo..lo + run].to_vec()
+                };
+                tokens.push((tok, lo, lo + run));
+                i = lo + run;
+                if i < n
+                    && unsafe { *text.get_unchecked(i) }
+                        == b' '
+                {
+                    i += 1;
+                }
+                continue;
+            }
+        }
         let mut upper = false;
         // Run scan, eight bytes at a time
         // (SWAR classify as in fts.rt's build
@@ -2863,23 +2925,21 @@ fn tok_spans_u61_ascii_plain(
         // byte >= 128 anywhere in the chunk
         // abandons to the general body.
         while i + 8 <= n {
-            let w = tok_load_le64(text, i);
+            let w = tok_load64_unchecked(text, i);
             if w & 0x8080808080808080 != 0 {
                 return None;
             }
             let fold = w | 0x2020202020202020;
-            let alpha = ((fold | 0x8080808080808080)
+            let fh = fold | 0x8080808080808080;
+            let alpha = fh
                 .wrapping_sub(0x6161616161616161)
-                & 0x8080808080808080)
-                & !((fold | 0x8080808080808080)
-                    .wrapping_sub(0x7b7b7b7b7b7b7b7b)
-                    & 0x8080808080808080);
-            let digit = ((w | 0x8080808080808080)
+                & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+                & 0x8080808080808080;
+            let wh = w | 0x8080808080808080;
+            let digit = wh
                 .wrapping_sub(0x3030303030303030)
-                & 0x8080808080808080)
-                & !((w | 0x8080808080808080)
-                    .wrapping_sub(0x3a3a3a3a3a3a3a3a)
-                    & 0x8080808080808080);
+                & !wh.wrapping_sub(0x3a3a3a3a3a3a3a3a)
+                & 0x8080808080808080;
             let alnum = alpha | digit;
             let upper_mask = alpha
                 & !((w & 0x2020202020202020) << 2);
@@ -2903,7 +2963,8 @@ fn tok_spans_u61_ascii_plain(
             break;
         }
         while i + 8 > n && i < n {
-            let b = text[i];
+            // SAFETY: i < n.
+            let b = unsafe { *text.get_unchecked(i) };
             if b >= 128 {
                 return None;
             }
@@ -2920,11 +2981,18 @@ fn tok_spans_u61_ascii_plain(
         if upper {
             let mut j: usize = 0;
             while j + 8 <= tok.len() {
-                let lowered =
-                    tok_fold_word64(tok_load_le64(&tok, j));
-                tok[j..j + 8].copy_from_slice(
-                    &lowered.to_le_bytes(),
+                let lowered = tok_fold_word64(
+                    tok_load64_unchecked(&tok, j),
                 );
+                // SAFETY: j + 8 <= tok.len().
+                unsafe {
+                    std::ptr::write_unaligned(
+                        tok.as_mut_ptr()
+                            .add(j)
+                            .cast::<u64>(),
+                        lowered,
+                    );
+                }
                 j += 8;
             }
             while j < tok.len() {
@@ -2936,6 +3004,11 @@ fn tok_spans_u61_ascii_plain(
             }
         }
         tokens.push((tok, lo, i));
+        if i < n
+            && unsafe { *text.get_unchecked(i) } == b' '
+        {
+            i += 1;
+        }
     }
     Some(tokens)
 }
@@ -3027,16 +3100,401 @@ pub struct TokScanRec {
 }
 
 pub fn tok_scan_rec(recs: &[u64], i: usize) -> TokScanRec {
-    let r = &recs[4 * i..4 * i + 4];
+    // Direct indexing (batch 12 S2): no slice
+    // construction on the sink miss path.
+    let r = 4 * i;
     TokScanRec {
-        key: r[0],
-        lo: (r[1] & 0xffffffff) as usize,
-        len: (r[1] >> 32) as usize,
-        span_lo: (r[2] & 0xffffffff) as usize,
-        span_hi: (r[2] >> 32) as usize,
-        cls: (r[3] & 0xffffffff) as u32,
-        arena: (r[3] >> 32) & 1 == 1,
+        key: recs[r],
+        lo: (recs[r + 1] & 0xffffffff) as usize,
+        len: (recs[r + 1] >> 32) as usize,
+        span_lo: (recs[r + 2] & 0xffffffff) as usize,
+        span_hi: (recs[r + 2] >> 32) as usize,
+        cls: (recs[r + 3] & 0xffffffff) as u32,
+        arena: (recs[r + 3] >> 32) & 1 == 1,
     }
+}
+
+// ---- batch 12 S2: pure SWAR ASCII column scan ----
+// The C kernel scans byte-at-a-time; scan-only
+// micro at HEAD on the ASCII build shapes:
+// long_doc ~13ms, caps ~11ms, rare ~8ms. Note
+// the build path does not route ASCII columns
+// here today (fts.rt add_doc_refs dispatches
+// only non-ASCII plain-u61 columns to
+// stream_u61_plain; ASCII keeps fts's inline
+// scan+memo sink, and batch 12 S2 priced routing
+// ASCII through scan+sink at daemon CPU
+// 1.36/1.18/1.08x on long_doc/caps/rare --
+// record traffic, not scan cost, is the loss).
+// This arm makes the scan producer itself the
+// fastest of the three for any tok_scan caller
+// and removes the C kernel from the ASCII
+// subset; it does not by itself move the
+// caps/long_doc/rare build numbers.
+// This arm writes the kernel's exact records
+// (pack8 key, lo|len, span, cls/flags, arena
+// folded copies, lenq4 delta, carried CJK segment)
+// with the SWAR classify tok_spans_u61_ascii_plain
+// already uses, eight bytes at a time, and no
+// per-token allocation. Any byte >= 128 abandons
+// the scan (partial records are scratch the C
+// kernel overwrites) and the C kernel runs the
+// whole column, so CJK/mixed text keeps the exact
+// old path and pays at most its ASCII prefix
+// twice; CJK-first text abandons on the first
+// chunk. Rollback: DUCK_RATTLE_TOK_PURE_SCAN=off
+// (read once per process, as the C switch above);
+// the arm is pure Rattle, so it stays on under
+// DUCK_RATTLE_C=0 -- records are identical either
+// way, only the producer changes.
+fn tok_scan_pure_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        match std::env::var("DUCK_RATTLE_TOK_PURE_SCAN") {
+            Ok(v) => {
+                let lv = v.to_lowercase();
+                !(lv == "0" || lv == "off"
+                    || lv == "false" || lv == "no")
+            }
+            Err(_) => true,
+        }
+    })
+}
+
+// Unchecked 8-byte load (db_persist load64_fold
+// shape): callers guarantee pos + 8 <= text.len().
+// The slice try_into form in tok_load_le64 costs
+// more than the classify math at one chunk per
+// token.
+fn tok_load64_unchecked(text: &[u8], pos: usize) -> u64 {
+    u64::from_le_bytes(unsafe {
+        *text
+            .get_unchecked(pos..pos + 8)
+            .as_ptr()
+            .cast::<[u8; 8]>()
+    })
+}
+
+// pack8 key of text[lo..lo+len] (first eight bytes
+// big-endian, zero padded), ASCII-folded when
+// upper. One load + swap when eight bytes are
+// readable from lo (bytes past the token are
+// masked off); the byte loop only for a short
+// token at the very end of the column.
+fn tok_pack8_ascii(
+    text: &[u8],
+    lo: usize,
+    len: usize,
+    upper: bool,
+) -> u64 {
+    let n8 = len.min(8);
+    if lo + 8 <= text.len() {
+        let w = tok_load64_unchecked(text, lo);
+        let w = if upper { tok_fold_word64(w) } else { w };
+        let key = w.swap_bytes();
+        if n8 < 8 {
+            return key & (u64::MAX << (8 * (8 - n8)));
+        }
+        return key;
+    }
+    let mut key: u64 = 0;
+    let mut j: usize = 0;
+    while j < n8 {
+        let mut b = text[lo + j];
+        if upper && b >= b'A' && b <= b'Z' {
+            b += 32;
+        }
+        key = (key << 8) | b as u64;
+        j += 1;
+    }
+    key << (8 * (8 - n8))
+}
+
+// Pure ASCII arm of tok_scan_u61_plain_into.
+// Caller sized recs to 4*(text_len+1) u64 and
+// arena to text_len bytes, the kernel's bounds:
+// count <= text_len (a token is at least one
+// byte) and arena bytes are a subset of the text,
+// so every write is in bounds. None = a byte
+// >= 128 (or a column past the kernel's u32
+// bound): caller runs the C kernel / pure body.
+//
+// Two token shapes: an alpha-only token of at
+// most eight bytes ending at a separator or the
+// column end (the vocab shape of the ASCII build
+// corpora) emits from its first chunk alone --
+// alpha classify, run, separator check, key and
+// folded arena copy all from the one loaded word.
+// Anything else (digits inside the token, longer
+// tokens, a short tail) takes the general SWAR
+// run scan below, the tok_spans_u61_ascii_plain
+// classify. Records are the kernel's exactly on
+// both shapes.
+fn tok_scan_u61_ascii_pure(
+    text: &[u8],
+    cjk_seg_in: i64,
+    recs: &mut Vec<u64>,
+    arena: &mut Vec<u8>,
+) -> Option<TokScanOut> {
+    let n = text.len();
+    if n > u32::MAX as usize {
+        return None;
+    }
+    let mut count: usize = 0;
+    let mut arena_len: usize = 0;
+    let mut i: usize = 0;
+    // Hoisted write bases; the Vecs are not
+    // resized during the scan, so both stay valid.
+    let rec_base = recs.as_mut_ptr();
+    let arena_base = arena.as_mut_ptr();
+    while i < n {
+        // SAFETY: i < n.
+        let b = unsafe { *text.get_unchecked(i) };
+        if b >= 128 {
+            return None;
+        }
+        if (b | 32).wrapping_sub(b'a') > 25
+            && b.wrapping_sub(b'0') > 9
+        {
+            i += 1;
+            continue;
+        }
+        let lo = i;
+        // Alpha fast shape.
+        if lo + 8 <= n {
+            let w = tok_load64_unchecked(text, lo);
+            if w & 0x8080808080808080 != 0 {
+                return None;
+            }
+            let fold = w | 0x2020202020202020;
+            let fh = fold | 0x8080808080808080;
+            let alpha = fh
+                .wrapping_sub(0x6161616161616161)
+                & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+                & 0x8080808080808080;
+            let inv = !alpha & 0x8080808080808080;
+            let run = (inv.trailing_zeros() / 8) as usize;
+            // Token ends inside the chunk at an
+            // ASCII separator, or fills the chunk
+            // and ends at the next byte / column
+            // end. A digit (or a ninth alpha) after
+            // the run means a longer mixed token:
+            // general shape below.
+            let ends = if run < 8 {
+                run > 0 && {
+                    let nb = (w >> (8 * run as u32)) as u8;
+                    (nb | 32).wrapping_sub(b'a') > 25
+                        && nb.wrapping_sub(b'0') > 9
+                }
+            } else if lo + 8 == n {
+                true
+            } else {
+                // SAFETY: lo + 8 < n here.
+                let nb =
+                    unsafe { *text.get_unchecked(lo + 8) };
+                nb < 128
+                    && (nb | 32).wrapping_sub(b'a') > 25
+                    && nb.wrapping_sub(b'0') > 9
+            };
+            if ends {
+                let len = run;
+                // Bytes of the token inside the
+                // chunk; past the run the chunk may
+                // already hold the next token.
+                let byte_mask = if len < 8 {
+                    (1u64 << (8 * len as u32)) - 1
+                } else {
+                    u64::MAX
+                };
+                // Upper within the token only: an
+                // alpha byte with bit 5 clear.
+                let upper = (fold ^ w) & byte_mask != 0;
+                let (key, rec_lo, flags) = if upper {
+                    let lowered = tok_fold_word64(w);
+                    let off = arena_len;
+                    // SAFETY: off <= lo (arena bytes
+                    // are a subset of the text before
+                    // lo) and lo + 8 <= n = arena
+                    // length, so the 8-byte store is
+                    // in bounds; bytes past len are
+                    // padding the next arena append
+                    // overwrites and arena_len never
+                    // exposes.
+                    unsafe {
+                        std::ptr::write_unaligned(
+                            arena_base.add(off).cast::<u64>(),
+                            lowered,
+                        );
+                    }
+                    arena_len += len;
+                    let key = lowered.swap_bytes()
+                        & byte_mask.swap_bytes();
+                    (key, off, 1u64)
+                } else {
+                    let key = w.swap_bytes()
+                        & byte_mask.swap_bytes();
+                    (key, lo, 0u64)
+                };
+                // SAFETY: count <= lo < n, so
+                // 4*count+3 < 4*(n+1) = recs length.
+                unsafe {
+                    std::ptr::write(
+                        rec_base
+                            .add(4 * count)
+                            .cast::<[u64; 4]>(),
+                        [
+                            key,
+                            rec_lo as u64
+                                | ((len as u64) << 32),
+                            lo as u64
+                                | (((lo + len) as u64)
+                                    << 32),
+                            flags << 32,
+                        ],
+                    );
+                }
+                count += 1;
+                i = lo + len;
+                // The common single-space separator
+                // is consumed here; any further
+                // separators take the outer loop.
+                if i < n
+                    && unsafe { *text.get_unchecked(i) }
+                        == b' '
+                {
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        // General shape: SWAR run scan.
+        let mut upper = false;
+        while i + 8 <= n {
+            let w = tok_load64_unchecked(text, i);
+            if w & 0x8080808080808080 != 0 {
+                return None;
+            }
+            let fold = w | 0x2020202020202020;
+            let fh = fold | 0x8080808080808080;
+            let alpha = fh
+                .wrapping_sub(0x6161616161616161)
+                & !fh.wrapping_sub(0x7b7b7b7b7b7b7b7b)
+                & 0x8080808080808080;
+            let wh = w | 0x8080808080808080;
+            let digit = wh
+                .wrapping_sub(0x3030303030303030)
+                & !wh.wrapping_sub(0x3a3a3a3a3a3a3a3a)
+                & 0x8080808080808080;
+            let alnum = alpha | digit;
+            let upper_mask = alpha
+                & !((w & 0x2020202020202020) << 2);
+            if alnum == 0x8080808080808080 {
+                if upper_mask != 0 {
+                    upper = true;
+                }
+                i += 8;
+                continue;
+            }
+            let inv = !alnum & 0x8080808080808080;
+            let run = (inv.trailing_zeros() / 8) as usize;
+            if run > 0
+                && upper_mask
+                    & ((1u64 << (8 * run as u32)) - 1)
+                    != 0
+            {
+                upper = true;
+            }
+            i += run;
+            break;
+        }
+        while i + 8 > n && i < n {
+            // SAFETY: i < n.
+            let b = unsafe { *text.get_unchecked(i) };
+            if b >= 128 {
+                return None;
+            }
+            if (b | 32).wrapping_sub(b'a') <= 25 {
+                if b < b'a' {
+                    upper = true;
+                }
+            } else if b.wrapping_sub(b'0') > 9 {
+                break;
+            }
+            i += 1;
+        }
+        let len = i - lo;
+        let key = tok_pack8_ascii(text, lo, len, upper);
+        let (rec_lo, flags) = if upper {
+            let off = arena_len;
+            let mut j = lo;
+            while j + 8 <= i {
+                let lowered = tok_fold_word64(
+                    tok_load64_unchecked(text, j),
+                );
+                // SAFETY: off + (j - lo) + 8 <=
+                // off + len <= n = arena length
+                // (arena bytes subset of text).
+                unsafe {
+                    std::ptr::write_unaligned(
+                        arena_base
+                            .add(off + (j - lo))
+                            .cast::<u64>(),
+                        lowered,
+                    );
+                }
+                j += 8;
+            }
+            while j < i {
+                // SAFETY: j < i <= n and
+                // off + (j - lo) < off + len <= n.
+                unsafe {
+                    let b = *text.get_unchecked(j);
+                    *arena
+                        .get_unchecked_mut(off + (j - lo)) =
+                        if b >= b'A' && b <= b'Z' {
+                            b + 32
+                        } else {
+                            b
+                        };
+                }
+                j += 1;
+            }
+            arena_len += len;
+            (off, 1u64)
+        } else {
+            (lo, 0u64)
+        };
+        // SAFETY: as the fast shape's record store.
+        unsafe {
+            std::ptr::write(
+                rec_base.add(4 * count).cast::<[u64; 4]>(),
+                [
+                    key,
+                    rec_lo as u64 | ((len as u64) << 32),
+                    lo as u64 | ((i as u64) << 32),
+                    flags << 32,
+                ],
+            );
+        }
+        count += 1;
+        if i < n
+            && unsafe { *text.get_unchecked(i) } == b' '
+        {
+            i += 1;
+        }
+    }
+    // lenq4, the kernel emit rule folded over an
+    // all-word column: 4 per word, plus 4 closing
+    // a carried CJK segment on the first word.
+    let closes_seg = count > 0 && cjk_seg_in > 0;
+    Some(TokScanOut {
+        count,
+        arena_len,
+        len_units_delta: 4 * count as i64
+            + if closes_seg { 4 } else { 0 },
+        cjk_seg: if closes_seg { 0 } else { cjk_seg_in },
+    })
 }
 
 // Scan one column into caller-owned buffers, kept
@@ -3054,18 +3512,17 @@ pub fn tok_scan_rec(recs: &[u64], i: usize) -> TokScanRec {
 // count/arena_len bound the valid prefix, and
 // the tail past it is uninitialized scratch the
 // caller must not read, exactly as it must not
-// read stale records there). None = kernel
-// refused or C disabled: caller runs the pure
-// path.
+// read stale records there). Batch 12 S2: the
+// pure SWAR ASCII arm runs first; only its
+// refusal (non-ASCII) reaches the C kernel.
+// None = both refused / disabled: caller runs
+// the pure body.
 pub fn tok_scan_u61_plain_into(
     text: &[u8],
     cjk_seg_in: i64,
     recs: &mut Vec<u64>,
     arena: &mut Vec<u8>,
 ) -> Option<TokScanOut> {
-    if !tok_scan_c_enabled() {
-        return None;
-    }
     let need_recs = 4 * (text.len() + 1);
     if recs.len() < need_recs {
         recs.reserve(need_recs - recs.len());
@@ -3080,6 +3537,16 @@ pub fn tok_scan_u61_plain_into(
         // SAFETY: as above, for u8; the kernel
         // overwrites the first arena_len bytes.
         unsafe { arena.set_len(text.len()) };
+    }
+    if tok_scan_pure_enabled() {
+        if let Some(out) = tok_scan_u61_ascii_pure(
+            text, cjk_seg_in, recs, arena,
+        ) {
+            return Some(out);
+        }
+    }
+    if !tok_scan_c_enabled() {
+        return None;
     }
     let mut count: usize = 0;
     let mut arena_len: usize = 0;

@@ -771,6 +771,58 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+// Batch 12 S4: grouped row allocation in the
+// compact segment decoder (below). The 60k-
+// allocation fold floor is cold-allocator segment
+// growth, not allocation count alone: warm, the
+// same 60k allocations cost ~0.85ms; cold ~3.4ms
+// (fresh-process probe, 20k x row+id+body shape).
+// A cap=0 arena Vec into one big allocation was
+// probed and rejected: drop/clone/read are safe,
+// but push/extend on a cap=0 len>0 Vec does not
+// grow in this std -- it writes past len into the
+// neighbouring arena cell (probe: row push
+// overwrote the next arena row), so any future
+// in-place row/text growth would silently corrupt
+// a neighbour. Parallel segment decode was also
+// re-priced and rejected (2/4 workers: wall min
+// and CPU both worse than serial under the box
+// quota, as batch 7 found). What remains safe is
+// allocation order: allocate a segment's row Vecs
+// in one burst before decoding its cells, so the
+// allocator carves one size class contiguously
+// instead of interleaving row/id/body classes.
+// DUCK_RATTLE_FOLD_GROUPED=off restores the
+// interleaved order (paired A/B pricing).
+// Reading (batch 12 S4, same binary, env toggle,
+// ABBA 15 pairs, load ~2-4 with quota stalls):
+// fold_cpu_est paired median ratio on/off 0.995,
+// on faster 8/15 -- CPU-neutral within noise;
+// wall fold_est unresolved under quota (min
+// first_put 5.73 on vs 8.30 off, medians stall-
+// dominated). Kept behind the rollback env for
+// the coordinator's low-load wall reading; the
+// representation floor itself does not move
+// without a Cell representation change (db_format
+// + engine + serve conversion surface).
+fn fold_grouped_enabled() -> bool {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    *V.get_or_init(|| {
+        if let Ok(v) =
+            std::env::var("DUCK_RATTLE_FOLD_GROUPED")
+        {
+            let lv = v.to_lowercase();
+            if lv == "0" || lv == "off"
+                || lv == "false" || lv == "no"
+            {
+                return false;
+            }
+        }
+        true
+    })
+}
+
 fn fold_c_enabled() -> bool {
     static V: std::sync::OnceLock<bool> =
         std::sync::OnceLock::new();
@@ -978,6 +1030,24 @@ fn parse_segment_compact_into(
         rows_out.reserve(n);
     }
     let rows_base = rows_out.len();
+    // Grouped row allocation (batch 12 S4, see
+    // fold_grouped_enabled): preallocate this
+    // segment's row Vecs in one burst; the decode
+    // loop fills the slots in place. On an error
+    // return rows_out holds the slots (decoded,
+    // partial and empty), which every caller drops
+    // on Err, exactly as the interleaved form's
+    // partial rows. Header checks above still run
+    // before any allocation; every later check,
+    // message and their order are unchanged.
+    let grouped = fold_grouped_enabled();
+    if grouped {
+        let mut i: usize = 0;
+        while i < n {
+            rows_out.push(Vec::with_capacity(n_cols));
+            i += 1;
+        }
+    }
     let rows_ptr = rows_out.as_mut_ptr();
     let mut spans: Vec<(usize, usize)> = if want_spans {
         Vec::with_capacity(n)
@@ -1015,14 +1085,23 @@ fn parse_segment_compact_into(
             return Err(String::from("truncated"));
         }
         pos = start;
-        let mut row: Vec<Cell> = Vec::with_capacity(n_cols);
+        let mut row: Vec<Cell> = if grouped {
+            Vec::new()
+        } else {
+            Vec::with_capacity(n_cols)
+        };
         // Cells are written through the spare capacity
         // and published with set_len per cell (batch 10
         // S3): push's length/capacity check per cell is
         // gone, and an error return still drops exactly
-        // the cells written so far. row never reallocates
-        // during the loop (capacity is n_cols up front).
-        let row_ptr = row.as_mut_ptr();
+        // the cells written so far. The row allocation
+        // never reallocates during the loop (capacity
+        // is n_cols up front, grouped slot or local).
+        let row_ptr = if grouped {
+            rows_out[rows_base + r].as_mut_ptr()
+        } else {
+            row.as_mut_ptr()
+        };
         let mut j: usize = 0;
         while j < n_cols {
             let cell: Cell;
@@ -1032,7 +1111,21 @@ fn parse_segment_compact_into(
             // SAFETY: pos < payload_len, checked above.
             let tag = unsafe { *data.get_unchecked(pos) };
             pos += 1;
-            if tag == 0 {
+            // Dispatch order (batch 12 S4): short text
+            // (tag >= 16) is the fold corpus's common
+            // cell, then small int, null, long text;
+            // tags 10..=15 stay the bad-tag error.
+            // Same checks, messages and order per tag.
+            if tag >= 16 {
+                let w = (tag - 16) as usize;
+                if pos + w > payload_len {
+                    return Err(String::from("truncated"));
+                }
+                cell = Cell::Text(compact_text_bytes(
+                    data, pos, w,
+                ));
+                pos += w;
+            } else if tag == 0 {
                 cell = Cell::Null;
             } else if tag <= 8 {
                 let w = tag as usize;
@@ -1121,40 +1214,43 @@ fn parse_segment_compact_into(
                     data, next, w,
                 ));
                 pos = next + w;
-            } else if tag >= 16 {
-                let w = (tag - 16) as usize;
-                if pos + w > payload_len {
-                    return Err(String::from("truncated"));
-                }
-                cell = Cell::Text(compact_text_bytes(
-                    data, pos, w,
-                ));
-                pos += w;
             } else {
                 return Err(String::from("bad compact cell tag"));
             }
             // SAFETY: j < n_cols == row capacity, and
-            // row_ptr is row's allocation, unmoved since
-            // it was taken (no row mutation in the loop
-            // except set_len below).
+            // row_ptr is the row allocation (grouped
+            // slot or local), unmoved since it was
+            // taken (no row mutation in the loop except
+            // set_len below; rows_out does not grow
+            // during the loop in either mode).
             unsafe {
                 std::ptr::write(row_ptr.add(j), cell);
-                row.set_len(j + 1);
+                if grouped {
+                    rows_out[rows_base + r].set_len(j + 1);
+                } else {
+                    row.set_len(j + 1);
+                }
             }
             j += 1;
         }
         if pos != start + len {
             return Err(String::from("segment row length mismatch"));
         }
-        // SAFETY: capacity covers rows_base + n (the
-        // reserve above) and r < n; rows_out is not
-        // mutated during the loop except set_len here,
-        // so rows_ptr stays valid. On an error return
-        // rows_out holds the rows decoded so far, which
-        // the caller drops.
-        unsafe {
-            std::ptr::write(rows_ptr.add(rows_base + r), row);
-            rows_out.set_len(rows_base + r + 1);
+        if !grouped {
+            // SAFETY: capacity covers rows_base + n
+            // (the reserve above) and r < n; rows_out
+            // is not mutated during the loop except
+            // set_len here, so rows_ptr stays valid.
+            // On an error return rows_out holds the
+            // rows decoded so far, which the caller
+            // drops.
+            unsafe {
+                std::ptr::write(
+                    rows_ptr.add(rows_base + r),
+                    row,
+                );
+                rows_out.set_len(rows_base + r + 1);
+            }
         }
         if want_spans {
             spans.push((start, len));

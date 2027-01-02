@@ -45,6 +45,13 @@
  * completes, because the caller reports the frame
  * checksum first.
  *
+ * Invalid arguments (NULL out pointers, NULL
+ * data with nonzero len, NULL stored with a
+ * matching nonzero stored_len, chunk_bytes
+ * not a multiple of 32, length overflow
+ * shapes) return -1 and the pure pass runs
+ * (batch 12 audit).
+ *
  * Rollback is the shared DUCK_RATTLE_C=0, or
  * DUCK_RATTLE_FOLD_C=off for this kernel alone
  * (paired A/B pricing); the pure bodies stay in

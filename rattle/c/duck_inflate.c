@@ -237,12 +237,33 @@ int duck_c_zlib_inflate(const unsigned char *in,
 {
     struct Bits b;
     struct Huff lit, dist;
+    /* Batch 12 audit: fixed-Huffman tables are
+     * built once per call and reused across
+     * fixed blocks. Rebuilding per block made a
+     * stream of empty fixed blocks cost ~1.38s
+     * per 250KB (200k blocks, table memset+fill
+     * each) vs zlib's ~3ms -- a CPU-amplification
+     * shape inside one authenticated chunk.
+     * Stack-resident, no static state. */
+    struct Huff fixed_lit, fixed_dist;
+    int fixed_ready = 0;
     size_t produced = 0;
     uint32_t cmf, flg, want_adler;
 
     if (in == NULL || out == NULL || out_len == NULL
         || in_len < 2 + 4)
         return -1;
+    /* Batch 12 audit: in/out overlap was a
+     * documented must-not; refuse it instead of
+     * relying on the caller (stored-block memcpy
+     * and match copies would corrupt the input
+     * mid-stream). Refusal falls back to pure. */
+    if (out_cap != 0) {
+        uintptr_t i0 = (uintptr_t)in;
+        uintptr_t o0 = (uintptr_t)out;
+        if (o0 < i0 + in_len && i0 < o0 + out_cap)
+            return -1;
+    }
     cmf = in[0];
     flg = in[1];
     if ((cmf & 0x0f) != 8 || ((cmf << 8) | flg) % 31 != 0
@@ -282,19 +303,30 @@ int duck_c_zlib_inflate(const unsigned char *in,
             b.acc = 0;
             b.nbits = 0;
         } else if (btype == 1 || btype == 2) {
+            const struct Huff *lit_p = &lit;
+            const struct Huff *dist_p = &dist;
             if (btype == 1) {
-                uint8_t lit_len[288];
-                uint8_t dist_len[30];
-                size_t i;
-                for (i = 0; i < 288; i++)
-                    lit_len[i] = i < 144 ? 8
-                                 : i < 256 ? 9
-                                 : i < 280 ? 7
-                                           : 8;
-                memset(dist_len, 5, sizeof(dist_len));
-                if (huff_build(&lit, lit_len, 288) != 0
-                    || huff_build(&dist, dist_len, 30) != 0)
-                    return -1;
+                if (!fixed_ready) {
+                    uint8_t lit_len[288];
+                    uint8_t dist_len[30];
+                    size_t i;
+                    for (i = 0; i < 288; i++)
+                        lit_len[i] = i < 144 ? 8
+                                     : i < 256 ? 9
+                                     : i < 280 ? 7
+                                               : 8;
+                    memset(dist_len, 5,
+                           sizeof(dist_len));
+                    if (huff_build(&fixed_lit, lit_len,
+                                   288) != 0
+                        || huff_build(&fixed_dist,
+                                      dist_len, 30)
+                               != 0)
+                        return -1;
+                    fixed_ready = 1;
+                }
+                lit_p = &fixed_lit;
+                dist_p = &fixed_dist;
             } else {
                 uint32_t hlit, hdist, hclen, v;
                 uint8_t code_len[19];
@@ -369,7 +401,7 @@ int duck_c_zlib_inflate(const unsigned char *in,
             for (;;) {
                 uint32_t sym, dsym, length, distance, v;
                 size_t start;
-                if (huff_decode(&b, &lit, &sym) != 0)
+                if (huff_decode(&b, lit_p, &sym) != 0)
                     return -1;
                 if (sym < 256) {
                     if (produced >= out_cap)
@@ -386,7 +418,7 @@ int duck_c_zlib_inflate(const unsigned char *in,
                     != 0)
                     return -1;
                 length = LEN_BASE[sym - 257] + v;
-                if (huff_decode(&b, &dist, &dsym) != 0
+                if (huff_decode(&b, dist_p, &dsym) != 0
                     || dsym > 29)
                     return -1;
                 if (bits_read(&b, DIST_EXTRA[dsym], &v)

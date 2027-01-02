@@ -73,6 +73,14 @@ int32_t duck_c_lane64_dual(const uint8_t *data,
                            size_t stored_len,
                            uint64_t *out_frame_hash,
                            int32_t *out_chunk_ok) {
+    /* Batch 12 audit: this kernel had no
+     * argument validation at all -- NULL data
+     * or out pointers crashed instead of
+     * refusing to the pure pass. */
+    if (out_frame_hash == NULL ||
+        out_chunk_ok == NULL ||
+        (data == NULL && len != 0))
+        return -1;
     if (chunk_bytes == 0) {
         *out_frame_hash = lane64_single(data, len);
         *out_chunk_ok = 1;
@@ -81,6 +89,9 @@ int32_t duck_c_lane64_dual(const uint8_t *data,
     if (chunk_bytes % 32 != 0) {
         return -1;
     }
+    if (len > (size_t)-1 - chunk_bytes + 1 ||
+        (stored == NULL && stored_len != 0))
+        return -1;
     /* Fused frame+chunk pass (lane64_frame_chunks):
      * chunk_bytes is a multiple of 32, so chunk
      * starts are frame-lane aligned and every
@@ -90,7 +101,10 @@ int32_t duck_c_lane64_dual(const uint8_t *data,
      * the separate passes do. */
     size_t chunks =
         (len + chunk_bytes - 1) / chunk_bytes;
-    int chunk_ok = stored_len == chunks * 8;
+    if (chunks > (size_t)-1 / 8)
+        return -1;
+    int chunk_ok = stored_len == chunks * 8 &&
+                   (chunks == 0 || stored != NULL);
     uint64_t fh0 = SEED0, fh1 = SEED1, fh2 = SEED2,
              fh3 = SEED3;
     for (size_t ci = 0; ci < chunks; ci++) {

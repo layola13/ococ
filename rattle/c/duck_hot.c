@@ -1,17 +1,21 @@
 /* duck-rattle C hot kernels (batch 8 S9,
- * batch 9 S1): see duck_hot.h and README.md in
- * this directory.
+ * batch 9 S1, batch 12 S7): see duck_hot.h and
+ * README.md in this directory.
  *
  * SHA-256 compression has two implementations:
  * SHA-NI intrinsics when CPUID leaf 7 EBX bit 29
  * says the processor has them, portable C
  * otherwise. AES-256-GCM likewise: AES-NI +
  * PCLMULQDQ when CPUID/OS state allow, portable
- * C otherwise (see the AES section below). All
- * are pinned byte-identical to the pure-Rattle
- * bodies by the S6 vectors and the on/off
- * differential; the envelope bytes do not
- * change either way.
+ * C otherwise (see the AES section below).
+ * Batch 12 adds the MD5 block kernel
+ * (terminator digest / journal delta, the last
+ * pure-Rattle seal hotspot) and a
+ * register-resident SHA-NI PBKDF2 round loop.
+ * All are pinned byte-identical to the
+ * pure-Rattle bodies by the S6 vectors and the
+ * on/off differential; the envelope bytes do
+ * not change either way.
  *
  * No libc calls: this file must link into the
  * static-pie image without pulling new undefined
@@ -21,6 +25,23 @@
  * inline (small fixed copies only), no libm.
  */
 #include "duck_hot.h"
+
+/* Batch 12 audit: key-material stack buffers are
+ * wiped before every return (volatile stores the
+ * compiler may not elide, plus a memory barrier).
+ * Registers and compiler spill slots outside the
+ * named buffers are not reachable from C; the
+ * audit doc records that bound. */
+static void duck_wipe(void *ptr, size_t len)
+{
+    volatile unsigned char *v =
+        (volatile unsigned char *)ptr;
+    while (len-- > 0)
+        *v++ = 0;
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ volatile("" : : "r"(ptr) : "memory");
+#endif
+}
 
 static const uint32_t K256[64] = {
     0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u,
@@ -81,6 +102,7 @@ static void compress_portable(uint32_t h[8],
         h[0] += a; h[1] += b; h[2] += c; h[3] += d;
         h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     }
+    duck_wipe(w, sizeof(w));
 }
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
@@ -163,6 +185,139 @@ static void compress_sha_ni(uint32_t h[8],
     _mm_storeu_si128((__m128i *)(h + 4), msg);
 }
 
+/* Batch 12 S7: register-resident PBKDF2 rounds.
+ * Rounds 2..iters are HMAC over the previous
+ * 32-byte U, so each side is one compression of
+ * a fixed-shape final block (U's 8 words,
+ * 0x80000000, six zero words, bit length 768)
+ * starting from a fixed midstate. The generic
+ * loop rebuilt that padded tail byte by byte,
+ * shuffled the state in and out of memory and
+ * re-extracted the digest bytes on every round:
+ * ~40% of the SHA-NI PBKDF2 CPU was that
+ * overhead, not compression (paired CPU ratio
+ * 0.59 for this loop, same digests). Here the
+ * midstates stay in SHA-NI layout, the digest
+ * words of one side are the message words of
+ * the next (the block carries them big-endian,
+ * which is exactly the word values), the two
+ * constant message vectors are built once, and
+ * the accumulator is two xmm xors. Only U1
+ * (salt-shaped, once) and the final store touch
+ * memory. Same compressions in the same order,
+ * so the derived key is byte-identical. */
+
+/* One compression with the state already in
+ * SHA-NI layout and the 16 message words given
+ * as values; the digest words come back in
+ * h layout (v0 = h[0..3], v1 = h[4..7]) ready
+ * to be the next block's first message words. */
+__attribute__((target("sha,sse4.1,ssse3")))
+static void compress_sha_ni_regs(__m128i s0, __m128i s1,
+                                 __m128i m0, __m128i m1,
+                                 __m128i m2, __m128i m3,
+                                 __m128i *v0, __m128i *v1)
+{
+    __m128i state0 = s0, state1 = s1, msg, tmp;
+    __m128i abcd_save = state0, efgh_save = state1;
+
+#define RND4(i, m)                                                     \
+    do {                                                               \
+        msg = _mm_add_epi32(                                           \
+            (m),                                                       \
+            _mm_set_epi32((int)K256[i + 3], (int)K256[i + 2],          \
+                          (int)K256[i + 1], (int)K256[i]));            \
+        state1 = _mm_sha256rnds2_epu32(state1, state0, msg);           \
+        msg = _mm_shuffle_epi32(msg, 0x0E);                            \
+        state0 = _mm_sha256rnds2_epu32(state0, state1, msg);           \
+    } while (0)
+#define SCHED(a, b, c, d)                                              \
+    do {                                                               \
+        (a) = _mm_sha256msg1_epu32((a), (b));                          \
+        (a) = _mm_add_epi32((a), _mm_alignr_epi8((d), (c), 4));        \
+        (a) = _mm_sha256msg2_epu32((a), (d));                          \
+    } while (0)
+
+    RND4(0, m0); RND4(4, m1); RND4(8, m2); RND4(12, m3);
+    SCHED(m0, m1, m2, m3); RND4(16, m0);
+    SCHED(m1, m2, m3, m0); RND4(20, m1);
+    SCHED(m2, m3, m0, m1); RND4(24, m2);
+    SCHED(m3, m0, m1, m2); RND4(28, m3);
+    SCHED(m0, m1, m2, m3); RND4(32, m0);
+    SCHED(m1, m2, m3, m0); RND4(36, m1);
+    SCHED(m2, m3, m0, m1); RND4(40, m2);
+    SCHED(m3, m0, m1, m2); RND4(44, m3);
+    SCHED(m0, m1, m2, m3); RND4(48, m0);
+    SCHED(m1, m2, m3, m0); RND4(52, m1);
+    SCHED(m2, m3, m0, m1); RND4(56, m2);
+    SCHED(m3, m0, m1, m2); RND4(60, m3);
+#undef RND4
+#undef SCHED
+
+    state0 = _mm_add_epi32(state0, abcd_save);
+    state1 = _mm_add_epi32(state1, efgh_save);
+    tmp = _mm_shuffle_epi32(state0, 0x1B);
+    state1 = _mm_shuffle_epi32(state1, 0xB1);
+    *v1 = _mm_alignr_epi8(state1, tmp, 8);
+    *v0 = _mm_blend_epi16(tmp, state1, 0xF0);
+}
+
+/* h[8] words to SHA-NI state layout (the
+ * compress_sha_ni prologue). */
+__attribute__((target("sha,sse4.1,ssse3")))
+static void sha_ni_state_of(const uint32_t h[8],
+                            __m128i *s0, __m128i *s1)
+{
+    __m128i tmp = _mm_loadu_si128((const __m128i *)h);
+    __m128i st1 = _mm_loadu_si128((const __m128i *)(h + 4));
+    tmp = _mm_shuffle_epi32(tmp, 0xB1);
+    st1 = _mm_shuffle_epi32(st1, 0x1B);
+    *s0 = _mm_alignr_epi8(tmp, st1, 8);
+    *s1 = _mm_blend_epi16(st1, tmp, 0xF0);
+}
+
+/* Rounds 2..iters plus the accumulator, given
+ * the HMAC midstates and U1 as bytes. Writes
+ * the 32-byte derived key to out. iters >= 1;
+ * iters == 1 just stores U1 back. */
+__attribute__((target("sha,sse4.1,ssse3")))
+static void pbkdf2_rounds_sha_ni(const uint32_t inner[8],
+                                 const uint32_t outer[8],
+                                 const unsigned char u1[32],
+                                 uint32_t iters,
+                                 unsigned char out[32])
+{
+    __m128i is0, is1, os0, os1, u0, u1v, acc0, acc1;
+    const __m128i mask = _mm_set_epi64x(
+        0x0c0d0e0f08090a0bLL, 0x0405060700010203LL);
+    /* Fixed tail words: 0x80000000, six zeros,
+     * bit length (64 + 32) * 8 = 768. */
+    const __m128i m2 = _mm_set_epi32(0, 0, 0, (int)0x80000000u);
+    const __m128i m3 = _mm_set_epi32(768, 0, 0, 0);
+    uint32_t i;
+    sha_ni_state_of(inner, &is0, &is1);
+    sha_ni_state_of(outer, &os0, &os1);
+    u0 = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *)u1), mask);
+    u1v = _mm_shuffle_epi8(
+        _mm_loadu_si128((const __m128i *)(u1 + 16)), mask);
+    acc0 = u0;
+    acc1 = u1v;
+    for (i = 1; i < iters; i++) {
+        __m128i v0, v1;
+        compress_sha_ni_regs(is0, is1, u0, u1v, m2, m3,
+                             &v0, &v1);
+        compress_sha_ni_regs(os0, os1, v0, v1, m2, m3,
+                             &u0, &u1v);
+        acc0 = _mm_xor_si128(acc0, u0);
+        acc1 = _mm_xor_si128(acc1, u1v);
+    }
+    _mm_storeu_si128((__m128i *)out,
+                     _mm_shuffle_epi8(acc0, mask));
+    _mm_storeu_si128((__m128i *)(out + 16),
+                     _mm_shuffle_epi8(acc1, mask));
+}
+
 /* CPU feature dispatch, probed once and cached
  * (batch 9 S1: the AES-GCM kernel is called per
  * sealed record, many of them small, so a CPUID
@@ -174,6 +329,7 @@ static void compress_sha_ni(uint32_t h[8],
 #define DUCK_CPU_SHA_NI 1
 #define DUCK_CPU_AES_GCM_NI 2
 
+#ifndef DUCK_FORCE_PORTABLE
 static int duck_cpu_features_cache;
 
 static int duck_cpu_features(void)
@@ -188,46 +344,68 @@ static int duck_cpu_features(void)
                      : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
                      : "a"(0), "c"(0));
     max_leaf = eax;
-    if (max_leaf >= 1) {
-        __asm__ volatile("cpuid"
-                         : "=a"(eax), "=b"(ebx), "=c"(ecx),
-                           "=d"(edx)
-                         : "a"(1), "c"(0));
-        /* Leaf 1 ECX: PCLMULQDQ 1, SSSE3 9,
-         * SSE4.1 19, AES-NI 25, OSXSAVE 27. The
-         * AES-GCM NI path needs all of PCLMULQDQ /
-         * SSSE3 / SSE4.1 / AES-NI plus OS XMM state
-         * (XCR0 bit 1); no VEX is emitted, so YMM
-         * state (bit 2) is not required. */
-        if ((ecx & (1u << 1)) && (ecx & (1u << 9)) &&
-            (ecx & (1u << 19)) && (ecx & (1u << 25)) &&
-            (ecx & (1u << 27))) {
-            unsigned int xcr0_lo, xcr0_hi;
-            __asm__ volatile("xgetbv"
-                             : "=a"(xcr0_lo), "=d"(xcr0_hi)
-                             : "c"(0));
-            (void)xcr0_hi;
-            if (xcr0_lo & 2u)
-                features |= DUCK_CPU_AES_GCM_NI;
+    {
+        /* Batch 12 audit: both NI paths emit SSSE3
+         * (pshufb) and SSE4.1 (pblendw) xmm code, so
+         * both need leaf-1 SSSE3/SSE4.1 plus OS XMM
+         * state (OSXSAVE + XCR0 bit 1), not just
+         * their headline feature bit. A hypervisor
+         * masking SSSE3 while exposing SHA/AES must
+         * fall back to portable, not fault. No VEX
+         * is emitted, so YMM state (bit 2) is not
+         * required. Leaf 1 ECX: PCLMULQDQ 1, SSSE3
+         * 9, SSE4.1 19, AES-NI 25, OSXSAVE 27. */
+        unsigned int leaf1_ecx = 0;
+        int xmm_ok = 0;
+        if (max_leaf >= 1) {
+            __asm__ volatile("cpuid"
+                             : "=a"(eax), "=b"(ebx),
+                               "=c"(ecx), "=d"(edx)
+                             : "a"(1), "c"(0));
+            leaf1_ecx = ecx;
+            if ((ecx & (1u << 9)) &&
+                (ecx & (1u << 19)) &&
+                (ecx & (1u << 27))) {
+                unsigned int xcr0_lo, xcr0_hi;
+                __asm__ volatile("xgetbv"
+                                 : "=a"(xcr0_lo),
+                                   "=d"(xcr0_hi)
+                                 : "c"(0));
+                (void)xcr0_hi;
+                xmm_ok = (xcr0_lo & 2u) != 0;
+            }
         }
-    }
-    if (max_leaf >= 7) {
-        /* Leaf 7 subleaf 0, EBX bit 29 = SHA. */
-        __asm__ volatile("cpuid"
-                         : "=a"(eax), "=b"(ebx), "=c"(ecx),
-                           "=d"(edx)
-                         : "a"(7), "c"(0));
-        if (ebx & (1u << 29))
-            features |= DUCK_CPU_SHA_NI;
+        if (xmm_ok && (leaf1_ecx & (1u << 1)) &&
+            (leaf1_ecx & (1u << 25)))
+            features |= DUCK_CPU_AES_GCM_NI;
+        if (xmm_ok && max_leaf >= 7) {
+            /* Leaf 7 subleaf 0, EBX bit 29 = SHA. */
+            __asm__ volatile("cpuid"
+                             : "=a"(eax), "=b"(ebx),
+                               "=c"(ecx), "=d"(edx)
+                             : "a"(7), "c"(0));
+            if (ebx & (1u << 29))
+                features |= DUCK_CPU_SHA_NI;
+        }
     }
     __atomic_store_n(&duck_cpu_features_cache, features + 1,
                      __ATOMIC_RELAXED);
     return features;
 }
+#endif /* !DUCK_FORCE_PORTABLE */
 
 static int cpu_has_sha_ni(void)
 {
+#ifdef DUCK_FORCE_PORTABLE
+    /* Test-only build knob (never defined by
+     * build.sh): forces the portable SHA-256 /
+     * PBKDF2 path (batch 12 S7, same knob as the
+     * AES-GCM one below) so it can be
+     * differentially tested on a SHA-NI machine. */
+    return 0;
+#else
     return duck_cpu_features() & DUCK_CPU_SHA_NI;
+#endif
 }
 
 static int cpu_has_aes_gcm_ni(void)
@@ -300,6 +478,7 @@ static void digest_from_midstate(compress_fn compress,
         compress(h, tail);
         if (tail_len == 128)
             compress(h, tail + 64);
+        duck_wipe(tail, sizeof(tail));
     }
     for (i = 0; i < 8; i++) {
         out[4 * i] = (unsigned char)(h[i] >> 24);
@@ -307,6 +486,7 @@ static void digest_from_midstate(compress_fn compress,
         out[4 * i + 2] = (unsigned char)(h[i] >> 8);
         out[4 * i + 3] = (unsigned char)h[i];
     }
+    duck_wipe(h, sizeof(h));
 }
 
 /* Plain SHA-256 of data (for hashing an over-long
@@ -344,6 +524,7 @@ static void sha256_whole(compress_fn compress,
         compress(h, tail);
         if (tail_len == 128)
             compress(h, tail + 64);
+        duck_wipe(tail, sizeof(tail));
     }
     for (i = 0; i < 8; i++) {
         out[4 * i] = (unsigned char)(h[i] >> 24);
@@ -351,6 +532,7 @@ static void sha256_whole(compress_fn compress,
         out[4 * i + 2] = (unsigned char)(h[i] >> 8);
         out[4 * i + 3] = (unsigned char)h[i];
     }
+    duck_wipe(h, sizeof(h));
 }
 
 int duck_c_pbkdf2_sha256(const unsigned char *material,
@@ -373,6 +555,13 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
     if ((material == NULL && material_len != 0) ||
         (salt == NULL && salt_len != 0))
         return -1;
+    /* Batch 12 audit: bit-length fields are u64;
+     * refuse lengths whose bit count would wrap
+     * (the envelope's salt is 16 bytes and iters
+     * is header-capped at 2,000,000 upstream). */
+    if (material_len > ((size_t)1 << 61) ||
+        salt_len > ((size_t)1 << 61))
+        return -1;
 
     compress = pick_compress();
 
@@ -383,6 +572,7 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
         sha256_whole(compress, material, material_len, hashed);
         for (j = 0; j < 32; j++)
             k[j] = hashed[j];
+        duck_wipe(hashed, sizeof(hashed));
     } else {
         size_t t;
         for (t = 0; t < material_len; t++)
@@ -440,6 +630,7 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
             compress(h, tail);
             if (tail_len == 128)
                 compress(h, tail + 64);
+            duck_wipe(tail, sizeof(tail));
         }
         for (j = 0; j < 8; j++) {
             ih[4 * j] = (unsigned char)(h[j] >> 24);
@@ -448,6 +639,8 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
             ih[4 * j + 3] = (unsigned char)h[j];
         }
         digest_from_midstate(compress, outer, ih, 32, u);
+        duck_wipe(ih, sizeof(ih));
+        duck_wipe(h, sizeof(h));
     }
     for (j = 0; j < 32; j++)
         acc[j] = u[j];
@@ -455,18 +648,214 @@ int duck_c_pbkdf2_sha256(const unsigned char *material,
     /* Rounds 2..iters: U = HMAC(material, U). Each
      * side is one compression of a fixed-shape
      * final block (32 data bytes after the 64-byte
-     * pad prefix); digest_from_midstate builds it. */
-    for (i = 1; i < iters; i++) {
-        unsigned char ih[32];
-        digest_from_midstate(compress, inner, u, 32, ih);
-        digest_from_midstate(compress, outer, ih, 32, u);
-        for (j = 0; j < 32; j++)
-            acc[j] ^= u[j];
+     * pad prefix). SHA-NI machines run the
+     * register-resident loop above; the portable
+     * loop keeps the same fixed shape with a
+     * prebuilt padded tail instead of rebuilding
+     * it (and re-zeroing 128 bytes) per round via
+     * digest_from_midstate. Same compressions,
+     * same key bytes either way. */
+#if defined(DUCK_HAVE_SHA_NI_PATH)
+    if (cpu_has_sha_ni()) {
+        pbkdf2_rounds_sha_ni(inner, outer, u, iters, out);
+        duck_wipe(k, sizeof(k));
+        duck_wipe(pad, sizeof(pad));
+        duck_wipe(inner, sizeof(inner));
+        duck_wipe(outer, sizeof(outer));
+        duck_wipe(u, sizeof(u));
+        duck_wipe(acc, sizeof(acc));
+        return 0;
+    }
+#endif
+    {
+        unsigned char tail[64];
+        for (j = 0; j < 64; j++)
+            tail[j] = 0;
+        tail[32] = 0x80;
+        tail[62] = 0x03; /* bit length 768 = 0x300 */
+        for (i = 1; i < iters; i++) {
+            uint32_t h[8];
+            unsigned char ih[32];
+            for (j = 0; j < 32; j++)
+                tail[j] = u[j];
+            for (j = 0; j < 8; j++)
+                h[j] = inner[j];
+            compress(h, tail);
+            for (j = 0; j < 8; j++) {
+                ih[4 * j] = (unsigned char)(h[j] >> 24);
+                ih[4 * j + 1] = (unsigned char)(h[j] >> 16);
+                ih[4 * j + 2] = (unsigned char)(h[j] >> 8);
+                ih[4 * j + 3] = (unsigned char)h[j];
+            }
+            for (j = 0; j < 32; j++)
+                tail[j] = ih[j];
+            for (j = 0; j < 8; j++)
+                h[j] = outer[j];
+            compress(h, tail);
+            for (j = 0; j < 8; j++) {
+                u[4 * j] = (unsigned char)(h[j] >> 24);
+                u[4 * j + 1] = (unsigned char)(h[j] >> 16);
+                u[4 * j + 2] = (unsigned char)(h[j] >> 8);
+                u[4 * j + 3] = (unsigned char)h[j];
+            }
+            for (j = 0; j < 32; j++)
+                acc[j] ^= u[j];
+            duck_wipe(ih, sizeof(ih));
+            duck_wipe(h, sizeof(h));
+        }
+        duck_wipe(tail, sizeof(tail));
     }
     for (j = 0; j < 32; j++)
         out[j] = acc[j];
+    duck_wipe(k, sizeof(k));
+    duck_wipe(pad, sizeof(pad));
+    duck_wipe(inner, sizeof(inner));
+    duck_wipe(outer, sizeof(outer));
+    duck_wipe(u, sizeof(u));
+    duck_wipe(acc, sizeof(acc));
     return 0;
 }
+
+/* ---- MD5 blocks (batch 12 S7) ----
+ * The terminator digest covers every plaintext
+ * byte on seal and unseal, and journal frames
+ * carry an MD5 of the delta; that was the last
+ * pure-Rattle seal hotspot (~3.8ms/MB of the
+ * none-mode slope, MD5 the bulk of it). This
+ * kernel is the block compression only:
+ * sealed.rt keeps the buffering, padding and
+ * length accounting, hands over whole 64-byte
+ * blocks, and falls back to sealed_md5_block
+ * on DUCK_RATTLE_C=0 or any refusal here.
+ * Fully unrolled 64 steps with literal K / S /
+ * message index, the same shape as the Rattle
+ * body, so the digest bytes do not change.
+ * No malloc/IO, no static state; parallel
+ * workers may call concurrently on their own
+ * state. */
+
+#define MD5_LROT(x, n) (((x) << (n)) | ((x) >> (32 - (n))))
+#define MD5_FF(a, b, c, d, x, s, k)                                    \
+    a = b + MD5_LROT(a + ((b & c) | (~b & d)) + (x) + (k), s)
+#define MD5_GG(a, b, c, d, x, s, k)                                    \
+    a = b + MD5_LROT(a + ((d & b) | (~d & c)) + (x) + (k), s)
+#define MD5_HH(a, b, c, d, x, s, k)                                    \
+    a = b + MD5_LROT(a + (b ^ c ^ d) + (x) + (k), s)
+#define MD5_II(a, b, c, d, x, s, k)                                    \
+    a = b + MD5_LROT(a + (c ^ (b | ~d)) + (x) + (k), s)
+
+static uint32_t md5_load_le32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+int duck_c_md5_blocks(uint32_t state[4],
+                      const unsigned char *data,
+                      size_t len)
+{
+    uint32_t a, b, c, d;
+    size_t off;
+    if (state == NULL || (data == NULL && len != 0) ||
+        (len % 64) != 0)
+        return -1;
+    a = state[0]; b = state[1]; c = state[2]; d = state[3];
+    for (off = 0; off < len; off += 64) {
+        const unsigned char *p = data + off;
+        uint32_t m0 = md5_load_le32(p);
+        uint32_t m1 = md5_load_le32(p + 4);
+        uint32_t m2 = md5_load_le32(p + 8);
+        uint32_t m3 = md5_load_le32(p + 12);
+        uint32_t m4 = md5_load_le32(p + 16);
+        uint32_t m5 = md5_load_le32(p + 20);
+        uint32_t m6 = md5_load_le32(p + 24);
+        uint32_t m7 = md5_load_le32(p + 28);
+        uint32_t m8 = md5_load_le32(p + 32);
+        uint32_t m9 = md5_load_le32(p + 36);
+        uint32_t m10 = md5_load_le32(p + 40);
+        uint32_t m11 = md5_load_le32(p + 44);
+        uint32_t m12 = md5_load_le32(p + 48);
+        uint32_t m13 = md5_load_le32(p + 52);
+        uint32_t m14 = md5_load_le32(p + 56);
+        uint32_t m15 = md5_load_le32(p + 60);
+        uint32_t aa = a, bb = b, cc = c, dd = d;
+        /* Steps run on aa..dd in rotating
+         * a/b/c/d roles (RFC 1321 order). */
+        MD5_FF(aa, bb, cc, dd, m0, 7, 0xd76aa478u);
+        MD5_FF(dd, aa, bb, cc, m1, 12, 0xe8c7b756u);
+        MD5_FF(cc, dd, aa, bb, m2, 17, 0x242070dbu);
+        MD5_FF(bb, cc, dd, aa, m3, 22, 0xc1bdceeeu);
+        MD5_FF(aa, bb, cc, dd, m4, 7, 0xf57c0fafu);
+        MD5_FF(dd, aa, bb, cc, m5, 12, 0x4787c62au);
+        MD5_FF(cc, dd, aa, bb, m6, 17, 0xa8304613u);
+        MD5_FF(bb, cc, dd, aa, m7, 22, 0xfd469501u);
+        MD5_FF(aa, bb, cc, dd, m8, 7, 0x698098d8u);
+        MD5_FF(dd, aa, bb, cc, m9, 12, 0x8b44f7afu);
+        MD5_FF(cc, dd, aa, bb, m10, 17, 0xffff5bb1u);
+        MD5_FF(bb, cc, dd, aa, m11, 22, 0x895cd7beu);
+        MD5_FF(aa, bb, cc, dd, m12, 7, 0x6b901122u);
+        MD5_FF(dd, aa, bb, cc, m13, 12, 0xfd987193u);
+        MD5_FF(cc, dd, aa, bb, m14, 17, 0xa679438eu);
+        MD5_FF(bb, cc, dd, aa, m15, 22, 0x49b40821u);
+        MD5_GG(aa, bb, cc, dd, m1, 5, 0xf61e2562u);
+        MD5_GG(dd, aa, bb, cc, m6, 9, 0xc040b340u);
+        MD5_GG(cc, dd, aa, bb, m11, 14, 0x265e5a51u);
+        MD5_GG(bb, cc, dd, aa, m0, 20, 0xe9b6c7aau);
+        MD5_GG(aa, bb, cc, dd, m5, 5, 0xd62f105du);
+        MD5_GG(dd, aa, bb, cc, m10, 9, 0x02441453u);
+        MD5_GG(cc, dd, aa, bb, m15, 14, 0xd8a1e681u);
+        MD5_GG(bb, cc, dd, aa, m4, 20, 0xe7d3fbc8u);
+        MD5_GG(aa, bb, cc, dd, m9, 5, 0x21e1cde6u);
+        MD5_GG(dd, aa, bb, cc, m14, 9, 0xc33707d6u);
+        MD5_GG(cc, dd, aa, bb, m3, 14, 0xf4d50d87u);
+        MD5_GG(bb, cc, dd, aa, m8, 20, 0x455a14edu);
+        MD5_GG(aa, bb, cc, dd, m13, 5, 0xa9e3e905u);
+        MD5_GG(dd, aa, bb, cc, m2, 9, 0xfcefa3f8u);
+        MD5_GG(cc, dd, aa, bb, m7, 14, 0x676f02d9u);
+        MD5_GG(bb, cc, dd, aa, m12, 20, 0x8d2a4c8au);
+        MD5_HH(aa, bb, cc, dd, m5, 4, 0xfffa3942u);
+        MD5_HH(dd, aa, bb, cc, m8, 11, 0x8771f681u);
+        MD5_HH(cc, dd, aa, bb, m11, 16, 0x6d9d6122u);
+        MD5_HH(bb, cc, dd, aa, m14, 23, 0xfde5380cu);
+        MD5_HH(aa, bb, cc, dd, m1, 4, 0xa4beea44u);
+        MD5_HH(dd, aa, bb, cc, m4, 11, 0x4bdecfa9u);
+        MD5_HH(cc, dd, aa, bb, m7, 16, 0xf6bb4b60u);
+        MD5_HH(bb, cc, dd, aa, m10, 23, 0xbebfbc70u);
+        MD5_HH(aa, bb, cc, dd, m13, 4, 0x289b7ec6u);
+        MD5_HH(dd, aa, bb, cc, m0, 11, 0xeaa127fau);
+        MD5_HH(cc, dd, aa, bb, m3, 16, 0xd4ef3085u);
+        MD5_HH(bb, cc, dd, aa, m6, 23, 0x04881d05u);
+        MD5_HH(aa, bb, cc, dd, m9, 4, 0xd9d4d039u);
+        MD5_HH(dd, aa, bb, cc, m12, 11, 0xe6db99e5u);
+        MD5_HH(cc, dd, aa, bb, m15, 16, 0x1fa27cf8u);
+        MD5_HH(bb, cc, dd, aa, m2, 23, 0xc4ac5665u);
+        MD5_II(aa, bb, cc, dd, m0, 6, 0xf4292244u);
+        MD5_II(dd, aa, bb, cc, m7, 10, 0x432aff97u);
+        MD5_II(cc, dd, aa, bb, m14, 15, 0xab9423a7u);
+        MD5_II(bb, cc, dd, aa, m5, 21, 0xfc93a039u);
+        MD5_II(aa, bb, cc, dd, m12, 6, 0x655b59c3u);
+        MD5_II(dd, aa, bb, cc, m3, 10, 0x8f0ccc92u);
+        MD5_II(cc, dd, aa, bb, m10, 15, 0xffeff47du);
+        MD5_II(bb, cc, dd, aa, m1, 21, 0x85845dd1u);
+        MD5_II(aa, bb, cc, dd, m8, 6, 0x6fa87e4fu);
+        MD5_II(dd, aa, bb, cc, m15, 10, 0xfe2ce6e0u);
+        MD5_II(cc, dd, aa, bb, m6, 15, 0xa3014314u);
+        MD5_II(bb, cc, dd, aa, m13, 21, 0x4e0811a1u);
+        MD5_II(aa, bb, cc, dd, m4, 6, 0xf7537e82u);
+        MD5_II(dd, aa, bb, cc, m11, 10, 0xbd3af235u);
+        MD5_II(cc, dd, aa, bb, m2, 15, 0x2ad7d2bbu);
+        MD5_II(bb, cc, dd, aa, m9, 21, 0xeb86d391u);
+        a += aa; b += bb; c += cc; d += dd;
+    }
+    state[0] = a; state[1] = b; state[2] = c; state[3] = d;
+    return 0;
+}
+
+#undef MD5_FF
+#undef MD5_GG
+#undef MD5_HH
+#undef MD5_II
+#undef MD5_LROT
 
 /* ---- AES-256-GCM (batch 9 S1) ----
  *
@@ -787,6 +1176,8 @@ static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
     size_t pos = 0;
     int use_table = len >= 64;
     gf_table tab;
+    /* tab holds H-derived multiples (key
+     * material); wiped on exit below. */
     y.lo = 0; y.hi = 0;
     if (use_table)
         gf_table_build(tab, hr);
@@ -807,6 +1198,7 @@ static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
         a = gf_xor(y, gf_rev_block(block));
         y = use_table ? gf_mul_table(tab, a)
                       : gf_mul_bitwise(a, hr);
+        duck_wipe(block, sizeof(block));
     }
     {
         unsigned char block[16];
@@ -821,7 +1213,10 @@ static gf128 ghash_portable(gf128 hr, const unsigned char *ct,
         a = gf_xor(y, gf_rev_block(block));
         y = use_table ? gf_mul_table(tab, a)
                       : gf_mul_bitwise(a, hr);
+        duck_wipe(block, sizeof(block));
     }
+    if (use_table)
+        duck_wipe(tab, sizeof(tab));
     return y;
 }
 
@@ -855,6 +1250,8 @@ static void gcm_ctr_portable(const uint32_t rk[60],
         }
         pos += take;
     }
+    duck_wipe(counter, sizeof(counter));
+    duck_wipe(ks, sizeof(ks));
 }
 
 /* Shared portable GCM: decrypt != 0 verifies tag
@@ -889,9 +1286,21 @@ static int gcm_portable(const unsigned char *key,
         gf_store_rev(ghash_portable(hr, in, len), s);
         for (j = 0; j < 16; j++)
             diff |= (unsigned char)(s[j] ^ mask[j] ^ tag[j]);
-        if (diff != 0)
+        duck_wipe(s, sizeof(s));
+        if (diff != 0) {
+            duck_wipe(rk, sizeof(rk));
+            duck_wipe(h, sizeof(h));
+            duck_wipe(&hr, sizeof(hr));
+            duck_wipe(mask, sizeof(mask));
+            duck_wipe(j0, sizeof(j0));
             return 1;
+        }
         gcm_ctr_portable(rk, nonce, in, len, out);
+        duck_wipe(rk, sizeof(rk));
+        duck_wipe(h, sizeof(h));
+        duck_wipe(&hr, sizeof(hr));
+        duck_wipe(mask, sizeof(mask));
+        duck_wipe(j0, sizeof(j0));
         return 0;
     }
     gcm_ctr_portable(rk, nonce, in, len, out);
@@ -900,7 +1309,13 @@ static int gcm_portable(const unsigned char *key,
         gf_store_rev(ghash_portable(hr, out, len), s);
         for (j = 0; j < 16; j++)
             tag[j] = (unsigned char)(s[j] ^ mask[j]);
+        duck_wipe(s, sizeof(s));
     }
+    duck_wipe(rk, sizeof(rk));
+    duck_wipe(h, sizeof(h));
+    duck_wipe(&hr, sizeof(hr));
+    duck_wipe(mask, sizeof(mask));
+    duck_wipe(j0, sizeof(j0));
     return 0;
 }
 
@@ -1108,6 +1523,7 @@ static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
                 y, bitrev_bytes_ni(_mm_loadu_si128(
                        (const __m128i *)block))),
             hr);
+        duck_wipe(block, sizeof(block));
     }
     {
         unsigned char block[16];
@@ -1123,6 +1539,7 @@ static __m128i ghash_ni(__m128i hr, const unsigned char *ct,
                 y, bitrev_bytes_ni(_mm_loadu_si128(
                        (const __m128i *)block))),
             hr);
+        duck_wipe(block, sizeof(block));
     }
     return y;
 }
@@ -1134,6 +1551,7 @@ static void gcm_ctr_ni(const __m128i rk[15],
                        unsigned char *out)
 {
     unsigned char nb[16];
+    unsigned char ks[16];
     __m128i base;
     uint32_t ctr = 1;
     size_t pos = 0;
@@ -1204,7 +1622,6 @@ static void gcm_ctr_ni(const __m128i rk[15],
         pos += 64;
     }
     while (pos < len) {
-        unsigned char ks[16];
         size_t take = len - pos < 16 ? len - pos : 16;
         uint32_t be;
         __m128i s;
@@ -1227,6 +1644,8 @@ static void gcm_ctr_ni(const __m128i rk[15],
         }
         pos += take;
     }
+    duck_wipe(nb, sizeof(nb));
+    duck_wipe(ks, sizeof(ks));
 }
 
 DUCK_NI_TARGET
@@ -1256,9 +1675,14 @@ static int gcm_ni(const unsigned char *key,
         /* Fold all 16 bytes; no early exit. */
         if (_mm_movemask_epi8(
                 _mm_cmpeq_epi8(diff, _mm_setzero_si128())) !=
-            0xffff)
+            0xffff) {
+            duck_wipe(rk, sizeof(rk));
+            duck_wipe(nb, sizeof(nb));
             return 1;
+        }
         gcm_ctr_ni(rk, nonce, in, len, out);
+        duck_wipe(rk, sizeof(rk));
+        duck_wipe(nb, sizeof(nb));
         return 0;
     }
     gcm_ctr_ni(rk, nonce, in, len, out);
@@ -1267,6 +1691,8 @@ static int gcm_ni(const unsigned char *key,
         _mm_storeu_si128((__m128i *)tag,
                          _mm_xor_si128(s, mask));
     }
+    duck_wipe(rk, sizeof(rk));
+    duck_wipe(nb, sizeof(nb));
     return 0;
 }
 #endif /* DUCK_HAVE_AES_NI_PATH */
@@ -1281,6 +1707,29 @@ static int gcm_dispatch(const unsigned char *key,
         return -1;
     if (len != 0 && (in == NULL || out == NULL))
         return -1;
+    /* Batch 12 audit: the CTR counter is the
+     * 32-bit J0 suffix starting at 2; refuse a
+     * length that would wrap it back through the
+     * J0/mask block (counter values 2..2^32-1,
+     * i.e. at most 0xfffffffe blocks). Envelope
+     * records are chunk-bounded far below this;
+     * refusal falls back to the pure body, whose
+     * caller-side chunking is the end-to-end
+     * bound. Also refuse an encrypt tag buffer
+     * overlapping in/out (the tag is written
+     * after GHASH over out, so overlap would
+     * corrupt the ciphertext; decrypt reads the
+     * tag fully before writing and is safe). */
+    if (len > (size_t)0xfffffffeULL * 16u)
+        return -1;
+    if (!decrypt && len != 0) {
+        uintptr_t t0 = (uintptr_t)tag;
+        uintptr_t i0 = (uintptr_t)in;
+        uintptr_t o0 = (uintptr_t)out;
+        if ((t0 < i0 + len && i0 < t0 + 16) ||
+            (t0 < o0 + len && o0 < t0 + 16))
+            return -1;
+    }
 #if defined(DUCK_HAVE_AES_NI_PATH)
     if (cpu_has_aes_gcm_ni())
         return gcm_ni(key, nonce, in, len, out, tag, decrypt);

@@ -1701,7 +1701,48 @@ pub fn sealed_io_error(message: String) -> SealedError {
     SealedError { kind: "io", message }
 }
 
+// C-kernel rollback switch, shared by every
+// kernel call site in this file (MD5 below,
+// PBKDF2 / AES-GCM / deflate / inflate further
+// down): DUCK_RATTLE_C=0 (or off/false/no) at
+// runtime selects the pure-Rattle bodies in the
+// same binary; any nonzero return from a kernel
+// falls back the same way. Defined here, ahead
+// of its first caller, because this file keeps
+// definition-before-use order.
+fn sealed_c_enabled() -> bool {
+    match std::env::var("DUCK_RATTLE_C") {
+        Ok(v) => {
+            let lv = v.to_lowercase();
+            !(lv == "0" || lv == "off" || lv == "false"
+                || lv == "no")
+        }
+        Err(_) => true,
+    }
+}
+
 // ---- MD5 (RFC 1321) ----
+// Batch 12 S7: the block compression also has a
+// C kernel (duck_c_md5_blocks in
+// rattle/c/duck_hot.c). The terminator digest
+// covers every plaintext byte on seal and
+// unseal and journal frames carry an MD5 of the
+// delta, so this was the last pure-Rattle seal
+// hotspot. Buffering, padding and length
+// accounting stay here; whole 64-byte blocks go
+// to the kernel when the context's c_enabled
+// snapshot (read once at init, like the GCM
+// context) allows, and any refusal falls back
+// to sealed_md5_block below. Digest bytes are
+// identical either way.
+unsafe extern "C" {
+    fn duck_c_md5_blocks(
+        state: *mut u32,
+        data: *const u8,
+        len: usize,
+    ) -> i32;
+}
+
 #[derive(Drop)]
 pub struct SealedMd5 {
     pub a: u32,
@@ -1710,6 +1751,8 @@ pub struct SealedMd5 {
     pub d: u32,
     pub buf: Vec<u8>,
     pub total: u64,
+    // DUCK_RATTLE_C decision snapshot at init.
+    pub c_enabled: bool,
 }
 
 pub fn sealed_md5_init() -> SealedMd5 {
@@ -1720,6 +1763,7 @@ pub fn sealed_md5_init() -> SealedMd5 {
         d: 0x10325476,
         buf: Vec::new(),
         total: 0,
+        c_enabled: sealed_c_enabled(),
     }
 }
 
@@ -1935,6 +1979,37 @@ pub fn sealed_md5_update(ctx: &mut SealedMd5, data: &[u8]) {
             block.copy_from_slice(&ctx.buf[..64]);
             sealed_md5_block(ctx, &block);
             ctx.buf.clear();
+        }
+    }
+    if ctx.c_enabled && data.len() - pos >= 64 {
+        // Whole blocks to the C kernel in one
+        // call; the <64-byte tail stays buffered
+        // exactly as the pure loop left it.
+        let blocks_len =
+            (data.len() - pos) - ((data.len() - pos) % 64);
+        let span = &data[pos..pos + blocks_len];
+        let mut state: [u32; 4] =
+            [ctx.a, ctx.b, ctx.c, ctx.d];
+        // SAFETY: state is a live 4-word buffer,
+        // span is valid for blocks_len bytes
+        // (a whole number of 64-byte blocks, at
+        // least one). The kernel writes only the
+        // four state words, and only on success;
+        // on refusal the state is untouched and
+        // the pure loop below redoes the blocks.
+        let rc = unsafe {
+            duck_c_md5_blocks(
+                state.as_mut_ptr(),
+                span.as_ptr(),
+                blocks_len,
+            )
+        };
+        if rc == 0 {
+            ctx.a = state[0];
+            ctx.b = state[1];
+            ctx.c = state[2];
+            ctx.d = state[3];
+            pos += blocks_len;
         }
     }
     while data.len() - pos >= 64 {
@@ -2965,17 +3040,6 @@ unsafe extern "C" {
         out_cap: usize,
         out_len: *mut usize,
     ) -> i32;
-}
-
-fn sealed_c_enabled() -> bool {
-    match std::env::var("DUCK_RATTLE_C") {
-        Ok(v) => {
-            let lv = v.to_lowercase();
-            !(lv == "0" || lv == "off" || lv == "false"
-                || lv == "no")
-        }
-        Err(_) => true,
-    }
 }
 
 pub fn sealed_pbkdf2(

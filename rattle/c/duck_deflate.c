@@ -157,7 +157,7 @@ static inline void put_bits(struct Deflate *s,
     s->nbits += n;
     if (s->nbits >= 32) {
         uint32_t w = (uint32_t)s->acc;
-        if (s->out_pos + 4 <= s->out_cap) {
+        if (s->out_cap - s->out_pos >= 4) {
             memcpy(s->out + s->out_pos, &w, 4);
             s->out_pos += 4;
         } else {
@@ -627,9 +627,10 @@ static void flush_block(struct Deflate *s, int last)
         put_byte(s, (unsigned char)(~sl & 0xff));
         put_byte(s,
                  (unsigned char)((~sl >> 8) & 0xff));
-        if (s->out_pos + sl <= s->out_cap) {
-            memcpy(s->out + s->out_pos, s->data + start,
-                   sl);
+        if (sl <= s->out_cap - s->out_pos) {
+            if (sl != 0)
+                memcpy(s->out + s->out_pos,
+                       s->data + start, sl);
             s->out_pos += sl;
         } else {
             s->err = 1;
@@ -727,11 +728,17 @@ int duck_c_zlib_deflate1(const unsigned char *in,
     put_byte(&s, 0x78);
     put_byte(&s, 0x01);
     memset(sc->head, 0, sizeof(sc->head));
-    /* prev needs no clearing: every slot read via
-     * the chain was written at its insert (ring
-     * overwrite is the Rattle semantics too), and
-     * the slide transform of a never-written slot
-     * is never observed. */
+    /* Batch 12 audit: prev is cleared too. The
+     * caller passes uninitialized scratch
+     * capacity, and the window slide reads and
+     * transforms every prev slot, including
+     * never-inserted ones -- an indeterminate
+     * read (the transformed values are never
+     * observed via the chain, but the read
+     * itself is the defect). Output bytes are
+     * unchanged: chain-observed slots were
+     * always written at insert. */
+    memset(sc->prev, 0, sizeof(sc->prev));
     avail = in_len;
     for (;;) {
         size_t abs_pos;

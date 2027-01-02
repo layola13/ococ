@@ -197,6 +197,15 @@ int duck_c_scan_u61_plain(const unsigned char *text,
         out_len_units_delta == NULL ||
         out_cjk_seg == NULL || text_len > 0xffffffffu)
         return DUCK_SCAN_INVALID;
+    /* Batch 12 audit: seg accumulates one per
+     * CJK unigram; a carried segment near
+     * INT64_MAX would signed-overflow in emit.
+     * Refuse (caller runs the pure body) rather
+     * than wrap. Real segments are bounded by
+     * column text lengths. */
+    if (cjk_seg_in >
+        INT64_MAX - (int64_t)text_len - 16)
+        return DUCK_SCAN_INVALID;
 
     s.text = text;
     s.text_len = text_len;

@@ -42,8 +42,10 @@ body, which re-decides refusals. Ciphertext
 and tag bytes are identical either way;
 envelope bytes do not change.
 `-DDUCK_FORCE_PORTABLE` (test-only, never set
-by build.sh) forces the portable AES-GCM path
-for differential testing on an AES-NI machine.
+by build.sh) forces the portable AES-GCM and
+(batch 12) SHA-256/PBKDF2 paths for
+differential testing on an AES-NI/SHA-NI
+machine.
 
 Batch 9 also adds `duck_scan.c`: a fused C
 column scan for plain-u61 FTS tokenization
@@ -67,6 +69,31 @@ retained; a per-process layout self-check
 disables the layout-reading kernels if the
 toolchain layout ever changes. Rollback for
 both is the same `DUCK_RATTLE_C=0`.
+
+Batch 11 adds `duck_inflate.c`:
+`duck_c_zlib_inflate`, table-driven canonical
+Huffman decode with acceptance a subset of
+the pure body (any refusal falls back and the
+pure body re-decides); envelope bytes do not
+change. That put every seal hotspot in C
+except MD5.
+
+Batch 12 S7 (seal守成) closes that last one
+and cuts the PBKDF2 floor: `duck_c_md5_blocks`
+in `duck_hot.c` is the MD5 block compression
+(terminator digest over every plaintext byte,
+journal delta digests; buffering/padding stay
+in `sealed.rt`, the `DUCK_RATTLE_C` decision
+is snapshotted into `SealedMd5` at init), and
+PBKDF2 rounds 2..iters run register-resident
+on SHA-NI (midstates and U/acc in xmm, fixed
+tail words built once; the portable loop
+keeps a prebuilt padded tail). Paired CPU:
+PBKDF2 loop 0.59x, seal+unseal pair 0.74x
+(machine, 3.65MB bench corpus), none-mode
+pair 0.94x (MD5 only). Derived keys, digests
+and envelope bytes are identical; rollback
+is the same `DUCK_RATTLE_C=0`.
 
 ## How Rattle FFI links (probed 2027-01-02)
 
@@ -129,10 +156,13 @@ instead of the `.o` works the same way.
 ## Rollback
 
 `DUCK_RATTLE_C=0` (or `off`/`false`/`no`) at
-runtime makes `sealed_pbkdf2` and the GCM
-context use the pure-Rattle bodies in the same
-binary; a nonzero return from either C kernel
-falls back the same way. There is
+runtime makes `sealed_pbkdf2`, the GCM
+context, the MD5 context (decision snapshotted
+at `sealed_md5_init`) and the zlib
+compress/uncompress entries use the
+pure-Rattle bodies in the same binary; a
+nonzero return from any C kernel falls back
+the same way. There is
 no compile-time off switch: `.rt` files allow
 only `cfg(test)` (`error: outside a .rs file, the
 only condition is cfg(test)`), so the extern call

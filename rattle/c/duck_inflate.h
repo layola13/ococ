@@ -40,9 +40,11 @@
  * writes out_cap bytes to out and stores out_cap
  * in *out_len. Returns -1 on any refusal or
  * invalid argument (NULL out/out_len, NULL in,
- * in_len < 6); out contents are then
- * unspecified and the caller falls back to the
- * pure body. in and out must not overlap. */
+ * in_len < 6, in/out overlap); out contents
+ * are then unspecified and the caller falls
+ * back to the pure body. Fixed-Huffman tables
+ * are built once per call and reused across
+ * fixed blocks (batch 12 audit). */
 int duck_c_zlib_inflate(const unsigned char *in,
                         size_t in_len,
                         unsigned char *out,

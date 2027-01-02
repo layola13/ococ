@@ -579,6 +579,43 @@ pub fn delete_keys_op(table: &str, pairs: &[(String, Cell)]) -> Request {
     request("row_delete_keys", args)
 }
 
+// kv op+args (perf batch 12 S6): the kv
+// update/delete shapes had no Request
+// constructors, so a kv sweep could only ride
+// generic call_exec one round trip per op (or
+// hand-build Requests for apply_ops_exec). Args
+// are the raw key/value fields the daemon
+// kv_set/kv_delete dispatch reads (no cell
+// T-prefix); the _at form carries the explicit
+// now_ms third arg. These are the legacy shapes
+// the typed KvApplyOp bulk path below is
+// byte-identical to and rolls back to.
+pub fn kv_set_op(key: &str, value: &str) -> Request {
+    request(
+        "kv_set",
+        vec![key.to_string(), value.to_string()],
+    )
+}
+
+pub fn kv_set_at_op(
+    key: &str,
+    value: &str,
+    now_ms: i64,
+) -> Request {
+    request(
+        "kv_set",
+        vec![
+            key.to_string(),
+            value.to_string(),
+            now_ms.to_string(),
+        ],
+    )
+}
+
+pub fn kv_delete_op(key: &str) -> Request {
+    request("kv_delete", vec![key.to_string()])
+}
+
 // batch_fields: [nops; (op; nargs; args...)...]
 pub fn batch_fields(ops: &[Request]) -> Vec<String> {
     // Exact capacity (perf): the apply path clones
@@ -3840,6 +3877,40 @@ fn put_field_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(s.as_bytes());
 }
 
+// Raw byte field (kv key/value, batch 12 S6):
+// identical framing to put_field_str, no UTF-8
+// requirement on the payload.
+fn put_field_bytes(out: &mut Vec<u8>, b: &[u8]) {
+    put_u32(out, b.len());
+    out.extend_from_slice(b);
+}
+
+// Signed decimal field (kv_set now_ms): byte-
+// identical to format!("{}", n) as a field.
+fn i64_decimal_len(n: i64) -> usize {
+    let mag = if n < 0 {
+        (n as i128).unsigned_abs() as u64
+    } else {
+        n as u64
+    };
+    decimal_len(mag) + if n < 0 { 1 } else { 0 }
+}
+
+fn put_field_i64(out: &mut Vec<u8>, n: i64) {
+    put_u32(out, i64_decimal_len(n));
+    if n < 0 {
+        out.push(b'-');
+    }
+    let mag = if n < 0 {
+        (n as i128).unsigned_abs() as u64
+    } else {
+        n as u64
+    };
+    let mut buf = [0u8; 20];
+    let w = decimal_into(&mut buf, mag);
+    out.extend_from_slice(&buf[..w]);
+}
+
 fn put_cell_field<C: DirectCell>(out: &mut Vec<u8>, cell: &C) {
     match cell.direct_view() {
         DirectCellView::Null => {
@@ -4172,15 +4243,80 @@ pub fn wire_call_delete_keys_count_bytes(
 //    callers with independent ops (the update/
 //    delete sweep shape) use the pipeline.
 //
-// Serve-side requirement for fsync coalescing of
-// pipelined frames (not landed here, coordinator
-// owns serve.rt): the conn thread would have to
-// read ahead and enqueue later same-conn group
-// writes before waiting on earlier acks, preserving
-// per-conn order and ack-after-fsync per op. Until
-// then the pipeline win is turnaround only, stated
-// plainly; the batch frame already gets the one-
-// fsync shape today with no serve change.
+// Serve-side fsync coalescing of pipelined
+// frames landed in batch 10 (serve read-ahead:
+// a pipelined run of up to 64 group-write frames
+// is enqueued under one hold, one commit fsync
+// covers the run, acks in frame order after the
+// covering fsync; rollback
+// OPENCODE_DUCK_SERVE_READ_AHEAD=off), so the
+// pipeline window here (64 ops) now also merges
+// fsyncs serve-side. The batch frame remains
+// the atomic one-fsync shape; pipeline remains
+// the non-atomic independent-op shape. Batch 12
+// S6 extends both shapes to kv_set/kv_delete
+// (KvApplyOp below) and drops the tagged-op Vec
+// from the apply_ops_cells production entry.
+//
+// Design-cost accounting (lion ordering, batch
+// 12): update/delete vs sqlite is not an encode
+// gap, it is IPC + ack-fsync by design. sqlite
+// in-process pays a function call plus its WAL
+// commit fsync (batch 11 ref: update200 2.5ms,
+// delete 1.8ms, one commit per op). A duck
+// single op pays write syscall, daemon conn
+// wakeup, group-commit enqueue, journal append
+// + fsync BEFORE the ack, ack write and client
+// wakeup -- the ack-after-fsync term is the
+// durability contract (return means durable),
+// not overhead to optimize away, and the client
+// never coalesces or defers acks across calls
+// to hide it. Sequential x200 on tmpfs is
+// therefore ~8.6ms update / ~26ms delete+
+// restore (batch 11) against sqlite's in-process
+// numbers; that delta is the stated cost of the
+// daemon shape, not a defect either shape below
+// can remove for a caller holding one op.
+//
+// What the bulk shapes buy, and their bounds:
+// - Batch: N ops, one frame, one write, one
+//   ack, one daemon fsync, atomic. It removes
+//   N-1 round trips and N-1 fsyncs; the floor
+//   left is daemon apply + journal + the one
+//   fsync (row batch put x200 ~0.3-1.0ms
+//   measured; delete stays apply-bound). Bound:
+//   the caller must hold the whole op list and
+//   accept all-or-nothing; one frame is capped
+//   by MAX_FRAME_BYTES, and a checkpoint the
+//   journal threshold triggers inside the batch
+//   is paid by that batch (shape-independent
+//   ~65ms spikes observed on kv sweeps).
+// - Pipeline: windows of 64 ops / 256KiB, one
+//   write per window, acks in id order, each
+//   ack after the fsync covering its op. With
+//   serve read-ahead the window's fsyncs merge
+//   (up to 64 per commit); without it
+//   (OPENCODE_DUCK_SERVE_READ_AHEAD=off) the win
+//   is client turnaround only and every ack
+//   still pays its own fsync. Bound: NOT
+//   atomic -- ops after a failing op in a
+//   window were already sent -- and the
+//   ack-lost unknown set is the window.
+// - Neither shape removes daemon apply cost,
+//   checkpoint cost, or the fsync itself on a
+//   real disk (batch amortizes it over N ops,
+//   pipeline merges up to 64); neither helps
+//   single-op latency; and neither is inferred:
+//   BulkMode is the caller's explicit choice,
+//   composites default to Batch, independent
+//   update/delete/kv sweeps use Pipeline, one
+//   op rides the plain frame either mode.
+//   Cross-connection concurrency (conc8x50 kv)
+//   is serve group-commit's merge, not client
+//   batching: per-connection seq acks there are
+//   the caller's shape, and batching them would
+//   change ack timing/semantics, so the client
+//   does not do it silently.
 #[derive(Drop)]
 pub enum DirectApplyOp<'a> {
     Put {
@@ -4251,6 +4387,43 @@ pub enum DirectApplyOpG<'a, C> {
     DeleteKeys {
         table: &'a str,
         pairs: &'a [(String, C)],
+    },
+}
+
+// Typed kv update/delete ops (perf batch 12 S6):
+// the row ops above got batch-frame + pipeline
+// production shapes in batch 9-11, but kv_set /
+// kv_delete -- the conc8x50 shape and the domain
+// kv sweep -- had no typed client entry at all:
+// one generic call_exec round trip per op, each
+// its own group-commit fsync ack. KvApplyOp
+// rides the same DirectOp machinery (batch
+// frame, pipeline windows, ack counting) with
+// borrowed raw key/value bytes: no String copy,
+// no UTF-8 gate. Frame bytes are kv_set_op /
+// kv_set_at_op / kv_delete_op Requests verbatim,
+// in both the plain single frame and the batch
+// sub-op shape (the daemon batch dispatch
+// applies kv sub-ops through the same apply_op
+// as row sub-ops; kv_set sub-ack is the empty
+// payload, kv_delete sub-ack is [count], the
+// exact shapes read_reply_batch_count already
+// validates with is_delete). Count is
+// apply_ops_exec's: kv_set 1, kv_delete the
+// acked count.
+#[derive(Drop)]
+pub enum KvApplyOp<'a> {
+    Set {
+        key: &'a [u8],
+        value: &'a [u8],
+    },
+    SetAt {
+        key: &'a [u8],
+        value: &'a [u8],
+        now_ms: i64,
+    },
+    Delete {
+        key: &'a [u8],
     },
 }
 
@@ -4600,6 +4773,131 @@ impl<'a, C: DirectCell> DirectOp for DirectApplyOpG<'a, C> {
     }
 }
 
+fn encode_kv_set_append(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    key: &[u8],
+    value: &[u8],
+    now_ms: Option<i64>,
+) {
+    let mut payload_len =
+        8 + id.len() + 6 + 4 + key.len() + 4 + value.len();
+    if let Some(now) = now_ms {
+        payload_len += 4 + i64_decimal_len(now);
+    }
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "kv_set");
+    put_field_bytes(out, key);
+    put_field_bytes(out, value);
+    if let Some(now) = now_ms {
+        put_field_i64(out, now);
+    }
+}
+
+fn encode_kv_delete_append(
+    out: &mut Vec<u8>,
+    id: &[u8],
+    key: &[u8],
+) {
+    let payload_len = 8 + id.len() + 9 + 4 + key.len();
+    out.reserve(payload_len + 4);
+    put_u32(out, payload_len);
+    put_u32(out, id.len());
+    out.extend_from_slice(id);
+    put_field_str(out, "kv_delete");
+    put_field_bytes(out, key);
+}
+
+impl<'a> DirectOp for KvApplyOp<'a> {
+    fn name(&self) -> &'static str {
+        match self {
+            KvApplyOp::Set { .. } | KvApplyOp::SetAt { .. } => {
+                "kv_set"
+            }
+            KvApplyOp::Delete { .. } => "kv_delete",
+        }
+    }
+
+    fn nargs(&self) -> usize {
+        match self {
+            KvApplyOp::Set { .. } => 2,
+            KvApplyOp::SetAt { .. } => 3,
+            KvApplyOp::Delete { .. } => 1,
+        }
+    }
+
+    fn args_shape(&self) -> (usize, usize) {
+        match self {
+            KvApplyOp::Set { key, value } => {
+                (2, 4 + key.len() + 4 + value.len())
+            }
+            KvApplyOp::SetAt {
+                key,
+                value,
+                now_ms,
+            } => (
+                3,
+                4 + key.len()
+                    + 4
+                    + value.len()
+                    + 4
+                    + i64_decimal_len(*now_ms),
+            ),
+            KvApplyOp::Delete { key } => (1, 4 + key.len()),
+        }
+    }
+
+    fn put_args(&self, out: &mut Vec<u8>) {
+        match self {
+            KvApplyOp::Set { key, value } => {
+                put_field_bytes(out, key);
+                put_field_bytes(out, value);
+            }
+            KvApplyOp::SetAt {
+                key,
+                value,
+                now_ms,
+            } => {
+                put_field_bytes(out, key);
+                put_field_bytes(out, value);
+                put_field_i64(out, *now_ms);
+            }
+            KvApplyOp::Delete { key } => {
+                put_field_bytes(out, key);
+            }
+        }
+    }
+
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]) {
+        match self {
+            KvApplyOp::Set { key, value } => {
+                encode_kv_set_append(out, id, key, value, None)
+            }
+            KvApplyOp::SetAt {
+                key,
+                value,
+                now_ms,
+            } => encode_kv_set_append(
+                out,
+                id,
+                key,
+                value,
+                Some(*now_ms),
+            ),
+            KvApplyOp::Delete { key } => {
+                encode_kv_delete_append(out, id, key)
+            }
+        }
+    }
+
+    fn is_delete(&self) -> bool {
+        matches!(self, KvApplyOp::Delete { .. })
+    }
+}
+
 // One "batch" frame straight from typed ops:
 // [id, "batch", nops, (op, nargs, args...)...],
 // byte-identical to encode_batch_into over the
@@ -4767,6 +5065,56 @@ pub fn wire_call_direct_batch_bytes(
     wire_call_direct_batch_g(client, ops)
 }
 
+// kv twins (batch 12 S6): identical frames and
+// ack shapes to the kv_set_op/kv_delete_op
+// Request path (unit ack for set, count ack for
+// delete, batch sub-acks empty/[count]).
+pub fn wire_call_kv_set(
+    client: &mut WireClient,
+    key: &[u8],
+    value: &[u8],
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_kv_set_append(out, id, key, value, None)
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_kv_set_at(
+    client: &mut WireClient,
+    key: &[u8],
+    value: &[u8],
+    now_ms: i64,
+) -> Result<(), ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_kv_set_append(out, id, key, value, Some(now_ms))
+    };
+    wire_call_unit(client, &mut encode)
+}
+
+pub fn wire_call_kv_delete_count(
+    client: &mut WireClient,
+    key: &[u8],
+) -> Result<i64, ClassifiedError> {
+    let mut encode = |out: &mut Vec<u8>, id: &[u8]| {
+        out.clear();
+        encode_kv_delete_append(out, id, key)
+    };
+    match wire_call_count(client, &mut encode) {
+        Ok(inner) => inner,
+        Err(e) => Err(e),
+    }
+}
+
+pub fn wire_call_kv_batch(
+    client: &mut WireClient,
+    ops: &[KvApplyOp],
+) -> Result<Result<i64, ClassifiedError>, ClassifiedError> {
+    wire_call_direct_batch_g(client, ops)
+}
+
 // Encoded frame size estimate for window planning:
 // exact for put/replace/delete frame shapes
 // (id rendered at its current digit width; ids
@@ -4817,6 +5165,14 @@ pub fn pipeline_window_len(
 
 pub fn pipeline_window_len_bytes(
     ops: &[DirectApplyOpBytes],
+    start: usize,
+    first_id: i64,
+) -> usize {
+    pipeline_window_len_g(ops, start, first_id)
+}
+
+pub fn pipeline_window_len_kv(
+    ops: &[KvApplyOp],
     start: usize,
     first_id: i64,
 ) -> usize {
@@ -7480,6 +7836,167 @@ pub fn apply_pipeline_cells<C: DirectCell>(
 
 
 
+// kv bulk executors (perf batch 12 S6): same
+// empty/one-op/many dispatch, write-note and
+// outcome shapes as the row executors above.
+// apply_kv_ops_exec is the production entry:
+// empty ops Ok(0) with no daemon contact, one
+// op the plain direct frame, many ops the
+// caller's BulkMode (Batch atomic, one frame,
+// one daemon fsync before the ack; Pipeline
+// windowed single-op frames riding serve
+// read-ahead fsync merging, each ack after its
+// covering fsync, in order, not atomic).
+// Rollback OPENCODE_DUCK_CLIENT_DIRECT=off
+// routes it (and the DirectTransport kv methods)
+// to the legacy kv_set_op/kv_delete_op Request
+// path with identical frames/counts/errors;
+// non-UTF-8 key/value bytes stay direct under
+// rollback (the legacy String shape cannot carry
+// them losslessly -- the batch 11 bound), and
+// Pipeline under rollback rides the atomic
+// batch frame (stronger atomicity, per-op
+// counts from its ack).
+pub fn apply_kv_set_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    key: &[u8],
+    value: &[u8],
+) -> Result<(), ClassifiedError> {
+    let mut f = |client: &mut WireClient| {
+        wire_call_kv_set(client, key, value)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+pub fn apply_kv_set_at_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    key: &[u8],
+    value: &[u8],
+    now_ms: i64,
+) -> Result<(), ClassifiedError> {
+    let mut f = |client: &mut WireClient| {
+        wire_call_kv_set_at(client, key, value, now_ms)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+pub fn apply_kv_delete_count_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    key: &[u8],
+) -> Result<i64, ClassifiedError> {
+    let mut f = |client: &mut WireClient| {
+        wire_call_kv_delete_count(client, key)
+    };
+    let result = with_client_core(exec, file, sock, &mut f);
+    if result.is_ok() {
+        note_write(&mut exec.session);
+    }
+    result
+}
+
+fn apply_kv_single(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &KvApplyOp,
+) -> Result<i64, ClassifiedError> {
+    match op {
+        KvApplyOp::Set { key, value } => {
+            apply_kv_set_exec(exec, file, sock, key, value)
+                .map(|()| 1)
+        }
+        KvApplyOp::SetAt {
+            key,
+            value,
+            now_ms,
+        } => apply_kv_set_at_exec(
+            exec, file, sock, key, value, *now_ms,
+        )
+        .map(|()| 1),
+        KvApplyOp::Delete { key } => {
+            apply_kv_delete_count_exec(exec, file, sock, key)
+        }
+    }
+}
+
+pub fn apply_kv_batch_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[KvApplyOp],
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if ops.len() == 1 {
+        return apply_kv_single(exec, file, sock, &ops[0]);
+    }
+    apply_batch_many(exec, file, sock, ops)
+}
+
+pub fn apply_kv_pipeline_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[KvApplyOp],
+) -> Result<PipelineOutcome, ClassifiedError> {
+    apply_pipeline_g(exec, file, sock, ops)
+}
+
+pub fn apply_kv_ops_exec(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[KvApplyOp],
+    mode: BulkMode,
+) -> Result<i64, ClassifiedError> {
+    if ops.is_empty() {
+        return Ok(0);
+    }
+    if !client_direct_enabled() {
+        if let Some(result) =
+            legacy_apply_kv(exec, file, sock, ops)
+        {
+            return result;
+        }
+        // Non-UTF-8 key/value: legacy cannot carry
+        // the frame bytes; stay direct (header).
+    }
+    match mode {
+        BulkMode::Batch => {
+            apply_kv_batch_exec(exec, file, sock, ops)
+        }
+        BulkMode::Pipeline => {
+            if ops.len() == 1 {
+                return apply_kv_single(exec, file, sock, &ops[0]);
+            }
+            let outcome =
+                apply_kv_pipeline_exec(exec, file, sock, ops)?;
+            let mut count: i64 = 0;
+            for result in outcome.results.into_iter() {
+                count += result?;
+            }
+            Ok(count)
+        }
+    }
+}
+
+
+
 // ---- direct transport supply (perf batch 10) ----
 // The integration-layer supply backend/store have
 // been waiting on since batch 8: backend owns the
@@ -7911,6 +8428,169 @@ impl<'a> DirectTransport<'a> {
             }
         }
     }
+
+    // kv supply (batch 12 S6): same rollback gate
+    // as the generic methods above; see
+    // apply_kv_ops_exec header for the bounds.
+    pub fn kv_set(
+        &mut self,
+        key: &[u8],
+        value: &[u8],
+    ) -> Result<(), ClassifiedError> {
+        let op = KvApplyOp::Set { key, value };
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_single_kv(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                &op,
+            ) {
+                return result.map(|_| ());
+            }
+        }
+        apply_kv_set_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            key,
+            value,
+        )
+    }
+
+    pub fn kv_set_at(
+        &mut self,
+        key: &[u8],
+        value: &[u8],
+        now_ms: i64,
+    ) -> Result<(), ClassifiedError> {
+        let op = KvApplyOp::SetAt {
+            key,
+            value,
+            now_ms,
+        };
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_single_kv(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                &op,
+            ) {
+                return result.map(|_| ());
+            }
+        }
+        apply_kv_set_at_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            key,
+            value,
+            now_ms,
+        )
+    }
+
+    pub fn kv_delete(
+        &mut self,
+        key: &[u8],
+    ) -> Result<i64, ClassifiedError> {
+        let op = KvApplyOp::Delete { key };
+        if !client_direct_enabled() {
+            if let Some(result) = legacy_single_kv(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                &op,
+            ) {
+                return result;
+            }
+        }
+        apply_kv_delete_count_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            key,
+        )
+    }
+
+    pub fn kv_batch(
+        &mut self,
+        ops: &[KvApplyOp],
+    ) -> Result<i64, ClassifiedError> {
+        if !client_direct_enabled() && !ops.is_empty() {
+            if let Some(result) = legacy_apply_kv(
+                &mut *self.exec,
+                self.file,
+                self.sock,
+                ops,
+            ) {
+                return result;
+            }
+        }
+        apply_kv_batch_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    pub fn kv_pipeline(
+        &mut self,
+        ops: &[KvApplyOp],
+    ) -> Result<PipelineOutcome, ClassifiedError> {
+        if !client_direct_enabled() && !ops.is_empty() {
+            // Rollback bound: atomic batch frame,
+            // per-op counts from its ack (header).
+            let legacy = if ops.len() == 1 {
+                legacy_single_kv(
+                    &mut *self.exec,
+                    self.file,
+                    self.sock,
+                    &ops[0],
+                )
+                .map(|r| r.map(|n| vec![n]))
+            } else {
+                legacy_batch_counts_kv(
+                    &mut *self.exec,
+                    self.file,
+                    self.sock,
+                    ops,
+                )
+            };
+            if let Some(result) = legacy {
+                let counts = result?;
+                return Ok(PipelineOutcome {
+                    results: counts
+                        .into_iter()
+                        .map(|n| Ok(n))
+                        .collect(),
+                    ack_lost_from: None,
+                    conn_dropped: false,
+                });
+            }
+        }
+        apply_kv_pipeline_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+        )
+    }
+
+    // Production kv entry over typed ops; see
+    // apply_kv_ops_exec.
+    pub fn apply_kv(
+        &mut self,
+        ops: &[KvApplyOp],
+        mode: BulkMode,
+    ) -> Result<i64, ClassifiedError> {
+        apply_kv_ops_exec(
+            &mut *self.exec,
+            self.file,
+            self.sock,
+            ops,
+            mode,
+        )
+    }
 }
 
 
@@ -7986,6 +8666,93 @@ pub enum ApplyOpCells<'a, C> {
         table: &'a str,
         pairs: &'a [(String, C)],
     },
+}
+
+// ApplyOpCells rides DirectOp directly (batch 12
+// S6): the production entry used to allocate a
+// tagged DirectApplyOpG Vec per call and copy
+// every op into it before dispatch, although the
+// backend-shaped op already carries everything
+// the encoders need (Put key_cols stay off the
+// wire, as in put_op). Tagging now happens only
+// on the rollback path, which needs the legacy
+// Request conversion over DirectApplyOpG.
+impl<'a, C: DirectCell> DirectOp for ApplyOpCells<'a, C> {
+    fn name(&self) -> &'static str {
+        match self {
+            ApplyOpCells::Put { .. } => "row_put",
+            ApplyOpCells::Replace { .. } => "row_replace",
+            ApplyOpCells::DeleteKeys { .. } => {
+                "row_delete_keys"
+            }
+        }
+    }
+
+    fn nargs(&self) -> usize {
+        match self {
+            ApplyOpCells::Put { cells, .. } => 1 + cells.len(),
+            ApplyOpCells::Replace {
+                key_cols, cells, ..
+            } => 2 + key_cols.len() + cells.len(),
+            ApplyOpCells::DeleteKeys { pairs, .. } => {
+                2 + 2 * pairs.len()
+            }
+        }
+    }
+
+    fn args_shape(&self) -> (usize, usize) {
+        match self {
+            ApplyOpCells::Put { table, cells, .. } => {
+                put_args_shape(table, cells)
+            }
+            ApplyOpCells::Replace {
+                table,
+                key_cols,
+                cells,
+            } => replace_args_shape(table, key_cols, cells),
+            ApplyOpCells::DeleteKeys { table, pairs } => {
+                delete_args_shape(table, pairs)
+            }
+        }
+    }
+
+    fn put_args(&self, out: &mut Vec<u8>) {
+        match self {
+            ApplyOpCells::Put { table, cells, .. } => {
+                put_put_args(out, table, cells)
+            }
+            ApplyOpCells::Replace {
+                table,
+                key_cols,
+                cells,
+            } => put_replace_args(out, table, key_cols, cells),
+            ApplyOpCells::DeleteKeys { table, pairs } => {
+                put_delete_args(out, table, pairs)
+            }
+        }
+    }
+
+    fn encode_frame_append(&self, out: &mut Vec<u8>, id: &[u8]) {
+        match self {
+            ApplyOpCells::Put { table, cells, .. } => {
+                encode_put_append(out, id, table, cells)
+            }
+            ApplyOpCells::Replace {
+                table,
+                key_cols,
+                cells,
+            } => encode_replace_append(
+                out, id, table, key_cols, cells,
+            ),
+            ApplyOpCells::DeleteKeys { table, pairs } => {
+                encode_delete_keys_append(out, id, table, pairs)
+            }
+        }
+    }
+
+    fn is_delete(&self) -> bool {
+        matches!(self, ApplyOpCells::DeleteKeys { .. })
+    }
 }
 
 fn tag_apply_op<'a, C>(
@@ -8163,6 +8930,129 @@ fn legacy_apply_g<C: DirectCell>(
     }
 }
 
+// Legacy kv conversion (batch 12 S6): None when
+// key/value is not valid UTF-8 (the legacy String
+// shape cannot carry it; caller stays direct).
+fn legacy_request_kv(op: &KvApplyOp) -> Option<Request> {
+    match op {
+        KvApplyOp::Set { key, value } => Some(kv_set_op(
+            std::str::from_utf8(key).ok()?,
+            std::str::from_utf8(value).ok()?,
+        )),
+        KvApplyOp::SetAt {
+            key,
+            value,
+            now_ms,
+        } => Some(kv_set_at_op(
+            std::str::from_utf8(key).ok()?,
+            std::str::from_utf8(value).ok()?,
+            *now_ms,
+        )),
+        KvApplyOp::Delete { key } => {
+            Some(kv_delete_op(std::str::from_utf8(key).ok()?))
+        }
+    }
+}
+
+fn legacy_is_kv_delete(op: &KvApplyOp) -> bool {
+    matches!(op, KvApplyOp::Delete { .. })
+}
+
+// Legacy plain-frame single kv op: count shape
+// mirrors the direct executors (set 1, payload
+// unread; delete the acked count, malformed
+// count ack included).
+fn legacy_single_kv(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    op: &KvApplyOp,
+) -> Option<Result<i64, ClassifiedError>> {
+    let req = legacy_request_kv(op)?;
+    let result = call_exec(exec, file, sock, &req.op, &req.args);
+    Some(match result {
+        Ok(payload) => {
+            if legacy_is_kv_delete(op) {
+                match count_of_payload(&payload) {
+                    Some(n) => Ok(n),
+                    None => Err(malformed("delete")),
+                }
+            } else {
+                Ok(1)
+            }
+        }
+        Err(e) => Err(e),
+    })
+}
+
+// Legacy kv batch frame with per-op counts: sub
+// shape validation mirrors read_reply_batch_count
+// (set empty sub, delete [count], exact sub
+// count), over the String payload.
+fn legacy_batch_counts_kv(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[KvApplyOp],
+) -> Option<Result<Vec<i64>, ClassifiedError>> {
+    let mut reqs: Vec<Request> = Vec::with_capacity(ops.len());
+    for op in ops.iter() {
+        reqs.push(legacy_request_kv(op)?);
+    }
+    let fields = batch_fields(&reqs);
+    let result = call_exec(exec, file, sock, "batch", &fields);
+    Some(match result {
+        Ok(payload) => {
+            match batch_of_payload_owned(payload, ops.len()) {
+                Ok(subs) if subs.len() == ops.len() => {
+                    let mut counts: Vec<i64> =
+                        Vec::with_capacity(ops.len());
+                    let mut ok = true;
+                    for (sub, op) in
+                        subs.iter().zip(ops.iter())
+                    {
+                        match (sub.len(), legacy_is_kv_delete(op)) {
+                            (0, false) => counts.push(1),
+                            (1, true) => {
+                                match parse_int64(&sub[0]) {
+                                    Some(n) => counts.push(n),
+                                    None => ok = false,
+                                }
+                            }
+                            _ => ok = false,
+                        }
+                    }
+                    if ok {
+                        Ok(counts)
+                    } else {
+                        Err(malformed("batch"))
+                    }
+                }
+                _ => Err(malformed("batch")),
+            }
+        }
+        Err(e) => Err(e),
+    })
+}
+
+// Legacy kv dispatch, same shapes as direct: one
+// op plain frame, many ops one batch frame.
+fn legacy_apply_kv(
+    exec: &mut ExecSession,
+    file: Option<&str>,
+    sock: &str,
+    ops: &[KvApplyOp],
+) -> Option<Result<i64, ClassifiedError>> {
+    if ops.len() == 1 {
+        return legacy_single_kv(exec, file, sock, &ops[0]);
+    }
+    match legacy_batch_counts_kv(exec, file, sock, ops) {
+        Some(Ok(counts)) => Some(Ok(counts.iter().sum())),
+        Some(Err(e)) => Some(Err(e)),
+        None => None,
+    }
+}
+
 // The production daemon-apply entry (see section
 // header): backend-shaped ops over the caller's own
 // cells, direct frames by default, legacy Requests
@@ -8177,12 +9067,17 @@ pub fn apply_ops_cells<C: DirectCell>(
     if ops.is_empty() {
         return Ok(0);
     }
-    let mut tagged: Vec<DirectApplyOpG<C>> =
-        Vec::with_capacity(ops.len());
-    for op in ops.iter() {
-        tagged.push(tag_apply_op(op));
-    }
     if !client_direct_enabled() {
+        // Rollback only: tag into DirectApplyOpG
+        // for the legacy Request conversion. The
+        // direct path below rides ApplyOpCells'
+        // own DirectOp impl, no tagged Vec (batch
+        // 12 S6).
+        let mut tagged: Vec<DirectApplyOpG<C>> =
+            Vec::with_capacity(ops.len());
+        for op in ops.iter() {
+            tagged.push(tag_apply_op(op));
+        }
         if let Some(result) =
             legacy_apply_g(exec, file, sock, &tagged)
         {
@@ -8191,8 +9086,40 @@ pub fn apply_ops_cells<C: DirectCell>(
         // Non-UTF-8 text: legacy cannot carry the
         // frame bytes; stay direct (header bound).
     }
-    let mut transport = DirectTransport::new(exec, file, sock);
-    transport.apply_cells(&tagged, mode)
+    if ops.len() == 1 {
+        return match &ops[0] {
+            ApplyOpCells::Put { table, cells, .. } => {
+                apply_put_direct(exec, file, sock, table, cells)
+                    .map(|()| 1)
+            }
+            ApplyOpCells::Replace {
+                table,
+                key_cols,
+                cells,
+            } => apply_replace_direct(
+                exec, file, sock, table, key_cols, cells,
+            )
+            .map(|()| 1),
+            ApplyOpCells::DeleteKeys { table, pairs } => {
+                apply_delete_keys_count_direct(
+                    exec, file, sock, table, pairs,
+                )
+            }
+        };
+    }
+    match mode {
+        BulkMode::Batch => {
+            apply_batch_many(exec, file, sock, ops)
+        }
+        BulkMode::Pipeline => {
+            let outcome = apply_pipeline_g(exec, file, sock, ops)?;
+            let mut count: i64 = 0;
+            for result in outcome.results.into_iter() {
+                count += result?;
+            }
+            Ok(count)
+        }
+    }
 }
 
 // fk parent pre-check: single-key read on the

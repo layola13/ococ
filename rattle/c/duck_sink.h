@@ -128,6 +128,10 @@
  * practice the caller pre-sizes to rec_count and
  * this never fires. seq is this column's stamp
  * sequence (nonzero, advancing per column).
+ * memo_slots/l1_slots must be powers of two
+ * >= 2; NULL buffers, rec_count over
+ * 0x7fffffff, or pos_base + rec_count wrapping
+ * u32 return DUCK_SINK_STATE (batch 12 audit).
  */
 int duck_c_sink_column(const uint64_t *recs,
                        size_t rec_count,
@@ -166,6 +170,8 @@ int duck_c_sink_column(const uint64_t *recs,
  * caller must not re-run the pure sink for the
  * column -- refusal here is a layout/state bug
  * the caller's pre-checks exclude, see fts.rt).
+ * NULL buffers and entries_off + 24 past
+ * slot_stride also refuse (batch 12 audit).
  */
 int duck_c_sink_flush(uint64_t *touched,
                       size_t touched_count,
@@ -196,7 +202,9 @@ int duck_c_sink_flush(uint64_t *touched,
  * DUCK_SINK_CAP *out_len is the needed capacity
  * and nothing was written. On DUCK_SINK_REFUSE
  * (non-monotonic dids, negative/huge delta,
- * malformed positions tag) nothing was written
+ * malformed positions tag, NULL buffers,
+ * out_start past out_cap, term/entries length
+ * overflow shapes) nothing was written
  * and the caller runs the pure encode loop.
  */
 int duck_c_encode_entries(uint64_t *directory,

@@ -32,10 +32,14 @@
  *   - ASCII bytes: alnum word characters (A-Z fold
  *     to a-z, the head of every rd fold table),
  *     everything else a separator.
- *   - Well-formed exact-length 3/4-byte sequences
+ *   - Exact-length 3/4-byte sequences
  *     (no extra continuation byte, no truncation,
- *     no overlong/surrogate/0xFFFE/0xFFFF value --
- *     the tok_utf8_decode fast-path shapes) whose
+ *     no surrogate/0xFFFE/0xFFFF value -- the
+ *     tok_utf8_decode fast-path shapes, which
+ *     are lenient exactly as the pure decoder
+ *     is: overlong forms whose codepoint lands
+ *     in a CJK range tokenize identically on
+ *     both paths, batch 12 audit) whose
  *     codepoint is in the is_cjk ranges. Every
  *     is_cjk codepoint folds to itself at rd 0/1/2
  *     (verified codepoint-by-codepoint against

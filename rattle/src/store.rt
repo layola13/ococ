@@ -2269,15 +2269,16 @@ fn find_row<'a>(rows: &'a [Vec<Cell>], col: usize, value: &str) -> Option<&'a Ve
 // Apply computed ops one by one (embedded sequential
 // puts, OCaml order); the daemon path sends the same
 // list as one batch through the transport seam.
+// Batch 12 S8: routes through backend's sequential
+// executor instead of wrapping every op in its own
+// apply savepoint -- each op body validates before
+// mutating, so the refusal shape (prior ops stay,
+// failing op leaves nothing) is unchanged.
 fn apply_ops_sequential(
     store: &mut StoreExec,
     ops: &[backend::ApplyOp],
 ) -> Result<usize, backend::ClassifiedError> {
-    let mut count: usize = 0;
-    for op in ops {
-        count += backend::apply_ops_exec(&mut store.state.db, std::slice::from_ref(op))?;
-    }
-    Ok(count)
+    backend::apply_ops_sequential_exec(&mut store.state.db, ops)
 }
 
 // Legacy daemon apply closure seam: retained as the
@@ -2328,6 +2329,35 @@ pub fn daemon_apply_bulk_exec<T: backend::BulkApplyTransport>(
     mode: backend::BulkMode,
 ) -> Result<usize, backend::ClassifiedError> {
     backend::apply_ops_bulk_exec(ops, transport, mode)
+}
+
+// Production composite apply entry (batch 12 S8): the
+// one dispatch store composites call with a computed
+// op list, whichever side of the daemon switch the
+// store opened on. Embedded runs the sequential body
+// over the local state and never touches the
+// transport; a daemon switch sends the same list
+// through the bulk dispatch (Batch atomic by caller
+// choice, Pipeline only for independent-op sweeps)
+// and never touches the local shell state -- no
+// embedded fallback on daemon failure, the classified
+// error is the answer. The sequential-vs-atomic
+// asymmetry between the two sides is the inherited
+// OCaml composite shape (see apply_ops_sequential),
+// not introduced here. Empty ops: Ok(0) with neither
+// engine nor daemon contact. Persist is the caller's
+// existing step, exactly as with the embedded bodies
+// that call apply_ops_sequential today.
+pub fn composite_apply_exec<T: backend::BulkApplyTransport>(
+    store: &mut StoreExec,
+    ops: &[backend::ApplyOp],
+    transport: &mut T,
+    mode: backend::BulkMode,
+) -> Result<usize, backend::ClassifiedError> {
+    match store.switch {
+        DaemonSwitch::Embedded => apply_ops_sequential(store, ops),
+        _ => daemon_apply_bulk_exec(ops, transport, mode),
+    }
 }
 
 // exists: project/workspace/session_v2 probe duck (row_get

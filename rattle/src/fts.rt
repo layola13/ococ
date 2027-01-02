@@ -3307,6 +3307,46 @@ fn build_memo_enabled() -> bool {
     })
 }
 
+// Fresh-build entries growth (batch 12 S1):
+// triple capacity, but a term already past
+// thirty-two postings in a narrow-vocabulary
+// build reserves at least 4096 more. The cjk
+// shape's ~75 hot terms each copied their
+// entries Vec through ~8 triple growths (copy
+// + page faults on the new chunk); the floor
+// cuts that to ~3 growths (micro flush ~35 ->
+// ~24ms per 20k-doc build). Both gates matter:
+// len >= 32 keeps the 128KiB chunk off terms
+// not yet proven hot, and vocab <= 2048 keeps
+// it off a wide-vocabulary build's thousands
+// of medium terms (large_vocab measured +33%
+// CPU ungated: 5000 terms at df ~96 each took
+// a 128KiB chunk). The floor only binds while
+// len < 2048 (triple growth passes it there),
+// and on the cjk shape that growth happens
+// while the vocabulary is still narrow --
+// the unique row terms arrive one per doc,
+// after the hot terms have taken the floor.
+// Capacity is unobservable and shrink_index
+// returns the slack at sync end. Rollback:
+// OPENCODE_DUCK_FTS_ENTRY_GROW=off restores
+// the plain triple growth.
+fn entry_grow(len: usize, vocab: usize) -> usize {
+    static V: std::sync::OnceLock<bool> =
+        std::sync::OnceLock::new();
+    let floor = *V.get_or_init(|| {
+        !env_is_off("OPENCODE_DUCK_FTS_ENTRY_GROW")
+    });
+    let grow = len.max(4) * 2;
+    if floor && len >= 32 && vocab <= 2048
+        && grow < 4096
+    {
+        4096
+    } else {
+        grow
+    }
+}
+
 // Create the term's postings slot now if it
 // has none (first occurrence on a fresh
 // build), returning the slot. The entries
@@ -3690,10 +3730,11 @@ fn flush_build_touched(
             idx.build_pos_cap[slot] =
                 positions.len() as u32;
         }
+        let vocab = idx.postings.len();
         let entries =
             &mut idx.postings.slots_mut()[slot].1;
         if entries.len() == entries.capacity() {
-            let grow = entries.len().max(4) * 2;
+            let grow = entry_grow(entries.len(), vocab);
             entries.reserve(grow);
         }
         entries.push(Posting {
@@ -4187,14 +4228,17 @@ fn flush_sink_touched(
             let acc0 = idx.sink_touched[4 * ti];
             let slot = ((acc0 & 0xffffffff) as usize) - 1;
             if reason == 1 {
+                let vocab = idx.postings.len();
                 let entries =
                     &mut idx.postings.slots_mut()[slot].1;
-                // triple the capacity: doubling
-                // paid ~900 growth reallocs (copy +
-                // free) per cjk build; the slack is
+                // triple the capacity with the
+                // hot-term floor (entry_grow):
+                // doubling paid ~900 growth
+                // reallocs (copy + free) per cjk
+                // build; the slack is
                 // shrink_index's to return, and
                 // capacity is unobservable
-                let grow = entries.len().max(4) * 2;
+                let grow = entry_grow(entries.len(), vocab);
                 entries.reserve(grow);
             } else {
                 // Many positions: inline four plus
