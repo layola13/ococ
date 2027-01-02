@@ -278,6 +278,126 @@ pub fn snapshot_op(op: &str, args: &[&str]) -> bool {
     }
 }
 
+// ---- deferred lazy light-op guard (batch 6, S4) ----
+//
+// Batch 5 made serve answer hello/ping/stats (and
+// commit_stats/identify/attached, indexed point
+// reads) from deferred shells without folding lazy
+// segments. Located bound: after the base file
+// vanishes or a segment corrupts, ping still pongs
+// and stats still reports the shell row counts --
+// fake health -- until the first full op folds and
+// reports io/corrupt (synthetic repro, batch 6).
+// The daemon-side fix point is serve.rt
+// (lazy_fast_op / apply_op / lazy_stats), outside
+// this shard's file set; this is the equivalent
+// guard decision serve wires in, kept pure like
+// route_decision above. Probe inputs are the ones
+// S1 already exposes: serve lock intact,
+// base_vanished, base_shrunk, base_digest_matches
+// (stat fingerprint first, pending-manifest /
+// region digest when the fingerprint cannot prove
+// the base unchanged; a same-size corrupt write
+// moves ctime, so it reaches the digest check).
+//
+// OCaml alignment: ping/identify are liveness and
+// stay answerable in every state (duck_serve.ml
+// phase 301 reads/ping still run on a vanished
+// base; phase 312 ping/identify exempt from the
+// poisoned refusal), so they never materialize.
+// stats/commit_stats/attached report health/counts:
+// while deferred on an unhealthy base they must
+// materialize first, which surfaces the exact
+// io/corrupt error a full op would report (or
+// proves an identical-copy rename and then answers
+// resident-true) instead of shell counts. Healthy
+// deferred stats keep the batch-5 lazy answer.
+// kv_get/row_get already probe or fold their own
+// table inside the lazy path, so their errors
+// surface per-table; they stay lazy. Resident
+// (not deferred) rows are already the truth in
+// memory, so every light op answers as before --
+// a vanished base then refuses writes only, per
+// phase 301. Sealed mains are exempt from
+// vanish/shrink/digest (missing envelope reseals),
+// mirroring vanished_kind; the lock check is not
+// exempt. Wrong shapes materialize first, exactly
+// as the current lazy gate falls through to the
+// historical shape errors.
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum DeferredBaseHealth {
+    Healthy,
+    LockVanished,
+    BaseVanished,
+    BaseShrunk,
+    DigestMismatch,
+}
+
+pub fn deferred_base_health(
+    lock_intact: bool,
+    sealed: bool,
+    base_vanished: bool,
+    base_shrunk: bool,
+    digest_matches: bool,
+) -> DeferredBaseHealth {
+    if !lock_intact {
+        return DeferredBaseHealth::LockVanished;
+    }
+    if sealed {
+        return DeferredBaseHealth::Healthy;
+    }
+    if base_vanished {
+        return DeferredBaseHealth::BaseVanished;
+    }
+    if base_shrunk {
+        return DeferredBaseHealth::BaseShrunk;
+    }
+    if !digest_matches {
+        return DeferredBaseHealth::DigestMismatch;
+    }
+    DeferredBaseHealth::Healthy
+}
+
+#[derive(Drop, PartialEq, Eq, Debug)]
+pub enum DeferredLightOp {
+    // Answer from shells / resident state as today.
+    Answer,
+    // Fold lazy segments first; the fold's io/corrupt
+    // error is the op's error, no shell answer.
+    MaterializeFirst,
+}
+
+pub fn deferred_light_op_decision(
+    op: &str,
+    argc: usize,
+    deferred: bool,
+    health: &DeferredBaseHealth,
+) -> DeferredLightOp {
+    match op {
+        // Liveness: OCaml phases 301/312 exemption.
+        "ping" | "identify" if argc == 0 => {
+            DeferredLightOp::Answer
+        }
+        // Per-table probe/fold inside the lazy path.
+        "kv_get" if argc == 1 => DeferredLightOp::Answer,
+        "row_get" if argc >= 2 => DeferredLightOp::Answer,
+        // Health/count reporting: no fake shell counts
+        // over a vanished/shrunk/corrupt deferred base.
+        "stats" | "commit_stats" | "attached"
+            if argc == 0 =>
+        {
+            if deferred
+                && *health != DeferredBaseHealth::Healthy
+            {
+                DeferredLightOp::MaterializeFirst
+            } else {
+                DeferredLightOp::Answer
+            }
+        }
+        _ => DeferredLightOp::MaterializeFirst,
+    }
+}
+
 #[derive(Drop, PartialEq, Eq, Debug)]
 pub enum Route {
     // Slim duck-reader worker serves the snapshot read.

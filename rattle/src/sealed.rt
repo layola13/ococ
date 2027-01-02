@@ -3228,79 +3228,84 @@ fn sealed_aes256_block_words(
     i2: u32,
     i3: u32,
 ) -> (u32, u32, u32, u32) {
+    let te0 = &SEALED_AES_TE0;
+    let te1 = &SEALED_AES_TE1;
+    let te2 = &SEALED_AES_TE2;
+    let te3 = &SEALED_AES_TE3;
+    let sbox = &SEALED_AES_SBOX;
     let mut s0 = i0 ^ rk[0];
     let mut s1 = i1 ^ rk[1];
     let mut s2 = i2 ^ rk[2];
     let mut s3 = i3 ^ rk[3];
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[4];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[5];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[6];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[7];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[4];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[5];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[6];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[7];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[8];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[9];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[10];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[11];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[8];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[9];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[10];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[11];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[12];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[13];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[14];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[15];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[12];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[13];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[14];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[15];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[16];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[17];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[18];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[19];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[16];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[17];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[18];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[19];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[20];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[21];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[22];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[23];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[20];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[21];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[22];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[23];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[24];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[25];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[26];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[27];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[24];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[25];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[26];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[27];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[28];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[29];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[30];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[31];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[28];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[29];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[30];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[31];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[32];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[33];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[34];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[35];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[32];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[33];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[34];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[35];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[36];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[37];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[38];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[39];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[36];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[37];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[38];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[39];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[40];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[41];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[42];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[43];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[40];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[41];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[42];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[43];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[44];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[45];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[46];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[47];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[44];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[45];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[46];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[47];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[48];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[49];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[50];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[51];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[48];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[49];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[50];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[51];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let t0 = SEALED_AES_TE0[(s0 >> 24) as usize] ^ SEALED_AES_TE1[((s1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s3 & 0xff) as usize] ^ rk[52];
-    let t1 = SEALED_AES_TE0[(s1 >> 24) as usize] ^ SEALED_AES_TE1[((s2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s0 & 0xff) as usize] ^ rk[53];
-    let t2 = SEALED_AES_TE0[(s2 >> 24) as usize] ^ SEALED_AES_TE1[((s3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s1 & 0xff) as usize] ^ rk[54];
-    let t3 = SEALED_AES_TE0[(s3 >> 24) as usize] ^ SEALED_AES_TE1[((s0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((s1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(s2 & 0xff) as usize] ^ rk[55];
+    let t0 = te0[(s0 >> 24) as usize] ^ te1[((s1 >> 16) & 0xff) as usize] ^ te2[((s2 >> 8) & 0xff) as usize] ^ te3[(s3 & 0xff) as usize] ^ rk[52];
+    let t1 = te0[(s1 >> 24) as usize] ^ te1[((s2 >> 16) & 0xff) as usize] ^ te2[((s3 >> 8) & 0xff) as usize] ^ te3[(s0 & 0xff) as usize] ^ rk[53];
+    let t2 = te0[(s2 >> 24) as usize] ^ te1[((s3 >> 16) & 0xff) as usize] ^ te2[((s0 >> 8) & 0xff) as usize] ^ te3[(s1 & 0xff) as usize] ^ rk[54];
+    let t3 = te0[(s3 >> 24) as usize] ^ te1[((s0 >> 16) & 0xff) as usize] ^ te2[((s1 >> 8) & 0xff) as usize] ^ te3[(s2 & 0xff) as usize] ^ rk[55];
     s0 = t0; s1 = t1; s2 = t2; s3 = t3;
-    let o0 = (((SEALED_AES_SBOX[(s0 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((s1 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((s2 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(s3 & 0xff) as usize] as u32)) ^ rk[56];
-    let o1 = (((SEALED_AES_SBOX[(s1 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((s2 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((s3 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(s0 & 0xff) as usize] as u32)) ^ rk[57];
-    let o2 = (((SEALED_AES_SBOX[(s2 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((s3 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((s0 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(s1 & 0xff) as usize] as u32)) ^ rk[58];
-    let o3 = (((SEALED_AES_SBOX[(s3 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((s0 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((s1 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(s2 & 0xff) as usize] as u32)) ^ rk[59];
+    let o0 = (((sbox[(s0 >> 24) as usize] as u32) << 24) | ((sbox[((s1 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((s2 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(s3 & 0xff) as usize] as u32)) ^ rk[56];
+    let o1 = (((sbox[(s1 >> 24) as usize] as u32) << 24) | ((sbox[((s2 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((s3 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(s0 & 0xff) as usize] as u32)) ^ rk[57];
+    let o2 = (((sbox[(s2 >> 24) as usize] as u32) << 24) | ((sbox[((s3 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((s0 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(s1 & 0xff) as usize] as u32)) ^ rk[58];
+    let o3 = (((sbox[(s3 >> 24) as usize] as u32) << 24) | ((sbox[((s0 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((s1 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(s2 & 0xff) as usize] as u32)) ^ rk[59];
     (o0, o1, o2, o3)
 }
 
@@ -3683,13 +3688,25 @@ fn sealed_gcm_tag_ctx(
 // length and stored word-wise: the old shape
 // extend_from_slice'd 16 bytes at a time (a call
 // per block) and rebuilt the counter block bytes
-// per block.
+// per block. The TE/S-box tables and round keys
+// are bound to locals first: indexing the const
+// tables directly re-materializes each table base
+// (a lea) on every lookup, and ctx.rk reloads the
+// context pointer per round key; the bound shape
+// measured ~12% less CPU on the crypt loop with
+// identical keystream bytes.
 fn sealed_gcm_crypt_ctx(
     ctx: &SealedGcmCtx,
     nonce: &[u8],
     data: &[u8],
     compute_tag: bool,
 ) -> (Vec<u8>, [u8; 16]) {
+    let te0 = &SEALED_AES_TE0;
+    let te1 = &SEALED_AES_TE1;
+    let te2 = &SEALED_AES_TE2;
+    let te3 = &SEALED_AES_TE3;
+    let sbox = &SEALED_AES_SBOX;
+    let rk = &ctx.rk;
     // J0 = nonce || 0x00000001; counter starts J0+1.
     let n0 = sealed_load_be32(nonce, 0);
     let n1 = sealed_load_be32(nonce, 4);
@@ -3717,28 +3734,28 @@ fn sealed_gcm_crypt_ctx(
     // byte 0xff) runs its first block through
     // sealed_aes256_block_words instead -- once per
     // 256 blocks, off the hot path.
-    let a0c = n0 ^ ctx.rk[0];
-    let a1c = n1 ^ ctx.rk[1];
-    let a2c = n2 ^ ctx.rk[2];
+    let a0c = n0 ^ rk[0];
+    let a1c = n1 ^ rk[1];
+    let a2c = n2 ^ rk[2];
     let (mut c0, mut c1, mut c2, mut c3): (u32, u32, u32, u32) =
         (0, 0, 0, 0);
     if data.len() >= 32 {
-        c0 = SEALED_AES_TE0[(a0c >> 24) as usize]
-            ^ SEALED_AES_TE1[((a1c >> 16) & 0xff) as usize]
-            ^ SEALED_AES_TE2[((a2c >> 8) & 0xff) as usize]
-            ^ ctx.rk[4];
-        c1 = SEALED_AES_TE0[(a1c >> 24) as usize]
-            ^ SEALED_AES_TE1[((a2c >> 16) & 0xff) as usize]
-            ^ SEALED_AES_TE3[(a0c & 0xff) as usize]
-            ^ ctx.rk[5];
-        c2 = SEALED_AES_TE0[(a2c >> 24) as usize]
-            ^ SEALED_AES_TE2[((a0c >> 8) & 0xff) as usize]
-            ^ SEALED_AES_TE3[(a1c & 0xff) as usize]
-            ^ ctx.rk[6];
-        c3 = SEALED_AES_TE1[((a0c >> 16) & 0xff) as usize]
-            ^ SEALED_AES_TE2[((a1c >> 8) & 0xff) as usize]
-            ^ SEALED_AES_TE3[(a2c & 0xff) as usize]
-            ^ ctx.rk[7];
+        c0 = te0[(a0c >> 24) as usize]
+            ^ te1[((a1c >> 16) & 0xff) as usize]
+            ^ te2[((a2c >> 8) & 0xff) as usize]
+            ^ rk[4];
+        c1 = te0[(a1c >> 24) as usize]
+            ^ te1[((a2c >> 16) & 0xff) as usize]
+            ^ te3[(a0c & 0xff) as usize]
+            ^ rk[5];
+        c2 = te0[(a2c >> 24) as usize]
+            ^ te2[((a0c >> 8) & 0xff) as usize]
+            ^ te3[(a1c & 0xff) as usize]
+            ^ rk[6];
+        c3 = te1[((a0c >> 16) & 0xff) as usize]
+            ^ te2[((a1c >> 8) & 0xff) as usize]
+            ^ te3[(a2c & 0xff) as usize]
+            ^ rk[7];
     }
     let mut group_hi: u32 = u32::MAX;
     let mut gd0: u32 = 0;
@@ -3784,55 +3801,55 @@ fn sealed_gcm_crypt_ctx(
         }
         if (next_ctr >> 8) != group_hi {
             group_hi = next_ctr >> 8;
-            let a3g = next_ctr ^ ctx.rk[3];
+            let a3g = next_ctr ^ rk[3];
             let gp1 = c1
-                ^ SEALED_AES_TE2[((a3g >> 8) & 0xff) as usize];
+                ^ te2[((a3g >> 8) & 0xff) as usize];
             let gp2 = c2
-                ^ SEALED_AES_TE1[((a3g >> 16) & 0xff) as usize];
-            let gp3 = c3 ^ SEALED_AES_TE0[(a3g >> 24) as usize];
-            gd0 = SEALED_AES_TE1[((gp1 >> 16) & 0xff) as usize]
-                ^ SEALED_AES_TE2[((gp2 >> 8) & 0xff) as usize]
-                ^ SEALED_AES_TE3[(gp3 & 0xff) as usize]
-                ^ ctx.rk[8];
-            gd1 = SEALED_AES_TE0[(gp1 >> 24) as usize]
-                ^ SEALED_AES_TE1[((gp2 >> 16) & 0xff) as usize]
-                ^ SEALED_AES_TE2[((gp3 >> 8) & 0xff) as usize]
-                ^ ctx.rk[9];
-            gd2 = SEALED_AES_TE0[(gp2 >> 24) as usize]
-                ^ SEALED_AES_TE1[((gp3 >> 16) & 0xff) as usize]
-                ^ SEALED_AES_TE3[(gp1 & 0xff) as usize]
-                ^ ctx.rk[10];
-            gd3 = SEALED_AES_TE0[(gp3 >> 24) as usize]
-                ^ SEALED_AES_TE2[((gp1 >> 8) & 0xff) as usize]
-                ^ SEALED_AES_TE3[(gp2 & 0xff) as usize]
-                ^ ctx.rk[11];
+                ^ te1[((a3g >> 16) & 0xff) as usize];
+            let gp3 = c3 ^ te0[(a3g >> 24) as usize];
+            gd0 = te1[((gp1 >> 16) & 0xff) as usize]
+                ^ te2[((gp2 >> 8) & 0xff) as usize]
+                ^ te3[(gp3 & 0xff) as usize]
+                ^ rk[8];
+            gd1 = te0[(gp1 >> 24) as usize]
+                ^ te1[((gp2 >> 16) & 0xff) as usize]
+                ^ te2[((gp3 >> 8) & 0xff) as usize]
+                ^ rk[9];
+            gd2 = te0[(gp2 >> 24) as usize]
+                ^ te1[((gp3 >> 16) & 0xff) as usize]
+                ^ te3[(gp1 & 0xff) as usize]
+                ^ rk[10];
+            gd3 = te0[(gp3 >> 24) as usize]
+                ^ te2[((gp1 >> 8) & 0xff) as usize]
+                ^ te3[(gp2 & 0xff) as usize]
+                ^ rk[11];
         }
         ctr = ctr.wrapping_add(1);
         let p0a =
-            c0 ^ SEALED_AES_TE3[((ctr ^ ctx.rk[3]) & 0xff) as usize];
-        let mut a0 = gd0 ^ SEALED_AES_TE0[(p0a >> 24) as usize];
-        let mut a1 = gd1 ^ SEALED_AES_TE3[(p0a & 0xff) as usize];
+            c0 ^ te3[((ctr ^ rk[3]) & 0xff) as usize];
+        let mut a0 = gd0 ^ te0[(p0a >> 24) as usize];
+        let mut a1 = gd1 ^ te3[(p0a & 0xff) as usize];
         let mut a2 =
-            gd2 ^ SEALED_AES_TE2[((p0a >> 8) & 0xff) as usize];
+            gd2 ^ te2[((p0a >> 8) & 0xff) as usize];
         let mut a3 =
-            gd3 ^ SEALED_AES_TE1[((p0a >> 16) & 0xff) as usize];
+            gd3 ^ te1[((p0a >> 16) & 0xff) as usize];
         ctr = ctr.wrapping_add(1);
         let p0b =
-            c0 ^ SEALED_AES_TE3[((ctr ^ ctx.rk[3]) & 0xff) as usize];
-        let mut b0 = gd0 ^ SEALED_AES_TE0[(p0b >> 24) as usize];
-        let mut b1 = gd1 ^ SEALED_AES_TE3[(p0b & 0xff) as usize];
+            c0 ^ te3[((ctr ^ rk[3]) & 0xff) as usize];
+        let mut b0 = gd0 ^ te0[(p0b >> 24) as usize];
+        let mut b1 = gd1 ^ te3[(p0b & 0xff) as usize];
         let mut b2 =
-            gd2 ^ SEALED_AES_TE2[((p0b >> 8) & 0xff) as usize];
+            gd2 ^ te2[((p0b >> 8) & 0xff) as usize];
         let mut b3 =
-            gd3 ^ SEALED_AES_TE1[((p0b >> 16) & 0xff) as usize];
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[12];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[12];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[13];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[13];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[14];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[14];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[15];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[15];
+            gd3 ^ te1[((p0b >> 16) & 0xff) as usize];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[12];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[12];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[13];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[13];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[14];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[14];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[15];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[15];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3841,14 +3858,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[16];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[16];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[17];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[17];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[18];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[18];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[19];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[19];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[16];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[16];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[17];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[17];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[18];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[18];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[19];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[19];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3857,14 +3874,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[20];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[20];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[21];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[21];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[22];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[22];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[23];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[23];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[20];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[20];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[21];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[21];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[22];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[22];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[23];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[23];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3873,14 +3890,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[24];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[24];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[25];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[25];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[26];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[26];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[27];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[27];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[24];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[24];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[25];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[25];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[26];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[26];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[27];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[27];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3889,14 +3906,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[28];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[28];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[29];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[29];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[30];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[30];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[31];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[31];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[28];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[28];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[29];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[29];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[30];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[30];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[31];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[31];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3905,14 +3922,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[32];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[32];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[33];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[33];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[34];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[34];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[35];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[35];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[32];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[32];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[33];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[33];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[34];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[34];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[35];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[35];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3921,14 +3938,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[36];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[36];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[37];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[37];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[38];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[38];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[39];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[39];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[36];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[36];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[37];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[37];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[38];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[38];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[39];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[39];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3937,14 +3954,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[40];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[40];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[41];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[41];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[42];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[42];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[43];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[43];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[40];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[40];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[41];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[41];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[42];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[42];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[43];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[43];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3953,14 +3970,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[44];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[44];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[45];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[45];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[46];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[46];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[47];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[47];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[44];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[44];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[45];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[45];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[46];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[46];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[47];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[47];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3969,14 +3986,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[48];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[48];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[49];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[49];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[50];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[50];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[51];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[51];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[48];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[48];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[49];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[49];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[50];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[50];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[51];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[51];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -3985,14 +4002,14 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ta0 = SEALED_AES_TE0[(a0 >> 24) as usize] ^ SEALED_AES_TE1[((a1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a3 & 0xff) as usize] ^ ctx.rk[52];
-        let tb0 = SEALED_AES_TE0[(b0 >> 24) as usize] ^ SEALED_AES_TE1[((b1 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b2 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b3 & 0xff) as usize] ^ ctx.rk[52];
-        let ta1 = SEALED_AES_TE0[(a1 >> 24) as usize] ^ SEALED_AES_TE1[((a2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a0 & 0xff) as usize] ^ ctx.rk[53];
-        let tb1 = SEALED_AES_TE0[(b1 >> 24) as usize] ^ SEALED_AES_TE1[((b2 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b3 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b0 & 0xff) as usize] ^ ctx.rk[53];
-        let ta2 = SEALED_AES_TE0[(a2 >> 24) as usize] ^ SEALED_AES_TE1[((a3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a1 & 0xff) as usize] ^ ctx.rk[54];
-        let tb2 = SEALED_AES_TE0[(b2 >> 24) as usize] ^ SEALED_AES_TE1[((b3 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b0 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b1 & 0xff) as usize] ^ ctx.rk[54];
-        let ta3 = SEALED_AES_TE0[(a3 >> 24) as usize] ^ SEALED_AES_TE1[((a0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((a1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(a2 & 0xff) as usize] ^ ctx.rk[55];
-        let tb3 = SEALED_AES_TE0[(b3 >> 24) as usize] ^ SEALED_AES_TE1[((b0 >> 16) & 0xff) as usize] ^ SEALED_AES_TE2[((b1 >> 8) & 0xff) as usize] ^ SEALED_AES_TE3[(b2 & 0xff) as usize] ^ ctx.rk[55];
+        let ta0 = te0[(a0 >> 24) as usize] ^ te1[((a1 >> 16) & 0xff) as usize] ^ te2[((a2 >> 8) & 0xff) as usize] ^ te3[(a3 & 0xff) as usize] ^ rk[52];
+        let tb0 = te0[(b0 >> 24) as usize] ^ te1[((b1 >> 16) & 0xff) as usize] ^ te2[((b2 >> 8) & 0xff) as usize] ^ te3[(b3 & 0xff) as usize] ^ rk[52];
+        let ta1 = te0[(a1 >> 24) as usize] ^ te1[((a2 >> 16) & 0xff) as usize] ^ te2[((a3 >> 8) & 0xff) as usize] ^ te3[(a0 & 0xff) as usize] ^ rk[53];
+        let tb1 = te0[(b1 >> 24) as usize] ^ te1[((b2 >> 16) & 0xff) as usize] ^ te2[((b3 >> 8) & 0xff) as usize] ^ te3[(b0 & 0xff) as usize] ^ rk[53];
+        let ta2 = te0[(a2 >> 24) as usize] ^ te1[((a3 >> 16) & 0xff) as usize] ^ te2[((a0 >> 8) & 0xff) as usize] ^ te3[(a1 & 0xff) as usize] ^ rk[54];
+        let tb2 = te0[(b2 >> 24) as usize] ^ te1[((b3 >> 16) & 0xff) as usize] ^ te2[((b0 >> 8) & 0xff) as usize] ^ te3[(b1 & 0xff) as usize] ^ rk[54];
+        let ta3 = te0[(a3 >> 24) as usize] ^ te1[((a0 >> 16) & 0xff) as usize] ^ te2[((a1 >> 8) & 0xff) as usize] ^ te3[(a2 & 0xff) as usize] ^ rk[55];
+        let tb3 = te0[(b3 >> 24) as usize] ^ te1[((b0 >> 16) & 0xff) as usize] ^ te2[((b1 >> 8) & 0xff) as usize] ^ te3[(b2 & 0xff) as usize] ^ rk[55];
         a0 = ta0;
         a1 = ta1;
         a2 = ta2;
@@ -4001,18 +4018,18 @@ fn sealed_gcm_crypt_ctx(
         b1 = tb1;
         b2 = tb2;
         b3 = tb3;
-        let ka0 = (((SEALED_AES_SBOX[(a0 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((a1 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((a2 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(a3 & 0xff) as usize] as u32)) ^ ctx.rk[56];
-        let ka1 = (((SEALED_AES_SBOX[(a1 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((a2 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((a3 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(a0 & 0xff) as usize] as u32)) ^ ctx.rk[57];
-        let ka2 = (((SEALED_AES_SBOX[(a2 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((a3 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((a0 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(a1 & 0xff) as usize] as u32)) ^ ctx.rk[58];
-        let ka3 = (((SEALED_AES_SBOX[(a3 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((a0 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((a1 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(a2 & 0xff) as usize] as u32)) ^ ctx.rk[59];
+        let ka0 = (((sbox[(a0 >> 24) as usize] as u32) << 24) | ((sbox[((a1 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((a2 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(a3 & 0xff) as usize] as u32)) ^ rk[56];
+        let ka1 = (((sbox[(a1 >> 24) as usize] as u32) << 24) | ((sbox[((a2 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((a3 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(a0 & 0xff) as usize] as u32)) ^ rk[57];
+        let ka2 = (((sbox[(a2 >> 24) as usize] as u32) << 24) | ((sbox[((a3 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((a0 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(a1 & 0xff) as usize] as u32)) ^ rk[58];
+        let ka3 = (((sbox[(a3 >> 24) as usize] as u32) << 24) | ((sbox[((a0 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((a1 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(a2 & 0xff) as usize] as u32)) ^ rk[59];
         sealed_store_be32(&mut out, pos + 0, ka0 ^ sealed_load_be32(data, pos + 0));
         sealed_store_be32(&mut out, pos + 4, ka1 ^ sealed_load_be32(data, pos + 4));
         sealed_store_be32(&mut out, pos + 8, ka2 ^ sealed_load_be32(data, pos + 8));
         sealed_store_be32(&mut out, pos + 12, ka3 ^ sealed_load_be32(data, pos + 12));
-        let kb0 = (((SEALED_AES_SBOX[(b0 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((b1 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((b2 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(b3 & 0xff) as usize] as u32)) ^ ctx.rk[56];
-        let kb1 = (((SEALED_AES_SBOX[(b1 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((b2 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((b3 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(b0 & 0xff) as usize] as u32)) ^ ctx.rk[57];
-        let kb2 = (((SEALED_AES_SBOX[(b2 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((b3 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((b0 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(b1 & 0xff) as usize] as u32)) ^ ctx.rk[58];
-        let kb3 = (((SEALED_AES_SBOX[(b3 >> 24) as usize] as u32) << 24) | ((SEALED_AES_SBOX[((b0 >> 16) & 0xff) as usize] as u32) << 16) | ((SEALED_AES_SBOX[((b1 >> 8) & 0xff) as usize] as u32) << 8) | (SEALED_AES_SBOX[(b2 & 0xff) as usize] as u32)) ^ ctx.rk[59];
+        let kb0 = (((sbox[(b0 >> 24) as usize] as u32) << 24) | ((sbox[((b1 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((b2 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(b3 & 0xff) as usize] as u32)) ^ rk[56];
+        let kb1 = (((sbox[(b1 >> 24) as usize] as u32) << 24) | ((sbox[((b2 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((b3 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(b0 & 0xff) as usize] as u32)) ^ rk[57];
+        let kb2 = (((sbox[(b2 >> 24) as usize] as u32) << 24) | ((sbox[((b3 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((b0 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(b1 & 0xff) as usize] as u32)) ^ rk[58];
+        let kb3 = (((sbox[(b3 >> 24) as usize] as u32) << 24) | ((sbox[((b0 >> 16) & 0xff) as usize] as u32) << 16) | ((sbox[((b1 >> 8) & 0xff) as usize] as u32) << 8) | (sbox[(b2 & 0xff) as usize] as u32)) ^ rk[59];
         sealed_store_be32(&mut out, pos + 16, kb0 ^ sealed_load_be32(data, pos + 16));
         sealed_store_be32(&mut out, pos + 20, kb1 ^ sealed_load_be32(data, pos + 20));
         sealed_store_be32(&mut out, pos + 24, kb2 ^ sealed_load_be32(data, pos + 24));
@@ -5680,10 +5697,16 @@ pub fn sealed_seal_bytes_with(
         },
     };
     // One GCM context for the verifier and every
-    // record under this key.
+    // record under this key (GHASH tables from
+    // 64KiB up: the build is ~0.15ms, and below
+    // that the per-record bit loop / per-call
+    // table build in sealed_ghash is cheaper than
+    // it looks only for a handful of records;
+    // many small records under one context repay
+    // the tables well before 512KiB).
     let ctx: Option<SealedGcmCtx> = match &key {
         Some(k) => {
-            Some(sealed_gcm_ctx(k, plain.len() >= 524288))
+            Some(sealed_gcm_ctx(k, plain.len() >= 65536))
         }
         None => None,
     };
@@ -6015,11 +6038,11 @@ pub fn sealed_unseal_full(
         }
     };
     // One GCM context for every record under this
-    // key (tables when the envelope is large enough
-    // to amortize the build).
+    // key (GHASH tables from 64KiB up, same
+    // amortization shape as seal_bytes_with).
     let ctx: Option<SealedGcmCtx> = match &key {
         Some(k) => {
-            Some(sealed_gcm_ctx(k, data.len() >= 524288))
+            Some(sealed_gcm_ctx(k, data.len() >= 65536))
         }
         None => None,
     };
@@ -6317,8 +6340,12 @@ impl SealedSeqReader {
         len: usize,
     ) -> Result<Option<Vec<u8>>, SealedError> {
         use std::io::{Read, Seek, SeekFrom};
-        if len >= self.buf.len() {
-            // Large request: bypass the window.
+        if len >= 65536 {
+            // Large request (a full record chunk):
+            // bypass the window and read straight
+            // into the result instead of copying it
+            // out of the window; same bytes, same
+            // short-read/error classification.
             match self.file.seek(SeekFrom::Start(pos as u64)) {
                 Ok(_) => {}
                 Err(e) => {
@@ -6451,6 +6478,10 @@ impl SealedSeqReader {
 // write error the caller discards the temp file
 // either way, but a failed stream may leave fewer
 // partial bytes in it than the unbuffered shape.
+// A full record chunk (>= 64KiB) bypasses the
+// buffer after flushing it: copying it in only to
+// write it straight back out is a whole extra
+// pass over the record bytes.
 #[derive(Drop)]
 struct SealedBufWriter {
     buf: Vec<u8>,
@@ -6466,6 +6497,10 @@ impl SealedBufWriter {
         out: &mut std::fs::File,
         data: &[u8],
     ) -> Result<(), SealedError> {
+        if data.len() >= 65536 {
+            self.flush(out)?;
+            return sealed_write_all(out, data);
+        }
         self.buf.extend_from_slice(data);
         if self.buf.len() >= 262144 {
             self.flush(out)?;
@@ -6609,6 +6644,34 @@ fn sealed_stream_threads() -> usize {
             }
         }
         Err(_) => 1,
+    }
+}
+
+// Worker cap for one flush batch. A crypt-only
+// batch (no segment deflate on seal, no inflate
+// on unseal) is already balanced by two workers
+// against the main thread's terminator MD5, which
+// runs concurrently in the flush: more workers
+// only add spawn/contention CPU without moving
+// the batch wall. Heavy batches (deflate/inflate
+// work per record, several times the MD5 cost)
+// keep the full thread count. Record order,
+// bytes and error shapes are unchanged either
+// way; this only sizes the scoped thread pool.
+fn sealed_stream_worker_cap(
+    heavy: bool,
+    threads: usize,
+    jobs: usize,
+) -> usize {
+    let cap = if heavy || threads < 2 {
+        threads
+    } else {
+        2
+    };
+    if cap > jobs {
+        jobs
+    } else {
+        cap
     }
 }
 
@@ -6793,16 +6856,27 @@ fn sealed_unseal_flush_jobs(
             k += 1;
         }
     }
+    let mut heavy = false;
+    {
+        let mut k: usize = 0;
+        while k < jobs.len() {
+            if jobs[k].compressed {
+                heavy = true;
+                break;
+            }
+            k += 1;
+        }
+    }
     if has_work
         && st.threads > 1
         && jobs_bytes >= 262144
         && jobs.len() >= 4
     {
-        let threads = if st.threads > jobs.len() {
-            jobs.len()
-        } else {
-            st.threads
-        };
+        let threads = sealed_stream_worker_cap(
+            heavy,
+            st.threads,
+            jobs.len(),
+        );
         let parts: Vec<Vec<(usize, Option<Vec<u8>>)>> =
             std::thread::scope(|scope| {
                 let mut handles: Vec<_> = Vec::new();
@@ -7453,16 +7527,27 @@ fn sealed_stream_flush_jobs(
             k += 1;
         }
     }
+    let mut heavy = false;
+    {
+        let mut k: usize = 0;
+        while k < jobs.len() {
+            if jobs[k].segment {
+                heavy = true;
+                break;
+            }
+            k += 1;
+        }
+    }
     if has_work
         && st.threads > 1
         && jobs_bytes >= 262144
         && jobs.len() >= 4
     {
-        let threads = if st.threads > jobs.len() {
-            jobs.len()
-        } else {
-            st.threads
-        };
+        let threads = sealed_stream_worker_cap(
+            heavy,
+            st.threads,
+            jobs.len(),
+        );
         let parts: Vec<Vec<(usize, Option<SealedEmitDone>)>> =
             std::thread::scope(|scope| {
                 let mut handles: Vec<_> = Vec::new();

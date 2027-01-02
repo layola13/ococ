@@ -228,6 +228,47 @@ pub fn cells_of_fields_owned(
 // by string_of_int so decimal is the live shape;
 // cli::parse_ocaml_int covers the full grammar).
 pub fn parse_int64(s: &str) -> Option<i64> {
+    // Fast decimal path (perf S2 batch 6): daemon
+    // payload counts and int cells are plain signed
+    // decimal, and this runs per ack sub-payload /
+    // count on the apply path. Byte-for-byte the
+    // cli grammar's result for ^[+-]?[0-9]+$ within
+    // i64 magnitude (overflow, radix prefixes,
+    // underscores and anything else fall through to
+    // the full grammar, which also owns the
+    // i64::MIN-magnitude refusal shape).
+    let b = s.as_bytes();
+    if !b.is_empty() && b.len() <= 19 {
+        let (neg, digits) = match b[0] {
+            b'-' => (true, &b[1..]),
+            b'+' => (false, &b[1..]),
+            _ => (false, b),
+        };
+        if !digits.is_empty() {
+            let mut acc: i64 = 0;
+            let mut plain = true;
+            for &c in digits.iter() {
+                if c.is_ascii_digit() {
+                    match acc
+                        .checked_mul(10)
+                        .and_then(|a| a.checked_add((c - b'0') as i64))
+                    {
+                        Some(a) => acc = a,
+                        None => {
+                            plain = false;
+                            break;
+                        }
+                    }
+                } else {
+                    plain = false;
+                    break;
+                }
+            }
+            if plain {
+                return Some(if neg { -acc } else { acc });
+            }
+        }
+    }
     crate::cli::parse_ocaml_int(s)
 }
 
@@ -5286,9 +5327,32 @@ pub fn batch_exec(
     // Direct batch encode (perf): no batch_fields
     // intermediate clone of every op/arg String; the
     // retry/drop exchange is with_client_exec's, as
-    // call_daemon_exec's was.
-    let mut f = |client: &mut WireClient| wire_call_batch(client, ops);
-    let result = with_client_exec(exec, file, sock, &mut f);
+    // call_daemon_exec's was. A single group-write op
+    // rides the plain call instead (see
+    // single_apply_plain) and the batch-shaped payload
+    // is synthesized locally, byte-identical to the
+    // daemon's batch reply payload.
+    let single = ops.len() == 1 && single_apply_plain(&ops[0].op);
+    let result = if single {
+        let mut f = |client: &mut WireClient| {
+            wire_call_plain(client, &ops[0].op, &ops[0].args)
+        };
+        match with_client_exec(exec, file, sock, &mut f) {
+            Ok(payload) => {
+                let mut out: Vec<String> =
+                    Vec::with_capacity(payload.len() + 2);
+                out.push("1".to_string());
+                out.push(payload.len().to_string());
+                out.extend(payload);
+                Ok(out)
+            }
+            Err(e) => Err(e),
+        }
+    } else {
+        let mut f =
+            |client: &mut WireClient| wire_call_batch(client, ops);
+        with_client_exec(exec, file, sock, &mut f)
+    };
     if result.is_ok() {
         note_write(&mut exec.session);
     }
@@ -5456,6 +5520,41 @@ pub fn get_rows_many_exec<F: CallFn>(
     with_table_creation_exec(call, table, columns, &mut run)
 }
 
+// Single-op apply fast path (perf S2 batch 6): a
+// one-op apply used to pay the whole batch shape --
+// batch_fields cloning every arg String, the batch
+// wrapper fields on the wire, daemon batch parse +
+// write guard, and batch payload decode -- for what
+// is one group-write op. The plain op is the same
+// group-commit ack (same fsync-before-ack, same
+// in-txn joining), its payload is byte-identical to
+// the batch sub-payload, and its classified error is
+// the batch sub-op error unwrapped (verified against
+// the daemon for replace/put/delete, ok and
+// no-such-table shapes). Atomicity is trivially the
+// single op's own. Only the daemon's group-write
+// names ride this; anything else (lifecycle, reads,
+// unknown ops) keeps the batch frame and its
+// batchability refusal verbatim. Multi-op apply is
+// unchanged.
+fn single_apply_plain(op: &str) -> bool {
+    matches!(
+        op,
+        "kv_set"
+            | "kv_delete"
+            | "create_table"
+            | "row_put"
+            | "row_delete"
+            | "row_replace"
+            | "row_delete_keys"
+            | "create_table_qualified"
+            | "row_put_qualified"
+            | "row_replace_qualified"
+            | "row_delete_keys_qualified"
+            | "row_delete_qualified"
+    )
+}
+
 // apply_ops: empty ops never reach the daemon.
 pub fn apply_ops_exec<F: CallFn>(
     call: &mut F,
@@ -5463,6 +5562,12 @@ pub fn apply_ops_exec<F: CallFn>(
 ) -> Result<Vec<Vec<String>>, ClassifiedError> {
     if apply_ops_short_circuits(ops) {
         return Ok(Vec::new());
+    }
+    if ops.len() == 1 && single_apply_plain(&ops[0].op) {
+        return match call(&ops[0].op, &ops[0].args) {
+            Ok(payload) => Ok(vec![payload]),
+            Err(e) => Err(e),
+        };
     }
     match call("batch", &batch_fields(ops)) {
         Ok(payload) => batch_of_payload_owned(payload, ops.len()),

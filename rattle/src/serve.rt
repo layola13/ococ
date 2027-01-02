@@ -398,15 +398,28 @@ pub fn encode_fields(fields: &[Vec<u8>]) -> Vec<u8> {
 // encode_frame: 4-byte BE payload length + payload. The
 // OCaml C fast path (phase 348) emits identical bytes.
 pub fn encode_frame(fields: &[Vec<u8>]) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    put_u32(&mut out, fields_payload_len(fields));
+    let mut out: Vec<u8> =
+        Vec::with_capacity(4 + fields_payload_len(fields));
+    encode_frame_into(&mut out, fields);
+    out
+}
+
+// Same bytes into a caller-retained buffer (the
+// per-connection reply buffer): one allocation
+// total across frames instead of one per ack.
+pub fn encode_frame_into(out: &mut Vec<u8>, fields: &[Vec<u8>]) {
+    out.clear();
+    let need = 4 + fields_payload_len(fields);
+    if out.capacity() < need {
+        out.reserve(need - out.len());
+    }
+    put_u32(out, need - 4);
     let mut i: usize = 0;
     while i < fields.len() {
-        put_u32(&mut out, fields[i].len());
+        put_u32(out, fields[i].len());
         out.extend_from_slice(&fields[i]);
         i += 1;
     }
-    out
 }
 
 // decode_payload_bytes_len: reply-direction decode. Frame
@@ -466,7 +479,10 @@ pub fn validate_payload_fields(payload: &[u8]) -> Result<(), Classified> {
 }
 
 // Request payload: validate (count-capped) then decode,
-// the process_payload order for non-batch frames.
+// the process_payload order for non-batch frames. The
+// validate walk stays first on purpose: the phase-306
+// field-count bound must refuse before any field copy
+// is allocated.
 pub fn decode_request_payload(payload: &[u8]) -> Result<Vec<Vec<u8>>, Classified> {
     validate_payload_fields(payload)?;
     decode_payload(payload)
@@ -533,7 +549,8 @@ pub fn id_of_payload(payload: &[u8]) -> Vec<u8> {
 // Reply frame field builders: [id, "ok", payload...] and
 // [id, "err", kind, bounded message].
 pub fn ok_reply(id: &[u8], payload: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    let mut out: Vec<Vec<u8>> = Vec::new();
+    let mut out: Vec<Vec<u8>> =
+        Vec::with_capacity(payload.len() + 2);
     out.push(id.to_vec());
     out.push(b"ok".to_vec());
     let mut i: usize = 0;
@@ -541,6 +558,21 @@ pub fn ok_reply(id: &[u8], payload: &[Vec<u8>]) -> Vec<Vec<u8>> {
         out.push(payload[i].clone());
         i += 1;
     }
+    out
+}
+
+// ok_reply moving the payload fields (ack path:
+// the payload is consumed by the reply, cloning
+// each field only to drop the original is waste).
+pub fn ok_reply_owned(
+    id: Vec<u8>,
+    payload: Vec<Vec<u8>>,
+) -> Vec<Vec<u8>> {
+    let mut out: Vec<Vec<u8>> =
+        Vec::with_capacity(payload.len() + 2);
+    out.push(id);
+    out.push(b"ok".to_vec());
+    out.extend(payload);
     out
 }
 
@@ -821,7 +853,36 @@ pub fn is_batchable(name: &[u8]) -> bool {
     }
 }
 
+// Hot-name fast paths for the ack ops: the linear
+// OP_TABLE scan ran 3x per group-write frame (gate,
+// routing, apply_op read check). These lists mirror
+// OP_TABLE's write/group_write flags for the group
+// ops (every group op is a write and not a read);
+// anything else falls through to the table scan, so
+// the table stays the authority -- the self-test
+// pins the lists against every table row.
+fn is_group_write_name(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"kv_set"
+            | b"kv_delete"
+            | b"create_table"
+            | b"row_put"
+            | b"row_delete"
+            | b"row_replace"
+            | b"row_delete_keys"
+            | b"create_table_qualified"
+            | b"row_put_qualified"
+            | b"row_replace_qualified"
+            | b"row_delete_keys_qualified"
+            | b"row_delete_qualified"
+    )
+}
+
 pub fn is_write_op(name: &[u8]) -> bool {
+    if is_group_write_name(name) {
+        return true;
+    }
     match op_info(name) {
         Some(info) => info.write,
         None => false,
@@ -829,6 +890,9 @@ pub fn is_write_op(name: &[u8]) -> bool {
 }
 
 pub fn is_read_op(name: &[u8]) -> bool {
+    if is_group_write_name(name) {
+        return false;
+    }
     match op_info(name) {
         Some(info) => info.read,
         None => false,
@@ -836,6 +900,9 @@ pub fn is_read_op(name: &[u8]) -> bool {
 }
 
 pub fn is_group_write_op(name: &[u8]) -> bool {
+    if is_group_write_name(name) {
+        return true;
+    }
     match op_info(name) {
         Some(info) => info.group_write,
         None => false,
@@ -894,6 +961,15 @@ pub struct GateDecision {
     // Acked shutdown: caller unlinks the socket and exits
     // the daemon process after writing [reply].
     pub shutdown: bool,
+    // OP_TABLE classification of the dispatched op,
+    // copied out so the frame router does not rescan
+    // the table per flag. All false when not
+    // dispatching.
+    pub group_write: bool,
+    pub write: bool,
+    pub read: bool,
+    pub snapshot_read: bool,
+    pub fts_helper: bool,
 }
 
 fn gate_reply(reply: Vec<Vec<u8>>, keep: bool, shutdown: bool) -> GateDecision {
@@ -902,6 +978,11 @@ fn gate_reply(reply: Vec<Vec<u8>>, keep: bool, shutdown: bool) -> GateDecision {
         reply,
         keep,
         shutdown,
+        group_write: false,
+        write: false,
+        read: false,
+        snapshot_read: false,
+        fts_helper: false,
     }
 }
 
@@ -985,6 +1066,11 @@ pub fn gate_request(session: &mut Session, fields: &[Vec<u8>]) -> GateDecision {
             reply: Vec::new(),
             keep: true,
             shutdown: false,
+            group_write: info.group_write,
+            write: info.write,
+            read: info.read,
+            snapshot_read: info.snapshot_read,
+            fts_helper: info.fts_helper,
         },
         _ => gate_err(
             id,
@@ -2630,6 +2716,7 @@ use crate::db_persist;
 use crate::fts;
 use crate::lookup;
 use crate::sealed;
+use crate::store;
 use std::io::{Read, Write};
 use std::os::unix::fs::{
     FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
@@ -2707,10 +2794,13 @@ pub struct Server {
     pub sealed_evict_mark: usize,
     // Phase 312 poisoned resync error message.
     pub poisoned: Option<Vec<u8>>,
-    // Held serve-lock identity (db_path, ino, dev)
+    // Held serve-lock identity (lock path, ino, dev)
     // for the phase-302 intact check; None for
     // in-memory / embedded servers (no lock taken).
-    pub serve_lock: Option<(Vec<u8>, u64, u64)>,
+    // The lock path string is built once at acquire
+    // time: the intact check runs per ack and used
+    // to rebuild it (two allocations) every time.
+    pub serve_lock: Option<(String, u64, u64)>,
     // Main counterpart of Mount.deferred.
     pub deferred: bool,
 }
@@ -2991,9 +3081,18 @@ fn flush_participant(
     defer_checkpoint: bool,
 ) -> Result<FlushOutcome, Classified> {
     std::mem::swap(live, &mut pdb.db);
-    let target = match sealed_session {
-        Some(session) => session.work_path.clone(),
-        None => path_string(path),
+    let sealed_none = sealed_session.is_none();
+    // Borrow the target path instead of cloning it
+    // per ack; the lossy-owned form only for a
+    // non-UTF8 path (path_string's exact result).
+    let target: std::borrow::Cow<'_, str> = match sealed_session {
+        Some(session) => {
+            std::borrow::Cow::Borrowed(session.work_path.as_str())
+        }
+        None => match std::str::from_utf8(path) {
+            Ok(s) => std::borrow::Cow::Borrowed(s),
+            Err(_) => std::borrow::Cow::Owned(path_string(path)),
+        },
     };
     let saved = db_persist::save_classified(pdb, &target)
         .map_err(eng_err);
@@ -3001,9 +3100,15 @@ fn flush_participant(
     let mut checkpoint_due = false;
     let mut adopted = false;
     let mut deferred = false;
-    if saved.is_ok() && sealed_session.is_none() {
+    if saved.is_ok() && sealed_none {
         let (_, tail_bytes) = db_persist::journal_stats(pdb);
-        if tail_bytes as i64 >= checkpoint_threshold_now() {
+        // 16KiB is the smallest valid threshold
+        // (checkpoint_threshold_bytes' floor): a
+        // shorter tail crosses no setting, so the
+        // env knob need not be read on this ack.
+        if tail_bytes >= 16 * 1024
+            && tail_bytes as i64 >= checkpoint_threshold_now()
+        {
             if defer_checkpoint {
                 checkpoint_due = true;
             } else if let Ok(mut loaded) =
@@ -3038,8 +3143,9 @@ fn flush_participant(
     if let Some(session) = sealed_session {
         sealed::sealed_commit_work(session, &path_string(path))
             .map_err(sealed_err)?;
-        if session.committed_len >= checkpoint_threshold_now()
-            as usize
+        if session.committed_len >= 16 * 1024
+            && session.committed_len
+                >= checkpoint_threshold_now() as usize
         {
             checkpointed = true;
         }
@@ -3066,12 +3172,8 @@ pub fn main_tail_bytes(srv: &Server) -> i64 {
 pub fn serve_lock_intact_srv(srv: &Server) -> bool {
     match &srv.serve_lock {
         None => true,
-        Some((db_path, ino, dev)) => {
-            let mut lock_path = db_path.clone();
-            lock_path.extend_from_slice(b".serve.lock");
-            let lock_s =
-                String::from_utf8_lossy(&lock_path).into_owned();
-            match std::fs::metadata(&lock_s) {
+        Some((lock_path, ino, dev)) => {
+            match std::fs::metadata(lock_path) {
                 Ok(st) => st.ino() == *ino && st.dev() == *dev,
                 Err(_) => false,
             }
@@ -3090,10 +3192,34 @@ pub fn commit_gen(
     srv: &mut Server,
     defer_checkpoint: bool,
 ) -> Result<bool, Classified> {
-    if let Some(e) =
-        commit_lock_refusal(serve_lock_intact_srv(srv))
-    {
-        return Err(e);
+    commit_gen_inner(srv, defer_checkpoint, false)
+}
+
+// lock_prechecked: the caller already verified the
+// serve lock intact under this same srv lock +
+// write admission hold, microseconds before apply
+// (the group-commit batch guard, whose refusal
+// message is commit_lock_refusal's own). Re-statting
+// the lock here only re-asks that question; an
+// external deletion landing between the guard and
+// the fsync was already an ack race in the other
+// order (delete after this check, before fsync),
+// so the refusal contract -- a lock already gone
+// when the frame is judged refuses, journal
+// retained -- is unchanged. Every other caller
+// (txn commit, batch, dispatch write) keeps the
+// commit-time check.
+fn commit_gen_inner(
+    srv: &mut Server,
+    defer_checkpoint: bool,
+    lock_prechecked: bool,
+) -> Result<bool, Classified> {
+    if !lock_prechecked {
+        if let Some(e) =
+            commit_lock_refusal(serve_lock_intact_srv(srv))
+        {
+            return Err(e);
+        }
     }
     if !srv.persist {
         srv.dirty = false;
@@ -3106,35 +3232,46 @@ pub fn commit_gen(
     while i < srv.mounts.len() {
         if !srv.mounts[i].read_only {
             let mount = &mut srv.mounts[i];
-            let path = mount.path.clone();
-            let outcome = flush_participant(
-                &mut mount.pdb,
-                &mut mount.db,
-                &mut mount.sealed,
-                &path,
-                false,
-            )?;
+            // Split borrows: pdb/db/sealed/path are
+            // disjoint fields; no path clone per ack.
+            let outcome = {
+                let Mount {
+                    pdb,
+                    db,
+                    sealed: mount_sealed,
+                    path,
+                    ..
+                } = mount;
+                flush_participant(
+                    pdb,
+                    db,
+                    mount_sealed,
+                    path,
+                    false,
+                )?
+            };
             if outcome.adopted {
                 mount.deferred = outcome.deferred;
             }
         }
         i += 1;
     }
-    let db_path = srv.db_path.clone();
-    // Split borrows: pdb/db/sealed are disjoint
-    // fields, taken via raw field access in order.
+    // Split borrows: pdb/db/sealed/db_path are
+    // disjoint fields, taken via raw field access
+    // in order; no db_path clone per ack.
     let outcome = {
         let Server {
             pdb,
             db,
             sealed: sealed_session,
+            db_path,
             ..
         } = srv;
         flush_participant(
             pdb,
             db,
             sealed_session,
-            &db_path,
+            db_path,
             defer_checkpoint,
         )?
     };
@@ -4364,14 +4501,39 @@ fn eng_cell_field(cell: &EngCell) -> Vec<u8> {
     }
 }
 
+// One field -> engine cell, cell_of_field's exact
+// grammar/errors, without the intermediate Cell
+// (whose Text the to_eng conversion cloned again:
+// two allocations per text cell on every row_put).
+fn eng_cell_of_field(field: &[u8]) -> Result<EngCell, Classified> {
+    if field == b"N" {
+        return Ok(EngCell::Null);
+    }
+    if field.len() > 1 && field[0] == b'I' {
+        return match parse_ocaml_i64(&field[1..]) {
+            Some(i) => Ok(EngCell::Int(i)),
+            None => Err(other(&concat2(
+                b"bad int cell: ",
+                &bounded_echo(field),
+            ))),
+        };
+    }
+    if !field.is_empty() && field[0] == b'T' {
+        return Ok(EngCell::Text(field[1..].to_vec()));
+    }
+    Err(other(&concat2(
+        b"bad cell field: ",
+        &bounded_echo(field),
+    )))
+}
+
 fn eng_cells_of_fields(
     fields: &[Vec<u8>],
 ) -> Result<Vec<EngCell>, Classified> {
-    let cells = cells_of_fields(fields)?;
-    let mut out: Vec<EngCell> = Vec::new();
+    let mut out: Vec<EngCell> = Vec::with_capacity(fields.len());
     let mut i: usize = 0;
-    while i < cells.len() {
-        out.push(to_eng(&cells[i]));
+    while i < fields.len() {
+        out.push(eng_cell_of_field(&fields[i])?);
         i += 1;
     }
     Ok(out)
@@ -4413,7 +4575,21 @@ fn bool_payload(b: bool) -> Vec<Vec<u8>> {
 }
 
 fn count_payload(n: usize) -> Vec<Vec<u8>> {
-    vec![format!("{}", n).into_bytes()]
+    // Hand itoa: the delete/kv ack payload is a
+    // small count, format! machinery per ack is
+    // the expensive way to spell "1".
+    let mut buf = [0u8; 20];
+    let mut pos = buf.len();
+    let mut v = n;
+    loop {
+        pos -= 1;
+        buf[pos] = b'0' + (v % 10) as u8;
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    vec![buf[pos..].to_vec()]
 }
 
 // ---- lease JSONC value (duck_serve.ml:1341-1700) ----
@@ -5118,7 +5294,8 @@ fn pairs_of(
     op: &[u8],
     rest: &[Vec<u8>],
 ) -> Result<Vec<(Vec<u8>, EngCell)>, Classified> {
-    let mut out: Vec<(Vec<u8>, EngCell)> = Vec::new();
+    let mut out: Vec<(Vec<u8>, EngCell)> =
+        Vec::with_capacity(rest.len() / 2);
     let mut i: usize = 0;
     while i < rest.len() {
         if i + 1 >= rest.len() {
@@ -5126,7 +5303,7 @@ fn pairs_of(
             msg.extend_from_slice(b" needs col/cell pairs");
             return Err(other(&msg));
         }
-        let cell = to_eng(&cell_of_field(&rest[i + 1])?);
+        let cell = eng_cell_of_field(&rest[i + 1])?;
         out.push((rest[i].clone(), cell));
         i += 2;
     }
@@ -6317,6 +6494,11 @@ pub fn apply_op(
     // Direct callers (fts-serve apply, batch
     // sub-ops) get the same gate as dispatch.
     if any_deferred(srv) {
+        if deferred_health_materialize(srv, op, args) {
+            ensure_materialized(srv)?;
+        }
+    }
+    if any_deferred(srv) {
         match op {
             b"ping" | b"commit_stats" | b"identify"
             | b"attached"
@@ -6528,7 +6710,7 @@ pub fn apply_op(
             list_key_hashes_op(srv, &args[0], &args[1], &args[2..])
         }
         b"row_delete" if args.len() == 3 => {
-            let key = to_eng(&cell_of_field(&args[2])?);
+            let key = eng_cell_of_field(&args[2])?;
             srv.dirty = true;
             let n = db_engine::delete_by_key_classified(
                 &mut srv.db,
@@ -6950,7 +7132,7 @@ pub fn apply_op(
             )
         }
         b"row_delete_qualified" if args.len() == 3 => {
-            let key = to_eng(&cell_of_field(&args[2])?);
+            let key = eng_cell_of_field(&args[2])?;
             let (mount, table) =
                 qualified_write_target(srv, &args[0])?;
             srv.dirty = true;
@@ -7190,25 +7372,44 @@ fn cells2_key_cells(
     out
 }
 
+// Borrowed table_columns: the engine form clones
+// the column list; the delete ack path only reads
+// it for the existence check.
+fn table_columns_ref<'a>(
+    db: &'a db_engine::Db,
+    table: &[u8],
+) -> Option<&'a Vec<Vec<u8>>> {
+    let mut i: usize = 0;
+    while i < db.tables.len() {
+        if db.tables[i].name == table {
+            return Some(&db.tables[i].columns);
+        }
+        i += 1;
+    }
+    None
+}
+
 fn row_delete_keys_op(
     srv: &mut Server,
     table: &[u8],
     nkeys_s: &[u8],
     rest: &[Vec<u8>],
 ) -> Payload {
-    let columns = db_engine::table_columns(&srv.db, table);
-    let nkeys = parse_ocaml_int(nkeys_s);
-    let (columns, nkeys) = match (columns, nkeys) {
-        (None, _) => {
+    // Error order: no-such-table before bad nkeys.
+    let columns = match table_columns_ref(&srv.db, table) {
+        None => {
             return Err(other(&concat2(b"no such table: ", table)));
         }
-        (Some(_), None) => {
+        Some(c) => c,
+    };
+    let nkeys = match parse_ocaml_int(nkeys_s) {
+        None => {
             return Err(other(&concat2(
                 b"bad row_delete_keys nkeys: ",
                 nkeys_s,
             )));
         }
-        (Some(c), Some(n)) => (c, n),
+        Some(n) => n,
     };
     if nkeys < 1 || rest.len() as i64 != 2 * nkeys {
         return Err(other(
@@ -7218,7 +7419,7 @@ fn row_delete_keys_op(
     let pairs = pairs_of(b"row_delete_keys", rest)?;
     let mut i: usize = 0;
     while i < pairs.len() {
-        if db_engine::column_index(&columns, &pairs[i].0).is_none() {
+        if db_engine::column_index(columns, &pairs[i].0).is_none() {
             return Err(other(&concat2(
                 b"no such column: ",
                 &pairs[i].0,
@@ -8063,16 +8264,137 @@ fn apply_idem(
 
 // Live vanished/shrunk/lock kind (phases 301/302)
 // from the held lock identity + S1 base state.
+// One base stat answers both base questions (the
+// base_vanished/base_shrunk pair statted the same
+// path twice per ack, and eagerly even for sealed
+// mains, which vanished_kind exempts): vanished is
+// the stat failing, shrunk is the same stat's size
+// under base_len on the held inode -- exactly the
+// two persist predicates over one observation.
 pub fn vanished_kind_srv(srv: &Server) -> VanishedKind {
+    if !serve_lock_intact_srv(srv) {
+        return VanishedKind::LockVanished;
+    }
+    if srv.sealed.is_some() || !srv.persist {
+        return VanishedKind::None;
+    }
     let path = path_string(&srv.db_path);
-    vanished_kind(
-        serve_lock_intact_srv(srv),
-        srv.sealed.is_some(),
-        srv.persist
-            && db_persist::base_vanished(&srv.pdb, &path),
-        srv.persist
-            && db_persist::base_shrunk(&srv.pdb, &path),
-    )
+    let established = match &srv.pdb.base_path {
+        Some(p) => *p == path && srv.pdb.base_len > 0,
+        None => false,
+    };
+    if !established {
+        return VanishedKind::None;
+    }
+    match std::fs::metadata(&path) {
+        Err(_) => VanishedKind::BaseVanished,
+        Ok(m) => {
+            let shrunk = (m.len() as usize) < srv.pdb.base_len
+                && match srv.pdb.base_ino {
+                    None => true,
+                    Some(ino) => ino == m.ino(),
+                };
+            if shrunk {
+                VanishedKind::BaseShrunk
+            } else {
+                VanishedKind::None
+            }
+        }
+    }
+}
+
+// Batch6 deferred health gate: stats/commit_stats/
+// attached must not answer shell counts over a
+// vanished/shrunk/corrupt deferred base. Decision
+// table lives in store::deferred_light_op_decision;
+// here we only gather health inputs per deferred
+// participant (main + mounts). Ping/identify keep
+// the OCaml liveness exemption; kv_get/row_get
+// probe per table inside the lazy path.
+fn participant_health(
+    pdb: &db_persist::PersistDb,
+    path: &[u8],
+    sealed: bool,
+    lock_intact: bool,
+) -> store::DeferredBaseHealth {
+    let path_s = path_string(path);
+    let established = match &pdb.base_path {
+        Some(p) => *p == path_s && pdb.base_len > 0,
+        None => false,
+    };
+    if !established || sealed {
+        return store::deferred_base_health(
+            lock_intact, sealed, false, false, true,
+        );
+    }
+    match db_persist::base_stat_of(&path_s) {
+        None => store::deferred_base_health(
+            lock_intact, false, true, false, false,
+        ),
+        Some(st) => {
+            let shrunk = st.1 < pdb.base_len
+                && match pdb.base_ino {
+                    None => true,
+                    Some(ino) => ino == st.0,
+                };
+            let digest = !shrunk
+                && db_persist::base_digest_matches(
+                    pdb, &path_s, &st,
+                );
+            store::deferred_base_health(
+                lock_intact, false, false, shrunk, digest,
+            )
+        }
+    }
+}
+
+fn deferred_health_materialize(
+    srv: &Server,
+    op: &[u8],
+    args: &[Vec<u8>],
+) -> bool {
+    if !any_deferred(srv) {
+        return false;
+    }
+    let op_s = match std::str::from_utf8(op) {
+        Ok(s) => s,
+        Err(_) => return false,
+    };
+    let lock_intact = serve_lock_intact_srv(srv);
+    let mut health = store::DeferredBaseHealth::Healthy;
+    if srv.deferred && srv.persist {
+        health = participant_health(
+            &srv.pdb,
+            &srv.db_path,
+            srv.sealed.is_some(),
+            lock_intact,
+        );
+    }
+    if health == store::DeferredBaseHealth::Healthy {
+        for m in srv.mounts.iter() {
+            if m.deferred {
+                health = participant_health(
+                    &m.pdb,
+                    &m.path,
+                    m.sealed.is_some(),
+                    lock_intact,
+                );
+                if health
+                    != store::DeferredBaseHealth::Healthy
+                {
+                    break;
+                }
+            }
+        }
+    }
+    store::deferred_light_op_decision(
+        op_s, args.len(), true, &health,
+    ) == store::DeferredLightOp::MaterializeFirst
+        && matches!(
+            op,
+            b"stats" | b"commit_stats" | b"attached"
+        )
+        && args.is_empty()
 }
 
 // Poisoned resync attempt (phase 312 recover):
@@ -8139,11 +8461,21 @@ pub fn dispatch_frame(
             }
         }
     }
-    if let Some(e) = dispatch_guard_error(
-        op,
-        None,
-        &vanished_kind_srv(srv),
-    ) {
+    // The vanished kind is only consulted for
+    // batch/idem/write/group-write frames
+    // (dispatch_guard_error's own gate); computing
+    // it unconditionally statted the lock and base
+    // on every ping/read frame too.
+    let vanished = if op == b"batch"
+        || op == b"idem"
+        || is_write_op(op)
+        || is_group_write_op(op)
+    {
+        vanished_kind_srv(srv)
+    } else {
+        VanishedKind::None
+    };
+    if let Some(e) = dispatch_guard_error(op, None, &vanished) {
         return Err(e);
     }
     if let Some(e) = dispatch_shape_error(op, args, in_txn) {
@@ -8160,7 +8492,9 @@ pub fn dispatch_frame(
     // before begin/savepoint/guard capture. In a
     // transaction deferred is already false (begin
     // passed this gate), so this is a no-op there.
-    if !lazy_fast_op(op, args) {
+    if !lazy_fast_op(op, args)
+        || deferred_health_materialize(srv, op, args)
+    {
         ensure_materialized(srv)?;
     }
     match op {
@@ -8678,6 +9012,16 @@ pub struct GcState {
     pub queue: Vec<GcRequest>,
     pub results: Vec<(u64, Payload)>,
     pub leader: bool,
+    // Threads parked on gc_c (group_write waiters).
+    // Deliver / leader-handoff notify only when
+    // nonzero: an unconditional notify_all is a
+    // futex syscall per ack even for a lone writer
+    // nobody is waiting on. Counted under the gc
+    // mutex before waiting, so a deliverer holding
+    // the mutex either sees the waiter (and wakes
+    // it) or the waiter has not parked yet and will
+    // see the delivered result / cleared leader.
+    pub waiters: usize,
     pub last_batch: usize,
     // Largest batch delivered so far: the proven
     // concurrency the gather window waits for.
@@ -8717,6 +9061,7 @@ impl SharedServer {
                 queue: Vec::new(),
                 results: Vec::new(),
                 leader: false,
+                waiters: 0,
                 last_batch: 0,
                 max_batch: 0,
                 contended_until_ms: 0,
@@ -8745,7 +9090,13 @@ impl SharedServer {
     pub fn rw_unlock_read(&self) {
         let mut g = self.rw.lock();
         g.readers -= 1;
-        if g.readers == 0 {
+        // Only a waiting writer can proceed when the
+        // last reader leaves (waiting readers are
+        // blocked by that writer, not by readers);
+        // notify only then, not a futex per frame.
+        // Waiters count themselves under this mutex
+        // before parking, so none can be missed.
+        if g.readers == 0 && g.writers_waiting > 0 {
             self.rw_c.notify_all();
         }
     }
@@ -8763,7 +9114,15 @@ impl SharedServer {
     pub fn rw_unlock_write(&self) {
         let mut g = self.rw.lock();
         g.writer = false;
-        self.rw_c.notify_all();
+        // Notify only when someone is parked: the
+        // lone-writer ack path paid a futex wake
+        // syscall here with zero waiters. A waiter
+        // counts itself under this mutex before
+        // parking; one that has not counted yet will
+        // observe writer == false and never park.
+        if g.readers_waiting > 0 || g.writers_waiting > 0 {
+            self.rw_c.notify_all();
+        }
     }
 
     // Queued readers + non-group writers (yield /
@@ -8799,13 +9158,24 @@ fn gc_run_batch(
         fts_touch(&mut *srv);
         // Guards rechecked at apply time: state may
         // have poisoned / vanished while queued.
+        // The vanished arm also proves the serve
+        // lock intact for the commit below (same
+        // srv lock + write admission hold), so the
+        // commit need not stat it again; the
+        // poisoned-recovery arm proves no such
+        // thing and keeps the commit-time check.
+        let mut lock_prechecked = false;
         let refusal = if srv.poisoned.is_some() {
             recover_poisoned(&mut srv)
         } else {
-            vanished_refusal(&vanished_kind_srv(&srv))
+            let kind = vanished_kind_srv(&srv);
+            lock_prechecked =
+                !matches!(kind, VanishedKind::LockVanished);
+            vanished_refusal(&kind)
         };
         let apply_t0 = Instant::now();
-        let mut applied: Vec<Payload> = Vec::new();
+        let mut applied: Vec<Payload> =
+            Vec::with_capacity(batch.len());
         if let Some(e) = refusal {
             let mut i: usize = 0;
             while i < batch.len() {
@@ -8828,8 +9198,15 @@ fn gc_run_batch(
                 // concurrent writes still land.
                 let guard = write_guard_begin(&mut srv, false);
                 let dirty_before = srv.dirty;
+                // Clone only when there is something
+                // to restore (the steady ack path has
+                // no pending FTS refresh).
                 let pending_before =
-                    srv.fts_pending_refresh.clone();
+                    if srv.fts_pending_refresh.is_empty() {
+                        None
+                    } else {
+                        Some(srv.fts_pending_refresh.clone())
+                    };
                 let result = apply_op(
                     &mut srv,
                     &batch[i].op,
@@ -8843,7 +9220,8 @@ fn gc_run_batch(
                     Err(e) => {
                         write_guard_rollback(&mut srv, guard);
                         srv.dirty = dirty_before;
-                        srv.fts_pending_refresh = pending_before;
+                        srv.fts_pending_refresh =
+                            pending_before.unwrap_or_default();
                         applied.push(Err(e));
                     }
                 }
@@ -8854,7 +9232,11 @@ fn gc_run_batch(
             apply_t0.elapsed().as_millis() as i64;
         let commit_t0 = Instant::now();
         let results: Vec<Payload> = if srv.dirty {
-            match commit_gen(&mut srv, true) {
+            match commit_gen_inner(
+                &mut srv,
+                true,
+                lock_prechecked,
+            ) {
                 Ok(due) => {
                     checkpoint_due = due;
                     applied
@@ -8893,16 +9275,17 @@ fn gc_run_batch(
             if batch.len() > gc.max_batch {
                 gc.max_batch = batch.len();
             }
+            // Move payloads into the results queue
+            // (cloning each ack payload only to drop
+            // the original was pure allocation).
             let mut i: usize = 0;
-            while i < batch.len() {
-                let result = match &results[i] {
-                    Ok(payload) => Ok(payload.clone()),
-                    Err(e) => Err(e.clone()),
-                };
+            for result in results.into_iter() {
                 gc.results.push((batch[i].seq, result));
                 i += 1;
             }
-            shared.gc_c.notify_all();
+            if gc.waiters > 0 {
+                shared.gc_c.notify_all();
+            }
         }
     }
     shared.rw_unlock_write();
@@ -8930,10 +9313,10 @@ fn gc_yield_to_waiters(shared: &SharedServer) {
 
 fn gc_drain(shared: &SharedServer) -> Vec<GcRequest> {
     let mut gc = shared.gc.lock();
+    // Swap the whole queue out (remove(0) per
+    // request was O(batch^2) shifting).
     let mut batch: Vec<GcRequest> = Vec::new();
-    while !gc.queue.is_empty() {
-        batch.push(gc.queue.remove(0));
-    }
+    std::mem::swap(&mut batch, &mut gc.queue);
     batch
 }
 
@@ -8987,37 +9370,54 @@ fn gc_gather_wait(
 fn gc_lead(shared: &std::sync::Arc<SharedServer>) {
     let mut batches_done: usize = 0;
     loop {
-        let (empty, last_batch, max_batch, contended_until) = {
+        // One lock for the tenure check and the
+        // drain (was two, plus an unconditional
+        // notify on the way out).
+        let (mut batch, last_batch, max_batch, contended_until) = {
             let mut gc = shared.gc.lock();
             let empty = gc.queue.is_empty();
             if empty
                 || !gc_leader_continues(empty, batches_done)
             {
                 gc.leader = false;
-                shared.gc_c.notify_all();
+                if gc.waiters > 0 {
+                    shared.gc_c.notify_all();
+                }
+                return;
             }
+            let mut batch: Vec<GcRequest> = Vec::new();
+            std::mem::swap(&mut batch, &mut gc.queue);
             (
-                empty,
+                batch,
                 gc.last_batch,
                 gc.max_batch,
                 gc.contended_until_ms,
             )
         };
-        if empty || !gc_leader_continues(empty, batches_done) {
-            return;
-        }
-        let mut batch = gc_drain(shared);
-        let gather_us = gc_gather_pause_us(
-            batch.len(),
-            last_batch,
-            now_ms(),
-            contended_until,
-            gc_gather_us(
-                env_raw("OPENCODE_DUCK_GC_GATHER_MS")
-                    .as_deref()
-                    .map(|s| s.as_bytes()),
-            ),
-        );
+        // The gather knob is only consulted when
+        // gathering could arm at all (batch under
+        // the gate and concurrency proven -- the
+        // gc_gather_pause_us conditions minus the
+        // knob itself); a lone writer never reads
+        // the env on its ack path.
+        let now = now_ms();
+        let gather_us = if batch.len() < GC_GATHER_BATCH_GATE
+            && (last_batch > 1 || now < contended_until)
+        {
+            gc_gather_pause_us(
+                batch.len(),
+                last_batch,
+                now,
+                contended_until,
+                gc_gather_us(
+                    env_raw("OPENCODE_DUCK_GC_GATHER_MS")
+                        .as_deref()
+                        .map(|s| s.as_bytes()),
+                ),
+            )
+        } else {
+            0
+        };
         if gather_us > 0 {
             let target = gc_gather_target(
                 batch.len(),
@@ -9047,7 +9447,24 @@ pub fn group_write(
     op: &[u8],
     args: &[Vec<u8>],
 ) -> Payload {
-    let seq = {
+    group_write_owned(shared, op.to_vec(), args.to_vec())
+}
+
+// Owned form: the frame router already owns the
+// decoded op/args, so enqueueing moves them
+// instead of cloning every field a second time.
+// Enqueue and leader election share one lock hold:
+// a writer that finds no leader becomes it in the
+// same hold (the old shape unlocked, relocked,
+// searched the results, then elected). Contention
+// arming still keys on the leader state observed
+// at enqueue, before this writer takes the role.
+pub fn group_write_owned(
+    shared: &std::sync::Arc<SharedServer>,
+    op: Vec<u8>,
+    args: Vec<Vec<u8>>,
+) -> Payload {
+    let (seq, lead_now) = {
         let mut gc = shared.gc.lock();
         let seq = gc.next_seq;
         gc.next_seq += 1;
@@ -9056,13 +9473,16 @@ pub fn group_write(
             now_ms(),
             gc.contended_until_ms,
         );
-        gc.queue.push(GcRequest {
-            seq,
-            op: op.to_vec(),
-            args: args.to_vec(),
-        });
-        seq
+        gc.queue.push(GcRequest { seq, op, args });
+        let lead_now = !gc.leader;
+        if lead_now {
+            gc.leader = true;
+        }
+        (seq, lead_now)
     };
+    if lead_now {
+        gc_lead(shared);
+    }
     loop {
         let mut gc = shared.gc.lock();
         let mut found: Option<usize> = None;
@@ -9079,7 +9499,10 @@ pub fn group_write(
             return result;
         }
         if gc.leader {
-            drop(shared.gc_c.wait(gc));
+            gc.waiters += 1;
+            gc = shared.gc_c.wait(gc);
+            gc.waiters -= 1;
+            drop(gc);
         } else {
             gc.leader = true;
             drop(gc);
@@ -9529,8 +9952,175 @@ fn read_exact_conn(
     true
 }
 
-fn write_reply(stream: &mut UnixStream, fields: &[Vec<u8>]) -> bool {
-    stream.write_all(&encode_frame(fields)).is_ok()
+fn write_reply(
+    stream: &mut UnixStream,
+    fields: &[Vec<u8>],
+    buf: &mut Vec<u8>,
+) -> bool {
+    encode_frame_into(buf, fields);
+    let ok = stream.write_all(buf).is_ok();
+    // Retain bound (frame_buf_reset_len): a huge
+    // reply must not pin its buffer for the
+    // connection's lifetime.
+    let reset = frame_buf_reset_len(buf.capacity());
+    if reset < buf.capacity() {
+        buf.truncate(reset);
+        buf.shrink_to(reset);
+    }
+    ok
+}
+
+// Per-connection frame buffer. The old loop read
+// the 4-byte header and the payload in two reads
+// (plus a setsockopt arming the payload deadline,
+// plus a fresh payload allocation) for every ack;
+// a synchronous client sends the whole frame in
+// one write, so one buffered read now takes
+// header+payload together and any pipelined bytes
+// stay buffered for the next frame. Deadlines are
+// unchanged in shape: header fills ride the
+// hello/idle bound, payload fills the conn bound,
+// and a fill that times out or hits EOF ends the
+// connection exactly as read_exact_conn did. The
+// read timeout is re-armed only when its
+// whole-ms value changes (SO_RCVTIMEO counts from
+// each recv, so re-setting the same duration was
+// a pure syscall); a slow drip still re-arms as
+// the remaining bound shrinks past each ms.
+#[derive(Drop)]
+struct ConnBuf {
+    buf: Vec<u8>,
+    start: usize,
+    len: usize,
+    // Last read-timeout armed on the socket, ms;
+    // -1 = unknown (never armed, or read_exact_conn
+    // armed its own).
+    armed_ms: i64,
+}
+
+impl ConnBuf {
+    fn new() -> ConnBuf {
+        ConnBuf {
+            buf: vec![0u8; 8192],
+            start: 0,
+            len: 0,
+            armed_ms: -1,
+        }
+    }
+
+    fn avail(&self) -> usize {
+        self.len - self.start
+    }
+
+    fn slice(&self) -> &[u8] {
+        &self.buf[self.start..self.len]
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.start += n;
+        if self.start >= self.len {
+            self.start = 0;
+            self.len = 0;
+            // A large in-memory frame grew the
+            // buffer; do not pin it between frames.
+            if self.buf.len() > FRAME_BUF_RESET_BYTES {
+                self.buf.resize(8192, 0);
+                self.buf.shrink_to(8192);
+            }
+        }
+    }
+
+    // One read into the spare capacity; false =
+    // EOF / timeout / error (connection ends).
+    fn fill(
+        &mut self,
+        stream: &mut UnixStream,
+        deadline: Option<Instant>,
+    ) -> bool {
+        if self.buf.len() - self.len < 8192 {
+            if self.start > 0 {
+                self.buf.copy_within(self.start..self.len, 0);
+                self.len -= self.start;
+                self.start = 0;
+            }
+            if self.buf.len() - self.len < 8192 {
+                let want = self.len + 8192;
+                self.buf.resize(want, 0);
+            }
+        }
+        loop {
+            if let Some(d) = deadline {
+                let now = Instant::now();
+                if now >= d {
+                    return false;
+                }
+                // Ceil to whole ms: the armed value
+                // for a fresh conn bound is conn_ms
+                // itself, so steady frames skip the
+                // setsockopt entirely.
+                let remain_us =
+                    d.duration_since(now).as_micros() as i64;
+                let ms = ((remain_us + 999) / 1000).max(1);
+                if ms != self.armed_ms {
+                    let _ = stream.set_read_timeout(Some(
+                        Duration::from_millis(ms as u64),
+                    ));
+                    self.armed_ms = ms;
+                }
+            }
+            match stream.read(&mut self.buf[self.len..]) {
+                Ok(0) => return false,
+                Ok(n) => {
+                    self.len += n;
+                    return true;
+                }
+                Err(e)
+                    if e.kind()
+                        == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(_) => return false,
+            }
+        }
+    }
+
+    fn ensure(
+        &mut self,
+        stream: &mut UnixStream,
+        n: usize,
+        deadline: Option<Instant>,
+    ) -> bool {
+        while self.avail() < n {
+            if !self.fill(stream, deadline) {
+                return false;
+            }
+        }
+        true
+    }
+
+    // Fill [out] exactly: buffered bytes first,
+    // then read_exact_conn for the rest (large
+    // frame paths). Pipelined bytes past [out]
+    // stay buffered.
+    fn read_exact_into(
+        &mut self,
+        stream: &mut UnixStream,
+        out: &mut [u8],
+        deadline: Option<Instant>,
+    ) -> bool {
+        let from_buf = self.avail().min(out.len());
+        if from_buf > 0 {
+            out[..from_buf]
+                .copy_from_slice(&self.slice()[..from_buf]);
+            self.consume(from_buf);
+        }
+        if from_buf == out.len() {
+            return true;
+        }
+        self.armed_ms = -1;
+        read_exact_conn(stream, &mut out[from_buf..], deadline)
+    }
 }
 
 #[derive(Drop, PartialEq, Eq)]
@@ -9577,6 +10167,7 @@ fn run_batch_bytes(
     sess: &mut ConnSession,
     stream: &mut UnixStream,
     payload: &[u8],
+    reply_buf: &mut Vec<u8>,
 ) -> bool {
     let args_pos = match batch_args_pos(payload) {
         Some(pos) => pos,
@@ -9585,14 +10176,14 @@ fn run_batch_bytes(
     let mut src = BatchSource::Bytes(payload.to_vec());
     if let Err(e) = validate_source_fields(&mut src) {
         let id = id_of_payload(payload);
-        let _ = write_reply(stream, &err_reply(&id, &e));
+        let _ = write_reply(stream, &err_reply(&id, &e), reply_buf);
         let _ = stream.shutdown(std::net::Shutdown::Write);
         return false;
     }
     let id_len = u32_at(payload, 0);
     let id = payload[4..4 + id_len].to_vec();
     if let Some(e) = poisoned_precheck(shared, sess, b"batch") {
-        return write_reply(stream, &err_reply(&id, &e));
+        return write_reply(stream, &err_reply(&id, &e), reply_buf);
     }
     let in_txn = sess.txn.is_some();
     if !in_txn {
@@ -9621,7 +10212,7 @@ fn run_batch_bytes(
     if !in_txn {
         shared.rw_unlock_write();
     }
-    write_reply(stream, &reply)
+    write_reply(stream, &reply, reply_buf)
 }
 
 // Common frame tail: decode, hello gate, poisoned
@@ -9635,19 +10226,20 @@ fn process_frame(
     sess: &mut ConnSession,
     stream: &mut UnixStream,
     payload: &[u8],
+    reply_buf: &mut Vec<u8>,
 ) -> FrameOutcome {
-    let fields = match decode_request_payload(payload) {
+    let mut fields = match decode_request_payload(payload) {
         Ok(f) => f,
         Err(e) => {
             let id = id_of_payload(payload);
-            let _ = write_reply(stream, &err_reply(&id, &e));
+            let _ = write_reply(stream, &err_reply(&id, &e), reply_buf);
             let _ = stream.shutdown(std::net::Shutdown::Write);
             return FrameOutcome::Closed;
         }
     };
     let decision = gate_request(&mut sess.gate, &fields);
     if !decision.dispatch {
-        if !write_reply(stream, &decision.reply) {
+        if !write_reply(stream, &decision.reply, reply_buf) {
             return FrameOutcome::Closed;
         }
         if decision.shutdown {
@@ -9658,9 +10250,13 @@ fn process_frame(
         }
         return FrameOutcome::Continue;
     }
-    let id = fields[0].clone();
-    let op = fields[1].clone();
-    let args = fields[2..].to_vec();
+    // Move id/op/args out of the decoded fields
+    // (cloning all three, then cloning op/args
+    // again into the group queue, was 2x field
+    // copies per ack).
+    let args = fields.split_off(2);
+    let op = fields.pop().unwrap_or_default();
+    let id = fields.pop().unwrap_or_default();
     let in_txn = sess.txn.is_some();
     // Group writes enqueue without touching the srv
     // mutex first: the leader holds it through apply
@@ -9675,10 +10271,10 @@ fn process_frame(
     // so enqueueing first changes only the race
     // window: state is judged at apply, and a base
     // restored before apply no longer refuses.
-    let group_candidate = !in_txn && is_group_write_op(&op);
+    let group_candidate = !in_txn && decision.group_write;
     if !group_candidate {
         if let Some(e) = poisoned_precheck(shared, sess, &op) {
-            if !write_reply(stream, &err_reply(&id, &e)) {
+            if !write_reply(stream, &err_reply(&id, &e), reply_buf) {
                 return FrameOutcome::Closed;
             }
             return FrameOutcome::Continue;
@@ -9707,14 +10303,14 @@ fn process_frame(
                 Ok(frames) => {
                     let mut i: usize = 0;
                     while i < frames.len() {
-                        if !write_reply(stream, &frames[i]) {
+                        if !write_reply(stream, &frames[i], reply_buf) {
                             return FrameOutcome::Closed;
                         }
                         i += 1;
                     }
                 }
                 Err(e) => {
-                    if !write_reply(stream, &err_reply(&id, &e)) {
+                    if !write_reply(stream, &err_reply(&id, &e), reply_buf) {
                         return FrameOutcome::Closed;
                     }
                 }
@@ -9727,12 +10323,12 @@ fn process_frame(
     // Poisoned/vanished guards run in the leader
     // (see group_candidate above).
     if group_candidate {
-        let result = group_write(shared, &op, &args);
+        let result = group_write_owned(shared, op, args);
         let reply = match result {
-            Ok(payload) => ok_reply(&id, &payload),
+            Ok(payload) => ok_reply_owned(id, payload),
             Err(e) => err_reply(&id, &e),
         };
-        if !write_reply(stream, &reply) {
+        if !write_reply(stream, &reply, reply_buf) {
             return FrameOutcome::Closed;
         }
         return FrameOutcome::Continue;
@@ -9764,12 +10360,12 @@ fn process_frame(
                 || op == b"fts_create"
                 || op == b"attach"
                 || op == b"detach"
-                || is_write_op(&op)));
+                || decision.write));
     let read_admission = !in_txn
         && !write_admission
-        && (is_read_op(&op)
-            || is_fts_helper_op(&op)
-            || is_snapshot_read_op(&op));
+        && (decision.read
+            || decision.fts_helper
+            || decision.snapshot_read);
     if write_admission {
         shared.rw_lock_write();
     } else if read_admission {
@@ -9799,10 +10395,10 @@ fn process_frame(
         shared.rw_unlock_write();
     }
     let reply = match result {
-        Ok(payload) => ok_reply(&id, &payload),
+        Ok(payload) => ok_reply_owned(id, payload),
         Err(e) => err_reply(&id, &e),
     };
-    if !write_reply(stream, &reply) {
+    if !write_reply(stream, &reply, reply_buf) {
         return FrameOutcome::Closed;
     }
     FrameOutcome::Continue
@@ -9862,13 +10458,14 @@ fn handle_client_frames(
     let hello_bound = hello_bound_ms(conn_ms, idle_ms);
     let mut first_frame = true;
     let mut spool_counter: u64 = 0;
+    let mut cbuf = ConnBuf::new();
+    let mut reply_buf: Vec<u8> = Vec::new();
     loop {
-        // Idle-close wait between frames: std has no
-        // peek, so the idle bound rides the header
-        // read; a timeout with zero header bytes is
-        // the proof-frame case, a partial header is
-        // a plain drop (OCaml select shape differs
-        // only there).
+        // Idle-close wait between frames: the idle
+        // bound rides the header fill; a timeout
+        // before the header completes is the
+        // proof-frame case (OCaml select shape
+        // differs only on a partial header).
         let idle_wait = if sess.gate.greeted
             && sess.txn.is_none()
         {
@@ -9881,16 +10478,17 @@ fn handle_client_frames(
                 Instant::now()
                     + Duration::from_millis(hello_bound as u64),
             )
-        } else if conn_ms > 0 {
+        } else {
             // Armed at first byte in OCaml; arming at
             // frame start is the same bound for a
             // client that sends nothing (idle-close
             // above already waited when configured).
-            None
-        } else {
+            // No header deadline here also preserves
+            // the inherited socket timeout from the
+            // previous payload fill, as the old
+            // two-read loop did.
             None
         };
-        let mut hdr = [0u8; 4];
         let hdr_deadline = match (deadline, idle_wait) {
             (Some(d), _) => Some(d),
             (None, Some(idle)) => Some(
@@ -9899,15 +10497,18 @@ fn handle_client_frames(
             ),
             (None, None) => None,
         };
-        if !read_exact_conn(stream, &mut hdr, hdr_deadline) {
+        if !cbuf.ensure(stream, 4, hdr_deadline) {
             if idle_wait.is_some() && sess.gate.greeted {
-                let _ =
-                    write_reply(stream, &idle_close_reply());
+                let _ = write_reply(
+                    stream,
+                    &idle_close_reply(),
+                    &mut reply_buf,
+                );
             }
             return ConnEnd::Closed;
         }
         first_frame = false;
-        let payload_len = u32_at(&hdr, 0);
+        let payload_len = u32_at(cbuf.slice(), 0);
         if payload_len > MAX_FRAME_BYTES {
             // read_frame error: err frame id "0",
             // then half-close + drain (phase 306
@@ -9915,6 +10516,7 @@ fn handle_client_frames(
             let _ = write_reply(
                 stream,
                 &err_reply(b"0", &other(b"frame over size bound")),
+                &mut reply_buf,
             );
             let _ = stream.shutdown(std::net::Shutdown::Write);
             return ConnEnd::Closed;
@@ -9935,11 +10537,11 @@ fn handle_client_frames(
             && sess.gate.greeted
         {
             let chunk = payload_len.min(FRAME_PEEK_BYTES);
-            let mut peek = vec![0u8; chunk];
-            if !read_exact_conn(stream, &mut peek, frame_deadline)
-            {
+            if !cbuf.ensure(stream, 4 + chunk, frame_deadline) {
                 return ConnEnd::Closed;
             }
+            let peek = cbuf.slice()[4..4 + chunk].to_vec();
+            cbuf.consume(4 + chunk);
             if let Some(args_pos) = batch_args_pos(&peek) {
                 spool_counter += 1;
                 let spool_path = format!(
@@ -9959,9 +10561,22 @@ fn handle_client_frames(
                     let _ = std::fs::remove_file(&spool_path);
                     let mut ok = file.write_all(&peek).is_ok();
                     let mut remaining = payload_len - chunk;
+                    // Buffered bytes first (pipelined
+                    // past the frame stays buffered),
+                    // then stream the rest.
+                    while ok && remaining > 0 && cbuf.avail() > 0 {
+                        let want =
+                            remaining.min(cbuf.avail());
+                        ok = file
+                            .write_all(&cbuf.slice()[..want])
+                            .is_ok();
+                        cbuf.consume(want);
+                        remaining -= want;
+                    }
                     let mut buf = vec![0u8; FRAME_PEEK_BYTES];
                     while ok && remaining > 0 {
                         let want = remaining.min(buf.len());
+                        cbuf.armed_ms = -1;
                         if !read_exact_conn(
                             stream,
                             &mut buf[..want],
@@ -9988,6 +10603,7 @@ fn handle_client_frames(
                                 let _ = write_reply(
                                     stream,
                                     &err_reply(&id, &e),
+                                    &mut reply_buf,
                                 );
                                 let _ = stream.shutdown(
                                     std::net::Shutdown::Write,
@@ -10050,7 +10666,11 @@ fn handle_client_frames(
                                 }
                             }
                         };
-                        if !write_reply(stream, &reply) {
+                        if !write_reply(
+                            stream,
+                            &reply,
+                            &mut reply_buf,
+                        ) {
                             return ConnEnd::Closed;
                         }
                         continue;
@@ -10064,7 +10684,7 @@ fn handle_client_frames(
                 // fallback, same semantics.
                 let mut payload = peek;
                 payload.resize(payload_len, 0);
-                if !read_exact_conn(
+                if !cbuf.read_exact_into(
                     stream,
                     &mut payload[chunk..],
                     frame_deadline,
@@ -10072,7 +10692,11 @@ fn handle_client_frames(
                     return ConnEnd::Closed;
                 }
                 if !run_batch_bytes(
-                    shared, sess, stream, &payload,
+                    shared,
+                    sess,
+                    stream,
+                    &payload,
+                    &mut reply_buf,
                 ) {
                     return ConnEnd::Closed;
                 }
@@ -10080,19 +10704,19 @@ fn handle_client_frames(
             }
             let mut payload = peek;
             payload.resize(payload_len, 0);
-            if !read_exact_conn(
+            if !cbuf.read_exact_into(
                 stream,
                 &mut payload[chunk..],
                 frame_deadline,
             ) {
                 return ConnEnd::Closed;
             }
-            // fall through with payload below via a
-            // scoped re-entry: decode + gate + dispatch
-            // is shared, so stash and jump by handling
-            // here through the common tail function.
             match process_frame(
-                shared, sess, stream, &payload,
+                shared,
+                sess,
+                stream,
+                &payload,
+                &mut reply_buf,
             ) {
                 FrameOutcome::Continue => continue,
                 FrameOutcome::Closed => {
@@ -10103,22 +10727,42 @@ fn handle_client_frames(
                 }
             }
         }
-        let mut payload = vec![0u8; payload_len];
-        if !read_exact_conn(stream, &mut payload, frame_deadline)
-        {
+        if !cbuf.ensure(stream, 4 + payload_len, frame_deadline) {
             return ConnEnd::Closed;
         }
         // Phase 221: greeted batch frames execute
-        // raw by cursor over the payload bytes.
-        if sess.gate.greeted && batch_args_pos(&payload).is_some()
-        {
-            if !run_batch_bytes(shared, sess, stream, &payload)
+        // raw by cursor over the payload bytes. The
+        // payload borrows the connection buffer;
+        // consumed only after dispatch returns, so
+        // pipelined bytes behind it stay buffered.
+        let outcome = {
+            let payload = &cbuf.slice()[4..4 + payload_len];
+            if sess.gate.greeted
+                && batch_args_pos(payload).is_some()
             {
-                return ConnEnd::Closed;
+                if run_batch_bytes(
+                    shared,
+                    sess,
+                    stream,
+                    payload,
+                    &mut reply_buf,
+                ) {
+                    FrameOutcome::Continue
+                } else {
+                    FrameOutcome::Closed
+                }
+            } else {
+                process_frame(
+                    shared,
+                    sess,
+                    stream,
+                    payload,
+                    &mut reply_buf,
+                )
             }
-            continue;
-        }
-        match process_frame(shared, sess, stream, &payload) {
+        };
+        cbuf.consume(4 + payload_len);
+        match outcome {
             FrameOutcome::Continue => continue,
             FrameOutcome::Closed => return ConnEnd::Closed,
             FrameOutcome::Shutdown => return ConnEnd::Shutdown,
@@ -10157,8 +10801,11 @@ pub fn serve_loop(
     let lock =
         acquire_serve_lock(&cfg.db_path, cfg.busy_timeout_ms)?;
     let mut srv = srv;
-    srv.serve_lock =
-        Some((lock.db_path.clone(), lock.ino, lock.dev));
+    srv.serve_lock = Some((
+        format!("{}.serve.lock", path_string(&lock.db_path)),
+        lock.ino,
+        lock.dev,
+    ));
     let result = serve_loop_locked(srv, cfg);
     release_serve_lock(lock);
     result
@@ -10687,6 +11334,24 @@ fn selftest() -> usize {
     c.check("idem wraps batch", idem_wrappable(b"batch"));
     c.check("idem does not wrap reads", !idem_wrappable(b"kv_get"));
     c.check("unknown op no flags", op_info(b"nope").is_none() && !is_write_op(b"nope"));
+    // Hot-name fast paths must agree with OP_TABLE
+    // on every row (the table stays the authority).
+    {
+        let mut agree = true;
+        let mut i: usize = 0;
+        while i < OP_TABLE.len() {
+            let info = &OP_TABLE[i];
+            let name = info.name.as_bytes();
+            if is_write_op(name) != info.write
+                || is_read_op(name) != info.read
+                || is_group_write_op(name) != info.group_write
+            {
+                agree = false;
+            }
+            i += 1;
+        }
+        c.check("hot op lists agree with OP_TABLE", agree);
+    }
 
     // Cell codec.
     c.check("cell null", cell_to_field(&Cell::Null) == b"N".to_vec());

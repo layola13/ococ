@@ -1,7 +1,26 @@
 #!/usr/bin/env python3
 # Synthetic perf bench: 20k rows, warmup2+5 median.
-# Usage: bench_perf.py <duck-rattle-binary> [workdir] [--disk]
-# Default (no --disk): full duck bench below, unchanged.
+# Usage: bench_perf.py <duck-rattle-binary> [workdir]
+#        [--disk] [--extended | --extended-only]
+# Default (no flags): full duck bench below, unchanged
+# corpus, op order, timing boundaries and output keys,
+# so old numbers stay comparable. The only default-path
+# change is the daemon stdout/stderr sink: a real log
+# file in the scratch dir instead of /dev/null (broken
+# on this box: a regular file that accumulates writes);
+# the daemon prints nothing on the bench path, so this
+# is outside every timed section's semantics.
+# --extended: after the default bench and seal sections
+# complete (old numbers measured first, unperturbed),
+# run the extended sections below with the same
+# warmup2+5 median discipline: reload breakdown
+# (spawn-to-socket / connect+hello / first-op fold),
+# update first-200 (incl. one-time fold) vs steady
+# 200s, and FTS on four extra corpus shapes (large
+# vocabulary, long documents, CJK, rare term).
+# --extended-only: skip the default bench, run only
+# the extended sections. --disk cannot combine with
+# either extended flag (rejected, not silently run).
 # --disk: focused same-directory duck-vs-sqlite ack bench
 # (update200 + conc8x50 only) so fsync cost is whatever
 # the workdir filesystem really charges -- point workdir
@@ -12,8 +31,14 @@
 # commit for conc). workdir is scratch: removed at exit.
 import socket,struct,subprocess,os,time,statistics,sqlite3,shutil,sys,threading
 BIN=sys.argv[1]
-_args=[a for a in sys.argv[2:] if a!="--disk"]
-DISK=len(_args)!=len(sys.argv[2:])
+_FLAGS=("--disk","--extended","--extended-only")
+_args=[a for a in sys.argv[2:] if a not in _FLAGS]
+DISK="--disk" in sys.argv[2:]
+EXTENDED_ONLY="--extended-only" in sys.argv[2:]
+EXTENDED=EXTENDED_ONLY or "--extended" in sys.argv[2:]
+if DISK and EXTENDED:
+    print("--disk cannot combine with --extended/"
+          "--extended-only",file=sys.stderr);sys.exit(2)
 BASE=_args[0] if _args else (os.path.expanduser(
     "~/workspace/duck-rattle-bench-disk") if DISK
     else "/tmp/duck-rattle-bench")
@@ -45,12 +70,23 @@ def pss(pid):
     for line in open(f"/proc/{pid}/smaps_rollup"):
         if line.startswith("Pss:"):return int(line.split()[1])
     return -1
+def spawn_daemon(d,duck,sock):
+    # Daemon stdout/stderr go to a real log file in the
+    # scratch dir, never /dev/null (see header). Returns
+    # (proc, logfile); caller kills, waits, closes.
+    if os.path.exists(sock):os.remove(sock)
+    log=open(os.path.join(d,"daemon.log"),"ab")
+    proc=subprocess.Popen([BIN,"serve",duck,sock],
+        stdout=log,stderr=log)
+    return proc,log
+def stop_daemon(proc,log):
+    proc.kill();proc.wait();log.close()
 def run_once(tag):
     d=os.path.join(BASE,tag);shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
     corpus(f"{d}/s.db")
     t0=time.perf_counter();subprocess.run([BIN,"import-sqlite",f"{d}/s.db",f"{d}/d.duck"],check=True,capture_output=True);imp=(time.perf_counter()-t0)*1000
     sock=f"{d}/d.sock"
-    proc=subprocess.Popen([BIN,"serve",f"{d}/d.duck",sock],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    proc,log=spawn_daemon(d,f"{d}/d.duck",sock)
     try:
         for _ in range(200):
             if os.path.exists(sock):break
@@ -88,7 +124,7 @@ def run_once(tag):
             pss_fts_kib=pss_fts,pss_search_kib=pss_search,pss_demote_kib=pss_demote,
             pss_idle3s_kib=pss_idle,stats=stats)
     finally:
-        proc.kill();shutil.rmtree(d,ignore_errors=True)
+        stop_daemon(proc,log);shutil.rmtree(d,ignore_errors=True)
 def mount_info(path):
     best=("","","","")
     for line in open("/proc/mounts"):
@@ -119,8 +155,7 @@ def duck_ack_once(d):
     subprocess.run([BIN,"import-sqlite",f"{d}/s.db",f"{d}/d.duck"],
         check=True,capture_output=True)
     sock=f"{d}/d.sock"
-    proc=subprocess.Popen([BIN,"serve",f"{d}/d.duck",sock],
-        stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    proc,log=spawn_daemon(d,f"{d}/d.duck",sock)
     try:
         for _ in range(200):
             if os.path.exists(sock):break
@@ -146,7 +181,7 @@ def duck_ack_once(d):
         assert not errs,errs
         return upd,conc,c.call("commit_stats")
     finally:
-        proc.kill();proc.wait()
+        stop_daemon(proc,log)
 def sqlite_ack_once(d):
     shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
     corpus(f"{d}/s.db")
@@ -229,22 +264,217 @@ def disk_main():
               res[-1]["sqlite"][2])
     finally:
         shutil.rmtree(base,ignore_errors=True)
+# ---- extended sections (opt-in: --extended[-only]) ----
+# Same synthetic-only rule and warmup2+5 median as the
+# default bench. FTS query timings are single calls at
+# limit 10, mirroring the default phrase/bm25 keys;
+# *_hits is the returned-hit count (capped at 10), not
+# total matches. Reload segments: spawn_to_socket =
+# Popen to socket file appearing (process start + load
+# + bind; 0.25ms poll granularity), hello = connect
+# (with retry until listen) + hello call, first_op =
+# first full op after hello (one row_put ack, includes
+# the one-time deferred-table fold), second_op = the
+# next identical-shape row_put (steady single ack).
+# Update first200 is the default update200 shape on a
+# pristine copy (includes the fold); steady200 and
+# steady2_200 re-put the same 200 ids. *_fold_est_ms
+# are differences (first minus steady), estimates of
+# the one-time fold, not direct measurements.
+CJK_WORDS=["数据库","缓存","查询","索引","表格","搜索","引擎",
+    "存储","日志","事务","锁","恢复","备份","压缩","加密",
+    "进程","内存","磁盘","网络","协议"]
+def _rare_body(i):
+    b=" ".join(WORDS[(i+j)%10] for j in range(24))+f" row{i}"
+    return b+(" zzrareterm database"
+              if i in (7,10007,19999) else "")
+# name, docs, shape descriptor, body(i), phrase query,
+# bm25 query, extra (label, op, query)
+FTS_SHAPES=[
+    ("large_vocab",20000,"24 tok/doc, vocab 5000",
+     lambda i:" ".join(f"w{(i*37+j*101)%5000:04d}"
+                       for j in range(24))+f" row{i}",
+     '"w0000 w0101"',"w1234",("prefix","fts_search","w123*")),
+    ("long_doc",2000,"512 tok/doc, vocab 10",
+     lambda i:" ".join(WORDS[(i+j)%10]
+                       for j in range(512))+f" row{i}",
+     '"database cache"',"database",
+     ("bm25_storage","fts_bm25","storage")),
+    ("cjk",20000,"12 CJK words/doc unspaced, vocab 20",
+     lambda i:"".join(CJK_WORDS[(i+j)%20]
+                      for j in range(12))+f" row{i}",
+     '"数据库缓存"',"数据库",("term","fts_search","缓存")),
+    ("rare_term",20000,"default shape, zzrareterm in 3 docs",
+     _rare_body,'"zzrareterm database"',"zzrareterm",
+     ("bm25_common","fts_bm25","database")),
+]
+def shape_corpus(path,docs,body):
+    if os.path.exists(path):os.remove(path)
+    c=sqlite3.connect(path)
+    c.execute("create table t(id text, body text, n integer)")
+    c.executemany("insert into t values(?,?,?)",
+        [(f"id{i}",body(i),i) for i in range(docs)])
+    c.commit();c.close()
+def spawn_timed(d,duck,sock):
+    t0=time.perf_counter()
+    proc,log=spawn_daemon(d,duck,sock)
+    try:
+        while not os.path.exists(sock):
+            if proc.poll() is not None:
+                raise RuntimeError(f"daemon exited {proc.returncode}")
+            if time.perf_counter()-t0>10:
+                raise RuntimeError("daemon socket timeout")
+            time.sleep(0.00025)
+        t_sock=time.perf_counter()
+        while True:
+            try:
+                c=Client(sock);break
+            except OSError:
+                if proc.poll() is not None:
+                    raise RuntimeError(
+                        f"daemon exited {proc.returncode}")
+                if time.perf_counter()-t0>10:
+                    raise RuntimeError("daemon connect timeout")
+                time.sleep(0.00025)
+        r=c.call("hello","1");assert r[1]==b"ok",r
+        t_hello=time.perf_counter()
+    except BaseException:
+        stop_daemon(proc,log);raise
+    return (proc,log,c,(t_sock-t0)*1000,
+            (t_hello-t_sock)*1000,t0)
+def timed_query(c,op,q):
+    t0=time.perf_counter();r=c.call(op,"ft",q,"10")
+    ms=(time.perf_counter()-t0)*1000
+    assert r[1]==b"ok",(op,q,r[:4])
+    hits=int(r[2]);assert hits>0,(op,q,r[:4])
+    return ms,hits
+def extended_once(tag):
+    d=os.path.join(BASE,f"ext-{tag}")
+    shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    corpus(f"{d}/s.db")
+    subprocess.run([BIN,"import-sqlite",f"{d}/s.db",f"{d}/d.duck"],
+        check=True,capture_output=True)
+    # Pristine copy for the update lifecycle, taken
+    # before any daemon touches d.duck (import leaves
+    # only the .duck file; no lock/sidecar yet).
+    shutil.copyfile(f"{d}/d.duck",f"{d}/d2.duck")
+    out={}
+    proc,log,c,spawn_ms,hello_ms,t0=spawn_timed(
+        d,f"{d}/d.duck",f"{d}/d.sock")
+    try:
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid0",
+                 "Tupdated body 0 database cache","I0")
+        first_op=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+        out["reload_total_ms"]=(time.perf_counter()-t0)*1000
+        t=time.perf_counter()
+        r=c.call("row_put","t","Tid1",
+                 "Tupdated body 1 database cache","I1")
+        second_op=(time.perf_counter()-t)*1000
+        assert r[1]==b"ok",r
+    finally:
+        stop_daemon(proc,log)
+    out["reload_spawn_to_socket_ms"]=spawn_ms
+    out["reload_hello_ms"]=hello_ms
+    out["reload_first_op_ms"]=first_op
+    out["reload_second_op_ms"]=second_op
+    out["reload_fold_est_ms"]=first_op-second_op
+    proc,log,c,_,_,_=spawn_timed(d,f"{d}/d2.duck",f"{d}/d2.sock")
+    try:
+        for key,word in (("update_first200_ms","updated"),
+                         ("update_steady200_ms","steady"),
+                         ("update_steady2_200_ms","steady2")):
+            t=time.perf_counter()
+            for i in range(200):
+                r=c.call("row_put","t",f"Tid{i}",
+                         f"T{word} body {i} database cache",
+                         "I"+str(i))
+                assert r[1]==b"ok",r
+            out[key]=(time.perf_counter()-t)*1000
+    finally:
+        stop_daemon(proc,log)
+    out["update_fold_est_ms"]=(out["update_first200_ms"]
+                               -out["update_steady200_ms"])
+    for name,docs,desc,body,phrase_q,bm25_q,extra in FTS_SHAPES:
+        sd=os.path.join(d,name);os.makedirs(sd)
+        shape_corpus(f"{sd}/s.db",docs,body)
+        out[f"fts_{name}_sqlite_bytes"]=os.path.getsize(f"{sd}/s.db")
+        t=time.perf_counter()
+        subprocess.run([BIN,"import-sqlite",f"{sd}/s.db",
+                        f"{sd}/d.duck"],
+            check=True,capture_output=True)
+        out[f"fts_{name}_import_ms"]=(time.perf_counter()-t)*1000
+        out[f"fts_{name}_duck_bytes"]=os.path.getsize(f"{sd}/d.duck")
+        proc,log,c,_,_,_=spawn_timed(
+            sd,f"{sd}/d.duck",f"{sd}/d.sock")
+        try:
+            t=time.perf_counter();r=c.call("fts_create","ft","t","body")
+            out[f"fts_{name}_build_ms"]=(time.perf_counter()-t)*1000
+            assert r[1]==b"ok",r
+            out[f"fts_{name}_pss_build_kib"]=pss(proc.pid)
+            ms,hits=timed_query(c,"fts_search",phrase_q)
+            out[f"fts_{name}_phrase_ms"]=ms
+            out[f"fts_{name}_phrase_hits"]=hits
+            ms,hits=timed_query(c,"fts_bm25",bm25_q)
+            out[f"fts_{name}_bm25_ms"]=ms
+            out[f"fts_{name}_bm25_hits"]=hits
+            label,op,q=extra
+            ms,hits=timed_query(c,op,q)
+            out[f"fts_{name}_extra_{label}_ms"]=ms
+            out[f"fts_{name}_extra_{label}_hits"]=hits
+            out[f"fts_{name}_pss_search_kib"]=pss(proc.pid)
+            if name=="rare_term":
+                assert out[f"fts_{name}_phrase_hits"]==3,out
+                assert out[f"fts_{name}_bm25_hits"]==3,out
+        finally:
+            stop_daemon(proc,log)
+    shutil.rmtree(d,ignore_errors=True)
+    return out
+def extended_main():
+    print("extended sections (opt-in) warmup2+5 median")
+    print("loadavg",[round(x,2) for x in os.getloadavg()])
+    for name,docs,desc,body,phrase_q,bm25_q,extra in FTS_SHAPES:
+        print(f"fts shape {name}: {docs} docs, {desc}; "
+              f"phrase={phrase_q} bm25={bm25_q} "
+              f"extra {extra[0]}: {extra[1]} {extra[2]}")
+    res=[]
+    for i in range(7):
+        r=extended_once(f"r{i}");res.append(r)
+        print("ext rep",i,"warmup" if i<2 else "",
+              "reload spawn/hello/first",
+              [round(r[k],2) for k in
+               ("reload_spawn_to_socket_ms","reload_hello_ms",
+                "reload_first_op_ms")],
+              "upd first/steady",
+              [round(r[k],1) for k in
+               ("update_first200_ms","update_steady200_ms")],
+              "fts builds",
+              [round(r[f"fts_{s[0]}_build_ms"],1)
+               for s in FTS_SHAPES])
+    for k in res[0]:
+        vals=[r[k] for r in res[2:]]
+        print(k,"median",round(statistics.median(vals),3),
+              "vals",[round(v,2) for v in vals])
 if DISK:
     disk_main();sys.exit(0)
-res=[run_once(f"r{i}") for i in range(7)]
-for k in res[0]:
-    if isinstance(res[0][k],(int,float)):
-        vals=[r[k] for r in res[2:]]
-        print(k,"median",round(statistics.median(vals),2),"vals",[round(v,1) for v in vals])
-print("stats",res[-1]["stats"])
-d=os.path.join(BASE,"seal");shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
-corpus(f"{d}/s.db");subprocess.run([BIN,"import-sqlite",f"{d}/s.db",f"{d}/d.duck"],check=True,capture_output=True)
-print("duck size",os.path.getsize(f"{d}/d.duck"))
-seal=[]
-for _ in range(7):
-    t0=time.perf_counter()
-    subprocess.run([BIN,"seal",f"{d}/d.duck",f"{d}/d.sealed"],check=True,capture_output=True)
-    subprocess.run([BIN,"unseal",f"{d}/d.sealed",f"{d}/d.out"],check=True,capture_output=True)
-    seal.append((time.perf_counter()-t0)*1000)
-print("seal_unseal median",round(statistics.median(seal[2:]),1),"vals",[round(v,1) for v in seal[2:]])
+if not EXTENDED_ONLY:
+    res=[run_once(f"r{i}") for i in range(7)]
+    for k in res[0]:
+        if isinstance(res[0][k],(int,float)):
+            vals=[r[k] for r in res[2:]]
+            print(k,"median",round(statistics.median(vals),2),"vals",[round(v,1) for v in vals])
+    print("stats",res[-1]["stats"])
+    d=os.path.join(BASE,"seal");shutil.rmtree(d,ignore_errors=True);os.makedirs(d)
+    corpus(f"{d}/s.db");subprocess.run([BIN,"import-sqlite",f"{d}/s.db",f"{d}/d.duck"],check=True,capture_output=True)
+    print("duck size",os.path.getsize(f"{d}/d.duck"))
+    seal=[]
+    for _ in range(7):
+        t0=time.perf_counter()
+        subprocess.run([BIN,"seal",f"{d}/d.duck",f"{d}/d.sealed"],check=True,capture_output=True)
+        subprocess.run([BIN,"unseal",f"{d}/d.sealed",f"{d}/d.out"],check=True,capture_output=True)
+        seal.append((time.perf_counter()-t0)*1000)
+    print("seal_unseal median",round(statistics.median(seal[2:]),1),"vals",[round(v,1) for v in seal[2:]])
+if EXTENDED:
+    extended_main()
 shutil.rmtree(BASE,ignore_errors=True)

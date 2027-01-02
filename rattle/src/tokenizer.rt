@@ -2021,58 +2021,83 @@ fn tok_porter_setto(
 }
 
 pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
-    let n = word.len();
-    if n <= 2 {
-        return word.to_vec();
-    }
     let mut s: Vec<u8> = word.to_vec();
+    tok_porter_stem_buf(&mut s);
+    s
+}
+
+// In-place form: stems the buffer's contents
+// and truncates it to the stem. The build
+// path stems every token occurrence; a
+// reused scratch buffer removes the copy
+// allocation per occurrence (S7 many-shape
+// audit: porter build ran ~2.2x sqlite,
+// three allocations per token occurrence
+// for a stem that is usually a prefix of
+// the raw token). Same algorithm, same
+// output bytes as tok_porter_stem.
+pub fn tok_porter_stem_buf(s: &mut Vec<u8>) {
+    let n = s.len();
+    if n <= 2 {
+        return;
+    }
+    // every Porter suffix ends in a letter,
+    // and steps 1a/1c/5 key on the last byte
+    // being s/y/e/l: a token ending in a
+    // digit or punctuation (row123, id-42
+    // shapes) stems to itself, no step can
+    // fire. Identity, not an approximation.
+    let last = s[n - 1];
+    if !(last >= b'a' && last <= b'z') {
+        return;
+    }
     let mut k: i64 = n as i64 - 1;
     let mut j: i64 = k;
     // step 1a
     if s[k as usize] == b's' {
-        if tok_porter_ends(&s, k, &mut j, b"sses") && j >= 0 {
+        if tok_porter_ends(s, k, &mut j, b"sses") && j >= 0 {
             k -= 2;
-        } else if tok_porter_ends(&s, k, &mut j, b"ies")
+        } else if tok_porter_ends(s, k, &mut j, b"ies")
             && j >= 0
         {
-            tok_porter_setto(&mut s, j, &mut k, b"i");
+            tok_porter_setto(&mut *s, j, &mut k, b"i");
         } else if s[(k - 1) as usize] != b's' {
             k -= 1;
         }
     }
     // step 1b
-    if tok_porter_ends(&s, k, &mut j, b"eed") {
+    if tok_porter_ends(s, k, &mut j, b"eed") {
         if j < 0 {
             k -= 2;
-        } else if tok_porter_m(&s, j) > 0 {
+        } else if tok_porter_m(s, j) > 0 {
             k -= 1;
         }
-    } else if (tok_porter_ends(&s, k, &mut j, b"ed")
-        || tok_porter_ends(&s, k, &mut j, b"ing"))
-        && tok_porter_vowel_in(&s, j)
+    } else if (tok_porter_ends(s, k, &mut j, b"ed")
+        || tok_porter_ends(s, k, &mut j, b"ing"))
+        && tok_porter_vowel_in(s, j)
     {
         k = j;
-        if tok_porter_ends(&s, k, &mut j, b"at") {
-            tok_porter_setto(&mut s, j, &mut k, b"ate");
-        } else if tok_porter_ends(&s, k, &mut j, b"bl") {
-            tok_porter_setto(&mut s, j, &mut k, b"ble");
-        } else if tok_porter_ends(&s, k, &mut j, b"iz") {
-            tok_porter_setto(&mut s, j, &mut k, b"ize");
-        } else if tok_porter_doublec(&s, k) {
+        if tok_porter_ends(s, k, &mut j, b"at") {
+            tok_porter_setto(&mut *s, j, &mut k, b"ate");
+        } else if tok_porter_ends(s, k, &mut j, b"bl") {
+            tok_porter_setto(&mut *s, j, &mut k, b"ble");
+        } else if tok_porter_ends(s, k, &mut j, b"iz") {
+            tok_porter_setto(&mut *s, j, &mut k, b"ize");
+        } else if tok_porter_doublec(s, k) {
             match s[k as usize] {
                 b'l' | b's' | b'z' => {}
                 _ => k -= 1,
             }
-        } else if tok_porter_m(&s, k) == 1
-            && tok_porter_cvc(&s, k)
+        } else if tok_porter_m(s, k) == 1
+            && tok_porter_cvc(s, k)
         {
             k += 1;
             s[k as usize] = b'e';
         }
     }
     // step 1c
-    if tok_porter_ends(&s, k, &mut j, b"y")
-        && tok_porter_vowel_in(&s, j)
+    if tok_porter_ends(s, k, &mut j, b"y")
+        && tok_porter_vowel_in(s, j)
     {
         s[k as usize] = b'i';
     }
@@ -2080,83 +2105,83 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
     if k >= 1 {
         match s[(k - 1) as usize] {
             b'a' => {
-                if tok_porter_ends(&s, k, &mut j, b"ational") {
-                    if tok_porter_m(&s, j) > 0 {
+                if tok_porter_ends(s, k, &mut j, b"ational") {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ate",
+                            &mut *s, j, &mut k, b"ate",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"tional",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"tion",
+                        &mut *s, j, &mut k, b"tion",
                     );
                 }
             }
             b'c' => {
-                if tok_porter_ends(&s, k, &mut j, b"enci") {
-                    if tok_porter_m(&s, j) > 0 {
+                if tok_porter_ends(s, k, &mut j, b"enci") {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ence",
+                            &mut *s, j, &mut k, b"ence",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"anci",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ance",
+                        &mut *s, j, &mut k, b"ance",
                     );
                 }
             }
             b'e' => {
-                if tok_porter_ends(&s, k, &mut j, b"izer")
-                    && tok_porter_m(&s, j) > 0
+                if tok_porter_ends(s, k, &mut j, b"izer")
+                    && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ize",
+                        &mut *s, j, &mut k, b"ize",
                     );
                 }
             }
             b'l' => {
-                if tok_porter_ends(&s, k, &mut j, b"bli") {
-                    if tok_porter_m(&s, j) > 0 {
+                if tok_porter_ends(s, k, &mut j, b"bli") {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ble",
+                            &mut *s, j, &mut k, b"ble",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"alli",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"al",
+                            &mut *s, j, &mut k, b"al",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"entli",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ent",
+                            &mut *s, j, &mut k, b"ent",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"eli",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"e",
+                            &mut *s, j, &mut k, b"e",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ousli",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ous",
+                        &mut *s, j, &mut k, b"ous",
                     );
                 }
             }
@@ -2164,90 +2189,90 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
                 if tok_porter_ends(
                     &s, k, &mut j, b"ization",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ize",
+                            &mut *s, j, &mut k, b"ize",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ation",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ate",
+                            &mut *s, j, &mut k, b"ate",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ator",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ate",
+                        &mut *s, j, &mut k, b"ate",
                     );
                 }
             }
             b's' => {
-                if tok_porter_ends(&s, k, &mut j, b"alism") {
-                    if tok_porter_m(&s, j) > 0 {
+                if tok_porter_ends(s, k, &mut j, b"alism") {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"al",
+                            &mut *s, j, &mut k, b"al",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"iveness",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ive",
+                            &mut *s, j, &mut k, b"ive",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"fulness",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ful",
+                            &mut *s, j, &mut k, b"ful",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ousness",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ous",
+                        &mut *s, j, &mut k, b"ous",
                     );
                 }
             }
             b't' => {
-                if tok_porter_ends(&s, k, &mut j, b"aliti") {
-                    if tok_porter_m(&s, j) > 0 {
+                if tok_porter_ends(s, k, &mut j, b"aliti") {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"al",
+                            &mut *s, j, &mut k, b"al",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"iviti",
                 ) {
-                    if tok_porter_m(&s, j) > 0 {
+                    if tok_porter_m(s, j) > 0 {
                         tok_porter_setto(
-                            &mut s, j, &mut k, b"ive",
+                            &mut *s, j, &mut k, b"ive",
                         );
                     }
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"biliti",
-                ) && tok_porter_m(&s, j) > 0
+                ) && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"ble",
+                        &mut *s, j, &mut k, b"ble",
                     );
                 }
             }
             b'g' => {
-                if tok_porter_ends(&s, k, &mut j, b"logi")
-                    && tok_porter_m(&s, j) > 0
+                if tok_porter_ends(s, k, &mut j, b"logi")
+                    && tok_porter_m(s, j) > 0
                 {
                     tok_porter_setto(
-                        &mut s, j, &mut k, b"log",
+                        &mut *s, j, &mut k, b"log",
                     );
                 }
             }
@@ -2257,44 +2282,44 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
     // step 3
     match s[k as usize] {
         b'e' => {
-            if tok_porter_ends(&s, k, &mut j, b"icate") {
-                if tok_porter_m(&s, j) > 0 {
-                    tok_porter_setto(&mut s, j, &mut k, b"ic");
+            if tok_porter_ends(s, k, &mut j, b"icate") {
+                if tok_porter_m(s, j) > 0 {
+                    tok_porter_setto(&mut *s, j, &mut k, b"ic");
                 }
             } else if tok_porter_ends(
                 &s, k, &mut j, b"ative",
             ) {
-                if tok_porter_m(&s, j) > 0 {
+                if tok_porter_m(s, j) > 0 {
                     k = j;
                 }
             } else if tok_porter_ends(
                 &s, k, &mut j, b"alize",
-            ) && tok_porter_m(&s, j) > 0
+            ) && tok_porter_m(s, j) > 0
             {
-                tok_porter_setto(&mut s, j, &mut k, b"al");
+                tok_porter_setto(&mut *s, j, &mut k, b"al");
             }
         }
         b'i' => {
-            if tok_porter_ends(&s, k, &mut j, b"iciti")
-                && tok_porter_m(&s, j) > 0
+            if tok_porter_ends(s, k, &mut j, b"iciti")
+                && tok_porter_m(s, j) > 0
             {
-                tok_porter_setto(&mut s, j, &mut k, b"ic");
+                tok_porter_setto(&mut *s, j, &mut k, b"ic");
             }
         }
         b'l' => {
-            if tok_porter_ends(&s, k, &mut j, b"ical") {
-                if tok_porter_m(&s, j) > 0 {
-                    tok_porter_setto(&mut s, j, &mut k, b"ic");
+            if tok_porter_ends(s, k, &mut j, b"ical") {
+                if tok_porter_m(s, j) > 0 {
+                    tok_porter_setto(&mut *s, j, &mut k, b"ic");
                 }
-            } else if tok_porter_ends(&s, k, &mut j, b"ful")
-                && tok_porter_m(&s, j) > 0
+            } else if tok_porter_ends(s, k, &mut j, b"ful")
+                && tok_porter_m(s, j) > 0
             {
                 k = j;
             }
         }
         b's' => {
-            if tok_porter_ends(&s, k, &mut j, b"ness")
-                && tok_porter_m(&s, j) > 0
+            if tok_porter_ends(s, k, &mut j, b"ness")
+                && tok_porter_m(s, j) > 0
             {
                 k = j;
             }
@@ -2307,8 +2332,8 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
         {
             b'a' => Some(b"al"),
             b'c' => {
-                if tok_porter_ends(&s, k, &mut j, b"ance") {
-                    if tok_porter_m(&s, j) > 1 {
+                if tok_porter_ends(s, k, &mut j, b"ance") {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
@@ -2319,8 +2344,8 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
             b'e' => Some(b"er"),
             b'i' => Some(b"ic"),
             b'l' => {
-                if tok_porter_ends(&s, k, &mut j, b"able") {
-                    if tok_porter_m(&s, j) > 1 {
+                if tok_porter_ends(s, k, &mut j, b"able") {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
@@ -2329,22 +2354,22 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
                 }
             }
             b'n' => {
-                if tok_porter_ends(&s, k, &mut j, b"ant") {
-                    if tok_porter_m(&s, j) > 1 {
+                if tok_porter_ends(s, k, &mut j, b"ant") {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ement",
                 ) {
-                    if tok_porter_m(&s, j) > 1 {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
                 } else if tok_porter_ends(
                     &s, k, &mut j, b"ment",
                 ) {
-                    if tok_porter_m(&s, j) > 1 {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
@@ -2353,11 +2378,11 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
                 }
             }
             b'o' => {
-                if tok_porter_ends(&s, k, &mut j, b"ion")
+                if tok_porter_ends(s, k, &mut j, b"ion")
                     && j >= 0
                     && matches!(s[j as usize], b's' | b't')
                 {
-                    if tok_porter_m(&s, j) > 1 {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
@@ -2367,8 +2392,8 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
             }
             b's' => Some(b"ism"),
             b't' => {
-                if tok_porter_ends(&s, k, &mut j, b"ate") {
-                    if tok_porter_m(&s, j) > 1 {
+                if tok_porter_ends(s, k, &mut j, b"ate") {
+                    if tok_porter_m(s, j) > 1 {
                         k = j;
                     }
                     None
@@ -2382,8 +2407,8 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
             _ => None,
         };
         if let Some(suffix) = suffix {
-            if tok_porter_ends(&s, k, &mut j, suffix)
-                && tok_porter_m(&s, j) > 1
+            if tok_porter_ends(s, k, &mut j, suffix)
+                && tok_porter_m(s, j) > 1
             {
                 k = j;
             }
@@ -2392,19 +2417,18 @@ pub fn tok_porter_stem(word: &[u8]) -> Vec<u8> {
     // step 5
     j = k;
     if s[k as usize] == b'e' {
-        let a = tok_porter_m(&s, k);
-        if a > 1 || (a == 1 && !tok_porter_cvc(&s, k - 1)) {
+        let a = tok_porter_m(s, k);
+        if a > 1 || (a == 1 && !tok_porter_cvc(s, k - 1)) {
             k -= 1;
         }
     }
     if s[k as usize] == b'l'
-        && tok_porter_doublec(&s, k)
-        && tok_porter_m(&s, k) > 1
+        && tok_porter_doublec(s, k)
+        && tok_porter_m(s, k) > 1
     {
         k -= 1;
     }
     s.truncate((k + 1) as usize);
-    s
 }
 
 // ---- trigram decode/encode (phase 68) ----

@@ -259,3 +259,51 @@ codegen ~1.02s CPU（单线程口径），wall 空载约 1.63s
 增量叶子 ~30ms、cache hit ~0.1s@load~4）。dev-only 钮
 （fuel=0 −26% CPU/+121% 体积、resident 24MB 产物、cache hit
 不编译）均已明示、默认关，不冒充 release。
+
+## S5（第六批）全量编译再复核（2027-01-02，基线 6ce2dd8，106,844 行）
+
+快照 `/tmp/duck-s5-snap/`（src 逐文件 sha256 清单的 sha256 为
+`239b8ed8…`；其他 shard 同期改仓内 src，未碰）。同期 load
+0.7–11.4 大幅波动，wall 不可与 batch5 空载 1.64s 比；以子进程
+CPU 中位为主指标，变体交错轮转 warmup 1 + 5–7 轮。默认产物
+sha256 `242064c2604b…`，3,114,112B，峰值 RSS 236MiB，下表未注明
+者均与之逐字一致；冒烟 import/info/integrity-check/dump 四产物
+（默认/concat/pipeline/strip）所产 db sha 逐字一致。
+
+构成复剖（分步 CPU 中位，单线程步，`--codegen-output`/
+`--export-output` 合并步）：interface+codegen-interface 0.193s、
+bodies+export 1.430s、object 1.028s、link 0.036s，合计 2.687s；
+集成全量 CPU 2.20–2.32s（各组）。前端+MIR 约 53%、codegen 约
+38%、interface 约 7%、link 约 1%。并行效率：bodies t4 CPU
+1.609s（+13%）、object t4 CPU 1.453s（+41%）——object 并行最
+费 CPU，集成构建只有一个 `--threads` 无法分步设档。
+
+新杠杆 A/B（CPU 中位，同组 base 2.319s / 复测组 2.196s）：
+
+| 变体 | CPU | 产物 | 结论 |
+|---|---:|---|---|
+| --threads 2 / 3 / 6 | 2.224/2.309/2.548；复测 t2 2.114、t3 2.098 | 一致 | t2/t3 CPU 约 −4%、wall 中位不胜默认（t3 持平、t2 更差）；共享机封顶钮已有，不改默认（默认随核数缩放） |
+| --notes | 2.348 | 一致 | build 无 notes 输出（仅 library crate），无收益 |
+| --processor x86-64-v4+… | — | rc=1 | build 不接受（仅 theorem/verdict） |
+| --threads 0 | — | rc=1 | 非正数拒绝 |
+| --library-crates core,std | 2.423 | 一致 | 无收益（S6 去整钮亦无），保留全声明 |
+| ulimit -s 1MiB / 64MiB | 2.405 / 2.362 | 一致 | 无收益 |
+| GLIBC_TUNABLES hugetlb | 2.395 | 一致 | 无收益（静态 PIE） |
+| 单文件 concat（16 模块内联生成 3.65MB main.rt） | 2.425 | 一致 | +5% CPU 且诊断指生成文件，拒绝 |
+| 手动 pipeline（interface/bodies/object/link 四步） | 单线程步 2.709、t4 步 3.278 | **字节变** 3,257,168B（+4.6%） | 序列化+重解析，CPU +17%/+41%，产物还大，拒绝 |
+| 后置 strip | +0.094s wall | 2,882,696B（−7.4%，去 .symtab） | 只换体积、编译更慢；不进 build.sh，发布打包若要小体积自行 strip |
+| build.sh 壳本身 | 2.345（同量级） | 一致 | cache 关时 exec 直达，无可压开销 |
+| cache hit（opt-in 复核） | wall 中位 0.190s @load~3–4 | 一致 | batch5 空载 0.040s；miss 哈希开销同 S6 口径 |
+
+编译器 strings 未见未文档 env 钮；help 全表复核：build 可用面
+只剩 `--feature`/`--env`（src 无 `cfg(feature)`/`env!`）、
+`--tests`（加测试只会更慢）、`--seed`（interpret 专用），均无
+编译收益面。S4/S6 已测项（fuel/limits/edition/allocator env/
+IO staging/split5/-O3 缺 .rtb）未重复。
+
+结论：**本轮无新收益，`build.sh` 不改**（默认 argv、opt-in
+cache/fuel/threads 钮维持 S4/S6 形态）。one-shot 地板仍是
+前端+MIR ~1.43s + codegen ~1.03s CPU（单线程口径）；再快只能
+靠编译器本身（尤其 object 并行效率与前端）、src 体量，或绕开
+全量（resident 增量、cache hit）。strip 的 −7.4% 体积是唯一
+新量化项，属打包取舍非编译杠杆，未擅自启用。

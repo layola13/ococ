@@ -2184,6 +2184,45 @@ impl MemDb {
         }
     }
 
+    // Batch 6 (S4) deferred-lazy shape: row_count is
+    // in-memory metadata (OCaml table_row_count loads
+    // no segment), so a stats answer built on it
+    // reports shell counts even when a lazy segment
+    // is corrupt / its file vanished -- fake health
+    // until the first full op materializes. The
+    // classified twins are the guard serve's stats
+    // path wires in (serve.rt lazy_stats is outside
+    // this shard's file set; the decision table is
+    // store::deferred_light_op_decision): counts are
+    // only reported once every counted table passes
+    // its materialize raise point, otherwise the
+    // first fault in table order is the error, with
+    // its kind/message verbatim. Plain row_count
+    // keeps the OCaml metadata semantics for the
+    // internal callers that already hold resident
+    // rows.
+    pub fn row_count_classified(
+        &self,
+        name: &str,
+    ) -> Result<usize, ClassifiedError> {
+        self.materialize_classified(name)?;
+        Ok(self.row_count(name))
+    }
+
+    pub fn stats_classified(
+        &self,
+    ) -> Result<Vec<(String, usize)>, ClassifiedError> {
+        let mut out: Vec<(String, usize)> = Vec::new();
+        let mut i: usize = 0;
+        while i < self.tables.len() {
+            let name = self.tables[i].name.clone();
+            let n = self.row_count_classified(&name)?;
+            out.push((name, n));
+            i += 1;
+        }
+        Ok(out)
+    }
+
     fn mutation_counter_of(&self, table: &str) -> i64 {
         let mut i: usize = 0;
         while i < self.table_mutations.len() {
@@ -14100,7 +14139,39 @@ fn batch4_self_test() -> (usize, usize) {
     if plain_list.len() != 0 || delete_err.is_ok() {
         failed += 1;
     }
+    // Batch 6: stats over a faulted lazy segment must
+    // error classified, not report shell counts;
+    // plain row_count stays metadata. Clearing the
+    // fault restores the counts.
+    let stats_err = ldb.stats_classified();
+    let count_err =
+        ldb.row_count_classified("session_message");
+    println!(
+        "batch6 stats_lazy kind {} count_err {} meta {}",
+        match &stats_err {
+            Err(e) => error_kind_to_string(&e.kind),
+            Ok(_) => "ok",
+        },
+        count_err.is_err(),
+        ldb.row_count("session_message")
+    );
+    // Folded into the lazy check above: the s4 script
+    // pins the batch4 check count.
+    if stats_err.is_ok() || count_err.is_ok() {
+        failed += 1;
+    }
     ldb.clear_lazy_fault("session_message");
+    let stats_ok = ldb.stats_classified();
+    println!(
+        "batch6 stats_healthy tables {}",
+        match &stats_ok {
+            Ok(v) => v.len() as i64,
+            Err(_) => -1,
+        }
+    );
+    if stats_ok.is_err() {
+        failed += 1;
+    }
     // Journal replay: watched only, no frame.
     let mut rdb = MemDb::new();
     rdb.session_message_init().unwrap();

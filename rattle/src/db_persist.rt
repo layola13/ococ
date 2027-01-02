@@ -1646,7 +1646,10 @@ pub enum OverlayInserted {
     Live(Vec<Cell>),
     // Journal-tail insert retained as a ref into the
     // base file: absolute offset of the 'I' sub-op
-    // payload, its length, ov_checksum of the payload.
+    // payload, its length, lane64 of the payload
+    // (internal only, never persisted; batch 6 S3
+    // replaced the byte-wise ov_checksum here --
+    // same fetch-side integrity check, word-wise).
     Ref(usize, usize, u64),
 }
 
@@ -2299,22 +2302,96 @@ pub fn fk_check_parent_key_classified(
 
 // ---- materialize / overlay fold ----
 
-fn read_base_bytes(pdb: &PersistDb) -> Result<Vec<u8>, ClassifiedError> {
+// Open the base file for ranged reads (batch 6 S3):
+// lazy fold and index probe used to read the whole
+// file (and the probe cloned it per matched row) to
+// touch one table's segments / one index frame /
+// one row. Returns the file and its current size;
+// range checks against that size keep the exact
+// corrupt messages the whole-buffer forms produced.
+fn open_base_file(
+    pdb: &PersistDb,
+) -> Result<(std::fs::File, usize), ClassifiedError> {
     match &pdb.base_path {
-        Some(path) => match std::fs::read(path) {
-            Ok(data) => Ok(data),
-            Err(e) => Err(classified(
-                ErrorKind::IoError,
-                format!("load: {}", e),
-            )),
-        },
+        Some(path) => {
+            let file = std::fs::File::open(path).map_err(|e| {
+                classified(ErrorKind::IoError, format!("load: {}", e))
+            })?;
+            let size = match file.metadata() {
+                Ok(m) => m.len() as usize,
+                Err(e) => {
+                    return Err(classified(
+                        ErrorKind::IoError,
+                        format!("load: {}", e),
+                    ))
+                }
+            };
+            Ok((file, size))
+        }
         None => Err(other(String::from(
             "lazy table without base path",
         ))),
     }
 }
 
-// Fetch one overlay ref row: verify ov_checksum over
+// One frame payload by range: parse_frame_at_any's
+// checks and messages, reading only the frame.
+fn read_base_frame(
+    file: &mut std::fs::File,
+    file_size: usize,
+    format: u32,
+    offset: usize,
+    payload_len: usize,
+) -> Result<Vec<u8>, ClassifiedError> {
+    if payload_len < 1 || payload_len > MAX_RECORD_BYTES {
+        return Err(corrupt_db("frame length out of range"));
+    }
+    let trailer = if format >= 4 { 8 } else { 16 };
+    if offset + 4 + payload_len + trailer > file_size {
+        return Err(corrupt_db("truncated"));
+    }
+    let frame = match read_range_at(
+        file,
+        offset,
+        4 + payload_len + trailer,
+    ) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(corrupt_db("truncated"));
+        }
+        Err(e) => {
+            return Err(classified(
+                ErrorKind::IoError,
+                format!("load: {}", e),
+            ))
+        }
+    };
+    parse_frame_at_any(&frame, format, 0, payload_len)
+        .map_err(corrupt_db)
+}
+
+// One raw range the caller has already bounds-checked
+// against file_size with its own corrupt message; a
+// short read (shrank under us) is that same shape's
+// truncated form.
+fn read_base_range(
+    file: &mut std::fs::File,
+    offset: usize,
+    len: usize,
+) -> Result<Vec<u8>, ClassifiedError> {
+    match read_range_at(file, offset, len) {
+        Ok(bytes) => Ok(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(corrupt_db("truncated"))
+        }
+        Err(e) => Err(classified(
+            ErrorKind::IoError,
+            format!("load: {}", e),
+        )),
+    }
+}
+
+// Fetch one overlay ref row: verify lane64 over
 // the 'I' sub-op payload, then decode its cells.
 fn fetch_ref_row(
     base: &[u8],
@@ -2328,7 +2405,7 @@ fn fetch_ref_row(
         return Err(corrupt_db("overlay ref out of range"));
     }
     let payload = &base[offset..offset + len];
-    if ov_checksum(payload) != checksum {
+    if lane64(payload) != checksum {
         return Err(corrupt_db("overlay ref checksum mismatch"));
     }
     let mut cur = Cursor::with_limit(payload.to_vec(), 0, payload.len());
@@ -2363,17 +2440,17 @@ pub fn lazy_rows(
     let lt = &pdb.lazy[lazy_idx];
     let mut rows: Vec<Vec<Cell>> = Vec::new();
     if !lt.segments.is_empty() || lt.ov_inserted.iter().any(|o| matches!(o, OverlayInserted::Ref(_, _, _))) {
-        let base = read_base_bytes(pdb)?;
+        let (mut base_file, base_size) = open_base_file(pdb)?;
         let mut si: usize = 0;
         while si < lt.segments.len() {
             let seg = &lt.segments[si];
-            let payload = parse_frame_at_any(
-                &base,
+            let payload = read_base_frame(
+                &mut base_file,
+                base_size,
                 lt.format,
                 seg.offset,
                 seg.payload_len,
-            )
-            .map_err(corrupt_db)?;
+            )?;
             // Chunk table verification when present.
             if !seg.chunk_table.is_empty() {
                 let table = segment_chunk_table_sized(
@@ -2417,11 +2494,21 @@ pub fn lazy_rows(
             match &lt.ov_inserted[i] {
                 OverlayInserted::Live(row) => rows.push(row.clone()),
                 OverlayInserted::Ref(offset, len, checksum) => {
+                    if offset + len > base_size {
+                        return Err(corrupt_db(
+                            "overlay ref out of range",
+                        ));
+                    }
+                    let buf = read_base_range(
+                        &mut base_file,
+                        *offset,
+                        *len,
+                    )?;
                     rows.push(fetch_ref_row(
-                        &base,
+                        &buf,
                         &lt.name,
                         lt.columns.len(),
-                        *offset,
+                        0,
                         *len,
                         *checksum,
                     )?);
@@ -4054,28 +4141,17 @@ fn file_kind_name(path: &str) -> Option<&'static str> {
     }
 }
 
-// deserialize_v34 in-memory form: header frame, schema
-// version gate, directory parse into lazy tables +
-// index frames, journal tail replay (torn drops,
-// complete-invalid refuses). Segment payloads are not
-// decoded at load. Journal inserts into lazy tables
-// are retained as overlay refs; other ops apply
-// through the engine replay on materialized shells.
-fn deserialize_segmented(
-    data: &[u8],
-    format: u32,
-    path: &str,
-    load_stat: Option<(u64, usize, f64, f64)>,
-) -> Result<PersistDb, ClassifiedError> {
-    let file_size = data.len();
-    let (header, pos) =
-        parse_frame_seq_any(data, format, MAGIC_V7.len())
-            .map_err(corrupt_db)?;
+// Header payload gate shared by the whole-file and
+// ranged segmented loads: 'H' record, schema version
+// parse, newer-than-supported refusal.
+fn parse_header_checked(
+    header: &[u8],
+) -> Result<(u32, u32), ClassifiedError> {
     if header.is_empty() || header[0] != b'H' {
         return Err(corrupt_db("missing header record"));
     }
     let (version, user_version) =
-        parse_header_payload(&header).map_err(corrupt_db)?;
+        parse_header_payload(header).map_err(corrupt_db)?;
     if version > CURRENT_SCHEMA_VERSION {
         return Err(classified(
             ErrorKind::UnsupportedFile,
@@ -4085,16 +4161,29 @@ fn deserialize_segmented(
             ),
         ));
     }
-    let (dir_payload, dir_end) =
-        parse_frame_seq_any(data, format, pos).map_err(corrupt_db)?;
-    let directory = parse_directory(
-        &dir_payload,
-        format,
-        dir_end as u64,
-        file_size as u64,
-        false,
-    )
-    .map_err(corrupt_db)?;
+    Ok((version, user_version))
+}
+
+// deserialize_v34 shell: directory into lazy tables +
+// index frames, journal tail replay (torn drops,
+// complete-invalid refuses). Segment payloads are not
+// decoded at load. Journal inserts into lazy tables
+// are retained as overlay refs; other ops apply
+// through the engine replay on materialized shells.
+// The base digest finish is the caller's, because the
+// byte source differs (whole-file slice vs ranged
+// reads); directory + journal frames return for it.
+fn deserialize_segmented_shell(
+    version: u32,
+    user_version: u32,
+    directory: Directory,
+    tail: &[u8],
+    file_size: usize,
+    format: u32,
+    path: &str,
+    ino_stat: Option<(u64, usize, f64, f64)>,
+) -> Result<(PersistDb, Directory, Vec<(usize, usize)>), ClassifiedError>
+{
     let snapshot_end = directory.snapshot_end as usize;
     let mut pdb = open_persist_db();
     pdb.db.schema_version = version;
@@ -4102,7 +4191,7 @@ fn deserialize_segmented(
     pdb.base_path = Some(path.to_string());
     pdb.base_format = format;
     pdb.snapshot_len = snapshot_end;
-    pdb.base_ino = match load_stat {
+    pdb.base_ino = match ino_stat {
         Some(st) => Some(st.0),
         None => match std::fs::metadata(path) {
             Ok(m) => Some(m.ino()),
@@ -4171,7 +4260,6 @@ fn deserialize_segmented(
     }
     // Journal tail replay. Frames verify before any
     // op applies; a torn final frame drops.
-    let tail = &data[snapshot_end..];
     let mut rel: usize = 0;
     let mut torn = false;
     // Real journal frames (offset, payload length) for
@@ -4236,34 +4324,55 @@ fn deserialize_segmented(
     pdb.db.journal = Vec::new();
     pdb.db.journal_bytes = 0;
     pdb.db.journal_overflow = false;
-    // Deferred base digest (perf batch 5): hashing
-    // [0, base_len) at load only to retain a stale /
-    // rebind reference cost a whole re-read + lane128
-    // pass on every reload, yet the reference is only
-    // consulted when the stat fingerprint cannot prove
-    // the base unchanged (stale check, identical-rename
-    // rebind, checkpoint prefix proof). For lane64-
-    // trailer formats retain instead a manifest of the
-    // checksums already in the file -- every frame's
-    // trailer plus a lane128 of each non-frame gap --
-    // which tiles [0, base_len) exactly; the digest
-    // materializes from a manifest-verified prefix the
-    // first time a judgement actually needs it, and
-    // steady acks extend the manifest by the one frame
-    // they append. Any shape the manifest cannot tile
-    // (overlap, huge dead gaps, MD5-trailer format,
-    // FULL_DIGEST=off) keeps the eager digest, computed
-    // from the bytes already in memory instead of the
-    // old seek/read-per-chunk re-read of the same file.
+    Ok((pdb, directory, journal_frames))
+}
+
+// Deferred base digest finish (perf batch 5, ranged
+// in batch 6 S3): hashing [0, base_len) at load only
+// to retain a stale / rebind reference cost a whole
+// re-read + lane128 pass on every reload, yet the
+// reference is only consulted when the stat
+// fingerprint cannot prove the base unchanged (stale
+// check, identical-rename rebind, checkpoint prefix
+// proof). For lane64-trailer formats retain instead
+// a manifest of the checksums already in the file --
+// every frame's trailer plus a lane128 of each
+// non-frame gap -- which tiles [0, base_len)
+// exactly; the digest materializes from a
+// manifest-verified prefix the first time a
+// judgement actually needs it, and steady acks
+// extend the manifest by the one frame they append.
+// The manifest builder reads only gap bytes and
+// 8-byte trailers through read_range, so the ranged
+// load never touches segment payloads. Any shape
+// the manifest cannot tile (overlap, huge dead gaps,
+// MD5-trailer format, FULL_DIGEST=off) keeps the
+// eager digest over eager_bytes when the caller has
+// them, else one whole-base ranged read.
+fn finish_segmented_digest<
+    F: FnMut(usize, usize) -> Option<Vec<u8>> + Drop,
+>(
+    pdb: &mut PersistDb,
+    path: &str,
+    load_stat: Option<(u64, usize, f64, f64)>,
+    format: u32,
+    header_len: usize,
+    dir_offset: usize,
+    dir_len: usize,
+    directory: &Directory,
+    journal_frames: &[(usize, usize)],
+    eager_bytes: Option<&[u8]>,
+    read_range: &mut F,
+) -> Result<(), ClassifiedError> {
     let pending = if format >= 4 && !full_digest_off() {
         pending_digest_manifest(
-            data,
             pdb.base_len,
-            header.len(),
-            pos,
-            dir_payload.len(),
-            &directory,
-            &journal_frames,
+            header_len,
+            dir_offset,
+            dir_len,
+            directory,
+            journal_frames,
+            read_range,
         )
     } else {
         None
@@ -4272,18 +4381,360 @@ fn deserialize_segmented(
         Some(sentinel) => {
             pdb.base_digest = Some(sentinel);
             pdb.base_digest_tail = None;
-            stamp_base_stat(&mut pdb, load_stat);
+            stamp_base_stat(pdb, load_stat);
+            Ok(())
         }
-        None => {
-            record_base_digest_from_bytes(
-                &mut pdb,
-                path,
-                data,
-                load_stat,
-            );
+        None => match eager_bytes {
+            Some(bytes) => {
+                record_base_digest_from_bytes(
+                    pdb, path, bytes, load_stat,
+                );
+                Ok(())
+            }
+            None => match read_range(0, pdb.base_len) {
+                Some(bytes) => {
+                    record_base_digest_from_bytes(
+                        pdb, path, &bytes, load_stat,
+                    );
+                    Ok(())
+                }
+                None => Err(classified(
+                    ErrorKind::IoError,
+                    format!(
+                        "load: cannot read base region of {}",
+                        path
+                    ),
+                )),
+            },
+        },
+    }
+}
+
+// Whole-file segmented load: the fallback for shapes
+// the ranged load declines (MD5-trailer format,
+// FULL_DIGEST=off, pre-current schema needing
+// migration bytes).
+fn deserialize_segmented(
+    data: &[u8],
+    format: u32,
+    path: &str,
+    load_stat: Option<(u64, usize, f64, f64)>,
+) -> Result<PersistDb, ClassifiedError> {
+    let file_size = data.len();
+    let (header, pos) =
+        parse_frame_seq_any(data, format, MAGIC_V7.len())
+            .map_err(corrupt_db)?;
+    let (version, user_version) = parse_header_checked(&header)?;
+    let (dir_payload, dir_end) =
+        parse_frame_seq_any(data, format, pos).map_err(corrupt_db)?;
+    let directory = parse_directory(
+        &dir_payload,
+        format,
+        dir_end as u64,
+        file_size as u64,
+        false,
+    )
+    .map_err(corrupt_db)?;
+    let snapshot_end = directory.snapshot_end as usize;
+    let (mut pdb, directory, journal_frames) =
+        deserialize_segmented_shell(
+            version,
+            user_version,
+            directory,
+            &data[snapshot_end..],
+            file_size,
+            format,
+            path,
+            load_stat,
+        )?;
+    let mut from_data = |offset: usize, len: usize| -> Option<Vec<u8>> {
+        if offset + len > data.len() {
+            None
+        } else {
+            Some(data[offset..offset + len].to_vec())
+        }
+    };
+    finish_segmented_digest(
+        &mut pdb,
+        path,
+        load_stat,
+        format,
+        header.len(),
+        pos,
+        dir_payload.len(),
+        &directory,
+        &journal_frames,
+        Some(data),
+        &mut from_data,
+    )?;
+    Ok(pdb)
+}
+
+// One ranged read: seek + read_exact into a fresh
+// buffer. Errors stay io::Error so callers can tell
+// a short read (file shrank under us) from a real
+// IO failure.
+fn read_range_at(
+    file: &mut std::fs::File,
+    offset: usize,
+    len: usize,
+) -> Result<Vec<u8>, std::io::Error> {
+    let mut buf = vec![0u8; len];
+    file.seek(SeekFrom::Start(offset as u64))?;
+    file.read_exact(&mut buf)?;
+    Ok(buf)
+}
+
+fn io_load_error(e: std::io::Error) -> ClassifiedError {
+    classified(ErrorKind::IoError, format!("load: {}", e))
+}
+
+// parse_frame_seq_any over ranged reads, identical
+// checks and error strings (lane64-trailer formats
+// only; the ranged load declines the rest). A short
+// read is the whole-file load's "truncated" shape:
+// the file shrank below the size the before-stat
+// bracketed.
+fn read_frame_ranged(
+    file: &mut std::fs::File,
+    format: u32,
+    offset: usize,
+    file_size: usize,
+) -> Result<(Vec<u8>, usize), ClassifiedError> {
+    if offset + 4 > file_size {
+        return Err(corrupt_db("truncated"));
+    }
+    let len_bytes = match read_range_at(file, offset, 4) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(corrupt_db("truncated"));
+        }
+        Err(e) => return Err(io_load_error(e)),
+    };
+    let len = ((len_bytes[0] as usize) << 24)
+        | ((len_bytes[1] as usize) << 16)
+        | ((len_bytes[2] as usize) << 8)
+        | (len_bytes[3] as usize);
+    if len < 1 || len > MAX_RECORD_BYTES {
+        return Err(corrupt_db("log record length out of range"));
+    }
+    if offset + 4 + len + 8 > file_size {
+        return Err(corrupt_db("truncated"));
+    }
+    let frame = match read_range_at(file, offset, 4 + len + 8) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            return Err(corrupt_db("truncated"));
+        }
+        Err(e) => return Err(io_load_error(e)),
+    };
+    let payload =
+        parse_frame_at_any(&frame, format, 0, len).map_err(corrupt_db)?;
+    Ok((payload, offset + 4 + len + 8))
+}
+
+// Ranged segmented load (batch 6 S3): the reload
+// path reads only what load actually consumes --
+// magic, header frame, directory frame, journal
+// tail, and (for the pending manifest) gap bytes +
+// frame trailers. Segment/index payloads stay on
+// disk until materialize / point probe reads their
+// ranges, exactly as the lazy residency shape
+// already assumed; the old load paid a whole-file
+// read (the dominant reload cost on the 20k corpus:
+// ~2.2ms of the ~2.6ms load delta, deserialize
+// itself ~0.15ms) for bytes it then dropped.
+// Declines (Ok(None), whole-file load runs instead)
+// for: short file, FULL_DIGEST=off, non-lane64
+// format, unreadable magic, pre-current schema
+// (migration needs the exact source bytes). Every
+// corrupt shape a static file can present produces
+// the identical error the whole-file load produces;
+// the stat bracket still gates the fingerprint
+// stamp, now across the ranged reads.
+fn load_segmented_ranged(
+    path: &str,
+    before: (u64, usize, f64, f64),
+) -> Result<Option<PersistDb>, ClassifiedError> {
+    let file_size = before.1;
+    if file_size < 8 || full_digest_off() {
+        return Ok(None);
+    }
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return Ok(None),
+    };
+    let magic = match read_range_at(&mut file, 0, 8) {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(None),
+    };
+    let format = format_of_magic(&magic);
+    if format < 4 {
+        return Ok(None);
+    }
+    let (header, pos) =
+        read_frame_ranged(&mut file, format, MAGIC_V7.len(), file_size)?;
+    let (version, user_version) = parse_header_checked(&header)?;
+    if version < CURRENT_SCHEMA_VERSION {
+        return Ok(None);
+    }
+    let (dir_payload, dir_end) =
+        read_frame_ranged(&mut file, format, pos, file_size)?;
+    let directory = parse_directory(
+        &dir_payload,
+        format,
+        dir_end as u64,
+        file_size as u64,
+        false,
+    )
+    .map_err(corrupt_db)?;
+    let snapshot_end = directory.snapshot_end as usize;
+    let mut tail: Vec<u8> = Vec::with_capacity(file_size - snapshot_end);
+    file.seek(SeekFrom::Start(snapshot_end as u64))
+        .map_err(io_load_error)?;
+    file.read_to_end(&mut tail).map_err(io_load_error)?;
+    if tail.len() < file_size - snapshot_end {
+        // Shrank under us. Below the snapshot end is
+        // the whole-file load's corrupt shape; a tail
+        // that merely got shorter replays as torn,
+        // same as the shorter whole read would.
+        if let Ok(m) = std::fs::metadata(path) {
+            if (m.len() as usize) < snapshot_end {
+                return Err(corrupt_db("snapshot end out of range"));
+            }
         }
     }
-    Ok(pdb)
+    let effective_size = snapshot_end + tail.len();
+    let (mut pdb, directory, journal_frames) =
+        deserialize_segmented_shell(
+            version,
+            user_version,
+            directory,
+            &tail,
+            effective_size,
+            format,
+            path,
+            Some(before),
+        )?;
+    let load_stat = match base_stat_of(path) {
+        Some(after) if after == before && after.1 == file_size => {
+            Some(after)
+        }
+        _ => None,
+    };
+    // Byte source for the digest finish: journal
+    // trailers and tail gaps come from the tail
+    // already in memory, header/directory trailers
+    // are the lane64 values their verified frames
+    // proved (identical bytes to the file's), and
+    // only segment/index trailers and snapshot gaps
+    // touch the file. The eager full-base read
+    // assembles snapshot range + in-memory tail
+    // instead of re-reading the tail.
+    let base_len = pdb.base_len;
+    let mut header_trailer: Vec<u8> = Vec::new();
+    put_u64(&mut header_trailer, lane64(&header));
+    let header_trailer_off = MAGIC_V7.len() + 4 + header.len();
+    let mut dir_trailer: Vec<u8> = Vec::new();
+    put_u64(&mut dir_trailer, lane64(&dir_payload));
+    let dir_trailer_off = pos + 4 + dir_payload.len();
+    let mut from_file = |offset: usize, len: usize| -> Option<Vec<u8>> {
+        if offset == 0 && len == base_len && snapshot_end > 0 {
+            let mut bytes =
+                read_range_at(&mut file, 0, snapshot_end).ok()?;
+            bytes.extend_from_slice(
+                &tail[..base_len - snapshot_end],
+            );
+            return Some(bytes);
+        }
+        if offset >= snapshot_end
+            && offset + len <= snapshot_end + tail.len()
+        {
+            return Some(
+                tail[offset - snapshot_end
+                    ..offset - snapshot_end + len]
+                    .to_vec(),
+            );
+        }
+        if offset == header_trailer_off && len == 8 {
+            return Some(header_trailer.clone());
+        }
+        if offset == dir_trailer_off && len == 8 {
+            return Some(dir_trailer.clone());
+        }
+        read_range_at(&mut file, offset, len).ok()
+    };
+    finish_segmented_digest(
+        &mut pdb,
+        path,
+        load_stat,
+        format,
+        header.len(),
+        pos,
+        dir_payload.len(),
+        &directory,
+        &journal_frames,
+        None,
+        &mut from_file,
+    )?;
+    Ok(Some(pdb))
+}
+
+// Slice forms of Cursor::get_u32 / get_str with the
+// identical error strings, for journal replay over a
+// borrowed payload (Cursor owns its Vec, so the old
+// replay copied every frame payload before parsing
+// the op header out of it).
+fn slice_u32(data: &[u8], pos: usize) -> Result<u32, &'static str> {
+    if pos + 4 > data.len() {
+        return Err("truncated");
+    }
+    Ok(((data[pos] as u32) << 24)
+        | ((data[pos + 1] as u32) << 16)
+        | ((data[pos + 2] as u32) << 8)
+        | (data[pos + 3] as u32))
+}
+
+fn slice_str(
+    data: &[u8],
+    pos: usize,
+) -> Result<(&[u8], usize), &'static str> {
+    let n = slice_u32(data, pos)? as usize;
+    if pos + 4 + n > data.len() {
+        return Err("truncated");
+    }
+    Ok((&data[pos + 4..pos + 4 + n], pos + 4 + n))
+}
+
+// Validate one wide cell at pos exactly as
+// Cursor::get_cell would (same checks, same order,
+// same error strings) without allocating its text:
+// replay validation for a retained overlay ref whose
+// row nobody is watching.
+fn skip_wide_cell(
+    data: &[u8],
+    pos: usize,
+) -> Result<usize, &'static str> {
+    if pos + 1 > data.len() {
+        return Err("truncated");
+    }
+    let tag = data[pos];
+    if tag == 0 {
+        Ok(pos + 1)
+    } else if tag == 1 {
+        if pos + 1 + 8 > data.len() {
+            return Err("truncated");
+        }
+        Ok(pos + 1 + 8)
+    } else if tag == 2 {
+        let (text, next) = slice_str(data, pos + 1)?;
+        if text.len() > MAX_CELL_BYTES {
+            return Err("cell over bound");
+        }
+        Ok(next)
+    } else {
+        Err("bad cell tag")
+    }
 }
 
 // Apply one verified journal frame during load.
@@ -4297,26 +4748,29 @@ fn replay_frame_ops(
     payload_offset: usize,
 ) -> Result<usize, ClassifiedError> {
     if payload.len() >= 5 && payload[0] == b'A' {
-        let mut cur =
-            Cursor::with_limit(payload.to_vec(), 1, payload.len());
-        let count = cur.get_u32().map_err(corrupt_db)? as usize;
+        let count = slice_u32(payload, 1).map_err(corrupt_db)? as usize;
         if count < 2 {
             return Err(corrupt_db("batch frame op count out of range"));
         }
         let mut applied: usize = 0;
+        let mut pos: usize = 5;
         let mut i: usize = 0;
         while i < count {
-            let sub_len = cur.get_u32().map_err(corrupt_db)? as usize;
-            cur.need(sub_len).map_err(corrupt_db)?;
-            let sub = &payload[cur.pos..cur.pos + sub_len];
+            let sub_len =
+                slice_u32(payload, pos).map_err(corrupt_db)? as usize;
+            pos += 4;
+            if pos + sub_len > payload.len() {
+                return Err(corrupt_db("truncated"));
+            }
+            let sub = &payload[pos..pos + sub_len];
             if sub.is_empty() || sub[0] == b'A' {
                 return Err(corrupt_db("nested or empty batch sub-record"));
             }
-            applied += replay_single_op(pdb, sub, payload_offset + cur.pos)?;
-            cur.pos += sub_len;
+            applied += replay_single_op(pdb, sub, payload_offset + pos)?;
+            pos += sub_len;
             i += 1;
         }
-        if cur.pos != payload.len() {
+        if pos != payload.len() {
             return Err(corrupt_db("trailing bytes in batch frame"));
         }
         return Ok(applied);
@@ -4336,28 +4790,65 @@ fn replay_single_op(
         // Decode the header to find the table; a lazy
         // table retains the ref, a materialized table
         // applies the row.
-        let mut cur =
-            Cursor::with_limit(payload.to_vec(), 1, payload.len());
-        let name = cur.get_str().map_err(corrupt_db)?;
-        if let Some(li) = find_lazy(pdb, &name) {
-            let n_cols = cur.get_u32().map_err(corrupt_db)? as usize;
+        let (name, after_name) =
+            slice_str(payload, 1).map_err(corrupt_db)?;
+        if let Some(li) = find_lazy(pdb, name) {
+            let n_cols = slice_u32(payload, after_name)
+                .map_err(corrupt_db)? as usize;
             if n_cols != pdb.lazy[li].columns.len() {
                 return Err(corrupt_db(
                     "log insert column count mismatch",
                 ));
             }
-            // Validate the row cells decode exactly.
-            let row = cur.get_row(n_cols).map_err(corrupt_db)?;
-            if cur.pos != payload.len() {
-                return Err(corrupt_db("trailing bytes in log record"));
+            // Validate the row cells decode exactly. The
+            // decoded row is only consumed by the change
+            // feed, and record_change_gen(replay) records
+            // nothing for an unwatched table (the load
+            // shape), so unwatched replay skip-validates
+            // in place instead of allocating every cell.
+            let mut row: Option<Vec<Cell>> = None;
+            if table_watched(pdb, name) {
+                let mut cur = Cursor::with_limit(
+                    payload.to_vec(),
+                    after_name + 4,
+                    payload.len(),
+                );
+                row = Some(cur.get_row(n_cols).map_err(corrupt_db)?);
+                if cur.pos != payload.len() {
+                    return Err(corrupt_db(
+                        "trailing bytes in log record",
+                    ));
+                }
+            } else {
+                let mut pos = after_name + 4;
+                let mut c: usize = 0;
+                while c < n_cols {
+                    pos = skip_wide_cell(payload, pos)
+                        .map_err(corrupt_db)?;
+                    c += 1;
+                }
+                if pos != payload.len() {
+                    return Err(corrupt_db(
+                        "trailing bytes in log record",
+                    ));
+                }
             }
+            let name_owned = name.to_vec();
             pdb.lazy[li].ov_inserted.push(OverlayInserted::Ref(
                 payload_offset,
                 payload.len(),
-                ov_checksum(payload),
+                lane64(payload),
             ));
             pdb.lazy[li].row_count += 1;
-            record_change_gen(pdb, true, &name, None, Some(row));
+            if let Some(row) = row {
+                record_change_gen(
+                    pdb,
+                    true,
+                    &name_owned,
+                    None,
+                    Some(row),
+                );
+            }
             return Ok(1);
         }
     }
@@ -4365,9 +4856,9 @@ fn replay_single_op(
         // Create: engine replay adds the shell; the
         // table then lives lazy over zero segments
         // (fresh_snap), so later inserts overlay.
-        let mut cur =
-            Cursor::with_limit(payload.to_vec(), 1, payload.len());
-        let name = cur.get_str().map_err(corrupt_db)?;
+        let (name_slice, _) =
+            slice_str(payload, 1).map_err(corrupt_db)?;
+        let name = name_slice.to_vec();
         match apply_op(&mut pdb.db, payload) {
             Ok(n) => {
                 let columns =
@@ -4390,10 +4881,10 @@ fn replay_single_op(
     }
     // D/R/K/B/E: materialize the target table, then
     // engine replay. K on a lazy table only declares.
-    let mut cur = Cursor::with_limit(payload.to_vec(), 1, payload.len());
-    if let Ok(name) = cur.get_str() {
-        if payload[0] != b'K' && find_lazy(pdb, &name).is_some() {
-            materialize_table_classified(pdb, &name)?;
+    if let Ok((name, _)) = slice_str(payload, 1) {
+        if payload[0] != b'K' && find_lazy(pdb, name).is_some() {
+            let name_owned = name.to_vec();
+            materialize_table_classified(pdb, &name_owned)?;
         }
     }
     match apply_op(&mut pdb.db, payload) {
@@ -4442,6 +4933,17 @@ fn load_dispatch(
             base_stat_tuple(&m)
         }
     };
+    // Ranged segmented load first (batch 6 S3): it
+    // declines every shape that needs the whole file
+    // (legacy formats, FULL_DIGEST=off, pre-current
+    // schema), and those fall through to the exact
+    // whole-file dispatch below. The ranged shape is
+    // current-schema by construction, so no migration
+    // bytes are owed: the empty Vec is never handed
+    // to migrate_file.
+    if let Some(pdb) = load_segmented_ranged(path, before)? {
+        return Ok((pdb, Vec::new()));
+    }
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) => {
@@ -4605,11 +5107,20 @@ pub fn p_lookup_by_classified(
             }
             if let Some((offset, len)) = frame_info {
                 maybe_rebind_base(pdb);
-                let base = read_base_bytes(pdb)?;
+                // Ranged probe (batch 6 S3): index frame,
+                // matched row, chunk slice and segment
+                // tag byte by range; the whole file is
+                // never read for a point lookup.
+                let (mut base_file, base_size) =
+                    open_base_file(pdb)?;
                 let format = pdb.lazy[li].format;
-                let payload =
-                    parse_frame_at_any(&base, format, offset, len)
-                        .map_err(corrupt_db)?;
+                let payload = read_base_frame(
+                    &mut base_file,
+                    base_size,
+                    format,
+                    offset,
+                    len,
+                )?;
                 let mode = if payload.is_empty() {
                     0
                 } else {
@@ -4626,11 +5137,16 @@ pub fn p_lookup_by_classified(
                         // the mode's own checksum form.
                         let roff = entries[i].offset;
                         let rlen = entries[i].len;
-                        if roff + rlen > base.len() {
+                        if roff + rlen > base_size {
                             return Err(corrupt_db(
                                 "index row offset out of range",
                             ));
                         }
+                        let row_bytes = read_base_range(
+                            &mut base_file,
+                            roff,
+                            rlen,
+                        )?;
                         let checksum = &entries[i].checksum;
                         let checksum_ok = if mode == b'P' {
                             // Chunk table verifies the
@@ -4669,9 +5185,14 @@ pub fn p_lookup_by_classified(
                                                 as u64);
                                         k += 1;
                                     }
-                                    ok = lane64_sub(
-                                        &base,
+                                    let chunk = read_base_range(
+                                        &mut base_file,
                                         chunk_start,
+                                        chunk_len,
+                                    )?;
+                                    ok = lane64_sub(
+                                        &chunk,
+                                        0,
                                         chunk_len,
                                     ) == stored;
                                 }
@@ -4679,7 +5200,7 @@ pub fn p_lookup_by_classified(
                             }
                             ok
                         } else if mode == b'X' || mode == b'Y' {
-                            md5(&base[roff..roff + rlen])[0..4]
+                            md5(&row_bytes)[0..4]
                                 == checksum[0..4]
                         } else if mode == b'Z' {
                             let mut stored: u64 = 0;
@@ -4689,7 +5210,8 @@ pub fn p_lookup_by_classified(
                                     | (checksum[k] as u64);
                                 k += 1;
                             }
-                            fnv1a64_sub(&base, roff, rlen) == stored
+                            fnv1a64_sub(&row_bytes, 0, rlen)
+                                == stored
                         } else if !checksum.is_empty() {
                             let mut stored: u64 = 0;
                             let mut k: usize = 0;
@@ -4698,7 +5220,8 @@ pub fn p_lookup_by_classified(
                                     | (checksum[k] as u64);
                                 k += 1;
                             }
-                            lane64_sub(&base, roff, rlen) == stored
+                            lane64_sub(&row_bytes, 0, rlen)
+                                == stored
                         } else {
                             true
                         };
@@ -4717,15 +5240,19 @@ pub fn p_lookup_by_classified(
                             if roff >= seg.offset + 4
                                 && roff < seg.offset + 4 + seg.payload_len
                             {
-                                compact =
-                                    base[seg.offset + 4] == b'S';
+                                let tag = read_base_range(
+                                    &mut base_file,
+                                    seg.offset + 4,
+                                    1,
+                                )?;
+                                compact = tag[0] == b'S';
                             }
                             si += 1;
                         }
                         let mut cur = Cursor::with_limit(
-                            base.clone(),
-                            roff,
-                            roff + rlen,
+                            row_bytes,
+                            0,
+                            rlen,
                         );
                         let mut row: Vec<Cell> = Vec::new();
                         let mut j: usize = 0;
@@ -4742,7 +5269,7 @@ pub fn p_lookup_by_classified(
                             }
                             j += 1;
                         }
-                        if cur.pos != roff + rlen {
+                        if cur.pos != rlen {
                             return Err(corrupt_db(
                                 "index row length mismatch",
                             ));
@@ -6558,16 +7085,18 @@ fn pending_manifest_entry(
 // header at 8, directory at dir_offset, every
 // directory segment/index frame, every replayed
 // journal frame; all other bytes are gaps.
-fn pending_digest_manifest(
-    data: &[u8],
+fn pending_digest_manifest<
+    F: FnMut(usize, usize) -> Option<Vec<u8>> + Drop,
+>(
     base_len: usize,
     header_len: usize,
     dir_offset: usize,
     dir_len: usize,
     directory: &Directory,
     journal_frames: &[(usize, usize)],
+    read_range: &mut F,
 ) -> Option<String> {
-    if base_len == 0 || base_len > data.len() {
+    if base_len == 0 {
         return None;
     }
     let mut frames: Vec<(usize, usize)> = Vec::new();
@@ -6597,6 +7126,15 @@ fn pending_digest_manifest(
         frames.push(journal_frames[ji]);
         ji += 1;
     }
+    // Cap bail before the walk: every frame entry is
+    // at least tag + two uvarints + 8 proof bytes, so
+    // this many frames cannot fit the manifest cap
+    // the walk enforces per entry (journal-heavy
+    // tails record eagerly without reading a single
+    // trailer first).
+    if frames.len() * 11 > PENDING_MANIFEST_CAP / 2 {
+        return None;
+    }
     frames.sort_by(|a, b| a.0.cmp(&b.0));
     let mut manifest: Vec<u8> = Vec::new();
     let mut cursor: usize = 0;
@@ -6619,21 +7157,29 @@ fn pending_digest_manifest(
                 if gap_total > PENDING_GAP_CAP {
                     return None;
                 }
+                let gap = read_range(cursor, offset - cursor)?;
+                if gap.len() != offset - cursor {
+                    return None;
+                }
                 pending_manifest_entry(
                     &mut manifest,
                     b'G',
                     cursor,
                     offset - cursor,
-                    &lane128_sub(data, cursor, offset - cursor),
+                    &lane128_sub(&gap, 0, gap.len()),
                 );
+            }
+            let trailer =
+                read_range(offset + 4 + payload_len, 8)?;
+            if trailer.len() != 8 {
+                return None;
             }
             pending_manifest_entry(
                 &mut manifest,
                 b'F',
                 offset,
                 payload_len,
-                &data[offset + 4 + payload_len
-                    ..offset + 4 + payload_len + 8],
+                &trailer,
             );
             offset + 4 + payload_len + 8
         } else {
@@ -6644,12 +7190,16 @@ fn pending_digest_manifest(
             if gap_total > PENDING_GAP_CAP {
                 return None;
             }
+            let gap = read_range(cursor, frame_end - cursor)?;
+            if gap.len() != frame_end - cursor {
+                return None;
+            }
             pending_manifest_entry(
                 &mut manifest,
                 b'G',
                 cursor,
                 frame_end - cursor,
-                &lane128_sub(data, cursor, frame_end - cursor),
+                &lane128_sub(&gap, 0, gap.len()),
             );
         }
         cursor = frame_end;

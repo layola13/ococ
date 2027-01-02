@@ -39,7 +39,7 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$TMP/src"
-for f in db_format db_engine db_persist fts cli client lookup sealed tokenizer serve; do
+for f in db_format db_engine db_persist fts cli client lookup sealed tokenizer backend domain store serve; do
   cp "src/$f.rt" "$TMP/src/$f.rt"
 done
 cat > "$TMP/src/main.rt" <<'EOF'
@@ -52,6 +52,9 @@ mod client;
 mod lookup;
 mod sealed;
 mod tokenizer;
+mod backend;
+mod domain;
+mod store;
 mod serve;
 pub fn main() { serve::main(); }
 EOF

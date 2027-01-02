@@ -546,6 +546,10 @@ pub fn porter_stem(word: &[u8]) -> Vec<u8> {
     crate::tokenizer::tok_porter_stem(word)
 }
 
+pub fn porter_stem_buf(s: &mut Vec<u8>) {
+    crate::tokenizer::tok_porter_stem_buf(s)
+}
+
 pub fn fts_trigram_decode(s: &[u8], i: usize) -> (u32, usize) {
     crate::tokenizer::tok_trigram_decode(s, i)
 }
@@ -2096,11 +2100,34 @@ fn postings_hash_packed(key: u64, token: &[u8]) -> u64 {
     // bytes in too, so prefix-sharing long
     // tokens spread. Length enters the mix,
     // so "ab" and "ab\0" shapes cannot
-    // collide by padding.
+    // collide by padding. Past sixteen bytes
+    // the middle chunks fold in as well:
+    // first+last eight alone made every
+    // same-prefix/same-suffix long token
+    // (paths, URLs, padded ids differing
+    // only in the middle) hash identically,
+    // so the postings probe and the group
+    // probe degraded to a linear string-
+    // compare scan over the whole vocabulary
+    // (S7 many-shape audit: 2k such terms
+    // built ~20x slower than sqlite, 20k
+    // took minutes). The hash is internal
+    // (bucket/cache/group probe order only;
+    // encode sorts the directory), so
+    // folding more bytes changes no answer
+    // and no sidecar byte.
     let mut w = key;
     if token.len() > 8 {
         w ^= pack8(&token[token.len() - 8..])
             .rotate_left(23);
+        let mut off: usize = 8;
+        while off + 8 < token.len() {
+            w = (w
+                ^ pack8(&token[off..off + 8])
+                    .rotate_left(41))
+            .wrapping_mul(0x9e3779b97f4a7c15);
+            off += 8;
+        }
     }
     let h = (w
         ^ (token.len() as u64)
@@ -2637,6 +2664,13 @@ struct BuildGroups<'a> {
     poss: [[u32; 4]; 16],
     counts: [u8; 16],
     spill: Vec<(u8, Vec<u32>)>,
+    // slot -> spill index (-1 = none): a
+    // repeat past four positions used to
+    // linear-scan the spill Vec per token,
+    // which is quadratic on a long column
+    // whose distinct terms each repeat
+    // (S7 many-shape audit)
+    spill_at: [i16; 16],
     // group identity key: first up-to-eight
     // term bytes packed big-endian, plus the
     // term length. Key + length equality is
@@ -2667,6 +2701,24 @@ struct BuildGroups<'a> {
     occupied: u32,
     n: usize,
     over: Vec<(BuildTok<'a>, Positions, u64, u64)>,
+    // overflow probe table: bucket -> over
+    // index + 1 (0 = empty), open addressing
+    // on the stored group hash at load
+    // <= 1/2, allocated only once a column
+    // actually spills past sixteen distinct
+    // terms. The overflow arm used to
+    // linear-scan every overflow term (full
+    // string compare) per token: a column
+    // with D distinct terms paid O(tokens*D)
+    // -- 39x sqlite on 200 docs x 1000
+    // distinct x5 repeats, and the same
+    // quadratic hid inside trigram/CJK
+    // columns, whose distinct count per doc
+    // routinely exceeds sixteen (S7
+    // many-shape audit). First-seen order
+    // in `over` is unchanged, so grouping,
+    // insert order and sidecar bytes are.
+    over_buckets: Vec<u32>,
 }
 
 impl<'a> BuildGroups<'a> {
@@ -2693,6 +2745,7 @@ impl<'a> BuildGroups<'a> {
             poss: [[0; 4]; 16],
             counts: [0; 16],
             spill: Vec::new(),
+            spill_at: [-1; 16],
             keys: [0; 16],
             lens: [0; 16],
             hashes: [0; 16],
@@ -2700,6 +2753,7 @@ impl<'a> BuildGroups<'a> {
             occupied: 0,
             n: 0,
             over: Vec::new(),
+            over_buckets: Vec::new(),
         }
     }
 
@@ -2707,7 +2761,9 @@ impl<'a> BuildGroups<'a> {
         self.n = 0;
         self.occupied = 0;
         self.over.clear();
+        self.over_buckets.clear();
         self.spill.clear();
+        self.spill_at = [-1; 16];
     }
 
     // Positions for a claimed stack slot, in
@@ -2730,16 +2786,22 @@ impl<'a> BuildGroups<'a> {
             ]),
             4 => Positions::Four(self.poss[slot]),
             _ => {
-                let mut found = Vec::new();
-                let mut i: usize = 0;
-                while i < self.spill.len() {
-                    if self.spill[i].0 as usize == slot {
-                        found =
-                            self.spill.swap_remove(i).1;
-                        break;
-                    }
-                    i += 1;
+                let at = self.spill_at[slot];
+                if at < 0 {
+                    return Positions::from_vec(
+                        Vec::new(),
+                    );
                 }
+                let i = at as usize;
+                let found = self.spill.swap_remove(i).1;
+                // the swap moved the last spill
+                // entry into i: repoint its slot
+                if i < self.spill.len() {
+                    let moved =
+                        self.spill[i].0 as usize;
+                    self.spill_at[moved] = i as i16;
+                }
+                self.spill_at[slot] = -1;
                 Positions::from_vec(found)
             }
         }
@@ -2750,13 +2812,58 @@ impl<'a> BuildGroups<'a> {
         self.push_keyed(tok, pos, key);
     }
 
+    // Transformed-token form (folded/stemmed
+    // bytes in a reused scratch buffer): the
+    // group probe runs on the scratch bytes
+    // and an owned String materializes only
+    // when the term is new to the column.
+    // Allocating the transformed token per
+    // occurrence cost an all-caps column
+    // ~40% over the lowercase shape (S7
+    // many-shape audit); grouping, order and
+    // bytes are the allocating form's.
+    fn push_bytes(&mut self, bytes: &[u8], pos: u32) {
+        let key = pack8(bytes);
+        self.push_inner(None, bytes, pos, key);
+    }
+
     fn push_keyed(
         &mut self,
         tok: BuildTok<'a>,
         pos: u32,
         key: u64,
     ) {
-        let want_bytes = tok.as_bytes();
+        match tok {
+            BuildTok::Borrowed(slice) => {
+                self.push_inner(
+                    Some(BuildTok::Borrowed(slice)),
+                    slice,
+                    pos,
+                    key,
+                );
+            }
+            // owned tokens probe by bytes and
+            // materialize only on insert, like
+            // push_bytes (the caller's String
+            // drops after the probe)
+            BuildTok::Owned(s) => {
+                self.push_inner(
+                    None,
+                    s.as_bytes(),
+                    pos,
+                    key,
+                );
+            }
+        }
+    }
+
+    fn push_inner(
+        &mut self,
+        tok: Option<BuildTok<'a>>,
+        want_bytes: &[u8],
+        pos: u32,
+        key: u64,
+    ) {
         let want_len = want_bytes.len() as u32;
         // the postings hash doubles as the
         // group probe hash (its high bits are
@@ -2764,18 +2871,52 @@ impl<'a> BuildGroups<'a> {
         // the group for insert_group
         let hash =
             postings_hash_packed(key, want_bytes);
+        // Overflow first once it exists (the
+        // stack is full by construction then,
+        // and most repeats on a wide column
+        // land in overflow): one hash probe
+        // instead of sixteen stack probes plus
+        // a linear overflow scan. Hash + key +
+        // length pre-checks keep the full
+        // string compare for true candidates
+        // only -- common-prefix long tokens
+        // share the pack8 key, so key alone
+        // memcmp'd every probed slot.
+        if !self.over.is_empty() {
+            let mask = self.over_buckets.len() - 1;
+            let mut at = ((hash >> 32) as usize) & mask;
+            loop {
+                let entry = self.over_buckets[at];
+                if entry == 0 {
+                    break;
+                }
+                let oi = (entry - 1) as usize;
+                let (term, positions, ohash, okey) =
+                    &mut self.over[oi];
+                if *ohash == hash
+                    && *okey == key
+                    && term.as_bytes().len()
+                        == want_bytes.len()
+                    && term.as_bytes() == want_bytes
+                {
+                    positions.push(pos);
+                    return;
+                }
+                at = (at + 1) & mask;
+            }
+        }
         let mut at = ((hash >> 60) & 15) as usize;
         let mut probes: usize = 0;
         while probes < 16 {
             if self.occupied & (1u32 << at) == 0 {
                 // first empty slot on the probe
                 // chain: the term is new to the
-                // stack groups (overflow terms
-                // are checked below before this
-                // slot is claimed, when any exist)
+                // stack groups (overflow was
+                // checked above, when any exist)
                 break;
             }
-            if self.keys[at] == key
+            if self.hashes[at] == hash
+                && self.keys[at] == key
                 && self.lens[at] == want_len
                 && (want_len <= 8
                     || self.terms[at].as_bytes()
@@ -2788,34 +2929,30 @@ impl<'a> BuildGroups<'a> {
                     self.counts[at] = count + 1;
                 } else if count == 4 {
                     let q = self.poss[at];
+                    self.spill_at[at] =
+                        self.spill.len() as i16;
                     self.spill.push((
                         at as u8,
                         vec![q[0], q[1], q[2], q[3], pos],
                     ));
                     self.counts[at] = 255;
                 } else {
-                    for (slot, positions) in
-                        self.spill.iter_mut()
-                    {
-                        if *slot as usize == at {
-                            positions.push(pos);
-                            break;
-                        }
-                    }
+                    let si =
+                        self.spill_at[at] as usize;
+                    self.spill[si].1.push(pos);
                 }
                 return;
             }
             at = (at + 1) & 15;
             probes += 1;
         }
-        for (term, positions, _, _) in
-            self.over.iter_mut()
-        {
-            if term.as_bytes() == want_bytes {
-                positions.push(pos);
-                return;
-            }
-        }
+        let tok = match tok {
+            Some(t) => t,
+            None => BuildTok::Owned(
+                String::from_utf8(want_bytes.to_vec())
+                    .unwrap_or_default(),
+            ),
+        };
         if probes < 16 {
             self.terms[at] = tok;
             self.poss[at] = [pos, 0, 0, 0];
@@ -2827,6 +2964,39 @@ impl<'a> BuildGroups<'a> {
             self.order[self.n] = at as u8;
             self.n += 1;
         } else {
+            // grow the probe table at load
+            // 1/2 (first spill: 32 buckets)
+            if (self.over.len() + 1) * 2
+                > self.over_buckets.len()
+            {
+                let want = if self.over_buckets.is_empty()
+                {
+                    32
+                } else {
+                    self.over_buckets.len() * 2
+                };
+                let mut buckets: Vec<u32> =
+                    vec![0; want];
+                let mask = want - 1;
+                for (oi, (_, _, ohash, _)) in
+                    self.over.iter().enumerate()
+                {
+                    let mut bat =
+                        ((*ohash >> 32) as usize) & mask;
+                    while buckets[bat] != 0 {
+                        bat = (bat + 1) & mask;
+                    }
+                    buckets[bat] = (oi + 1) as u32;
+                }
+                self.over_buckets = buckets;
+            }
+            let mask = self.over_buckets.len() - 1;
+            let mut bat = ((hash >> 32) as usize) & mask;
+            while self.over_buckets[bat] != 0 {
+                bat = (bat + 1) & mask;
+            }
+            self.over_buckets[bat] =
+                (self.over.len() + 1) as u32;
             let mut positions = Positions::new();
             positions.push(pos);
             self.over
@@ -2878,6 +3048,658 @@ fn insert_group(
                     tok.into_owned(),
                     hash,
                     posting,
+                );
+            }
+        }
+    }
+}
+
+// ---- streaming build tokenizers (S7) ----
+//
+// The general tokenize_with path materializes a
+// Vec<String> per column: a String allocation
+// per token occurrence, plus per-character
+// Vec<u32>/chunk allocations inside
+// tokenize_spans_u61/trigram. On the ASCII
+// shape the fast scan above already avoids
+// that, but any non-ASCII byte abandoned the
+// whole column to the materialized path --
+// CJK-mixed columns built ~4.4x slower than
+// sqlite FTS5, unspaced CJK ~6.2x, trigram
+// ~7.6x (S7 many-shape audit; sqlite's CJK
+// token is one run token where duck emits
+// unigram+bigram by design, so part of the
+// CJK gap is semantic, but the allocation
+// churn was not). The streamers below emit
+// tokenize_with's exact token sequence,
+// positions and doc-length classes for the
+// plain-options unicode61/porter, ascii and
+// trigram shapes, borrowing the source slice
+// whenever the token bytes are already the
+// source bytes (no fold change, no dropped
+// mark inside) and owning only the tokens
+// that actually transform. Categories/
+// overrides options keep the general path.
+// Emission order is unchanged, so grouping,
+// insert order, answers and sidecar bytes
+// are unchanged.
+
+fn build_plain_u61(t: &Tokenizer) -> Option<(bool, i64)> {
+    match t {
+        Tokenizer::Unicode61 => Some((false, 1)),
+        Tokenizer::Porter => Some((true, 1)),
+        Tokenizer::Unicode61Opts(porter, opts)
+            if opts.categories.is_none()
+                && opts.overrides.is_empty() =>
+        {
+            Some((*porter, opts.remove_diacritics))
+        }
+        _ => None,
+    }
+}
+
+fn has_non_ascii(bytes: &[u8]) -> bool {
+    let mut i: usize = 0;
+    while i + 8 <= bytes.len() {
+        if load_le64(bytes, i) & 0x8080808080808080
+            != 0
+        {
+            return true;
+        }
+        i += 8;
+    }
+    while i < bytes.len() {
+        if bytes[i] >= 128 {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn emit_build<'a>(
+    groups: &mut BuildGroups<'a>,
+    tok: BuildTok<'a>,
+    pos: &mut u32,
+    class: TokenLenClass,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+) {
+    match class {
+        TokenLenClass::Word => {
+            if *cjk_seg > 0 {
+                *len_units += 4;
+                *cjk_seg = 0;
+            }
+            *len_units += 4;
+        }
+        TokenLenClass::CjkUni => {
+            *cjk_seg += 1;
+        }
+        TokenLenClass::CjkBi => {}
+    }
+    groups.push(tok, *pos);
+    *pos += 1;
+}
+
+fn emit_build_bytes<'a>(
+    groups: &mut BuildGroups<'a>,
+    bytes: &[u8],
+    pos: &mut u32,
+    class: TokenLenClass,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+) {
+    match class {
+        TokenLenClass::Word => {
+            if *cjk_seg > 0 {
+                *len_units += 4;
+                *cjk_seg = 0;
+            }
+            *len_units += 4;
+        }
+        TokenLenClass::CjkUni => {
+            *cjk_seg += 1;
+        }
+        TokenLenClass::CjkBi => {}
+    }
+    groups.push_bytes(bytes, *pos);
+    *pos += 1;
+}
+
+#[derive(Drop, Clone, Copy)]
+struct CjkChunk {
+    lo: usize,
+    char_hi: usize,
+    byte_hi: usize,
+    folded: u32,
+    clean: bool,
+    mark_in_token: bool,
+}
+
+fn chunk_tok<'a>(
+    text: &'a [u8],
+    ch: &CjkChunk,
+    rd: i64,
+) -> BuildTok<'a> {
+    if ch.clean {
+        BuildTok::Borrowed(&text[ch.lo..ch.byte_hi])
+    } else {
+        let mut bytes: Vec<u8> = Vec::new();
+        fts_utf8_encode(&mut bytes, ch.folded);
+        if rd == 0 {
+            bytes.extend_from_slice(
+                &text[ch.char_hi..ch.byte_hi],
+            );
+        }
+        BuildTok::Owned(
+            String::from_utf8(bytes).unwrap_or_default(),
+        )
+    }
+}
+
+fn flush_run_stream<'a>(
+    text: &'a [u8],
+    run: &mut Vec<CjkChunk>,
+    rd: i64,
+    groups: &mut BuildGroups<'a>,
+    pos: &mut u32,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+) {
+    let mut idx: usize = 0;
+    while idx < run.len() {
+        let ch = run[idx];
+        let class = if ch.mark_in_token {
+            TokenLenClass::Word
+        } else {
+            TokenLenClass::CjkUni
+        };
+        emit_build(
+            groups,
+            chunk_tok(text, &ch, rd),
+            pos,
+            class,
+            len_units,
+            cjk_seg,
+        );
+        if idx + 1 < run.len() {
+            let nx = run[idx + 1];
+            let tok = if ch.clean
+                && nx.clean
+                && nx.lo == ch.byte_hi
+            {
+                BuildTok::Borrowed(
+                    &text[ch.lo..nx.byte_hi],
+                )
+            } else {
+                let a = chunk_tok(text, &ch, rd);
+                let b = chunk_tok(text, &nx, rd);
+                let mut bytes: Vec<u8> = Vec::new();
+                bytes.extend_from_slice(a.as_bytes());
+                bytes.extend_from_slice(b.as_bytes());
+                BuildTok::Owned(
+                    String::from_utf8(bytes)
+                        .unwrap_or_default(),
+                )
+            };
+            let class = if ch.mark_in_token
+                || nx.mark_in_token
+            {
+                TokenLenClass::Word
+            } else {
+                TokenLenClass::CjkBi
+            };
+            emit_build(
+                groups, tok, pos, class, len_units,
+                cjk_seg,
+            );
+        }
+        idx += 1;
+    }
+    run.clear();
+}
+
+#[derive(Drop)]
+struct WordState {
+    active: bool,
+    lo: usize,
+    byte_hi: usize,
+    clean: bool,
+    has_cjk: bool,
+    cps: Vec<u32>,
+}
+
+fn flush_word_stream<'a>(
+    text: &'a [u8],
+    word: &mut WordState,
+    porter: bool,
+    stem_scratch: &mut Vec<u8>,
+    stem_memo: &mut [(u64, u32, &'a [u8], &'a [u8]); 32],
+    stem_memo_n: &mut usize,
+    groups: &mut BuildGroups<'a>,
+    pos: &mut u32,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+) {
+    if !word.active {
+        return;
+    }
+    word.active = false;
+    if !word.clean {
+        // transformed bytes in the scratch
+        // buffer; owned only on a new group
+        stem_scratch.clear();
+        for cp in &word.cps {
+            fts_utf8_encode(stem_scratch, *cp);
+        }
+        word.cps.clear();
+        if porter && !word.has_cjk {
+            porter_stem_buf(stem_scratch);
+        }
+        emit_build_bytes(
+            groups,
+            stem_scratch,
+            pos,
+            TokenLenClass::Word,
+            len_units,
+            cjk_seg,
+        );
+        return;
+    }
+    let tok =
+        BuildTok::Borrowed(&text[word.lo..word.byte_hi]);
+    word.cps.clear();
+    let tok = if porter && !word.has_cjk {
+        match tok {
+            BuildTok::Borrowed(slice) => {
+                let mut memo_stem: Option<&[u8]> = None;
+                if *stem_memo_n > 0 {
+                    let mkey = pack8(slice);
+                    let mut mi: usize = 0;
+                    while mi < *stem_memo_n {
+                        let (k, l, raw, stem) =
+                            stem_memo[mi];
+                        if k == mkey
+                            && l as usize == slice.len()
+                            && raw == slice
+                        {
+                            memo_stem = Some(stem);
+                            break;
+                        }
+                        mi += 1;
+                    }
+                }
+                if let Some(stem) = memo_stem {
+                    BuildTok::Borrowed(stem)
+                } else {
+                    stem_scratch.clear();
+                    stem_scratch.extend_from_slice(slice);
+                    porter_stem_buf(stem_scratch);
+                    if stem_scratch.len() <= slice.len()
+                        && stem_scratch.as_slice()
+                            == &slice
+                                [..stem_scratch.len()]
+                    {
+                        let stem =
+                            &slice[..stem_scratch.len()];
+                        if *stem_memo_n < 32 {
+                            stem_memo[*stem_memo_n] = (
+                                pack8(slice),
+                                slice.len() as u32,
+                                slice,
+                                stem,
+                            );
+                            *stem_memo_n += 1;
+                        }
+                        BuildTok::Borrowed(stem)
+                    } else {
+                        BuildTok::Owned(
+                            String::from_utf8_lossy(
+                                stem_scratch,
+                            )
+                            .into_owned(),
+                        )
+                    }
+                }
+            }
+            BuildTok::Owned(s) => {
+                stem_scratch.clear();
+                stem_scratch
+                    .extend_from_slice(s.as_bytes());
+                porter_stem_buf(stem_scratch);
+                BuildTok::Owned(
+                    String::from_utf8_lossy(stem_scratch)
+                        .into_owned(),
+                )
+            }
+        }
+    } else {
+        tok
+    };
+    emit_build(
+        groups,
+        tok,
+        pos,
+        TokenLenClass::Word,
+        len_units,
+        cjk_seg,
+    );
+}
+
+fn stream_u61_plain<'a>(
+    rd: i64,
+    porter: bool,
+    text: &'a str,
+    groups: &mut BuildGroups<'a>,
+    pos: &mut u32,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+    stem_scratch: &mut Vec<u8>,
+) {
+    let bytes = text.as_bytes();
+    let mut word = WordState {
+        active: false,
+        lo: 0,
+        byte_hi: 0,
+        clean: true,
+        has_cjk: false,
+        cps: Vec::new(),
+    };
+    let mut run: Vec<CjkChunk> = Vec::new();
+    let mut stem_memo: [(u64, u32, &[u8], &[u8]); 32] =
+        [(0, 0, b"", b""); 32];
+    let mut stem_memo_n: usize = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let lo = i;
+        let (cp, len) = fts_utf8_decode(bytes, i);
+        i += len;
+        if cp == u32::MAX {
+            flush_word_stream(
+                bytes,
+                &mut word,
+                porter,
+                stem_scratch,
+                &mut stem_memo,
+                &mut stem_memo_n,
+                groups,
+                pos,
+                len_units,
+                cjk_seg,
+            );
+            flush_run_stream(
+                bytes, &mut run, rd, groups, pos,
+                len_units, cjk_seg,
+            );
+        } else if fts_is_dropped_mark(cp) {
+            if word.active {
+                if rd == 0 {
+                    if word.clean {
+                        word.byte_hi = i;
+                    } else {
+                        word.cps.push(cp);
+                    }
+                    if is_cjk(cp as i64) {
+                        word.has_cjk = true;
+                    }
+                }
+                // rd >= 1: mark dropped from the
+                // token; byte_hi stays, so a
+                // following token cp flips the
+                // word unclean by contiguity
+            } else if !run.is_empty() {
+                let last = run.len() - 1;
+                if rd == 0 {
+                    run[last].byte_hi = i;
+                    run[last].mark_in_token = true;
+                }
+            }
+            // standalone mark, plain options:
+            // separator over empty word/run
+        } else if fts_is_token_cp(cp) {
+            let folded = fts_fold_cp(rd, cp);
+            if folded >= 0x1100 && is_cjk(folded as i64) {
+                flush_word_stream(
+                    bytes,
+                    &mut word,
+                    porter,
+                    stem_scratch,
+                    &mut stem_memo,
+                    &mut stem_memo_n,
+                    groups,
+                    pos,
+                    len_units,
+                    cjk_seg,
+                );
+                run.push(CjkChunk {
+                    lo,
+                    char_hi: i,
+                    byte_hi: i,
+                    folded,
+                    clean: folded == cp,
+                    mark_in_token: false,
+                });
+            } else {
+                flush_run_stream(
+                    bytes, &mut run, rd, groups, pos,
+                    len_units, cjk_seg,
+                );
+                if !word.active {
+                    word.active = true;
+                    word.lo = lo;
+                    word.byte_hi = i;
+                    word.clean = folded == cp;
+                    word.has_cjk = false;
+                    word.cps.clear();
+                    if !word.clean {
+                        word.cps.push(folded);
+                    }
+                } else {
+                    if word.clean
+                        && (folded != cp
+                            || word.byte_hi != lo)
+                    {
+                        // flip unclean: rebuild the
+                        // folded cps of the clean
+                        // prefix once
+                        word.clean = false;
+                        word.cps.clear();
+                        let mut j = word.lo;
+                        while j < lo {
+                            let (cp2, len2) =
+                                fts_utf8_decode(bytes, j);
+                            j += len2;
+                            if fts_is_dropped_mark(cp2) {
+                                if rd == 0 {
+                                    word.cps.push(cp2);
+                                }
+                            } else {
+                                word.cps.push(
+                                    fts_fold_cp(rd, cp2),
+                                );
+                            }
+                        }
+                        word.cps.push(folded);
+                    } else if !word.clean {
+                        word.cps.push(folded);
+                    }
+                    word.byte_hi = i;
+                }
+            }
+        } else {
+            flush_word_stream(
+                bytes,
+                &mut word,
+                porter,
+                stem_scratch,
+                &mut stem_memo,
+                &mut stem_memo_n,
+                groups,
+                pos,
+                len_units,
+                cjk_seg,
+            );
+            flush_run_stream(
+                bytes, &mut run, rd, groups, pos,
+                len_units, cjk_seg,
+            );
+        }
+    }
+    flush_word_stream(
+        bytes,
+        &mut word,
+        porter,
+        stem_scratch,
+        &mut stem_memo,
+        &mut stem_memo_n,
+        groups,
+        pos,
+        len_units,
+        cjk_seg,
+    );
+    flush_run_stream(
+        bytes, &mut run, rd, groups, pos, len_units,
+        cjk_seg,
+    );
+}
+
+fn stream_ascii<'a>(
+    text: &'a str,
+    groups: &mut BuildGroups<'a>,
+    pos: &mut u32,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+    scratch: &mut Vec<u8>,
+) {
+    let bytes = text.as_bytes();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let code = bytes[i];
+        if !((code >= 0x30 && code <= 0x39)
+            || (code >= 0x41 && code <= 0x5a)
+            || (code >= 0x61 && code <= 0x7a)
+            || code >= 0x80)
+        {
+            i += 1;
+            continue;
+        }
+        let lo = i;
+        let mut upper = false;
+        while i < bytes.len() {
+            let code = bytes[i];
+            if code >= 0x41 && code <= 0x5a {
+                upper = true;
+            } else if !((code >= 0x30 && code <= 0x39)
+                || (code >= 0x61 && code <= 0x7a)
+                || code >= 0x80)
+            {
+                break;
+            }
+            i += 1;
+        }
+        let slice = &bytes[lo..i];
+        if upper {
+            scratch.clear();
+            scratch.extend(
+                slice
+                    .iter()
+                    .map(|c| c.to_ascii_lowercase()),
+            );
+            emit_build_bytes(
+                groups,
+                scratch,
+                pos,
+                TokenLenClass::Word,
+                len_units,
+                cjk_seg,
+            );
+        } else {
+            emit_build(
+                groups,
+                BuildTok::Borrowed(slice),
+                pos,
+                TokenLenClass::Word,
+                len_units,
+                cjk_seg,
+            );
+        }
+    }
+}
+
+fn stream_trigram<'a>(
+    case_sensitive: bool,
+    rd: i64,
+    text: &'a str,
+    groups: &mut BuildGroups<'a>,
+    pos: &mut u32,
+    len_units: &mut i64,
+    cjk_seg: &mut i64,
+    scratch: &mut Vec<u8>,
+) {
+    let bytes = text.as_bytes();
+    // ring of the last three folded chars:
+    // (lo, byte_hi, folded, clean)
+    let mut ring: [(usize, usize, u32, bool); 3] =
+        [(0, 0, 0, false); 3];
+    let mut count: usize = 0;
+    let mut enc: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let lo = i;
+        let (cp, len) = fts_trigram_decode(bytes, i);
+        i += len;
+        if rd >= 1 && fts_is_dropped_mark(cp) {
+            // extends the previous char's span
+            // only; token bytes exclude it, and
+            // the contiguity check below keeps
+            // the window from borrowing across it
+            continue;
+        }
+        let folded = if case_sensitive {
+            cp
+        } else if rd >= 1 {
+            fts_fold_cp(2, cp)
+        } else {
+            fts_fold_cp(0, cp)
+        };
+        enc.clear();
+        fts_trigram_encode(&mut enc, folded);
+        let clean = enc.as_slice() == &bytes[lo..i];
+        ring[count % 3] = (lo, i, folded, clean);
+        count += 1;
+        if count >= 3 {
+            let a = ring[(count - 3) % 3];
+            let b = ring[(count - 2) % 3];
+            let c = ring[(count - 1) % 3];
+            if a.3 && b.3 && c.3 && b.0 == a.1 && c.0 == b.1
+            {
+                emit_build(
+                    groups,
+                    BuildTok::Borrowed(&bytes[a.0..c.1]),
+                    pos,
+                    TokenLenClass::Word,
+                    len_units,
+                    cjk_seg,
+                );
+            } else {
+                scratch.clear();
+                for ch in [a, b, c] {
+                    if ch.3 {
+                        scratch.extend_from_slice(
+                            &bytes[ch.0..ch.1],
+                        );
+                    } else {
+                        fts_trigram_encode(scratch, ch.2);
+                    }
+                }
+                emit_build_bytes(
+                    groups,
+                    scratch,
+                    pos,
+                    TokenLenClass::Word,
+                    len_units,
+                    cjk_seg,
                 );
             }
         }
@@ -2937,13 +3759,65 @@ pub fn add_doc_refs(
     // exactly as the materialized token list did.
     let cjk_units = cjk_len_applies(&idx.tokenizer);
     let fast_porter = build_fast_porter(&idx.tokenizer);
+    let plain_u61 = build_plain_u61(&idx.tokenizer);
+    let ascii_tok =
+        matches!(idx.tokenizer, Tokenizer::Ascii);
+    let trigram_tok = match idx.tokenizer {
+        Tokenizer::Trigram(cs, rd) => Some((cs, rd)),
+        _ => None,
+    };
+    // reused porter stem scratch (build path
+    // stems per token occurrence; capacity
+    // is retained across columns of the doc)
+    let mut stem_scratch: Vec<u8> = Vec::new();
     let mut len_units: i64 = 0;
     let mut cjk_seg: i64 = 0;
     for (col, text) in column_texts.iter().enumerate() {
         let mut groups = BuildGroups::new();
         let mut fast_done = false;
-        if let Some(porter) = fast_porter {
+        // plain unicode61/porter over non-ASCII
+        // text streams (borrowed tokens); the
+        // ASCII fast scan below keeps pure-
+        // ASCII columns, whose SWAR run scan
+        // beats per-character decode
+        let stream_plain = match plain_u61 {
+            Some((porter, rd))
+                if has_non_ascii(text.as_bytes()) =>
+            {
+                Some((porter, rd))
+            }
+            _ => None,
+        };
+        if let Some((porter, rd)) = stream_plain {
+            let mut pos: u32 = 0;
+            stream_u61_plain(
+                rd,
+                porter,
+                text,
+                &mut groups,
+                &mut pos,
+                &mut len_units,
+                &mut cjk_seg,
+                &mut stem_scratch,
+            );
+            fast_done = true;
+        } else if let Some(porter) = fast_porter {
             let bytes = text.as_bytes();
+            // per-column raw -> stem memo for
+            // the borrowed-prefix porter shape:
+            // stemming is a pure function and a
+            // column's distinct raw terms are
+            // usually a handful, so repeats skip
+            // the stemmer entirely. Capped at 32
+            // entries: a wide column stops
+            // memoizing instead of paying a
+            // linear memo scan per token (the
+            // overflow quadratic in miniature).
+            // Entries borrow this column's text,
+            // like the groups themselves.
+            let mut stem_memo: [(u64, u32, &[u8], &[u8]);
+                32] = [(0, 0, b"", b""); 32];
+            let mut stem_memo_n: usize = 0;
             let mut pos: u32 = 0;
             let mut i: usize = 0;
             let mut ascii = true;
@@ -3067,46 +3941,109 @@ pub fn add_doc_refs(
                     i += 1;
                 }
                 let slice = &bytes[lo..i];
+                // transformed token bytes live in
+                // stem_scratch and probe by
+                // push_bytes (owned only on a new
+                // group); tok is a placeholder then
+                let mut scratch_tok = false;
                 let tok = if porter {
                     // stem_token_owned's non-CJK arm;
                     // an ASCII token has no CJK
                     // character. The stemmer sees
-                    // the folded token.
-                    let folded: Vec<u8> = if upper {
-                        slice
-                            .iter()
-                            .map(|c| c.to_ascii_lowercase())
-                            .collect()
+                    // the folded token, in a reused
+                    // scratch buffer. A stem that is
+                    // a prefix of the raw run (the
+                    // common suffix-strip shape, no
+                    // folding) borrows the run's
+                    // bytes: no allocation per token
+                    // occurrence at all. Other stems
+                    // own exactly the stem bytes the
+                    // allocating form produced.
+                    // memo hit: stem slice from
+                    // the first occurrence in this
+                    // column, no stemmer run
+                    let mut memo_stem: Option<&[u8]> =
+                        None;
+                    if !upper && stem_memo_n > 0 {
+                        let mkey = pack8(slice);
+                        let mut mi: usize = 0;
+                        while mi < stem_memo_n {
+                            let (k, l, raw, stem) =
+                                stem_memo[mi];
+                            if k == mkey
+                                && l as usize
+                                    == slice.len()
+                                && raw == slice
+                            {
+                                memo_stem = Some(stem);
+                                break;
+                            }
+                            mi += 1;
+                        }
+                    }
+                    if let Some(stem) = memo_stem {
+                        BuildTok::Borrowed(stem)
                     } else {
-                        slice.to_vec()
-                    };
-                    BuildTok::Owned(
-                        String::from_utf8_lossy(
-                            &porter_stem(&folded),
-                        )
-                        .into_owned(),
-                    )
+                    stem_scratch.clear();
+                    if upper {
+                        stem_scratch.extend(
+                            slice.iter().map(|c| {
+                                c.to_ascii_lowercase()
+                            }),
+                        );
+                    } else {
+                        stem_scratch
+                            .extend_from_slice(slice);
+                    }
+                    porter_stem_buf(&mut stem_scratch);
+                    if !upper
+                        && stem_scratch.len()
+                            <= slice.len()
+                        && stem_scratch.as_slice()
+                            == &slice
+                                [..stem_scratch.len()]
+                    {
+                        let stem =
+                            &slice[..stem_scratch.len()];
+                        if stem_memo_n < 32 {
+                            stem_memo[stem_memo_n] = (
+                                pack8(slice),
+                                slice.len() as u32,
+                                slice,
+                                stem,
+                            );
+                            stem_memo_n += 1;
+                        }
+                        BuildTok::Borrowed(stem)
+                    } else {
+                        scratch_tok = true;
+                        BuildTok::Borrowed(b"")
+                    }
+                    }
                 } else if upper {
-                    // ASCII slice: lowercasing bytes
-                    // keeps valid UTF-8
-                    BuildTok::Owned(
-                        String::from_utf8(
-                            slice
-                                .iter()
-                                .map(|c| {
-                                    c.to_ascii_lowercase()
-                                })
-                                .collect(),
-                        )
-                        .unwrap_or_default(),
-                    )
+                    // folded bytes in the scratch
+                    // buffer, probed by push_bytes
+                    stem_scratch.clear();
+                    stem_scratch.extend(
+                        slice.iter().map(|c| {
+                            c.to_ascii_lowercase()
+                        }),
+                    );
+                    scratch_tok = true;
+                    BuildTok::Borrowed(b"")
                 } else {
                     // already folded: borrow the
                     // run's bytes, no allocation
                     // and no UTF-8 revalidation
                     BuildTok::Borrowed(slice)
                 };
-                if !porter && !upper {
+                let tok_borrowed = match &tok {
+                    BuildTok::Borrowed(_) => true,
+                    BuildTok::Owned(_) => false,
+                };
+                if scratch_tok {
+                    groups.push_bytes(&stem_scratch, pos);
+                } else if tok_borrowed {
                     // group key straight from the
                     // text word at the run start:
                     // one load + byte swap, excess
@@ -3121,16 +4058,19 @@ pub fn add_doc_refs(
                     {
                         let w = load_le64(bytes, lo)
                             .swap_bytes();
-                        if slice.len() < 8 {
+                        let tok_len =
+                            tok.as_bytes().len();
+                        if tok_len == 0 {
+                            0
+                        } else if tok_len < 8 {
                             w & (u64::MAX
                                 << (64
-                                    - 8 * slice.len()
-                                        as u32))
+                                    - 8 * tok_len as u32))
                         } else {
                             w
                         }
                     } else {
-                        pack8(slice)
+                        pack8(tok.as_bytes())
                     };
                     groups.push_keyed(tok, pos, key);
                 } else {
@@ -3153,6 +4093,34 @@ pub fn add_doc_refs(
                 }
             } else {
                 groups.clear();
+            }
+        }
+        if !fast_done && ascii_tok {
+            let mut pos: u32 = 0;
+            stream_ascii(
+                text,
+                &mut groups,
+                &mut pos,
+                &mut len_units,
+                &mut cjk_seg,
+                &mut stem_scratch,
+            );
+            fast_done = true;
+        }
+        if !fast_done {
+            if let Some((cs, rd)) = trigram_tok {
+                let mut pos: u32 = 0;
+                stream_trigram(
+                    cs,
+                    rd,
+                    text,
+                    &mut groups,
+                    &mut pos,
+                    &mut len_units,
+                    &mut cjk_seg,
+                    &mut stem_scratch,
+                );
+                fast_done = true;
             }
         }
         if !fast_done {

@@ -576,3 +576,75 @@ against a crafted same-size collision; seal CPU
 total up. No full-superiority claim. All 15 test
 scripts + e2e OCaml differential green,
 diff_harness equal=121 gap=1.
+
+## Perf batch 6 (2027-01-02, 8 shards)
+
+Same synthetic 20k corpus, `bench_perf.py --extended`
+warmup 2 + 5 median, tmpfs, load ~1.0-1.5;
+coordinator run, ranges/fluctuation not stable-
+superiority claims. /dev/null on this box is a
+broken regular file; bench daemon output now goes
+to a real log file.
+
+| item | batch5 | batch6 | sqlite ref |
+|---|---:|---:|---:|
+| update x200 ack (first, incl fold) | 19.6-22.0 | 18.5 (ext first200 17.7) | 2.5 in-proc |
+| update steady200 (ext) | 11.3 | 10.1 / steady2 8.6 | 2.5 in-proc |
+| delete x200 + restore | 30.2-36.1 | 29.1 | 1.8 in-proc |
+| concurrent 8x50 kv ack (tmpfs) | 34.0-40.2 | 44.2 (noise) | 84 |
+| FTS build 20k | 52.3-53.9 | 59.3 (load) | 62.3 |
+| FTS phrase / bm25 | 2.59-2.71 / 1.15-1.18 | 2.54 / 1.24 | ~26 / ~22 |
+| reload spawn-to-socket (ext) | hello 8.8-9.0 total | spawn 1.46, hello seg 5.31, first op 9.31 | 0.3 open+point |
+| seal+unseal 3.65MB wall | 183-189 | 186.9; CPU -6.9% shard A/B | n/a |
+| compile full one-shot | 1.64s | 1.65s median (109k lines, grew) | n/a |
+| Pss fts/search/idle | 18.4/20.8/18.1MiB | 18.1/21.0/18.2MiB | n/a |
+
+What moved: serve frame path -- buffered conn read
+(1 read/frame), vanished stat merged and skipped
+for reads, notify only with waiters, move-not-clone
+fields/queue/reply (syscalls/write ~17.6 -> ~10.1,
+ping200 6.0-6.3 -> 3.4-3.8ms shard A/B); client
+single-op apply/batch now plain-op shaped (client
+CPU -42/-50% isolated, 2 syscalls/op unchanged);
+reload load is ranged segmented (segment payload
+zero-read at load, manifest trailers only, replay
+slice-parse skip-validate unwatched): 20k load CPU
+3.55 -> 1.15ms shard A/B, journal-5000 1.84 ->
+1.32; seal AES table/rk locals + adaptive worker
+cap (pure-crypt 2) + copy bypass: CPU total -6.9%
+at same wall, PBKDF2 still ~59% of CPU. FTS build
+anti-overfit: overflow hash probe (was O(tokens x
+distinct) past 16 distinct/col), postings hash
+folds all 8B blocks (same-head/tail vocab was
+19.7x sqlite, now 1.07x; manydistinct 39x ->
+1.25x), streaming unicode61/porter/ascii/trigram
+tokenize (cjk 4.35x -> 2.5x, trigram 7.6x -> 2.3x),
+porter in-place stem + memo. Extended bench shapes
+(large_vocab build 119.2, long_doc 60.7, cjk 267.3,
+rare_term 69.6ms) now in harness opt-in.
+
+Deferred lazy shape fixed: stats/commit_stats/
+attached over a vanished/shrunk/corrupt deferred
+base now materialize first and report the fold's
+io/corrupt error instead of shell counts (decision
+table in store.rt, wired in serve dispatch+apply;
+ping/identify keep OCaml liveness exemption,
+kv_get/row_get per-table probe unchanged, healthy
+deferred still answers lazy). Reader-path stats
+snapshot shape unchanged (OCaml phase228 parity,
+needs ruling to change). Compile: no new lever
+(frontend+MIR ~53% + codegen ~38% CPU; threads/
+concat/pipeline/strip all measured, strip -7.4%
+size at +0.09s not enabled); one-shot stays ~1.65s
+as crate grows, resident incremental ~30ms and
+opt-in cache hit remain the fast paths.
+
+Still behind, not softened: update/delete vs
+sqlite in-process (IPC + ack-fsync design cost);
+cjk/cjkpure/trigram FTS build 2.3-2.8x sqlite
+(partly uni+bi token volume, semantic superset);
+porter/bigvocab/longtoken/caps build 1.1-1.4x;
+seal PBKDF2 floor; reload first-op fold ~9.3ms;
+one-shot compile flat. No full-superiority claim.
+All 15 test scripts + diff_harness (equal=121
+gap=1) + e2e OCaml differential green.
